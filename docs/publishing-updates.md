@@ -50,7 +50,7 @@ git fetch origin main gh-pages
 tree=$(git rev-parse origin/main:site)
 parent=$(git rev-parse origin/gh-pages)
 publish=$(git commit-tree "$tree" -p "$parent" -m "Publish website from $(git rev-parse --short origin/main)")
-git push origin "$publish:refs/heads/gh-pages"
+git push origin "${publish}:refs/heads/gh-pages"
 ```
 
 Check the Pages deployment, try the interactive example, and follow the download links from an anonymous session.
