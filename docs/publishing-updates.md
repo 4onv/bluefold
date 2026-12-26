@@ -38,3 +38,19 @@ The tool reads the checkout's desktop version and runtime by default. Use `--ver
 Transfer only the signed manifest back to the release machine. Confirm the release is still a draft and upload `Bluefold-update.json` beside the five installers, wheel and `SHA256SUMS`. Compare the uploaded manifest with the signed copy and check the six package digests again. Publish as the latest stable release.
 
 Download the public manifest and packages into a fresh directory and run `node desktop/sign-update.cjs --dir /path/to/downloads --verify` from the matching checkout. From a previous update-capable desktop, run **Check for Updates** and test the offered update with a disposable profile. Verify the version after restarting and the ability to start again offline.
+
+## Refresh the website
+
+The [project website](https://bluefold-ai.github.io/bluefold/) is served from the root of the `gh-pages` branch. Its source is [site/](../site/) on `main`. Keep the five installer URLs, checksums, displayed version, and upgrade instructions in `site/index.html` consistent with the README. The example uses synthetic data from the app. Check both the links and scores with Node installed and `pytest -q tests/test_site.py`. Preview with `python -m http.server --bind 127.0.0.1 --directory site`.
+
+After publishing a stable release, push only the reviewed site tree. From a clean checkout, confirm that the remote is correct, then run the following. A normal push will reject a concurrent deployment.
+
+```sh
+git fetch origin main gh-pages
+tree=$(git rev-parse origin/main:site)
+parent=$(git rev-parse origin/gh-pages)
+publish=$(git commit-tree "$tree" -p "$parent" -m "Publish website from $(git rev-parse --short origin/main)")
+git push origin "$publish:refs/heads/gh-pages"
+```
+
+Check the Pages deployment, try the interactive example, and follow the download links from an anonymous session.
