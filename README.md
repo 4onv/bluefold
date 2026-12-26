@@ -1,65 +1,71 @@
-# Bluefold
+# Build better agents and models.
 
-**One local app for agent evaluation and model post-training.**
+[**Bluefold**](https://bluefold-ai.github.io/bluefold/) is an open-source desktop app for evaluating AI agents, fine-tuning language models, and tracking what actually improves.
 
-Follow an agent’s tool calls, investigate failures and compare versions in **Eval**. Move reviewed examples into **Train**, fine-tune a model with LoRA and test its answers on separate cases.
+Trace a failed tool call, try a change to your agent or model, then compare the same cases across versions. Work locally without an account or get help from Codex, Claude Code, or a model you run yourself.
 
-[Find and study papers](docs/research.md) · [Try the Eval workflow](docs/eval.md) · [Measure agent performance](examples/agent-eval/README.md) · [Follow a live trace](docs/trace-watch.md) · [Python API](docs/api.md#agent-eval)
+[Try the interactive demo](https://bluefold-ai.github.io/bluefold/#example) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Contribute](CONTRIBUTING.md)
 
-Use the toolbar to switch between Codex, Claude Code and other agents you’ve connected. In **Research**, find a paper, ask your agent for a practical experiment and save the paper and your notes for offline study.
+## Download Bluefold 0.5.0
 
-## Download Bluefold 0.4.1
-
-Install this version once to get **Bluefold → Check for Updates…**. Compatible updates download just the interface and Python service. Select **Automatically Check for Updates** for optional daily notifications.
+On **0.4.1**, choose **Bluefold → Check for Updates…** and click **Update**. On **0.4.0 or earlier**, install the new version once using the links below.
 
 | Platform | Installer |
 | --- | --- |
-| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-mac-x64.dmg) |
-| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-win-x64.exe) |
-| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-linux-x64.deb) |
+| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-mac-x64.dmg) |
+| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-win-x64.exe) |
+| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-linux-x64.deb) |
 
-[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/bluefold-0.4.1-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.4.1)
+[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/bluefold-0.5.0-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.5.0)
 
-Each installer includes Python and uv. Bluefold downloads training tools and models when you request them. The macOS app has an ad hoc signature and no Apple notarization. The Windows installer is unsigned. If your system blocks the app, keep its protections in place and use the [command line](#command-line) where permitted.
+Each installer includes Python and uv. Download training tools and model weights when you need them. The Mac app is ad hoc signed without Apple notarization. The Windows installer is unsigned. If your system blocks installation, keep its protections in place and use the [command line](#command-line) where permitted.
 
-**Windows** supports local trace analysis, paper search and reading, data preparation, comparisons, live logs and saved runs. For agent calls and training, use [WSL 2](docs/desktop.md#windows). Local training on macOS requires Apple silicon.
-
-[Get started](#start) · [Supported tools](#tools) · [Python API](docs/api.md) · [Testing and limitations](#tested-and-not-tested) · [Contributing](CONTRIBUTING.md)
-
-![The agent switcher in a sample Eval trace with example connections](docs/pictures/switch-agent.png)
-
-Bluefold runs on your computer. It requires no Bluefold account and sends no telemetry. Once your tools and models are installed, you can [work offline](#without-internet). If you choose a cloud agent, [review what it receives](#your-agent-your-own-sign-in).
-
-## What it does
-
-- **Evaluates agents** from Codex, Claude Code and OTLP JSON traces. Check a single local log as it changes, review selected steps with your own agent, and track fixed and regressed cases across versions.
-- **Measures reliability and efficiency.** Compare the same cases across versions, check repeatability and inspect cost per pass, token use and latency where measurements are available.
-- **Builds a local research library.** Search recent papers or paste an arXiv ID. Save abstracts, reading guides, private notes and available article text across projects.
-- **Trains** with TRL, LlamaFactory, ms-swift or MLX-LM, on a Mac, on a computer with an NVIDIA card, or on one you reach with SSH. For Axolotl and Unsloth it writes jobs that a computer with an NVIDIA card trains. Every tool gets an environment of its own with fixed versions, and all of them are asked and compared in the same way.
-- **Improves with your own agent.** Claude Code, Codex, Cursor, Antigravity or Gemini CLI looks at the numbers and says which settings to try next and why. Bluefold checks the proposal, trains it, asks the practice questions and shows the agent the result. A model in Ollama, LM Studio or llama.cpp can do the same without internet, and so can a fixed plan without any AI.
-- **Checks honestly.** Your examples are split into training rows, practice questions and test questions. The test questions work once, for one run. The answer is better, worse or uncertain, and uncertain is said when it could be luck.
-- **Compares** two result files of lm-eval, Inspect, promptfoo, EvalScope, DeepEval or NeMo Gym, question by question.
-- **Watches** the logs of any other trainer, such as verl, OpenRLHF or NeMo RL, and of runs you start yourself, also while they train.
-- **Hands over.** One whole model for Ollama, vLLM, SGLang, llama.cpp, LM Studio or MLX-LM, an address where evaluation tools can question it, and its curves for TensorBoard, Trackio, Aim, SwanLab or Weights & Biases.
-
-You can also use Bluefold from the command line and [Python](docs/api.md).
+Windows supports local evaluation in native mode. For agent calls and training on Windows, use [WSL 2](docs/desktop.md#train-with-wsl-2). Local training on macOS requires Apple silicon. See [tested configurations and limitations](#tested-and-not-tested).
 
 ## Start
 
-To try Eval without a model or an agent account, open **Eval → Monitor** and choose **Open sample project**. Inspect the two failed tool calls in RF-018 from version 1.7, then open **Regression** to compare versions.
+**Did the new agent actually improve?** Inspect eight simulated refund cases from two versions of an agent. You can do this offline without a GPU, model download, or agent account.
 
-For your own files, choose **New project** from the project menu. **Compare** reads two sets of evaluation results. **Watch** follows a training log as it changes, even without a project.
+1. On a fresh **Home** screen, choose **Open sample project**. Bluefold opens **RF-018** from version **1.7** in a separate project. Both lookups failed, yet the agent reported the refund as settled.
+2. Select **Plan a change → Prompt**. Enter “Report unknown when neither lookup returns a receipt.” Choose **Save change**.
+3. Choose **Verify change** to see the recorded **1.8** result alongside the plan. Correct answers rise from **6/8 to 7/8**. Open **RF-012** to inspect a new failure. The agent says `unknown` even though the receipt confirms settlement.
+4. Set **Deadline (s)** to **2** and choose **Apply**. Both versions get **4/8** right in time. The corrected answer for **RF-018** arrived after 2.75 seconds.
 
-On Apple silicon, Linux or [WSL 2](docs/desktop.md#windows), choose **Train on the sample** in an empty project. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
+![Bluefold compares the same refund cases across two versions and highlights fixes and regressions](docs/pictures/regression.png)
+
+[Inspect the traces](docs/eval.md#try-an-investigation) · [Test cost and repeatability](examples/agent-eval/README.md) · [Follow a live trace](docs/trace-watch.md)
+
+## What it does
+
+| What you want to change | How to test it |
+| --- | --- |
+| **Agent behavior** | [Import a trace](docs/eval.md#bring-a-real-trace) from Codex, Claude Code, or OpenTelemetry. [Plan a change](docs/eval.md#plan-and-verify-a-change) and apply it in your own agent. Run the same cases in your test environment and bring the answers back with **Verify change → Score a new version**. |
+| **Model answers** | [Send reviewed corrections to Train](docs/eval.md#send-corrections-to-train) for SFT or DPO. Keep separate practice and test questions. Evaluate the model on its own, then run your full agent again to check tool use. |
+| **Reliability and cost** | [Measure repeated attempts](examples/agent-eval/README.md#test-consistency), check external verdicts, and compare latency, tokens, and cost per pass when recorded. **Compare** also reads results from [evaluation tools](#tools). |
+| **The next experiment** | [Find papers](docs/research.md), keep notes, and save available text for offline reading. Ask your agent to propose an experiment grounded in a paper’s abstract. |
+
+### Work manually or with your own agent
+
+Inspect traces, label answers, and compare results locally. In **Train → Improve**, the default **Fixed plan** tries training settings without an agent. Use **Watch** to follow training logs, including jobs you started elsewhere.
+
+For a second opinion, choose a program or model server from **Agent** in the toolbar. Preview the summary before [asking for a trace review](docs/eval.md#ask-your-own-agent). In Train, select **Use agent** to have the agent propose settings within your run and time limits. [See what your agent receives](#your-agent-your-own-sign-in).
+
+![The agent switcher in a sample Eval trace with example connections](docs/pictures/switch-agent.png)
+
+Bluefold sends no telemetry. You can [work offline](#without-internet) once your tools and models are installed.
+
+### Try fine-tuning
+
+On Apple silicon, Linux, or [WSL 2](docs/desktop.md#train-with-wsl-2), choose **Train on the sample** in an empty project. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
 
 All sample messages follow the same 20 patterns. In one trial the model got all 40 test questions right, but only 13 of 20 reworded messages. Use the sample to learn the workflow.
 
 ### Command line
 
-For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/bluefold-0.4.1-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step.
+For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/bluefold-0.5.0-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.4.1
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.5.0
 bluefold
 ```
 
@@ -157,6 +163,8 @@ Cards from before the RTX 30 and A10, such as the T4, V100 and RTX 20, train in 
 We rent out no graphics cards and send you to nobody.
 
 ## Tools
+
+Bluefold runs TRL, LlamaFactory, ms-swift, and MLX-LM in separate environments with pinned packages. For Axolotl and Unsloth, export a job to run on an NVIDIA computer. After training, merge the adapter into a model for local use or [serve it to evaluation tools](docs/api.md#the-address-for-other-tools).
 
 The table covers all platforms combined. Available actions depend on your operating system and hardware. See **Tools** or run `bluefold tools show NAME` for details.
 

@@ -57,7 +57,7 @@ def store(project, *, writing=False):
 
 
 def summary(t):
-    return {k: v for k, v in t.items() if k not in ("events", "notes", "prompt", "expected", "actual", "review")}
+    return {k: v for k, v in t.items() if k not in ("events", "notes", "prompt", "expected", "actual", "review", "changeNote")}
 
 
 def persist(db, t):
@@ -168,6 +168,23 @@ def label(project, id, revision, prompt, expected, actual, use):
                 t.pop("costUsd", None)
                 t["notes"] = ["The input or response changed. Original measurements and checks no longer apply. No runtime events were recorded."]
         t.update(prompt=prompt, expected=expected, actual=actual, use=use, outcome=outcome(expected, actual), review=None)
+        return persist(db, t)
+
+
+def plan_change(project, id, revision, kind, note):
+    """Keep the plan with the original trace, separate from labels and agent input."""
+    clear = kind == "" and note == ""
+    if not clear:
+        if kind not in ("prompt", "tools", "context", "workflow", "model", "other"):
+            raise Problem("Choose what to change")
+        note = field(note, 2000, "a proposed change", multiline=True)
+    with store(project, writing=True) as db:
+        t = read(db, id, revision)
+        if clear:
+            t.pop("changeKind", None)
+            t.pop("changeNote", None)
+        else:
+            t.update(changeKind=kind, changeNote=note)
         return persist(db, t)
 
 

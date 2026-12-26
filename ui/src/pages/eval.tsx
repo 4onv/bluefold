@@ -12,7 +12,7 @@ import { RegressionPage } from "@/pages/regression"
 import { TracePage } from "@/pages/trace"
 import { ExamplesPage, type Handoff } from "@/pages/examples"
 import { ProblemNote } from "@/parts/state"
-import { elapsed, Overview, sourceName, StatusBadge, taskOutcome, tokens, type Snapshot, type TraceSummary } from "@/parts/trace"
+import { changeKinds, elapsed, Overview, sourceName, StatusBadge, taskOutcome, tokens, type Snapshot, type TraceSummary } from "@/parts/trace"
 import { Timeline } from "@/parts/trace-timeline"
 import { at, go } from "@/route"
 
@@ -99,7 +99,8 @@ function Monitor({ traces, sample }: { traces: TraceSummary[]; sample: () => Pro
   const [limit, setLimit] = useState(50)
   const action = useAction()
   const versions = [...new Set(traces.map(t => t.version))]
-  const visible = traces.filter(t => (filter === "all" || filter === taskOutcome(t) || filter === "tools" && t.toolErrors || filter === "runtime" && t.status === "error") &&
+  const visible = traces.filter(t => (filter === "all" || filter === taskOutcome(t) || filter === "tools" && t.toolErrors ||
+    filter === "runtime" && t.status === "error" || filter === "planned" && t.changeKind) &&
     (!version || t.version === version) && [t.name, t.version, sourceName[t.source]].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
   const examplesOnly = traces.length > 0 && traces.every(t => t.example)
   return <div className="@container grid min-w-0 w-full gap-5">
@@ -127,7 +128,7 @@ function Monitor({ traces, sample }: { traces: TraceSummary[]; sample: () => Pro
           </Select>
           <Select value={filter} onValueChange={setFilter}>
             <SelectTrigger size="sm" aria-label="Filter traces"><SelectValue /></SelectTrigger>
-            <SelectContent>{Object.entries({ all: "All results", fail: "Failed tasks", unknown: "Unverified", pass: "Passed tasks", tools: "Tool errors", runtime: "Runtime errors" }).map(([k, v]) => <SelectItem value={k} key={k}>{v}</SelectItem>)}</SelectContent>
+            <SelectContent>{Object.entries({ all: "All results", fail: "Failed tasks", unknown: "Unverified", pass: "Passed tasks", tools: "Tool errors", runtime: "Runtime errors", planned: "Planned changes" }).map(([k, v]) => <SelectItem value={k} key={k}>{v}</SelectItem>)}</SelectContent>
           </Select>
         </>} />
         <div className="divide-y divide-border border-y border-border text-xm text-muted-foreground [--columns:minmax(0,1fr)_5rem_7rem_5.5rem_5rem]">
@@ -142,7 +143,7 @@ function Monitor({ traces, sample }: { traces: TraceSummary[]; sample: () => Pro
                 {t.example && !examplesOnly && <span>Example</span>}
                 <span className="max-w-1/2 truncate @xl:hidden">{t.version}</span>
               </div>
-              <div className="truncate">{sourceName[t.source]} · <time dateTime={t.createdAt} title={new Date(t.createdAt).toLocaleString("en")}>{ago(t.createdAt)}</time></div>
+              <div className="truncate">{t.changeKind && changeKinds[t.changeKind] + " change · "}{sourceName[t.source]} · <time dateTime={t.createdAt} title={new Date(t.createdAt).toLocaleString("en")}>{ago(t.createdAt)}</time></div>
             </div>
             <span className="hidden truncate tabular-nums @xl:block" title={t.version}>{t.version}</span>
             <div className="flex flex-wrap gap-x-2 @xl:flex-col">
@@ -172,7 +173,10 @@ export function EvalPage({ page, detail, project, runs, refresh, handoff }: {
   if (problem) return <ProblemNote problem={problem} />
   if (project && !data) return <p className="text-sm text-muted-foreground">Loading traces…</p>
   if (page === "examples") return <ExamplesPage traces={data ?? []} project={project} handoff={handoff} />
-  if (page === "regression" && project) return <RegressionPage selectedRun={detail} project={project} runs={runs} traces={data ?? []} reload={reload} />
+  if (page === "regression" && project) {
+    const changeId = detail?.startsWith("case-") ? detail.slice(5) : undefined
+    return <RegressionPage key={detail} changeId={changeId} selectedRun={changeId ? undefined : detail} project={project} runs={runs} traces={data ?? []} reload={reload} />
+  }
   if (page === "regression") return <PageHeader title="Regression" description="Import a trace and label its expected answer, or start with the sample project." actions={<Button asChild><a href={at("eval")}>Open monitor</a></Button>} />
   return <Monitor traces={data ?? []} sample={async () => {
     const project = await newProject("Refund example")

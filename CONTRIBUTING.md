@@ -1,6 +1,14 @@
 # Working on Bluefold
 
-Thank you for looking. Bug reports, files that Bluefold cannot read, and results from hardware we do not have are the most useful things right now.
+Help people see whether a change to their agent or model worked. You can start with the [eight simulated refund cases](examples/agent-eval/README.md) on a laptop, without a GPU or an agent account.
+
+## Pick a first contribution
+
+- **Check a score.** Try the two-second deadline in the [sample investigation](README.md#start). If a result looks wrong, [open an issue](https://github.com/bluefold-ai/bluefold/issues/new) with the Bluefold version, operating system, steps, and expected and observed scores.
+- **Support a trace format.** Compare the [accepted trace formats](docs/eval.md#bring-a-real-trace) with a small, safe example from your tool. Include a test for a successful retry or a failed tool call. See [the trace reader](bluefold/trace_readers.py) and [its tests](tests/test_trace_readers.py).
+- **Check a training setup.** Pick a combination from [testing and limitations](README.md#tested-and-not-tested). Report the hardware, software versions, settings, and results on public or synthetic examples. A failed run is useful too.
+
+Remove account details, tokens, prompts, private paths, and customer data from public reports. Use [private vulnerability reporting](#security-problems) for security issues.
 
 ## Set up
 
@@ -37,7 +45,14 @@ npm run notices                # after a change of packages: writes ../THIRD_PAR
 
 `ui/clicks.mjs` uses the built window with clicks only and the real tools, from a new project to one whole model. It takes a few minutes and finds what the tests cannot see. It says at the top what it needs.
 
-Run `node eval.mjs` in `ui/` with the same Playwright setup for the offline Eval workflow. It uses an isolated project and a test reviewer. It verifies redaction, regression scoring, DPO handoff and responsive layouts. `node windows.mjs` checks the native Windows navigation with a simulated platform response.
+Run these checks in `ui/` with the same Playwright setup. They use isolated projects and simulated providers.
+
+| Command | Coverage |
+| --- | --- |
+| `node eval.mjs` | Trace redaction, regression scoring, DPO handoff, and responsive layouts |
+| `node switch-agent.mjs` | Agent selection across Eval, Train, and Research, saved preferences, and consent |
+| `node research.mjs` | Research search, review, and reading workflows |
+| `node windows.mjs` | Windows navigation with a simulated platform response |
 
 ## Desktop builds
 

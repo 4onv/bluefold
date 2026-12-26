@@ -16,14 +16,14 @@ import { RepeatTrials } from "@/pages/repeat-trials"
 import { noLimits, Scorecard, ScoringRules, type Limits, type Pair, type Report } from "@/parts/agent-scorecard"
 import { readAnswers } from "@/parts/eval-files"
 import { Panel, ProblemNote, TaskLine } from "@/parts/state"
-import { taskOutcome, type TraceSummary } from "@/parts/trace"
+import { changeKinds, taskOutcome, type Trace, type TraceSummary } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
 import { at } from "@/route"
 
 type Suite = { stamp: string; inputs: { id: string; prompt: string }[] }
 type Answer = { id: string; response: string }
 type Score = { version: string; scored: number; missing: number }
-type Props = { selectedRun?: string; project: string; runs: Run[]; traces: TraceSummary[]; reload: () => void }
+type Props = { changeId?: string; selectedRun?: string; project: string; runs: Run[]; traces: TraceSummary[]; reload: () => void }
 
 const changes = { regressed: "Regressed", fixed: "Fixed", changed: "Case changed", missing: "Missing", unknown: "Unverified", same: "Unchanged" }
 const order = Object.keys(changes) as Pair["change"][]
@@ -46,6 +46,34 @@ function ResultLink({ trace }: { trace: Pair["before"] }) {
 
 function Change({ change }: { change: Pair["change"] }) {
   return <span className={cn("text-xm text-muted-foreground", change === "regressed" && "text-destructive", change === "fixed" && "text-success")}>{changes[change]}</span>
+}
+
+function Verification({ project, source, pair, baseline, restore }: {
+  project: string; source: TraceSummary; pair?: Pair; baseline: string; restore?: () => void
+}) {
+  const { data, problem } = useCall<Trace>("trace", { project, id: source.id })
+  const result = (t: NonNullable<Pair["before"]>) => outcomes[t.checked ?? taskOutcome(t)]
+  return <section aria-label="Verify change" className="grid min-w-0 gap-1.5 border-y border-border py-3 text-xm [overflow-wrap:anywhere]">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="min-w-0 text-sm font-medium">{source.name} · {source.changeKind ? changeKinds[source.changeKind] + " change" : "Case comparison"}</h2>
+      <Button asChild variant="link" size="sm"><a href={at("eval", source.id)}>View original trace</a></Button>
+    </div>
+    {data?.changeNote && <p className="max-h-32 overflow-auto whitespace-pre-wrap">{data.changeNote}</p>}
+    <ProblemNote problem={problem} />
+    {restore && baseline !== source.version ? <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+      This change was planned for {source.version}.
+      <Button size="sm" variant="link" onClick={restore}>Restore baseline</Button>
+    </div> : !pair?.after ? <p className="text-muted-foreground">
+      {pair ? "This candidate has no result for this case. Choose another candidate or score a new version."
+        : "Score a new version to check this case against the baseline."}
+    </p> : pair.before?.id === source.id && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground" role="status">
+      <span>{baseline} · {result(pair.before)}</span><span aria-hidden="true">→</span>
+      <a className="rounded-sm underline underline-offset-2 focus-ring" href={at("eval", pair.after.id)}>{pair.after.version} · {result(pair.after)}</a>
+      <Change change={pair.change} />
+      {pair.change === "changed" ? <span>Input or expected answer differs. Excluded from scoring.</span>
+        : source.changeKind && <span>Check that the candidate includes your change.</span>}
+    </div>}
+  </section>
 }
 
 function Comparison({ rows }: { rows: Pair[] }) {
@@ -200,14 +228,18 @@ function Version({ label, version, versions, onChange }: { label: string; versio
   )
 }
 
-export function RegressionPage({ project, selectedRun, runs, traces, reload }: Props) {
+export function RegressionPage({ project, changeId, selectedRun, runs, traces, reload }: Props) {
   const cases = traces.filter(t => t.use === "regression")
   const versions = [...new Set(cases.map(t => t.version))]
+  const source = changeId ? cases.find(t => t.id === changeId) : undefined
+  // Trace listings are newest first. Prefer a candidate that actually contains this case.
+  const matching = source && cases.find(t => t.name === source.name && t.version !== source.version)
   const [selection, setSelection] = useState<string[]>([])
   const [baseline, setBaseline] = useState("")
   const [score, setScore] = useState<Score | null>(null)
-  const before = versions.includes(selection[0]) ? selection[0] : versions[1] ?? versions[0]
-  const after = versions.includes(selection[1]) && selection[1] !== before ? selection[1] : versions.find(v => v !== before)
+  const before = versions.includes(selection[0]) ? selection[0] : source?.version ?? versions[1] ?? versions[0]
+  const after = versions.includes(selection[1]) && selection[1] !== before ? selection[1] :
+    (before === source?.version ? matching?.version : undefined) ?? versions.find(v => v !== before)
   const [limits, setLimits] = useState<Limits>(noLimits)
   const [repeating, setRepeating] = useState(false)
   const comparison = useCall<Report>(after ? "agent_scorecard" : null, { project, before, after, ...limits })
@@ -232,6 +264,7 @@ export function RegressionPage({ project, selectedRun, runs, traces, reload }: P
           <Button variant="ghost" onClick={() => setRepeating(true)}>Check repeatability</Button>
           <Button onClick={() => setBaseline(before)}><Play aria-hidden="true" />Score a new version</Button>
         </>} />
+      {changeId && !source && <p className="text-xm text-muted-foreground">This trace is no longer in the regression suite. Showing the current suite.</p>}
       {!before ? (
         <Panel title="Start with one labelled case" description="Open a trace, enter its input and expected answer, and save it for regression. You can then score another version on the same inputs.">
           <Button variant="outline" asChild><a href={at("eval")}>Open monitor</a></Button>
@@ -245,6 +278,8 @@ export function RegressionPage({ project, selectedRun, runs, traces, reload }: P
             <Button size="icon" variant="ghost" className="h-field" aria-label="Swap versions" onClick={() => select(after, before)}><ArrowLeftRight aria-hidden="true" /></Button>
             <Version label="Candidate" version={after} versions={versions} onChange={v => select(v === before ? after : before, v)} />
           </div>
+          {source && comparison.data && !comparison.problem && <Verification key={source.revision} project={project} source={source} baseline={before}
+            pair={comparison.data.rows.find(p => p.name === source.name)} restore={() => select(source.version, matching?.version ?? "")} />}
           <ScoringRules limits={limits} onApply={setLimits} />
           <ProblemNote problem={comparison.problem} />
           {comparison.data && !comparison.problem ? <>
@@ -252,6 +287,7 @@ export function RegressionPage({ project, selectedRun, runs, traces, reload }: P
             <Comparison key={JSON.stringify([before, after])} rows={comparison.data.rows} />
           </> : !comparison.problem && <p role="status" className="text-sm text-muted-foreground">Comparing cases…</p>}
         </> : <Panel title={<span className="[overflow-wrap:anywhere]">Baseline · {before}</span>} description="Score a new version or add a trace with the same case name, input and expected answer under another version.">
+          {source && <Verification key={source.revision} project={project} source={source} baseline={before} />}
           <ul className="divide-y divide-border">{cases.map(t => <li key={t.id} className="flex justify-between gap-4 py-3 text-sm"><span className="min-w-0 [overflow-wrap:anywhere]">{t.name}</span><ResultLink trace={t} /></li>)}</ul>
         </Panel>}
       </>}

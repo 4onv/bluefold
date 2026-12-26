@@ -1,5 +1,13 @@
 # Changes
 
+## 0.5.0
+
+- **Start with a failure.** On a fresh Home screen, open the sample project directly at a failed refund lookup. In your own project, Home suggests a running job, a planned change, or a failed case to revisit.
+- **Plan and verify a change.** Save one proposed improvement on a trace. Apply it in your own agent, then choose **Verify change** on a regression case to compare versions. The note stays local and separate from reviews, scores, and training exports. [Walkthrough](docs/eval.md#plan-and-verify-a-change) · [Python API](docs/api.md#agent-eval)
+- **Try the [interactive demo](https://bluefold-ai.github.io/bluefold/#example)** to see how a deadline affects the refund agent’s score.
+
+On **0.4.1**, choose **Bluefold → Check for Updates…**. On **0.4.0 or earlier**, [install the new version once](docs/desktop.md#updating-bluefold).
+
 ## 0.4.1
 
 - **Check for Updates…** in the Bluefold menu shows the available version and download size. Choose **Update** to install or **Later** to keep working. Daily checks are optional.

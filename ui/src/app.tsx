@@ -188,6 +188,7 @@ export function App() {
   const [dialog, setDialog] = useState<"new" | "open" | null>(null)
   const [visitedResearch, setVisitedResearch] = useState(false)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
+  const [sample, setSample] = useState<{ folder: string; id?: string } | null>(null)
   const requested = route[0] ?? "home"
   const page = windows && ![...evalPages, "home", "research", "runs", "watch", "compare", "tools", "prepare"].includes(requested) ? "runs" : requested
   const detail = page === requested ? route[1] : undefined
@@ -199,7 +200,13 @@ export function App() {
 
   useEffect(() => { if (page === "research") setVisitedResearch(true) }, [page])
   useEffect(() => { if (!fromEval) setHandoff(null) }, [fromEval])
-  const breadcrumb = page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : detail
+  useEffect(() => {
+    if (sample && project === sample.folder) {
+      setSample(null)
+      if (page === "home") go("eval", ...(sample.id ? [sample.id] : []))
+    }
+  }, [sample, project, page])
+  const breadcrumb = page === "regression" && detail?.startsWith("case-") ? "Verify change" : page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : detail
   useEffect(() => { document.title = `${breadcrumb ?? pages[page] ?? "Bluefold"} · Bluefold` }, [page, route])
   useEffect(() => { window.scrollTo(0, 0) }, [page, route[1]])
 
@@ -263,7 +270,7 @@ export function App() {
                 <ResearchPage />
               </RetainedView>}
               {page === "research" ? null
-                : page === "home" ? <HomePage key={project} project={project} runs={runs ?? []} onProject={setDialog} desktop={desktop} mac={macWindow} />
+                : page === "home" ? <HomePage key={project} project={project} runs={runs ?? []} onProject={setDialog} onSample={(folder, id) => { setSample({ folder, id }); reload() }} desktop={desktop} mac={macWindow} />
                 : evalPages.includes(page) ? <EvalPage key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
                 : page === "tools" ? <ToolsPage />
                 : page === "models" ? <ModelsPage />

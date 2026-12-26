@@ -13,7 +13,9 @@ type Runtime = {
   durationMs: number | null; inputTokens: number | null; outputTokens: number | null
 }
 export type Snapshot = Runtime & { events: Event[]; notes: string[] }
+export const changeKinds = { prompt: "Prompt", tools: "Tools", context: "Context", workflow: "Workflow", model: "Model", other: "Other" }
 export type TraceSummary = Runtime & {
+  changeKind?: keyof typeof changeKinds
   answerOnly?: boolean; verdict?: Outcome; costUsd?: number
   id: string; version: string; name: string; createdAt: string; revision: number; example: boolean
   use: "none" | "train" | "regression"; outcome: Outcome; toolErrors: number; toolCalls: number; steps: number
@@ -23,6 +25,7 @@ export function taskOutcome(t: TraceSummary): Outcome {
   return t.verdict === "unknown" ? "unknown" : t.outcome
 }
 export type Trace = Snapshot & TraceSummary & {
+  changeNote?: string
   prompt: string; expected: string; actual: string
   review: null | { agent: string; finding: string; hypothesis: string; nextCheck: string; evidence: number[]; at: string }
 }

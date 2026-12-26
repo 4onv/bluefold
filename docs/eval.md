@@ -1,14 +1,14 @@
 # Agent Eval and Train
 
-The desktop and browser windows share a local project. No GPU or agent account is required to read a trace, monitor a file, label an answer or compare results. Start at **Eval → Monitor**. The free-standing [collector](trace-watch.md) is optional.
+The desktop and browser windows share a local project. No GPU or agent account is required to read a trace, monitor a file, label an answer or compare results. Start at **Home** or **Eval → Monitor**. The free-standing [collector](trace-watch.md) is optional.
 
 ## Try an investigation
 
-Choose **Open sample project** in an empty monitor. This creates a separate project with 16 synthetic traces. Find RF-018 in version 1.7. The process completed, both refund lookups failed and the agent reported a settled payment. Compare this with RF-016, where the retry succeeded. Select a step to see its parent, duration and safe event fields. Replay only moves through recorded steps. It cannot perform a refund, send a message or execute a shell command.
+Choose **Open sample project** on a fresh **Home** screen. Bluefold creates a separate project with 16 synthetic traces and opens RF-018 from version 1.7. You can also open the sample from an empty monitor and select that trace. The process completed, both refund lookups failed and the agent reported a settled payment. Compare this with RF-016, where the retry succeeded. Select a step to see its parent, duration and safe event fields. Replay only moves through recorded steps. It cannot perform a refund, send a message or execute a shell command.
 
 ![The RF-018 trace shows two tool failures, an OK runtime and a failed task](pictures/trace.png)
 
-Open **Regression**. In the example, two fixes and one regression move the number of passes from 6/8 to 7/8. Open RF-012 on either side to inspect the evidence. Use the project menu to open a separate project for your own data.
+Select **Plan a change** and choose **Prompt**. Enter “Report unknown when neither lookup returns a receipt.” Choose **Save change**, then **Verify change**. Bluefold opens **Regression** with the original version as the baseline. The sample already includes version 1.8. Two fixes and one regression move the number of passes from 6/8 to 7/8. Open RF-012 to inspect the new failure. [Try the comparison in your browser](https://bluefold-ai.github.io/bluefold/#example). Use the project menu to open a separate project for your own data.
 
 ![Paired scores show a regression alongside two fixes](pictures/regression.png)
 
@@ -39,6 +39,14 @@ Local checks run without AI. Use the toolbar to choose a signed-in agent or a mo
 For a second opinion, open **Agent review**, inspect the proposed message and confirm the selected reviewer before choosing **Send for review**. Discovery can check program versions, sign-in status and configured model servers. The original log, case name, version and label text are excluded from the message. The adapter adds a review instruction and a response schema. A long trace contributes up to 128 steps with original numbering, prioritizing errors. Your account or provider may charge for the request.
 
 The answer contains an observation, a hypothesis, a next check and step references. References must exist in the message. Check the explanation yourself. An answer cannot update labels or start a run. Editing labels clears the old review. A custom agent is a program you trust to run on your machine. Bluefold cannot control everything the program itself does. See [agent setup](../README.md#your-agent-your-own-sign-in).
+
+## Plan and verify a change
+
+1. Open a trace and select **Plan a change**. Choose **Prompt**, **Tools**, **Context**, **Workflow**, **Model**, or **Other**. Describe one change and the outcome you expect. If a review suggests a next check, you can use it as a starting point. Choose **Save change**.
+2. For an investigation-only trace, choose **Label for regression** and save the task input and expected answer. If the trace is a training example, verify the change on a separate case.
+3. Make the change in your own agent. Choose **Verify change** on the regression trace. Bluefold shows your plan alongside results for this case. Select a candidate or [score a new version](#keep-a-regression-suite) with fresh answers. Check for regressions across the rest of the suite.
+
+The note stays in the local project. Saving it leaves the agent, labels, reviews, and scores unchanged. It stays out of review messages and training exports. Choose **Edit change** to revise or remove it.
 
 ## Keep a regression suite
 
@@ -73,6 +81,6 @@ The handoff checks overlapping case names and normalized inputs across active tr
 
 ## Storage and platforms
 
-Structural records, user-entered labels and agent reviews live in `eval/traces.sqlite3` under the project. They are local and unencrypted. Source logs stay where you put them. Deleting a trace removes that record. Independent exports, trained runs and backups remain. Keep all of these files private.
+Structural records, user-entered labels, change plans, and agent reviews live in `eval/traces.sqlite3` under the project. They are local and unencrypted. Source logs stay where you put them. Deleting a trace removes that record. Independent exports, trained runs and backups remain. Keep all of these files private.
 
 Native Windows supports local trace import, monitoring, checks, labels, answer-file comparisons and training file preparation. Use [WSL 2](desktop.md#windows) for model execution, training and agent review. Open the same project folder through the appropriate path for each environment.

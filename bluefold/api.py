@@ -34,7 +34,7 @@ from .engine.project import Project
 __all__ = [
     "agent_preference", "set_agent_preference",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
-    "agent_scorecard", "trace_reliability",
+    "agent_scorecard", "trace_reliability", "plan_trace_change",
     "preview_trace", "import_trace", "poll_trace", "save_trace_snapshot", "traces", "trace", "example_traces", "remove_trace", "label_trace", "trace_message", "review_trace", "compare_traces", "regression_suite", "score_traces", "trace_training_data",
     *engine.__all__, "add_computer", "agents", "begin", "carry_on", "computers", "endpoint", "find_file", "forget_computer", "forget_project", "improve", "improvements", "keep_log", "look_at_computer", "make_project", "merge", "merged", "message_to_agent",
     "open_project", "pack", "platform", "projects", "read_log", "sample", "sent_to_agent", "split", "test_agent", "unpack", "verdict", "verdicts", "write_log",
@@ -460,6 +460,12 @@ def remove_trace(project, id, revision):
 @call
 def label_trace(project, id, revision, prompt, expected, actual, use):
     return _traces.label(project, id, revision, prompt, expected, actual, use)
+
+
+@call
+def plan_trace_change(project, id, revision, kind, note):
+    """Save one proposed change on a trace. Pass two empty strings to clear it."""
+    return _traces.plan_change(project, id, revision, kind, note)
 
 
 @call

@@ -4,14 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bluefold"
-version = "0.4.1"
-description = "A local workbench for language model post-training and evaluation with TRL, LlamaFactory, ms-swift and MLX-LM."
+version = "0.5.0"
+description = "Evaluate AI agents, fine-tune language models and verify improvements on the same cases."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.11"
 authors = [{ name = "The Bluefold authors" }]
-keywords = ["post-training", "fine-tuning", "lora", "evaluation", "agents"]
+keywords = ["agent-evaluation", "observability", "post-training", "fine-tuning", "lora", "evaluation", "agents"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
@@ -25,6 +25,7 @@ classifiers = [
 dependencies = ["pydantic>=2.13", "pyyaml>=6.0.3", "jinja2>=3.1.6", "uv>=0.9", "backports.zstd>=1.0; python_version < '3.14'"]
 
 [project.urls]
+Homepage = "https://bluefold-ai.github.io/bluefold/"
 Source = "https://github.com/bluefold-ai/bluefold"
 Issues = "https://github.com/bluefold-ai/bluefold/issues"
 Changes = "https://github.com/bluefold-ai/bluefold/blob/main/CHANGELOG.md"

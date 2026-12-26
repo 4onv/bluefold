@@ -124,6 +124,50 @@ def test_review_and_manual_labels_are_separate(place, monkeypatch):
     assert label(place, annotated, expected="", use="none")["outcome"] == "unknown"
 
 
+def test_change_plan_is_local_and_separate_from_evidence_and_review(place, monkeypatch):
+    trace = label(place, api.import_trace(place, STREAM, "Refund", "v1"))
+    message = api.trace_message(place, trace["id"])
+    monkeypatch.setattr(trace_review, "review", lambda *a, **kw: {"evidence": [3], "nextCheck": "Check the fallback."})
+    reviewed = api.review_trace(place, **ref(trace), agent="test", preview=message)
+    note = "Handle a missing receipt.\nPRIVATE_CHANGE"
+    planned = api.plan_trace_change(place, **ref(reviewed), kind="tools", note=" " + note + " ")
+    assert planned == {**reviewed, "revision": reviewed["revision"] + 1, "changeKind": "tools", "changeNote": note}
+    assert api.trace(place, trace["id"]) == planned
+    assert api.trace_message(place, trace["id"]) == message
+    summary = api.traces(place)[0]
+    assert summary["changeKind"] == "tools"
+    assert "PRIVATE_CHANGE" not in json.dumps(summary) and "changeNote" not in summary
+    with pytest.raises(Problem):
+        api.plan_trace_change(place, **ref(reviewed), kind="", note="")
+
+    suite = api.regression_suite(place, "v1")
+    assert "PRIVATE_CHANGE" not in json.dumps(suite)
+    api.score_traces(place, "v1", "v2", suite["stamp"], [{"id": "Refund", "response": "pending"}])
+    report = api.agent_scorecard(place, "v1", "v2")
+    assert report["rows"][0]["change"] == "fixed"
+    assert "PRIVATE_CHANGE" not in json.dumps(report)
+    assert "changeNote" not in api.trace(place, report["rows"][0]["after"]["id"])
+    edited = api.plan_trace_change(place, **ref(planned), kind="prompt", note="Ask for confirmation first.")
+    relabelled = label(place, edited)
+    assert relabelled["changeNote"] == "Ask for confirmation first."
+    cleared = api.plan_trace_change(place, **ref(relabelled), kind="", note="")
+    assert "changeKind" not in cleared and "changeNote" not in cleared
+    assert all("changeKind" not in t for t in api.traces(place))
+
+
+def test_change_plan_is_never_exported_or_replaced_by_invalid_input(place):
+    trace = label(place, api.import_trace(place, STREAM, "Refund", "v1"), use="train")
+    planned = api.plan_trace_change(place, **ref(trace), kind="workflow", note="PRIVATE_CHANGE")
+    for kind, note in [("", "text"), ("unsupported", "text"), ("model", ""), ("other", " "), ("context", "a\0b"),
+                       ("tools", None), ([], "text"), ("prompt", "a" * 2001)]:
+        with pytest.raises(Problem):
+            api.plan_trace_change(place, **ref(planned), kind=kind, note=note)
+    assert api.trace(place, trace["id"]) == planned
+    for method in ("sft", "dpo"):
+        export = api.trace_training_data(place, method, [ref(planned)])
+        assert "PRIVATE_CHANGE" not in Path(export["path"]).read_text()
+
+
 @pytest.mark.parametrize("use,other", [("train", "regression"), ("regression", "train")])
 def test_exclusive_by_name_and_normalized_prompt(place, use, other):
     label(place, api.import_trace(place, STREAM, "refund", "v1"), use=use)

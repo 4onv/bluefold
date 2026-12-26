@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
 import { ProblemNote } from "@/parts/state"
-import { Overview, sourceName, StatusBadge, taskOutcome, type Trace } from "@/parts/trace"
+import { changeKinds, Overview, sourceName, StatusBadge, taskOutcome, type Trace } from "@/parts/trace"
 import { Timeline } from "@/parts/trace-timeline"
 import { useNativeWindows } from "@/platform"
 import { at, go } from "@/route"
@@ -45,11 +45,59 @@ function Review({ project, trace, reload, close }: Editor) {
 
 const destinations = { none: "Investigation only", regression: "Regression", train: "Training examples" }
 
-function Label({ project, trace, reload, close }: Editor) {
+const examples: Record<keyof typeof changeKinds, string> = {
+  prompt: "Require a receipt before reporting success.",
+  tools: "Add a fallback lookup when the primary tool times out.",
+  context: "Include the most recent tool result in the final answer step.",
+  workflow: "Stop after two failed retries and ask for help.",
+  model: "Test a different model with the same prompt and tools.",
+  other: "Describe a single change you can test."
+}
+
+function Plan({ project, trace, reload, close }: Editor) {
+  const [kind, setKind] = useState<keyof typeof changeKinds>(trace.changeKind ?? (trace.toolErrors ? "tools" : "prompt"))
+  const [note, setNote] = useState(trace.changeNote ?? "")
+  const [removing, setRemoving] = useState(false)
+  const action = useAction()
+  return <form className="grid gap-4" onSubmit={event => {
+    event.preventDefault()
+    void action.run(async () => {
+      await call("plan_trace_change", { project, id: trace.id, revision: trace.revision, kind: removing ? "" : kind, note: removing ? "" : note })
+      reload(); close()
+    })
+  }}>
+    <DialogHeader>
+      <DialogTitle>{removing ? "Remove this change?" : trace.changeKind ? "Edit change" : "Plan a change"}</DialogTitle>
+      <DialogDescription>{removing ? "This clears the plan only. Labels, reviews and results stay in place."
+        : "Record one change to try in your agent. Bluefold keeps this note in the project and leaves your agent and scores unchanged."}</DialogDescription>
+    </DialogHeader>
+    {!removing && <>
+      <div className="grid gap-1.5 text-sm font-medium">
+        <label htmlFor="change-kind">What to change</label>
+        <Select value={kind} onValueChange={v => setKind(v as typeof kind)}>
+          <SelectTrigger id="change-kind"><SelectValue /></SelectTrigger>
+          <SelectContent>{Object.entries(changeKinds).map(([key, name]) => <SelectItem key={key} value={key}>{name}</SelectItem>)}</SelectContent>
+        </Select>
+      </div>
+      <label className="grid gap-1.5 text-sm font-medium">Proposed change
+        <Textarea className="max-h-52 min-h-24 font-normal" placeholder={examples[kind]} required maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
+      </label>
+      {trace.review?.nextCheck && !note && <Button className="w-fit" type="button" variant="link" onClick={() => setNote(trace.review!.nextCheck)}>Use the review’s next check</Button>}
+    </>}
+    <ProblemNote problem={action.problem} />
+    <DialogFooter>
+      {trace.changeKind && !removing && <Button className="mr-auto" type="button" variant="ghost" onClick={() => setRemoving(true)} disabled={action.going}>Remove change…</Button>}
+      <Button type="button" variant="outline" onClick={() => removing ? setRemoving(false) : close()} disabled={action.going}>Cancel</Button>
+      <Button type="submit" variant={removing ? "destructive" : "default"} loading={action.going} disabled={!removing && !note.trim()}>{removing ? "Remove change" : "Save change"}</Button>
+    </DialogFooter>
+  </form>
+}
+
+function Label({ project, trace, reload, close, forRegression }: Editor & { forRegression?: boolean }) {
   const [prompt, setPrompt] = useState(trace.prompt)
   const [expected, setExpected] = useState(trace.expected)
   const [actual, setActual] = useState(trace.actual)
-  const [use, setUse] = useState<Trace["use"]>(trace.use)
+  const [use, setUse] = useState<Trace["use"]>(forRegression ? "regression" : trace.use)
   const action = useAction()
   return <form className="grid gap-4" onSubmit={event => {
     event.preventDefault()
@@ -107,7 +155,7 @@ function Findings({ trace, jump }: { trace: Trace; jump: (index: number) => void
 export function TracePage({ project, id, onChange }: { project: string; id: string; onChange: () => void }) {
   const windows = useNativeWindows()
   const { data: trace, problem, reload } = useCall<Trace>("trace", { project, id })
-  const [dialog, setDialog] = useState<"label" | "agent" | "remove" | null>(null)
+  const [dialog, setDialog] = useState<"label" | "agent" | "remove" | "plan" | "regression" | null>(null)
   const [focus, setFocus] = useState<{ index: number }>()
   const action = useAction()
   if (!trace) return <div className="grid gap-4"><a className="text-sm underline" href={at("eval")}>Back to monitor</a><ProblemNote problem={problem} /></div>
@@ -128,9 +176,23 @@ export function TracePage({ project, id, onChange }: { project: string; id: stri
     </div>
     <div className={trace.answerOnly ? "grid" : "grid gap-6 @min-[52rem]:grid-cols-[minmax(0,1fr)_15rem]"}>
       {!trace.answerOnly && <Timeline trace={trace} focus={focus} />}
-      <Findings trace={trace} jump={index => setFocus({ index })} />
+      <div className="grid min-w-0 content-start justify-items-start gap-3">
+        <Findings trace={trace} jump={index => setFocus({ index })} />
+        {!trace.changeKind && <Button variant="outline" size="sm" onClick={() => setDialog("plan")}>Plan a change</Button>}
+      </div>
     </div>
     {trace.notes.length > 0 && <ul className="text-xm text-muted-foreground">{trace.notes.map(n => <li key={n}>{n}</li>)}</ul>}
+    {trace.changeKind && <section className="grid min-w-0 gap-2 border-t border-border pt-4">
+      <SectionHeader title={`Planned change · ${changeKinds[trace.changeKind]}`} actions={<>
+        <Button variant="ghost" size="sm" onClick={() => setDialog("plan")}>Edit change</Button>
+        {trace.use === "regression" && <Button asChild variant="outline" size="sm"><a href={at("regression", "case-" + trace.id)}>Verify change<ArrowRight /></a></Button>}
+        {trace.use === "none" && <Button variant="outline" size="sm" onClick={() => setDialog("regression")}>Label for regression</Button>}
+      </>} />
+      <p className="max-h-44 overflow-auto text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{trace.changeNote}</p>
+      <p className="text-xm text-muted-foreground">{trace.use === "regression" ? "Apply the change in your agent, then compare the same case across versions."
+        : trace.use === "train" ? "Keep training inputs out of regression. Verify your change on a separate case."
+        : "Save the task input and expected answer to Regression to compare versions."}</p>
+    </section>}
     <section className="grid gap-4 border-t border-border pt-5">
       <SectionHeader title="Task evidence" description="Exact match ignores outer whitespace. Imported external checks also affect task status." actions={<>
         {trace.use === "none" ? <Badge variant="outline">Investigation only</Badge>
@@ -145,9 +207,10 @@ export function TracePage({ project, id, onChange }: { project: string; id: stri
     <Dialog open={!!dialog} onOpenChange={open => { if (!open) close() }}>
       <DialogContent>
         {dialog === "agent" && <Review {...editor} />}
-        {dialog === "label" && <Label {...editor} />}
+        {(dialog === "label" || dialog === "regression") && <Label {...editor} forRegression={dialog === "regression"} />}
+        {dialog === "plan" && <Plan {...editor} />}
         {dialog === "remove" && <>
-          <DialogHeader><DialogTitle>Delete this trace?</DialogTitle><DialogDescription>Removes the events, labels and review from this project. Previously exported files stay in place.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Delete this trace?</DialogTitle><DialogDescription>Removes the events, labels, planned change and review from this project. Previously exported files stay in place.</DialogDescription></DialogHeader>
           <ProblemNote problem={action.problem} />
           <DialogFooter><Button variant="outline" onClick={close}>Cancel</Button><Button variant="destructive" loading={action.going} onClick={() => void action.run(async () => {
             await call("remove_trace", { project, id, revision: trace.revision }); onChange(); go("eval")

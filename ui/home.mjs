@@ -1,0 +1,84 @@
+// From ui after npm run build. The store and sample traces are real. No external program is called.
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { chromium } from "playwright"
+
+const root = fileURLToPath(new URL("../", import.meta.url))
+const place = realpathSync(mkdtempSync(join(tmpdir(), "bluefold-home-")))
+const screens = process.argv[2]
+if (screens) mkdirSync(screens, { recursive: true })
+const env = { PATH: "/usr/bin:/bin", HOME: place, BLUEFOLD_HOME: join(place, ".bluefold"), UV_OFFLINE: "1" }
+const backend = spawn(join(root, ".venv/bin/bluefold"), ["open", "--no-browser", "--port", "0"], { cwd: place, env })
+let browser, page
+try {
+  const address = await new Promise((resolve, reject) => {
+    let text = ""
+    backend.stdout.on("data", chunk => {
+      text += chunk
+      const found = text.match(/open at (http:\S+)/)
+      if (found) resolve(found[1])
+    })
+    backend.on("error", reject)
+    backend.on("exit", () => reject(Error("Test service exited")))
+  })
+  const errors = []
+  browser = await chromium.launch()
+  page = await browser.newPage({ userAgent: "Mozilla/5.0 (Macintosh) BluefoldDesktop/test", viewport: { width: 1250, height: 820 } })
+  page.setDefaultTimeout(12000)
+  page.on("pageerror", e => errors.push(e.message))
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url())
+    if (url.origin !== new URL(address).origin || url.pathname === "/api/agents") {
+      errors.push("Unexpected connection to " + url.pathname)
+      return route.abort()
+    }
+    return route.continue()
+  })
+  const button = name => page.getByRole("button", { name, exact: true })
+  const link = name => page.getByRole("link", { name, exact: true })
+  const shot = async name => {
+    if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: true })
+  }
+  await page.goto(address)
+  await page.getByText("Build better agents and models.").waitFor()
+  await button("Open sample project").waitFor()
+  await shot("welcome")
+  await button("Open sample project").click()
+  await page.getByRole("heading", { name: "RF-018", exact: true }).waitFor()
+  await button("Plan a change").click()
+  const idea = "Report settlement only when a lookup returns a receipt."
+  await page.getByLabel("Proposed change").fill(idea)
+  await button("Save change").click()
+  await link("Verify change").waitFor()
+  await link("Home").click()
+  await page.reload()
+  await link("Verify change").waitFor()
+  assert.equal(await page.getByText(idea).count(), 0)
+  await shot("resume")
+  await link("Verify change").click()
+  const verification = page.getByRole("region", { name: "Verify change" })
+  await verification.getByText(idea).waitFor()
+  await verification.getByText("Fixed", { exact: true }).waitFor()
+  await shot("verified")
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.goto(new URL("/#/home", address).href)
+  await link("Verify change").waitFor()
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  assert.deepEqual(errors, [])
+  console.log("Home sample, private plan, saved shortcut and paired verification passed.")
+} catch (e) {
+  if (page) console.error((await page.locator("body").innerText()).slice(-1100))
+  throw e
+} finally {
+  await browser?.close()
+  if (backend.exitCode === null && backend.pid) {
+    const end = new Promise(resolve => backend.once("exit", resolve))
+    backend.kill("SIGINT")
+    await end
+  }
+  rmSync(place, { recursive: true, force: true })
+}

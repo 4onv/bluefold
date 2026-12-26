@@ -1,8 +1,8 @@
 {
   "name": "bluefold-desktop",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
-  "description": "A local workbench for post-training and evaluating language models.",
+  "description": "Build better agents and models. Evaluate traces, fine-tune language models and check what improved.",
   "main": "main.cjs",
   "author": "Bluefold",
   "license": "Apache-2.0",
