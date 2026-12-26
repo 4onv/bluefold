@@ -103,3 +103,13 @@ def test_external_programs():
     data = "输出".encode()
     assert programs.run(command, given=data) == (0, data, b"")
     assert programs.run([sys.executable, "-c", "import time; time.sleep(60)"], seconds=0.2)[0] is None
+
+
+def test_desktop_recovers_from_stale_marker_and_unrelated_history(place, monkeypatch):
+    for key in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(key, str(place))
+    (place / "history.jsonl").write_text("unrelated")
+    assert api.open_project() is None
+    for text in ("{", "[]", '{"key": null}', '{"port": 5000, "key": null}', '{"port": "bad", "key": "short"}'):
+        (files.home() / "window.json").write_text(text)
+        assert server.running() is None

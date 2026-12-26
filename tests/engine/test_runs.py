@@ -102,7 +102,9 @@ def test_one_run_at_a_time(ft, new):
     assert [r["state"] for r in ft("runs")] == ["stopped"] * 3
 
 
-def test_a_lost_watcher_is_replaced_and_a_lost_run_is_failed(ft, new):
+def test_a_lost_watcher_is_replaced_and_a_lost_run_is_failed(ft, new, place):
+    from bluefold.engine.run import processes, watched
+
     run = new("--max-steps", 2000)["run"]
     ft("run", run, "--detach")
     status = until(ft, run, lambda s: s["step"] > 2 and "trainingPid" in s)
@@ -119,9 +121,14 @@ def test_a_lost_watcher_is_replaced_and_a_lost_run_is_failed(ft, new):
 
     os.kill(later["watcher"], signal.SIGKILL)
     os.killpg(later["group"], signal.SIGKILL)
-    time.sleep(0.1)
+    # Wait for the watcher lock and process group to disappear. Only "runs" should settle this job.
+    deadline = time.monotonic() + 10
+    while watched(place / "runs" / run) or processes(later["group"]):
+        if time.monotonic() >= deadline:
+            pytest.fail("The watcher or training group did not stop within 10 seconds")
+        time.sleep(0.05)
     row = ft("runs")[0]
-    assert row["state"] == "failed" and "disappeared" in row["reason"]
+    assert row["run"] == run and row["state"] == "failed" and "disappeared" in row["reason"], row
 
 
 def test_a_reused_process_number_is_not_ours(place):

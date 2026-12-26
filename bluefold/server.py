@@ -175,10 +175,12 @@ class Handler(BaseHTTPRequestHandler):
 
 def running():
     """The address of a window server that is already there, or None."""
-    mark = read_json(home() / "window.json")
-    if not mark:
-        return None
     with contextlib.suppress(OSError, ValueError):
+        mark = read_json(home() / "window.json")
+        if not isinstance(mark, dict) or not isinstance(mark.get("port"), int) or not 0 < mark["port"] < 65536:
+            return None
+        if not isinstance(mark.get("key"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{32,64}", mark["key"]):
+            return None
         ask = urllib.request.Request(f"http://127.0.0.1:{mark['port']}/api/version", b"{}", {"Content-Type": "application/json", "Cookie": f"bluefold_{mark['port']}={mark['key']}"})
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ask, timeout=3) as answer:
             if json.loads(answer.read()) == api.version():

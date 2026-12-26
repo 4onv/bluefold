@@ -14,13 +14,17 @@ if (testing) {
   app.disableHardwareAcceleration()
 }
 
+function progress(stage) {
+  if (testing) fs.appendFileSync(path.join(app.getPath("userData"), "smoke.log"), stage + "\n")
+}
+
 function failure(error) {
   if (closing) return
   closing = true
   backend?.stop()
   const hint = wsl ? "Make sure your default WSL 2 distribution is installed, runs on x86-64 and supports localhost forwarding. Reopen Bluefold to use Windows mode.\n\n" : ""
   const message = hint + String(error.message).replace(/key=[^\s]+/g, "key=[redacted]").slice(0, 1200)
-  if (testing) console.error(message)
+  if (testing) { progress(message); console.error(message) }
   else dialog.showErrorBox("Bluefold could not connect to its local service", message)
   app.exit(1)
 }
@@ -50,8 +54,10 @@ function menu() {
 }
 
 async function open() {
+  progress("Starting backend")
   backend = start(resources, wsl, app.getVersion(), failure)
   const url = await backend.ready
+  progress("Local service ready")
   main = new BrowserWindow({
     width: 1250, height: 820, minWidth: 790, minHeight: 560,
     backgroundColor: "#fafafa", show: false, title: "Bluefold",
@@ -95,6 +101,7 @@ async function open() {
     }
   }
   if (!testing) { main.show(); return }
+  progress("Page loaded")
   const status = await web.executeJavaScript(`(async () => {
     const call = async (name) => {
       const result = await fetch('/api/' + name, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' })

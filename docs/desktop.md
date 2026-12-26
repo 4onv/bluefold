@@ -56,6 +56,8 @@ Choose one package for x86-64 Linux.
 - **[AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-linux-x64.AppImage)**. After checking the file, run `chmod +x Bluefold-0.3.0-linux-x64.AppImage`, then `./Bluefold-0.3.0-linux-x64.AppImage` from the same folder.
 - **[Debian or Ubuntu package](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-linux-x64.deb)**. Open the file in your package manager, install it and launch Bluefold from the applications menu.
 
+The AppImage keeps a copy of its Python runtime under `$XDG_DATA_HOME/bluefold` (normally `~/.local/share/bluefold`) so training environments still work after the image unmounts.
+
 For a machine without a graphical desktop, use the CLI or [connect to it over SSH](../README.md#a-graphics-card-of-your-own) from a training-capable Bluefold client.
 
 ## Command line

@@ -14,6 +14,27 @@ function handshake(line, version) {
   return { url: new URL(message.url), owned: message.owned }
 }
 
+// AppImage mounts disappear on exit and get a different path on the next launch.
+// Keep Python and its workers at a stable path, including virtual environment links.
+function persistentRuntime(folder, data) {
+  const digest = crypto.createHash("sha256")
+    .update(fs.readFileSync(path.join(folder, "bluefold-runtime.json")))
+    .update(fs.readFileSync(path.join(folder, "lib/python3.12/site-packages", "bluefold-" + require("./package.json").version + ".dist-info", "RECORD")))
+    .digest("hex")
+  const base = path.join(data, "bluefold")
+  const cached = path.join(base, "runtime-" + digest)
+  if (fs.existsSync(path.join(cached, "bin/python3"))) return cached
+  fs.mkdirSync(base, { recursive: true, mode: 0o700 })
+  const staging = fs.mkdtempSync(path.join(base, ".install-"))
+  try {
+    fs.cpSync(folder, staging, { recursive: true })
+    fs.renameSync(staging, cached)
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true })
+  }
+  return cached
+}
+
 function command(resources, wsl) {
   const home = os.homedir()
   const env = { ...process.env }
@@ -27,7 +48,10 @@ function command(resources, wsl) {
     }
   }
   const windows = process.platform === "win32"
-  const folder = path.join(resources, "runtime")
+  let folder = path.join(resources, "runtime")
+  if (process.platform === "linux" && env.APPIMAGE) {
+    folder = persistentRuntime(folder, env.XDG_DATA_HOME || path.join(home, ".local", "share"))
+  }
   const pathKey = Object.keys(env).find(k => k.toUpperCase() === "PATH") || "PATH"
   const available = [path.join(folder, windows ? "Scripts" : "bin"), env[pathKey]]
   if (!windows) available.push(path.join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")
@@ -52,7 +76,7 @@ function start(resources, wsl, version, disconnected) {
   child.stdin.on("error", () => {})
   child.stderr.on("data", buf => { errorText = (errorText + buf.toString("utf8")).slice(-1200) })
   const ready = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { stop(); reject(Error("The local service did not start in time.")) }, wsl ? 120000 : 45000)
+    const timer = setTimeout(() => { stop(); reject(Error("The local service did not start in time.")) }, wsl ? 120000 : 90000)
     function fail(reason) {
       clearTimeout(timer)
       reject(reason)
@@ -77,4 +101,4 @@ function start(resources, wsl, version, disconnected) {
   })
   return { ready, stop }
 }
-module.exports = { handshake, command, start }
+module.exports = { handshake, command, start, persistentRuntime }

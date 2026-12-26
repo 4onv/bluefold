@@ -19,6 +19,9 @@ concurrency:
 
 env:
   PYTHONUTF8: "1"
+  UV_HTTP_RETRIES: "6"
+  UV_HTTP_TIMEOUT: "90"
+  UV_CONCURRENT_DOWNLOADS: "4"
 
 jobs:
   wsl:

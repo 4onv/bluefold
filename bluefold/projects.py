@@ -60,6 +60,7 @@ def current(folder=None):
     """The folder that was asked for, or this one if it holds runs, or the last one that was open. None at the very first time."""
     if folder:
         return remember(folder)
-    if is_one(Path.cwd()):
-        return remember(Path.cwd())
+    cwd = Path.cwd()
+    if cwd not in (Path.home(), cwd.parent) and is_one(cwd):
+        return remember(cwd)
     return next(iter(listing()), None)
