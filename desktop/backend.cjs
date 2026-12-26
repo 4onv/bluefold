@@ -65,13 +65,22 @@ function command(resources, wsl) {
 function start(resources, wsl, version, disconnected) {
   const { exe, args, env } = command(resources, wsl)
   const child = spawn(exe, args, { cwd: os.homedir(), env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
-  let closed = false, owned = false, errorText = ""
+  let closed = false, owned = false, errorText = "", stopping
+  const finished = new Promise(resolve => child.once("close", resolve))
   const stop = () => {
-    if (closed) return
+    if (stopping) return stopping
     closed = true
-    child.stdin.end()
-    const timer = setTimeout(() => { if (child.exitCode === null) child.kill() }, 5000)
-    timer.unref()
+    // Send an explicit byte and wait for Python to remove its window marker.
+    // On Windows the OS can tear down child processes as soon as Electron exits.
+    child.stdin.end("\n")
+    stopping = new Promise(resolve => {
+      const timer = setTimeout(() => {
+        if (child.exitCode === null) child.kill()
+        resolve()
+      }, 8000)
+      finished.then(() => { clearTimeout(timer); resolve() })
+    })
+    return stopping
   }
   child.stdin.on("error", () => {})
   child.stderr.on("data", buf => { errorText = (errorText + buf.toString("utf8")).slice(-1200) })

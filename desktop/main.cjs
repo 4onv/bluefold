@@ -18,10 +18,10 @@ function progress(stage) {
   if (testing) fs.appendFileSync(path.join(app.getPath("userData"), "smoke.log"), stage + "\n")
 }
 
-function failure(error) {
+async function failure(error) {
   if (closing) return
   closing = true
-  backend?.stop()
+  await backend?.stop()
   const hint = wsl ? "Make sure your default WSL 2 distribution is installed, runs on x86-64 and supports localhost forwarding. Reopen Bluefold to use Windows mode.\n\n" : ""
   const message = hint + String(error.message).replace(/key=[^\s]+/g, "key=[redacted]").slice(0, 1200)
   if (testing) { progress(message); console.error(message) }
@@ -138,7 +138,14 @@ else {
   app.on("second-instance", () => {
     if (main && !main.isDestroyed()) { if (main.isMinimized()) main.restore(); main.show(); main.focus() }
   })
-  app.on("before-quit", () => { closing = true; backend?.stop() })
+  let drained = false
+  app.on("before-quit", event => {
+    if (drained || !backend) return
+    event.preventDefault()
+    if (closing) return
+    closing = true
+    backend.stop().then(() => { drained = true; app.quit() })
+  })
   app.on("window-all-closed", () => app.quit())
   app.whenReady().then(open).catch(failure)
 }
