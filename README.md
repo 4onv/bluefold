@@ -26,7 +26,7 @@ Everything in the window can also be done with commands and from [Python](docs/a
 You need macOS on Apple silicon or Linux, and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```sh
-uv tool install git+https://github.com/panlinying/bluefold.git@v0.2.0
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.2.0
 bluefold
 ```
 
