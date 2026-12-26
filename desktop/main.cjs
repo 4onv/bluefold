@@ -1,10 +1,11 @@
-const { app, BrowserWindow, dialog, Menu, shell } = require("electron")
+const { app, BrowserWindow, dialog, Menu, nativeTheme, shell } = require("electron")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
 const { start } = require("./backend.cjs")
 
 const testing = process.argv.includes("--bluefold-smoke")
+const mac = process.platform === "darwin"
 const windows = process.platform === "win32"
 const wsl = windows && process.argv.includes("--bluefold-wsl")
 const resources = app.isPackaged ? process.resourcesPath : __dirname
@@ -29,8 +30,20 @@ async function failure(error) {
   app.exit(1)
 }
 
+// The renderer handles the same command for a menu click and its shortcut,
+// so an open dialog or editor can keep focus. Only fixed menu IDs go across.
+function navigation(label, key, command) {
+  return {
+    label, accelerator: "Command+" + key,
+    click(_item, win) {
+      if (!win || win !== main || win.isDestroyed()) return
+      const event = `new CustomEvent("bluefold-navigation", { detail: ${JSON.stringify(command)} })`
+      win.webContents.executeJavaScript(`window.dispatchEvent(${event})`).catch(() => {})
+    }
+  }
+}
+
 function menu() {
-  const mac = process.platform === "darwin"
   const items = [{ role: "about" }, { type: "separator" }]
   if (windows) items.push({
     label: wsl ? "Restart in Windows" : "Restart with WSL 2",
@@ -44,7 +57,18 @@ function menu() {
   return Menu.buildFromTemplate([
     { label: "Bluefold", submenu: items },
     { role: "editMenu" },
-    { label: "View", submenu: [{ role: "reload" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
+    { label: "View", submenu: [
+      ...(mac ? [
+        navigation("Toggle Sidebar", "\\", "sidebar"),
+        { type: "separator" },
+        navigation("Agent Monitor", "1", "eval"),
+        navigation("Training Runs", "2", "runs"),
+        navigation("Research", "3", "research"),
+        navigation("Home", "4", "home"),
+        { type: "separator" }
+      ] : []),
+      { role: "reload" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }
+    ] },
     { role: "windowMenu" },
     { label: "Help", submenu: [
       { label: "Desktop guide", click: () => shell.openExternal("https://github.com/bluefold-ai/bluefold/blob/main/docs/desktop.md") },
@@ -60,7 +84,13 @@ async function open() {
   progress("Local service ready")
   main = new BrowserWindow({
     width: testing && (windows || !app.isPackaged) ? 900 : 1250, height: 820, minWidth: 790, minHeight: 560,
-    backgroundColor: "#fafafa", show: false, title: "Bluefold",
+    show: false, title: "Bluefold",
+    // Without an explicit background color, Electron reveals the native material
+    // behind the transparent sidebar and toolbar while retaining normal resizing.
+    ...(mac ? {
+      titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 }, titleBarOverlay: true,
+      vibrancy: "sidebar", visualEffectState: "followWindow"
+    } : { backgroundColor: nativeTheme.shouldUseDarkColors ? "#1c1d20" : "#fafafa" }),
     icon: path.join(resources, app.isPackaged ? "icon.png" : "build/icon.png"),
     webPreferences: {
       nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false,
@@ -68,7 +98,7 @@ async function open() {
     }
   })
   const web = main.webContents
-  web.setUserAgent(web.getUserAgent() + " BluefoldDesktop/" + app.getVersion())
+  web.setUserAgent(web.getUserAgent() + " BluefoldDesktop/" + app.getVersion() + (mac ? " BluefoldNativeMenu/1" : ""))
   web.session.setPermissionRequestHandler((_web, _access, respond) => respond(false))
   web.session.setPermissionCheckHandler(() => false)
   web.on("will-navigate", (event, target) => {
@@ -115,8 +145,17 @@ async function open() {
       if (opener?.getClientRects().length && opener.getAttribute('aria-expanded') === 'false') opener.click()
       const nav = document.querySelector('[data-slot="sidebar-nav"]')?.innerText || ''
       const title = document.querySelector('main h1')?.textContent
-      if (title && ['Monitor', 'Regression', 'Training examples', 'Compare', 'Watch', 'Tools'].every(item => nav.includes(item)) &&
+      if (title && ['Research', 'Monitor', 'Regression', 'Training examples', 'Compare', 'Watch', 'Tools'].every(item => nav.includes(item)) &&
           (platform !== 'windows' || (title === 'Bluefold for Windows' && nav.includes('Prepare data')))) {
+        const controls = navigator.windowControlsOverlay?.getTitlebarAreaRect()
+        if (controls?.x) {
+          const toggle = [...document.querySelectorAll('[data-slot="sidebar-trigger"]')].find(b => b.clientWidth)
+          const first = document.querySelector('[data-slot="sidebar-item"]')
+          if (!toggle || toggle.getBoundingClientRect().left < controls.x ||
+              !first || first.getBoundingClientRect().top < controls.height) {
+            throw Error('Desktop navigation overlaps the native window controls')
+          }
+        }
         return { version, platform, count: tools.length, width: innerWidth, isolated: !window.require && !window.process }
       }
       await new Promise(resolve => setTimeout(resolve, 100))

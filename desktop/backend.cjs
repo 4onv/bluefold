@@ -35,6 +35,18 @@ function persistentRuntime(folder, data) {
   return cached
 }
 
+// Finder and desktop launchers may omit the shell's NVM path. Keep explicit PATH entries first.
+function nvmAgentPaths(root) {
+  const versions = path.join(root, "versions", "node")
+  let entries
+  try { entries = fs.readdirSync(versions) } catch { return [] }
+  return entries.filter(name => /^v\d+\.\d+\.\d+$/.test(name))
+    .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
+    .map(name => path.join(versions, name, "bin"))
+    .filter(bin => fs.existsSync(path.join(bin, "node")) &&
+      ["codex", "claude"].some(name => fs.existsSync(path.join(bin, name))))
+}
+
 function command(resources, wsl) {
   const home = os.homedir()
   const env = { ...process.env }
@@ -54,7 +66,13 @@ function command(resources, wsl) {
   }
   const pathKey = Object.keys(env).find(k => k.toUpperCase() === "PATH") || "PATH"
   const available = [path.join(folder, windows ? "Scripts" : "bin"), env[pathKey]]
-  if (!windows) available.push(path.join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")
+  if (!windows) {
+    available.push(path.join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")
+    const nvm = env.NVM_DIR && path.isAbsolute(env.NVM_DIR) ? env.NVM_DIR : path.join(home, ".nvm")
+    for (const bin of nvmAgentPaths(nvm)) {
+      if (!available.some(entry => entry?.split(path.delimiter).includes(bin))) available.push(bin)
+    }
+  }
   env[pathKey] = available.filter(Boolean).join(path.delimiter)
   return {
     exe: path.join(folder, windows ? "python.exe" : "bin/python3"), env,

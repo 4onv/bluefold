@@ -13,8 +13,8 @@ type HeaderProps = Omit<ComponentProps<"div">, "title" | "children"> & {
 }
 
 const styles = {
-  page: { title: "font-display text-3xl font-normal", description: "mt-1", actions: "min-h-9" },
-  section: { title: "font-display text-lg font-medium", description: "mt-0.5", actions: "min-h-6.5" },
+  page: { title: "font-display text-[19px] leading-6 font-semibold tracking-[-0.02em]", description: "mt-1 text-xm", actions: "min-h-7" },
+  section: { title: "font-display text-sm leading-5 font-semibold tracking-[-0.01em]", description: "mt-0.5", actions: "min-h-6.5" },
 }
 
 function Header({ kind, title, description, actions, level, titleId, className, ...props }: HeaderProps & { kind: keyof typeof styles; level: number }) {

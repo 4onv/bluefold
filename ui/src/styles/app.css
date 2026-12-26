@@ -9,3 +9,149 @@
 @theme inline { --color-chart-practice: var(--chart-practice); }
 
 body { margin: 0; min-width: 320px; }
+
+/* System type and control sizes. The desktop window supplies the material behind the Mac sidebar. */
+:root {
+  color-scheme: light;
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-heading: var(--font-body);
+  --text-body: .8125rem;
+  --radius: 6px;
+  --radius-panel: 9px;
+  --radius-field: 6px;
+  --radius-menu: 11px;
+  --radius-menu-item: 5px;
+  --radius-dialog: 14px;
+  --bar-height: max(46px, env(titlebar-area-height, 0px));
+  --sidebar-size: 198px;
+  --foreground: #242426;
+  --muted-foreground: #67676d;
+  --sidebar: #f2f2f5;
+  --sidebar-foreground: #323237;
+  --sidebar-accent: #14152010;
+  --sidebar-border: #16162017;
+  --selection-tint: #16172813;
+  --action: #0969d4;
+  --action-hover: #075abd;
+  --nav-icon: #536a82;
+  --chrome: var(--sidebar);
+  --toolbar: var(--background);
+}
+:root.dark {
+  color-scheme: dark;
+  --background: #202022;
+  --foreground: #f1f1f3;
+  --muted-foreground: #adadb4;
+  --sidebar: #28282a;
+  --sidebar-foreground: #e1e1e4;
+  --sidebar-accent: #ffffff0d;
+  --sidebar-border: #00000036;
+  --selection-tint: #ffffff1c;
+  --action: #1063c8;
+  --action-hover: #1471df;
+  --nav-icon: #a5bad3;
+}
+
+html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
+.workspace-bar {
+  height: var(--bar-height);
+  background: var(--toolbar);
+  user-select: none;
+}
+.sidebar-cap {
+  width: var(--sidebar-size);
+  flex: none;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-right: 1px solid var(--sidebar-border);
+  background: var(--chrome);
+  transition: width var(--duration-expand) var(--ease-expand);
+}
+.workspace-bar[data-compact] .sidebar-cap { width: 49px; }
+.workspace-bar[data-mac] {
+  app-region: drag;
+  --safe-left: max(82px, calc(env(titlebar-area-x, 72px) + 8px));
+}
+.workspace-bar[data-mac] .sidebar-cap { padding-left: var(--safe-left); justify-content: flex-end; }
+.workspace-bar[data-mac][data-compact] .sidebar-cap {
+  width: calc(var(--safe-left) + 40px);
+  background: linear-gradient(to right, var(--chrome) 49px, transparent 49px);
+  border: none;
+}
+.workspace-bar [data-slot="sidebar-trigger"] svg { width: 18px; height: 18px; }
+.workspace-bar :is(button, a), [role="dialog"], [role="menu"] { app-region: no-drag; }
+.workspace > [data-slot="sidebar"] { background: var(--chrome); }
+.workspace-pane { box-shadow: inset 0 1px var(--border); }
+[data-slot="sheet-content"]:has(> [data-slot="sidebar-nav"]) { padding-top: var(--bar-height); }
+[data-slot="sheet-content"]:has(> [data-slot="sidebar-nav"]) > button[aria-label="Close"] {
+  top: calc((var(--bar-height) - var(--control-height-sm)) / 2);
+}
+.lucide { stroke-width: 1.65; }
+[data-slot="sidebar-nav"] { user-select: none; }
+[data-slot="sidebar-group"] ul { gap: 1px; }
+[data-slot="sidebar-item"] { font-size: 13px; font-weight: 400; border-radius: 7px; }
+[data-slot="sidebar-item"] svg { color: var(--nav-icon); stroke-width: 1.7; }
+[data-slot="sidebar-item"][aria-current] { background: var(--selection-tint); font-weight: 500; }
+[data-slot="sidebar-item"][aria-current] svg { color: var(--sidebar-accent-foreground); }
+[data-slot="button"][data-variant="default"]:not(:disabled) { color: white; background: var(--action); }
+[data-slot="button"][data-variant="default"]:not(:disabled):hover { background: var(--action-hover); }
+[data-slot="button"][data-variant="outline"] { border-color: var(--border); box-shadow: 0 1px 2px #00000009; }
+[data-slot="button"][data-variant="outline"]:hover { background: var(--control-hover); }
+[data-slot="header-actions"] { gap: 6px; }
+:is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-radio-item"]):focus {
+  background-color: var(--action);
+  color: white;
+}
+:is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-radio-item"]):focus :is(svg, span) { color: inherit; }
+
+@media (pointer: fine) {
+  :root {
+    --control-height-xs: 22px;
+    --control-height-sm: 26px;
+    --control-height-md: 28px;
+    --control-height-lg: 32px;
+    --field-height: 30px;
+    --menu-item-height: 26px;
+    --panel-padding: 16px;
+    --stack-gap: 12px;
+  }
+  [data-slot="sidebar-item"] { height: 27px; }
+  [data-slot="button"] { font-weight: 400; }
+  [data-slot="dropdown-menu-content"], [data-slot="select-content"] { padding: 5px; }
+}
+@media (width < 64rem) {
+  .workspace-bar .sidebar-cap, .workspace-bar[data-compact] .sidebar-cap {
+    width: auto;
+    background: transparent;
+    border: none;
+    padding-right: 0;
+  }
+  .workspace-bar[data-mac][data-compact] .sidebar-cap { width: auto; background: transparent; }
+}
+@media (prefers-reduced-transparency: no-preference) {
+  :root:has(.workspace-bar[data-mac]) {
+    --chrome: rgba(240,240,244,.68);
+    --toolbar: rgba(255,255,255,.92);
+  }
+  :root.dark:has(.workspace-bar[data-mac]) {
+    --chrome: rgba(36,36,40,.76);
+    --toolbar: rgba(32,32,34,.94);
+  }
+  html:has(.workspace-bar[data-mac]), body:has(.workspace-bar[data-mac]), #root:has(.workspace-bar[data-mac]) { background: transparent; }
+  .workspace-bar[data-mac] { background: transparent; }
+  .workspace-bar[data-mac]::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 var(--sidebar-size);
+    background: var(--toolbar);
+    backdrop-filter: blur(22px);
+    z-index: -1;
+    pointer-events: none;
+  }
+  .workspace-bar[data-mac][data-compact]::before { left: 49px; }
+  @media (width < 64rem) {
+    .workspace-bar[data-mac]::before, .workspace-bar[data-mac][data-compact]::before { left: 0; }
+  }
+}

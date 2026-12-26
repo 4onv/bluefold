@@ -28,19 +28,21 @@ A trace has three different signals.
 
 - Runtime status comes from the execution itself. Missing terminal events and unspecified OTLP status can leave it unknown.
 - A failed tool call is a step to inspect. A later retry may have succeeded. Missing times produce an order view. Timed spans share a time axis so concurrent calls can overlap.
-- Task outcome comes from an expected and an observed answer. The current scorer uses exact, case-sensitive equality after trimming outer whitespace. Missing text stays unscored. Supply comparable status labels if the original reply is free text.
+- Answer matching uses exact, case-sensitive equality after trimming outer whitespace. Missing text stays unverified. Supply comparable status labels if the original reply is free text. An imported external check can veto a match or mark it unverified. A failed answer or check always takes precedence.
 
 Monitor shows the filtered records in this project, including failed or unscored tasks. P95 uses traces with known duration. Token totals use traces with both input and output counts. The date shown is when the record was saved. Metrics do not estimate costs or extrapolate to traffic you did not import.
 
 ## Ask your own agent
 
-Local checks run without AI. For a second opinion, choose **Agent review**, inspect the proposed message, select an available agent and choose **Send for review**. Discovery can check program versions, sign-in status and configured model servers. The original log, case name, version and label text are excluded from the message. The adapter adds a review instruction and a response schema. A long trace contributes up to 128 steps with original numbering, prioritizing errors. Your account or provider may charge for the request.
+Local checks run without AI. Use the toolbar to choose a signed-in agent or a model server. That selection is shared with Train and Research. Switching agents affects future requests and leaves running jobs unchanged.
+
+For a second opinion, open **Agent review**, inspect the proposed message and confirm the selected reviewer before choosing **Send for review**. Discovery can check program versions, sign-in status and configured model servers. The original log, case name, version and label text are excluded from the message. The adapter adds a review instruction and a response schema. A long trace contributes up to 128 steps with original numbering, prioritizing errors. Your account or provider may charge for the request.
 
 The answer contains an observation, a hypothesis, a next check and step references. References must exist in the message. Check the explanation yourself. An answer cannot update labels or start a run. Editing labels clears the old review. A custom agent is a program you trust to run on your machine. Bluefold cannot control everything the program itself does. See [agent setup](../README.md#your-agent-your-own-sign-in).
 
 ## Keep a regression suite
 
-Use **Label task** to supply an input, the expected answer and, when known, the actual answer. Select **Regression**. Give the same case the same name across versions. Each version has at most one regression record per case. Changed inputs, changed targets, missing records and unscored cases stay out of both comparable scores.
+Use **Label task** to supply an input, the expected answer and, when known, the actual answer. Select **Regression**. Give the same case the same name across versions. Each version has at most one regression record per case. The scorecard excludes changed inputs, changed targets and missing records from both columns. Unverified answers on matched cases stay in both denominators. A partial comparison describes only the matched cases. To represent a scheduled case that produced no answer, include a row with an empty response and any measured usage.
 
 Choose **Score a new version**. Copy the JSONL inputs into your test environment, run the agent there and import its answers. Use one object per line.
 
@@ -49,6 +51,16 @@ Choose **Score a new version**. Copy the JSONL inputs into your test environment
 ```
 
 Alternatively select **Local run** and choose a finished run, then its base or trained model. Each pass needs its own version name. This tests the model directly without the original orchestration or tools. An imported or locally generated answer has unknown runtime status. For an end-to-end check run the full agent in an isolated test environment and bring its fresh logs back.
+
+## Evaluate an agent under limits
+
+In **Regression**, enter a deadline in seconds or a cost cap in USD per request and choose **Apply**. A result must pass and meet every selected limit. A known overrun fails the limit check. Missing measurements leave it unresolved unless a failure is already known. These are retrospective checks. Enforcing a timeout during execution can produce different results.
+
+Use a separate test to check a receipt, a hidden test suite or unauthorized changes. Include its result as `verdict` alongside the response. **Require external checks** treats a missing check as unverified even for a matching answer. This setting affects this comparison only. The monitor uses the recorded evidence. Agent review remains advisory. Check the source of each verdict yourself.
+
+Store request totals including retries and failed work. Cost and tokens per pass divide the complete matched totals by passes, independent of limits. Missing telemetry stays unknown. Never assign a price of zero to an unpriced subscription. Editing an imported prompt or response clears its measurements. Changing the prompt, response or reference invalidates any external check.
+
+Use **Check repeatability** with independent trials of one configuration against the selected baseline. Repeated responses are processed locally without creating traces. Include every trial, even if the response was empty. Run each case from a clean state, keep tools and permissions fixed, and check the exclusion counts before comparing rates. [Try the sample files](../examples/agent-eval/README.md).
 
 ## Send corrections to Train
 

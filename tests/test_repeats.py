@@ -1,0 +1,110 @@
+"""Repeated trials are scoped to cases, and ambiguous evidence stays visible."""
+
+import json
+from itertools import combinations
+
+import pytest
+
+from bluefold.engine import Problem
+from bluefold.repeats import judge, summarize
+
+
+def rows(name, answers):
+    return [dict(id=name, trial=str(i), response=answer) for i, answer in enumerate(answers)]
+
+
+@pytest.mark.parametrize("outcome,results", [
+    ("pass", ("pass", "pass", "fail", "unknown")),
+    ("fail", ("fail", "fail", "fail", "fail")),
+    ("unknown", ("unknown", "unknown", "fail", "unknown")),
+])
+def test_external_check_cannot_override_a_mismatch_or_supply_a_missing_answer(outcome, results):
+    assert judge(outcome) == outcome
+    assert tuple(judge(outcome, verdict) for verdict in (None, "pass", "fail", "unknown")) == results
+
+
+def test_rates_weight_cases_equally_and_share_an_eligible_cohort():
+    # Trial IDs can repeat across different cases. Blank/missing responses are unresolved.
+    trials = rows("first", [" yes ", "yes", "yes", "yes", "no"]) + rows("second", ["no"] * 3)
+    trials += rows("short", ["yes", "yes"]) + rows("partial", ["yes", "yes", "yes", " "])
+    trials += [dict(id="absent response", trial="PRIVATE_TRIAL")]
+    references = dict.fromkeys(["first", "second", "short", "partial", "absent response", "missing"], "yes")
+    result = summarize(references, trials, 3)
+    assert result == dict(
+        k=3, cases=6, eligible=2, missing=1, unscored=2, insufficient=1,
+        trials=15, passes=9, failures=4, unknown=2,
+        passAt1=0.4, passAtK=0.5, passAllK=0.2,
+    )
+    assert summarize(references, trials[::-1], 3) == result
+
+
+def test_estimates_match_enumerating_each_subset():
+    for n in range(2, 8):
+        for k in range(2, n + 1):
+            for passes in range(n + 1):
+                flags = [i < passes for i in range(n)]
+                trials = rows("a", ["yes" if f else "no" for f in flags])
+                result = summarize({"a": "yes"}, trials, k)
+                subsets = list(combinations(flags, k))
+                assert result["passAt1"] == passes / n
+                assert result["passAtK"] == sum(map(any, subsets)) / len(subsets)
+                assert result["passAllK"] == sum(map(all, subsets)) / len(subsets)
+
+
+def test_checks_case_sensitive_matching_and_private_fields():
+    trials = [
+        dict(id="x", trial="1", response="PRIVATE_ANSWER", verdict="pass"),
+        dict(id="x", trial="2", response="private_answer", verdict="unknown"),
+        dict(id="x", trial="3", response="PRIVATE_ANSWER", verdict="fail"),
+        dict(id="x", trial="PRIVATE_TRIAL", response="", verdict="fail", prompt="PRIVATE_PROMPT"),
+        dict(id="y", trial="1", response="unknown", verdict="unknown"),
+        dict(id="y", trial="2", response="unknown"),
+    ]
+    result = summarize({"x": "PRIVATE_ANSWER", "y": "unknown"}, trials, 2)
+    assert (result["eligible"], result["unscored"]) == (1, 1)
+    assert (result["passes"], result["failures"], result["unknown"]) == (2, 3, 1)
+    assert (result["passAt1"], result["passAtK"], result["passAllK"]) == (0.25, 0.5, 0)
+    assert "PRIVATE" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("trials", [[], rows("a", ["yes"]), rows("a", ["yes", ""])])
+def test_no_eligible_cases_means_rates_are_not_available(trials):
+    result = summarize({"a": "yes"}, trials, 2)
+    assert result["missing"] + result["insufficient"] + result["unscored"] == 1
+    assert result["eligible"] == 0
+    assert result["passAt1"] is result["passAtK"] is result["passAllK"] is None
+    assert summarize({}, [], 2)["cases"] == 0
+
+
+@pytest.mark.parametrize("k", [True, None, 1, 2.0, "3", 21])
+def test_invalid_repeat_count(k):
+    with pytest.raises(Problem):
+        summarize({"a": "yes"}, [], k)
+
+
+@pytest.mark.parametrize("bad", [
+    None, {"id": None}, {"trial": None}, {"id": []}, {"id": " x"}, {"id": "absent"},
+    {"trial": 0}, {"trial": "  "}, {"trial": "a" * 81}, {"trial": "a\x00"},
+    {"response": False}, {"response": None}, {"response": "a" * 16001}, {"response": "\x00"},
+    {"verdict": None}, {"verdict": False}, {"verdict": []}, {"verdict": "yes"},
+])
+def test_reject_invalid_trial_without_echoing_raw_values(bad):
+    trial = {**dict(id="x", trial="PRIVATE_TRIAL", response="PRIVATE_TEXT"), **bad} if bad else None
+    with pytest.raises(Problem) as error:
+        summarize({"x": "yes"}, [trial], 2)
+    assert "PRIVATE" not in str(error.value)
+
+
+def test_duplicate_trial_ids_per_case_and_size_limits():
+    with pytest.raises(Problem):
+        summarize({"x": "yes"}, [dict(id="x", trial=t, response="yes") for t in ("A", " A ")], 2)
+    trials = rows("x", ["yes"] * 5001)
+    with pytest.raises(Problem):
+        summarize({"x": "yes"}, trials, 2)
+    assert summarize({"x": "yes"}, trials[:5000], 20)["passAllK"] == 1
+
+
+@pytest.mark.parametrize("references", [None, [], {"": "yes"}, {"x ": "yes"}, {"x": " "}, {"x": False}])
+def test_invalid_references(references):
+    with pytest.raises(Problem):
+        summarize(references, [], 2)

@@ -1,5 +1,5 @@
 import { count } from "@/lib/words"
-import { Badge } from "@/components/ui/badge"
+import { cn } from "@/lib/utils"
 
 type Status = "ok" | "error" | "unknown"
 type Outcome = "pass" | "fail" | "unknown"
@@ -14,8 +14,13 @@ type Runtime = {
 }
 export type Snapshot = Runtime & { events: Event[]; notes: string[] }
 export type TraceSummary = Runtime & {
+  answerOnly?: boolean; verdict?: Outcome; costUsd?: number
   id: string; version: string; name: string; createdAt: string; revision: number; example: boolean
   use: "none" | "train" | "regression"; outcome: Outcome; toolErrors: number; toolCalls: number; steps: number
+}
+export function taskOutcome(t: TraceSummary): Outcome {
+  if (t.outcome === "fail" || t.verdict === "fail") return "fail"
+  return t.verdict === "unknown" ? "unknown" : t.outcome
 }
 export type Trace = Snapshot & TraceSummary & {
   prompt: string; expected: string; actual: string
@@ -26,8 +31,12 @@ export const elapsed = (ms: number | null) => ms == null ? "—" : ms < 1000 ? `
 export const tokens = (trace: Runtime) => trace.inputTokens == null || trace.outputTokens == null ? null : trace.inputTokens + trace.outputTokens
 
 export function StatusBadge({ value, task = false }: { value: Status | Outcome; task?: boolean }) {
-  const text = { ok: "OK", error: "Error", pass: "Passed", fail: "Failed", unknown: task ? "Unscored" : "Unknown" }
-  return <Badge variant={value === "error" || value === "fail" ? "danger" : value === "unknown" ? "secondary" : "success"}>{text[value]}</Badge>
+  const text = { ok: "OK", error: "Error", pass: "Passed", fail: "Failed", unknown: task ? "Unverified" : "Unknown" }
+  const failed = value === "error" || value === "fail"
+  return <span className={cn("inline-flex items-center gap-1.5 text-xs font-medium", failed ? "text-destructive" : "text-muted-foreground")}>
+    <span aria-hidden="true" className={cn("size-1.5 rounded-full", failed ? "bg-current" : value === "unknown" ? "border border-current" : "bg-emerald-600 dark:bg-emerald-400")} />
+    {text[value]}
+  </span>
 }
 
 export function Overview({ trace }: { trace: Snapshot }) {

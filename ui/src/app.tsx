@@ -1,13 +1,13 @@
-import { useEffect, useState } from "react"
-import { Activity as Watching, Bot, ChartNoAxesCombined, Check, ClipboardCheck, Database, Radio, ChevronsUpDown, FileText, FolderOpen, FolderPlus, GitCompareArrows, HardDrive, Moon, Package, Route, Rows3, Server, Sun } from "lucide-react"
+import { Activity as RetainedView, useEffect, useState } from "react"
+import { Activity as Watching, BookOpen, Bot, ChartNoAxesCombined, Check, ClipboardCheck, Database, Radio, ChevronDown, ChevronRight, House, SunMoon, FileText, FolderOpen, FolderPlus, GitCompareArrows, HardDrive, Package, Route, Rows3, Server } from "lucide-react"
 import { over, going, useAction, useCall, call, type Project, type Run, type Task, ended } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Progress } from "@/components/ui/progress"
-import { Sidebar, SidebarFooter, SidebarGroup, SidebarHeader, SidebarItem, SidebarNav, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
+import { Sidebar, SidebarFooter, SidebarGroup, SidebarItem, SidebarNav, SidebarProvider, SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { count } from "@/lib/words"
@@ -20,6 +20,7 @@ import { ComputersPage } from "@/pages/computers"
 import { ImprovePage } from "@/pages/improve"
 import { ModelsPage } from "@/pages/models"
 import { NewRunPage } from "@/pages/new-run"
+import { ResearchPage } from "@/pages/research"
 import { RunPage } from "@/pages/run"
 import { RunsPage } from "@/pages/runs"
 import { StartPage } from "@/pages/start"
@@ -27,29 +28,77 @@ import { ToolsPage } from "@/pages/tools"
 import { WatchPage } from "@/pages/watch"
 import { WindowsStart } from "@/pages/windows"
 import { NativeWindows, type Platform, useNativeWindows } from "@/platform"
+import { AgentProvider, AgentSwitcher } from "@/parts/agent-switcher"
 import { amount, ProblemNote } from "@/parts/state"
 import { at, go, useRoute } from "@/route"
 
-/** Two ridgelines folded into a single sheet. */
-export function Mark({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
-      <path fill="#61C2E8" d="M1 20 9.5 4 13 10.5 8 20Z" />
-      <path fill="#2351C9" d="M9.5 4 18 20H8Z" />
-      <path fill="#3598F4" d="M6 20 16.5 8 23 20Z" />
-      <path fill="#2655D5" d="M16.5 8 23 20H15Z" />
-    </svg>
-  )
-}
+const desktop = navigator.userAgent.includes("BluefoldDesktop/")
+const macWindow = desktop && navigator.userAgent.includes("Macintosh")
 
 function Theme() {
-  const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"))
-  function change() {
-    document.documentElement.classList.toggle("dark", !dark)
-    try { localStorage.setItem("bluefold-theme", dark ? "light" : "dark") } catch { /* it then holds for this window only */ }
-    setDark(!dark)
-  }
-  return <Button variant="ghost" size="icon" aria-label={dark ? "Use light colours" : "Use dark colours"} className="text-muted-foreground" onClick={change}>{dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}</Button>
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem("bluefold-theme") ?? "system" } catch { return "system" }
+  })
+  useEffect(() => {
+    const system = matchMedia("(prefers-color-scheme: dark)")
+    const apply = () => document.documentElement.classList.toggle("dark", theme === "system" ? system.matches : theme === "dark")
+    apply()
+    system.addEventListener("change", apply)
+    return () => system.removeEventListener("change", apply)
+  }, [theme])
+  return <DropdownMenu>
+    <DropdownMenuTrigger asChild>
+      <Button variant="ghost" size="icon" aria-label="Appearance" title="Appearance" className="text-muted-foreground"><SunMoon aria-hidden="true" /></Button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end">
+      <DropdownMenuLabel>Appearance</DropdownMenuLabel>
+      <DropdownMenuRadioGroup value={theme} onValueChange={value => {
+        setTheme(value)
+        try {
+          if (value === "system") localStorage.removeItem("bluefold-theme")
+          else localStorage.setItem("bluefold-theme", value)
+        } catch { /* This window only. */ }
+      }}>
+        <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
+      </DropdownMenuRadioGroup>
+    </DropdownMenuContent>
+  </DropdownMenu>
+}
+
+function NavigationToggle() {
+  const { mobile, open, setOpen, collapsed, setCollapsed } = useSidebar()
+  useEffect(() => {
+    if (!desktop) return
+    function navigate(target: string) {
+      if (open && target === "sidebar") {
+        setOpen(false)
+        return true
+      }
+      if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return false
+      if (target === "sidebar") {
+        if (mobile) setOpen(true)
+        else setCollapsed(!collapsed)
+      } else if (["eval", "runs", "research", "home"].includes(target)) {
+        go(target)
+      } else return false
+      return true
+    }
+    function shortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.repeat || event.shiftKey || event.altKey || !(macWindow ? event.metaKey : event.ctrlKey)) return
+      const commands: Record<string, string> = { "\\": "sidebar", "1": "eval", "2": "runs", "3": "research", "4": "home" }
+      if (navigate(commands[event.key])) event.preventDefault()
+    }
+    const command = (event: Event) => navigate((event as CustomEvent).detail)
+    if (!navigator.userAgent.includes("BluefoldNativeMenu/")) window.addEventListener("keydown", shortcut)
+    window.addEventListener("bluefold-navigation", command)
+    return () => {
+      window.removeEventListener("keydown", shortcut)
+      window.removeEventListener("bluefold-navigation", command)
+    }
+  }, [mobile, open, setOpen, collapsed, setCollapsed])
+  return <SidebarTrigger />
 }
 
 function ProjectDialog({ kind, onDone, next }: { kind: "new" | "open" | null; onDone: () => void; next: string }) {
@@ -85,10 +134,9 @@ function ProjectMenu({ projects, onChange, onProject, next }: { projects: Projec
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button type="button" className="mb-4 flex h-9 w-full min-w-0 items-center gap-2 rounded-(--radius-control) border border-outline-border bg-background px-2 text-left text-sm font-medium focus-ring transition-colors hover:border-outline-border-hover group-data-collapsed/sidebar:px-[7px]">
-            <FolderOpen aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate group-data-collapsed/sidebar:sr-only">{current?.name ?? "No project"}</span>
-            <ChevronsUpDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-data-collapsed/sidebar:hidden" />
+          <button type="button" title="Switch project" className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 text-left text-sm font-semibold focus-ring hover:bg-control-hover data-[state=open]:bg-control-hover">
+            <span className="max-w-64 truncate">{current?.name ?? "Projects"}</span>
+            <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-64">
@@ -123,28 +171,33 @@ function Activity({ runs }: { runs: Run[] }) {
       {far && <span className="truncate text-xs text-muted-foreground tabular-nums">{far}</span>}
     </>
   )
-  const look = "grid gap-1.5 rounded-xl border border-border bg-background p-3 group-data-collapsed/sidebar:hidden"
-  return training ? <a href={at("runs", training.run)} className={look + " focus-ring transition-shadow hover:shadow-raised"}>{inner}</a> : <div className={look}>{inner}</div>
+  const look = "grid gap-1.5 border-t border-border px-2 pt-3 group-data-collapsed/sidebar:hidden"
+  return training ? <a href={at("runs", training.run)} className={look + " focus-ring hover:text-foreground"}>{inner}</a> : <div className={look}>{inner}</div>
 }
 
 const evalPages = ["eval", "live", "import", "regression", "examples"]
-const pages: Record<string, string> = { home: "Home", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Improve", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
+const pages: Record<string, string> = { home: "Home", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Improve", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
 
 export function App() {
   const route = useRoute()
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem("bluefold-compact-sidebar") === "true" } catch { return false }
+  })
   const { data: platform, problem: platformProblem } = useCall<Platform>("platform")
   const windows = platform === "windows"
   const [dialog, setDialog] = useState<"new" | "open" | null>(null)
+  const [visitedResearch, setVisitedResearch] = useState(false)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
   const requested = route[0] ?? "home"
-  const page = windows && ![...evalPages, "home", "runs", "watch", "compare", "tools", "prepare"].includes(requested) ? "runs" : requested
+  const page = windows && ![...evalPages, "home", "research", "runs", "watch", "compare", "tools", "prepare"].includes(requested) ? "runs" : requested
   const detail = page === requested ? route[1] : undefined
-  const next = evalPages.includes(page) ? "eval" : windows && (page === "compare" || page === "prepare") ? page : "runs"
+  const next = page === "home" || page === "research" ? page : evalPages.includes(page) ? "eval" : windows && (page === "compare" || page === "prepare") ? page : "runs"
   const { data: projects, problem, reload } = useCall<Project[]>("projects")
   const project = projects?.[0]?.folder ?? null
   const fromEval = detail === "eval" && handoff?.project === project ? handoff : undefined
   const { data: runs, reload: reloadRuns } = useCall<Run[]>(project ? "runs" : null, { project }, rows => rows?.some(r => !over(r.state) && r.state !== "ready") ? 1500 : 5000)
 
+  useEffect(() => { if (page === "research") setVisitedResearch(true) }, [page])
   useEffect(() => { if (!fromEval) setHandoff(null) }, [fromEval])
   const breadcrumb = page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : detail
   useEffect(() => { document.title = `${breadcrumb ?? pages[page] ?? "Bluefold"} · Bluefold` }, [page, route])
@@ -158,12 +211,31 @@ export function App() {
 
   return (
     <NativeWindows value={windows}>
-      <TooltipProvider><SidebarProvider>
-        <div className="flex min-h-dvh">
-          <Sidebar label="Bluefold" className="sticky top-0 h-dvh">
-            <SidebarHeader className="mb-3 text-foreground"><a href={at("home")} className="flex items-center gap-2 rounded-sm focus-ring" aria-label="Bluefold home"><Mark className="size-5 shrink-0" /><span className="text-base font-semibold tracking-tight group-data-collapsed/sidebar:sr-only">Bluefold</span></a></SidebarHeader>
-            <ProjectMenu projects={projects} onChange={reload} onProject={setDialog} next={next} />
-            <SidebarNav>
+      <AgentProvider>
+      <TooltipProvider><SidebarProvider collapsed={collapsed} onCollapsedChange={value => {
+        setCollapsed(value)
+        try { localStorage.setItem("bluefold-compact-sidebar", String(value)) } catch { /* This window only. */ }
+      }}>
+        <header className="workspace-bar sticky top-0 z-30 flex items-center gap-1 pr-2.5" data-mac={macWindow || undefined} data-compact={collapsed || undefined}>
+          <div className="sidebar-cap"><NavigationToggle /></div>
+          <ProjectMenu projects={projects} onChange={reload} onProject={setDialog} next={next} />
+          {(detail || page === "new") && <nav aria-label="Where you are" className="hidden min-w-0 items-center gap-1 text-xm text-muted-foreground sm:flex">
+            <ChevronRight aria-hidden="true" className="size-3 shrink-0" />
+            <a href={at(page === "new" ? "runs" : page)} className="shrink-0 rounded-sm px-1 py-1.5 font-medium focus-ring hover:text-foreground">{pages[page === "new" ? "runs" : page]}</a>
+            <ChevronRight aria-hidden="true" className="hidden size-3 shrink-0 sm:block" />
+            <span aria-current="page" className="hidden truncate px-1 sm:block">{breadcrumb ?? "New run"}</span>
+          </nav>}
+          <div className="min-w-2 flex-1" />
+          <AgentSwitcher />
+          <Theme />
+        </header>
+        <div className="workspace flex min-h-[calc(100dvh-var(--bar-height))]">
+          <Sidebar label="Bluefold" className="sticky top-(--bar-height) h-[calc(100dvh-var(--bar-height))] w-(--sidebar-size) p-2 data-collapsed:w-[49px]">
+            <SidebarNav aria-label="Workspace" className="-mx-2 gap-3 px-2 pt-0">
+              <SidebarGroup>
+                {item("home", "Home", <House aria-hidden="true" />)}
+                {item("research", "Research", <BookOpen aria-hidden="true" />)}
+              </SidebarGroup>
               <SidebarGroup label="Eval">
                 {item("eval", "Monitor", <ChartNoAxesCombined aria-hidden="true" />)}
                 {item("live", "Live trace", <Radio aria-hidden="true" />)}
@@ -176,28 +248,22 @@ export function App() {
                 {item("examples", "Training examples", <Database aria-hidden="true" />)}
                 {item("watch", "Watch", <Watching aria-hidden="true" />)}
               </SidebarGroup>
-              <SidebarGroup label="On this computer">
+              <SidebarGroup label="Workspace">
                 {item("tools", "Tools", <Package aria-hidden="true" />)}
                 {!windows && item("models", "Models", <HardDrive aria-hidden="true" />)}
+                {!windows && item("agents", "Agents", <Bot aria-hidden="true" />)}
+                {!windows && item("computers", "Computers", <Server aria-hidden="true" />)}
               </SidebarGroup>
-              {!windows && <SidebarGroup label="Connected by you">
-                {item("agents", "Agents", <Bot aria-hidden="true" />)}
-                {item("computers", "Computers", <Server aria-hidden="true" />)}
-              </SidebarGroup>}
             </SidebarNav>
             {!windows && <SidebarFooter><Activity runs={runs ?? []} /></SidebarFooter>}
           </Sidebar>
-          <div className="min-w-0 flex-1">
-            <header className="sticky top-0 z-10 flex h-13 items-center gap-1 border-b border-border bg-background/90 px-3 backdrop-blur-md sm:px-5">
-              <SidebarTrigger />
-              <nav aria-label="Where you are" className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-                <a href={at(page === "new" ? "runs" : page)} className="rounded-sm px-1 font-medium focus-ring">{pages[page === "new" ? "runs" : page] ?? "Bluefold"}</a>
-                {(detail || page === "new") && <><span aria-hidden="true" className="text-subtle-foreground">/</span><span aria-current="page" className="truncate text-muted-foreground">{breadcrumb ?? "New run"}</span></>}
-              </nav>
-              <Theme />
-            </header>
-            <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-8">
-              {page === "home" ? <HomePage />
+          <div className="workspace-pane min-w-0 flex-1 bg-background">
+            <main className="mx-auto w-full max-w-5xl px-4 py-5 sm:px-7">
+              {(visitedResearch || page === "research") && <RetainedView mode={page === "research" ? "visible" : "hidden"}>
+                <ResearchPage />
+              </RetainedView>}
+              {page === "research" ? null
+                : page === "home" ? <HomePage key={project} project={project} runs={runs ?? []} onProject={setDialog} desktop={desktop} mac={macWindow} />
                 : evalPages.includes(page) ? <EvalPage key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
                 : page === "tools" ? <ToolsPage />
                 : page === "models" ? <ModelsPage />
@@ -219,6 +285,7 @@ export function App() {
         <Toaster />
         <ProjectDialog kind={dialog} next={next} onDone={() => { setDialog(null); reload() }} />
       </SidebarProvider></TooltipProvider>
+      </AgentProvider>
     </NativeWindows>
   )
 }

@@ -17,6 +17,8 @@ from . import computers as _computers
 from . import endpoint as _endpoint
 from . import evals as _evals  # noqa: F401 - adds its readers to the engine's
 from . import logs as _logs
+from . import paper_agent as _paper_agent
+from . import papers as _papers
 from . import platforms as _platforms
 from . import projects as _projects
 from . import traces as _traces
@@ -30,6 +32,9 @@ from .engine.models import find_model
 from .engine.project import Project
 
 __all__ = [
+    "agent_preference", "set_agent_preference",
+    "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
+    "agent_scorecard", "trace_reliability",
     "preview_trace", "import_trace", "poll_trace", "save_trace_snapshot", "traces", "trace", "example_traces", "remove_trace", "label_trace", "trace_message", "review_trace", "compare_traces", "regression_suite", "score_traces", "trace_training_data",
     *engine.__all__, "add_computer", "agents", "begin", "carry_on", "computers", "endpoint", "find_file", "forget_computer", "forget_project", "improve", "improvements", "keep_log", "look_at_computer", "make_project", "merge", "merged", "message_to_agent",
     "open_project", "pack", "platform", "projects", "read_log", "sample", "sent_to_agent", "split", "test_agent", "unpack", "verdict", "verdicts", "write_log",
@@ -321,6 +326,16 @@ def endpoint(project, run):
 
 
 @call
+def agent_preference():
+    return _agents.preference()
+
+
+@call
+def set_agent_preference(agent, model=None):
+    return _agents.set_preference(agent, model)
+
+
+@call
 def agents():
     """Who can plan runs: the fixed plan, agents with your own sign-in, and models on this computer."""
     return _agents.listing()
@@ -465,6 +480,37 @@ def compare_traces(project, before, after):
 
 
 @call
+def agent_scorecard(project, before, after, deadline_ms=None, budget_usd=None, require_checks=False):
+    """Use one snapshot for both the rates and their linked cases. Never replay an agent."""
+    from . import agent_metrics
+
+    if type(require_checks) is not bool:
+        raise Problem("Choose whether to require external checks")
+    pairs = _traces.compare(project, before, after)
+    result = agent_metrics.summarize(pairs, deadline_ms, budget_usd, require_checks=require_checks)
+    checks = {row["name"]: row for row in result["rows"]}
+    for pair in pairs:
+        if row := checks.get(pair["name"]):
+            pair["change"] = row["change"]
+            for side in ("before", "after"):
+                pair[side].update(checked=row[side]["outcome"], budget=row[side]["budget"])
+    result["rows"] = pairs
+    return result
+
+
+@call
+def trace_reliability(project, baseline, stamp, trials, k, require_checks=False):
+    """Measure independent trials against the selected reference. Do not retain responses."""
+    from . import repeats
+
+    with _traces.store(project) as db:
+        cases = _traces.regression(db, baseline)
+        if not cases or stamp != _traces.suite_stamp(cases):
+            raise Problem("The baseline changed. Load the cases again before checking trials.")
+        return repeats.summarize({name: t["expected"] for name, t in cases.items()}, trials, k, require_checks)
+
+
+@call
 def regression_suite(project, version):
     return _traces.suite(project, version)
 
@@ -477,3 +523,57 @@ def score_traces(project, baseline, version, stamp, answers):
 @call
 def trace_training_data(project, method, ids):
     return _traces.training(project, method, ids)
+
+
+# Research
+
+
+@call
+def paper_query(topic, agent, model=None):
+    """Suggest keywords. Only a later, separate search sends them to a public index."""
+    return _paper_agent.plan(topic, agent, model)
+
+
+@call
+def search_papers(query):
+    return _papers.search(query)
+
+
+@call
+def lookup_paper(identifier):
+    return _papers.lookup(identifier)
+
+
+@call
+def recommend_papers(topic, refs, agent, model=None):
+    return _papers.recommend(topic, refs, agent, model)
+
+
+@call
+def save_papers(refs):
+    return _papers.save(refs)
+
+
+@call
+def paper_library():
+    return _papers.library()
+
+
+@call
+def update_paper(id, revision, notes, read):
+    return _papers.update(id, revision, notes, read)
+
+
+@call
+def remove_paper(id, revision):
+    return _papers.remove(id, revision)
+
+
+@call
+def download_paper(id):
+    return _papers.read_text(id, download=True)
+
+
+@call
+def read_paper(id):
+    return _papers.read_text(id)

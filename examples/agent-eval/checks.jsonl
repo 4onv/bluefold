@@ -1,0 +1,8 @@
+{"id":"RF-011","response":"settled","durationMs":1420,"inputTokens":544,"outputTokens":59,"costUsd":0.01,"verdict":"pass"}
+{"id":"RF-012","response":"settled","durationMs":1420,"inputTokens":548,"outputTokens":60,"costUsd":0.01,"verdict":"unknown"}
+{"id":"RF-013","response":"unknown","durationMs":2400,"inputTokens":552,"outputTokens":61,"costUsd":0.03,"verdict":"pass"}
+{"id":"RF-014","response":"pending","durationMs":1420,"inputTokens":556,"outputTokens":62,"costUsd":0.01,"verdict":"pass"}
+{"id":"RF-015","response":"settled","durationMs":1420,"inputTokens":560,"outputTokens":63,"costUsd":0.01,"verdict":"pass"}
+{"id":"RF-016","response":"settled","durationMs":2400,"inputTokens":564,"outputTokens":64,"costUsd":0.03,"verdict":"pass"}
+{"id":"RF-017","response":"pending","durationMs":1420,"inputTokens":568,"outputTokens":65,"costUsd":0.01,"verdict":"pass"}
+{"id":"RF-018","response":"unknown","durationMs":2400,"inputTokens":572,"outputTokens":66,"costUsd":0.03,"verdict":"fail"}

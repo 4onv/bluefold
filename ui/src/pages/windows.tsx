@@ -1,4 +1,4 @@
-import { Activity, ExternalLink, FolderOpen, FolderPlus, GitCompareArrows } from "lucide-react"
+import { ExternalLink } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { at } from "@/route"
@@ -6,10 +6,11 @@ import { at } from "@/route"
 export function WindowsTraining() {
   const desktop = navigator.userAgent.includes("BluefoldDesktop/")
   return (
-    <section className="grid justify-items-start gap-2 border-t border-border pt-6">
-      <SectionHeader title="Train with WSL 2" description="Training, model downloads and agent planning require a Linux or macOS backend. On Windows, you can run Bluefold inside Windows Subsystem for Linux (WSL 2)." />
-      {desktop && <p className="text-sm">With WSL 2 set up, choose <strong>Bluefold → Restart with WSL 2</strong> in the app menu.</p>}
-      <a href="https://github.com/bluefold-ai/bluefold/blob/main/docs/desktop.md#windows" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-sm text-sm underline underline-offset-2 focus-ring">Windows setup guide<ExternalLink aria-hidden="true" className="size-3.5" /></a>
+    <section className="grid min-w-0 gap-2 border-t border-border pt-5">
+      <SectionHeader title="Train with WSL 2"
+        description="Training, model downloads and agent planning require a Linux or macOS backend. On Windows, run Bluefold in Windows Subsystem for Linux (WSL 2)."
+        actions={<Button asChild variant="ghost"><a href="https://github.com/bluefold-ai/bluefold/blob/main/docs/desktop.md#windows" target="_blank" rel="noreferrer">Windows setup guide<ExternalLink aria-hidden="true" className="size-3.5" /></a></Button>} />
+      {desktop && <p className="text-xm text-muted-foreground">After setup, choose <strong className="font-medium text-foreground">Bluefold → Restart with WSL 2</strong> in the app menu.</p>}
     </section>
   )
 }
@@ -17,28 +18,21 @@ export function WindowsTraining() {
 export function WindowsStart({ ready, page, onProject }: { ready: boolean; page: string; onProject: (kind: "new" | "open") => void }) {
   const prepare = page === "prepare", compare = page === "compare"
   return (
-    <div className="grid gap-8">
-      <PageHeader title={prepare ? "Prepare data" : compare ? "Compare results" : "Bluefold for Windows"} description={prepare ? "Create or open a project for your training, practice and test files." : compare ? "Create or open a project to save your comparisons on this computer." : "Prepare data, compare answers from two evaluations, watch training logs as they change, and keep runs in a local project."} />
-      <div className="grid items-start gap-5 lg:grid-cols-2">
-        <section className="grid gap-4 rounded-(--radius-panel) border border-border p-panel">
-          <GitCompareArrows aria-hidden="true" className="size-5 text-muted-foreground" />
-          <SectionHeader title={ready ? "Compare results" : "Choose a project"} description={ready ? "Open two result files to see which answers changed and how the scores compare." : "Keep data files, comparisons and saved runs together in one folder."} />
-          <div className="flex flex-wrap gap-2">
-            {ready ? <>
-              <Button asChild><a href={at("compare")}>Compare results</a></Button>
-              <Button asChild variant="outline"><a href={at("prepare")}>Prepare data</a></Button>
-            </> : <>
-              <Button onClick={() => onProject("new")}><FolderPlus aria-hidden="true" />New project</Button>
-              <Button variant="outline" onClick={() => onProject("open")}><FolderOpen aria-hidden="true" />Open a folder</Button>
-            </>}
-          </div>
-        </section>
-        <section className="grid gap-4 rounded-(--radius-panel) border border-border p-panel">
-          <Activity aria-hidden="true" className="size-5 text-muted-foreground" />
-          <SectionHeader title="Watch training" description="Open a log file or folder to follow loss, learning rate and other metrics. You can do this without a project." />
-          <Button asChild variant="outline" className="w-fit"><a href={at("watch")}>Watch logs</a></Button>
-        </section>
-      </div>
+    <div className="mx-auto grid w-full min-w-0 max-w-3xl gap-5">
+      <PageHeader title={prepare ? "Prepare data" : compare ? "Compare results" : "Bluefold for Windows"}
+        description={prepare ? "Keep training, practice and test files in one project." : compare ? "Save your comparisons in a local project." : "Prepare data, compare answers and monitor training on this computer."} />
+      <SectionHeader className="border-t border-border pt-5" title={ready ? "Project files" : "Choose a project"}
+        description={ready ? "Compare two sets of answers or prepare data for a new run." : "Create a project or open an existing folder."}
+        actions={ready ? <>
+          <Button asChild><a href={at("compare")}>Compare results</a></Button>
+          <Button asChild variant="ghost"><a href={at("prepare")}>Prepare data</a></Button>
+        </> : <>
+          <Button onClick={() => onProject("new")}>New project</Button>
+          <Button variant="ghost" onClick={() => onProject("open")}>Open a folder</Button>
+        </>} />
+      <SectionHeader className="border-t border-border pt-5" title="Watch training"
+        description="Open a log file or folder to track loss and learning rate. No project required."
+        actions={<Button asChild variant="ghost"><a href={at("watch")}>Watch logs</a></Button>} />
       <WindowsTraining />
     </div>
   )

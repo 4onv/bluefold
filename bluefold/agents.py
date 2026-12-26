@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 
 from . import programs
 from .engine import Problem, models
-from .engine.files import home, read_json
+from .engine.files import home, locked, read_json, write_json
 
 # These mark a session that Bluefold itself may have been started from. With them, some agents refuse to start.
 # Settings such as CLAUDE_CONFIG_DIR, CODEX_HOME or an API key are the user's own and stay.
@@ -352,6 +352,50 @@ def own():
 def every():
     ollama = {**SERVERS["ollama"], "address": ollama_address(os.environ["OLLAMA_HOST"])} if os.environ.get("OLLAMA_HOST", "").strip() else SERVERS["ollama"]
     return {FIXED: dict(name="Fixed plan", maker="Bluefold"), **AGENTS, **SERVERS, "ollama": ollama, **own()}
+
+
+def _preference(agent, model):
+    def valid(value, limit):
+        return isinstance(value, str) and 0 < len(value) <= limit and value.isprintable() and value == value.strip() and not value.startswith("-")
+
+    if not valid(agent, 128) or agent == FIXED:
+        raise Problem("Choose an agent or clear the selection")
+    if model is not None and not valid(model, 256):
+        raise Problem("Choose a model by name")
+    return {"agent": agent, "model": model}
+
+
+def preference():
+    """Opening the window must never run a program or contact a provider."""
+    path = home() / "agent-preference.json"
+    if path.is_symlink():
+        return None
+    try:
+        saved = read_json(path)
+        if isinstance(saved, dict):
+            # Preserve an unavailable selection so the UI can display it without silently falling back.
+            return _preference(saved.get("agent"), saved.get("model"))
+    except (ValueError, Problem):
+        return None
+    return None
+
+
+def set_preference(agent, model=None):
+    """A suggestion for future interactions only. Running jobs keep their original settings."""
+    choice = None
+    if agent is not None:
+        choice = _preference(agent, model)
+        known(agent)
+    elif model is not None:
+        raise Problem("Choose an agent before choosing a model")
+    path = home() / "agent-preference.json"
+    with locked(home() / ".agent-preference.lock"):
+        if choice is None:
+            path.unlink(missing_ok=True)
+        else:
+            write_json(path, choice)
+            path.chmod(0o600)
+    return choice
 
 
 def known(id):

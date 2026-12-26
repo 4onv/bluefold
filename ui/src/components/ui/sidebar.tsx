@@ -4,7 +4,7 @@ import {
   cloneElement, createContext, useContext, useEffect, useId, useRef, useState,
   type ComponentProps, type MouseEvent, type ReactElement, type ReactNode, type RefObject,
 } from "react"
-import { Menu, PanelLeft } from "lucide-react"
+import { ChevronRight, Menu, PanelLeft } from "lucide-react"
 import { Slot } from "radix-ui"
 import { Undescribed } from "../../lib/undescribed"
 import { useControllable } from "../../lib/use-controllable"
@@ -123,15 +123,19 @@ function SidebarFooter({ className, ...props }: ComponentProps<"div">) {
 function SidebarGroup({ label, className, children, ...props }: ComponentProps<"ul"> & { label?: string }) {
   const id = useId()
   const iconsOnly = useContext(IconsOnly)
+  const [folded, setFolded] = useState(false)
+  const closed = folded && !iconsOnly
   return (
     <div data-slot="sidebar-group">
       {label && (
-        <div className="relative mb-1.5 flex h-5 items-center px-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground">
-          {iconsOnly && <span aria-hidden="true" className="absolute inset-x-2 h-px bg-border" />}
-          <span id={id} className={cn(iconsOnly && "sr-only")}>{label}</span>
-        </div>
+        iconsOnly ? <div className="relative my-1 h-px bg-border"><span id={id} className="sr-only">{label}</span></div>
+          : <button type="button" id={id} aria-expanded={!closed} aria-controls={id + "-items"} onClick={() => setFolded(!folded)}
+              className="group/title mb-0.5 flex h-5 w-full items-center justify-between rounded-sm px-2 text-[11px] font-semibold text-muted-foreground focus-ring">
+              {label}
+              <ChevronRight aria-hidden="true" className={cn("size-3.5 transition-opacity", !closed && "rotate-90 opacity-0 group-hover/title:opacity-100 group-focus-visible/title:opacity-100")} />
+            </button>
       )}
-      <ul aria-labelledby={label ? id : undefined} className={cn("flex flex-col gap-1", className)} {...props}>{children}</ul>
+      <ul id={id + "-items"} aria-labelledby={label ? id : undefined} className={cn("flex flex-col gap-1", className, closed && "hidden")} {...props}>{children}</ul>
     </div>
   )
 }
@@ -201,7 +205,7 @@ function SidebarTrigger({ className }: { className?: string }) {
         <Menu aria-hidden="true" />
       </Button>
       <Button type="button" variant="ghost" size="icon" data-slot="sidebar-trigger" className={cn(look, "hidden lg:inline-flex")}
-        aria-label="Toggle sidebar" aria-expanded={!collapsed} aria-controls={id} onClick={() => setCollapsed(!collapsed)}>
+        aria-label="Toggle sidebar" title="Toggle sidebar" aria-expanded={!collapsed} aria-controls={id} onClick={() => setCollapsed(!collapsed)}>
         <PanelLeft aria-hidden="true" />
       </Button>
     </>

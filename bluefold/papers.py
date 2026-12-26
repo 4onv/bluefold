@@ -1,0 +1,167 @@
+"""Local reading library. Only records retrieved from a supported source can enter an agent prompt."""
+
+import contextlib
+import json
+import re
+import secrets
+import sqlite3
+import threading
+from collections import OrderedDict
+
+from . import paper_agent, paper_reader, paper_sources
+from .engine import Problem
+from .engine.files import digest, home, now
+
+# Unsaved search results are short-lived. A reference binds a selection to the exact abstract shown.
+_recent = OrderedDict()
+_guard = threading.Lock()
+
+
+def _preview(paper):
+    record = dict(paper, ref=digest(paper))
+    key = (home(), record["ref"])
+    with _guard:
+        _recent[key] = record
+        _recent.move_to_end(key)
+        if len(_recent) > 256:
+            _recent.popitem(last=False)
+    return record
+
+
+def search(query):
+    return [_preview(row) for row in paper_sources.search(query)]
+
+
+def lookup(identifier):
+    return _preview(paper_sources.lookup(identifier))
+
+
+@contextlib.contextmanager
+def _store(*, writing=False):
+    path = home() / "research.sqlite3"
+    if path.is_symlink():
+        raise Problem("Use a local file for the research library")
+    if not writing and not path.exists():
+        yield None
+        return
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        with contextlib.closing(sqlite3.connect(path, timeout=5)) as db, db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA secure_delete=ON")
+            if writing:
+                path.chmod(0o600)
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("""CREATE TABLE IF NOT EXISTS papers (
+                    id TEXT PRIMARY KEY, ref TEXT UNIQUE, metadata TEXT NOT NULL, saved TEXT NOT NULL,
+                    notes TEXT DEFAULT '', finished INTEGER DEFAULT 0, revision INTEGER NOT NULL, body TEXT)""")
+            else:
+                db.execute("BEGIN")
+            yield db
+    except (sqlite3.Error, json.JSONDecodeError) as e:
+        raise Problem("Could not open the research library. Check the Bluefold data folder.", "not_ready") from e
+
+
+def _selection(refs):
+    if not isinstance(refs, list) or not 1 <= len(refs) <= 12 or not all(isinstance(ref, str) and re.fullmatch("[a-f0-9]{64}", ref) for ref in refs):
+        raise Problem("Select one to twelve papers from the results or library")
+    selected = []
+    with _store() as db:
+        for ref in refs:
+            with _guard:
+                row = _recent.get((home(), ref))
+            if row is None and db is not None:
+                result = db.execute("SELECT metadata FROM papers WHERE ref=?", (ref,)).fetchone()
+                if result:
+                    row = json.loads(result[0])
+            if row is None:
+                raise Problem("These results expired. Search again or reopen a saved paper.", "not_found")
+            selected.append(row)
+    if len({row["id"] for row in selected}) != len(selected):
+        raise Problem("Choose each paper only once")
+    return selected
+
+
+def recommend(topic, refs, agent, model=None):
+    # Strip any previous reading guide, private notes and full text.
+    selected = _selection(refs)
+    papers = {row["id"]: {k: v for k, v in row.items() if k not in ("ref", "guide")} for row in selected}
+    notes = paper_agent.recommend(topic, list(papers.values()), agent, model)
+    return [_preview(dict(papers[note["id"]], guide=dict(note, agent=agent, model=model, generatedAt=now()))) for note in notes]
+
+
+def library():
+    with _store() as db:
+        if db is None:
+            return []
+        return [
+            dict(json.loads(meta), savedAt=saved, notes=notes, read=bool(read), revision=rev, hasText=bool(body))
+            for meta, saved, notes, read, rev, body in db.execute(
+                "SELECT metadata,saved,notes,finished,revision,body IS NOT NULL FROM papers ORDER BY rowid DESC"
+            )
+        ]
+
+
+def save(refs):
+    """Import a whole selection atomically. Preserve the user's notes and a previously downloaded article."""
+    rows = _selection(refs)
+    with _store(writing=True) as db:
+        for row in reversed(rows):
+            old = db.execute("SELECT metadata FROM papers WHERE id=?", (row["id"],)).fetchone()
+            if old:
+                # Re-import is a no-op unless the user explicitly saves a new study guide.
+                previous = json.loads(old[0])
+                if not row.get("guide") or previous["ref"] == row["ref"]:
+                    continue
+                if previous["abstract"] != row["abstract"]:
+                    raise Problem("The abstract changed. Create a new guide from the saved paper.", "changed")
+                db.execute("UPDATE papers SET ref=?,metadata=?,revision=revision+1 WHERE id=?", (row["ref"], json.dumps(row), row["id"]))
+            else:
+                # Separate lifetimes of the same ID, even after removal and re-import in another window.
+                revision = secrets.randbits(48) + 1
+                db.execute("INSERT INTO papers(id,ref,metadata,saved,revision) VALUES(?,?,?,?,?)", (row["id"], row["ref"], json.dumps(row), now(), revision))
+    return [row["id"] for row in rows]
+
+
+def _check(db, id, revision=None):
+    if not isinstance(id, str) or len(id) > 40:
+        raise Problem("Select a saved paper")
+    found = db.execute("SELECT revision FROM papers WHERE id=?", (id,)).fetchone() if db is not None else None
+    if not found:
+        raise Problem("This paper is not in the library", "not_found")
+    if revision is not None and (type(revision) is not int or revision != found[0]):
+        raise Problem("This paper changed in another window. Reload the library first.", "changed")
+    return found[0]
+
+
+def update(id, revision, notes, read):
+    if type(revision) is not int or type(read) is not bool or not isinstance(notes, str) or len(notes) > 20000 or any(0xD800 <= ord(c) <= 0xDFFF for c in notes):
+        raise Problem("Supply a reading status and notes of up to 20,000 characters")
+    with _store(writing=True) as db:
+        _check(db, id, revision)
+        db.execute("UPDATE papers SET notes=?,finished=?,revision=revision+1 WHERE id=?", (notes, read, id))
+    return revision + 1
+
+
+def remove(id, revision):
+    if type(revision) is not int:
+        raise Problem("Select a saved paper")
+    with _store(writing=True) as db:
+        _check(db, id, revision)
+        db.execute("DELETE FROM papers WHERE id=?", (id,))
+
+
+def read_text(id, *, download=False):
+    with _store() as db:
+        revision = _check(db, id)
+        body = db.execute("SELECT body FROM papers WHERE id=?", (id,)).fetchone()[0]
+        if body is not None:
+            return json.loads(body)
+    if not download:
+        raise Problem("Download the reading copy first", "not_ready")
+    # Never hold the library lock across a network request.
+    sections = paper_reader.fetch_text(id)
+    with _store(writing=True) as db:
+        _check(db, id, revision)
+        db.execute("UPDATE papers SET body=?, revision=revision+1 WHERE id=?", (json.dumps(sections, ensure_ascii=False), id))
+    return sections

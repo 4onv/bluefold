@@ -1,18 +1,46 @@
 # Bluefold desktop
 
-[Download Bluefold 0.3.0](https://github.com/bluefold-ai/bluefold/releases/tag/v0.3.0) for your operating system. The app includes Python, uv and the Bluefold interface. You can open it and work with local files without first setting up a development environment.
+[Download Bluefold 0.4.0](https://github.com/bluefold-ai/bluefold/releases/tag/v0.4.0) for your operating system. The app includes Python, uv and the Bluefold interface. You can open it and work with local files without first setting up a development environment.
 
 Training packages, model weights and third-party agents are separate. The first sample run installs a training tool and downloads a 272 MB base model. The training tool can take considerably more space than the model. For offline training, [prepare a kit](../README.md#without-internet) on a compatible machine.
 
+## Workspace
+
+Use **Home** to open a project or resume a recent trace or training run. The project menu in the toolbar switches the active folder for both [Eval and Train](eval.md). The [Research library](research.md) is shared across projects in the same Bluefold home.
+
+### Switch agents
+
+1. Sign in through your agent’s own program. On Windows, [restart with WSL 2](#train-with-wsl-2) first.
+2. Open **Agent** in the toolbar and choose a signed-in program or a configured model server. Bluefold saves the agent ID and optional model name locally. The program handles authentication.
+3. Open the menu under the selected agent’s name to switch, or choose **No agent** to clear the preference. The new choice applies to future requests. Existing jobs keep their original agent.
+
+If an agent is missing, choose **Manage agents** to check setup. After signing in, choose **Refresh agents**. If your saved agent is unavailable, choose another explicitly.
+
+For example, ask Codex to review a trace, then switch to Claude Code to study a paper. **Train → Improve** starts with **Fixed plan**. Choose **Use agent** if you want the selected agent to propose settings. See [agent setup](../README.md#your-agent-your-own-sign-in).
+
+### Appearance and shortcuts
+
+**Appearance** follows the system by default. Choose **Light** or **Dark** to override it in the current desktop session.
+
+| Desktop action | macOS | Windows and Linux |
+| --- | --- | --- |
+| Open the agent monitor | `⌘1` | `Ctrl+1` |
+| Open training runs | `⌘2` | `Ctrl+2` |
+| Open Research | `⌘3` | `Ctrl+3` |
+| Open Home | `⌘4` | `Ctrl+4` |
+| Toggle the sidebar | `⌘\` | `Ctrl+\` |
+
+On macOS, the **View** menu also contains these actions. The sidebar button switches between labels and icons. In a narrow window it opens a drawer. The desktop shortcuts are disabled in the browser.
+
 ## Check your download
 
-Download [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/SHA256SUMS) from the same release. Run the command for your platform in the download folder, substituting the exact filename you downloaded.
+Download [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/SHA256SUMS) from the same release. Run the command for your platform in the download folder, substituting the exact filename you downloaded.
 
 | System | Command |
 | --- | --- |
-| macOS | `shasum -a 256 Bluefold-0.3.0-mac-arm64.dmg` |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Bluefold-0.3.0-win-x64.exe` |
-| Linux | `sha256sum Bluefold-0.3.0-linux-x64.AppImage` |
+| macOS | `shasum -a 256 Bluefold-0.4.0-mac-arm64.dmg` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Bluefold-0.4.0-win-x64.exe` |
+| Linux | `sha256sum Bluefold-0.4.0-linux-x64.AppImage` |
 
 Compare the full hash with the line for your filename. Letter case is immaterial. If the values differ, stop and download the file again from the release page.
 
@@ -20,23 +48,27 @@ The macOS app is ad hoc signed and has no Apple notarization. The Windows instal
 
 ## macOS
 
-The app requires macOS 13 or newer. Choose the [Apple silicon DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-mac-arm64.dmg) for an M-series Mac or the [Intel DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-mac-x64.dmg) for an Intel Mac. Open the disk image, drag Bluefold to Applications and launch it from there.
+The app requires macOS 13 or newer. Choose the [Apple silicon DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-mac-arm64.dmg) for an M-series Mac or the [Intel DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-mac-x64.dmg) for an Intel Mac. Open the disk image, drag Bluefold to Applications and launch it from there.
 
 Local training requires Apple silicon. TRL requires macOS 14 or later and MLX-LM requires macOS 15 or later. On Intel, you can compare evaluation files and monitor logs. Use the Apple silicon build on an M-series Mac so the trainers see its native architecture.
 
 ## Windows
 
-Run the [Windows x64 installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-win-x64.exe) and open Bluefold. It starts in native Windows mode. WSL is optional for working with existing data and results.
+Run the [Windows x64 installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-win-x64.exe) and open Bluefold. It starts in native Windows mode. WSL is optional for working with existing data and results.
 
 | Task | Where to start |
 | --- | --- |
 | Create or reopen a local project | Select **New project** or **Open a folder** from the project menu. |
+| Investigate a trace | In **Monitor**, import a trace or open the sample project. Use **Regression** to compare versions. |
+| Study papers | In **Research**, search for a topic, save papers and download available article text for offline reading. |
 | Prepare SFT or DPO data | In **Prepare data**, drop one file to split it into training, practice and test files, or check separate files. Copy the output paths from the results. |
 | Compare evaluations | In **Compare**, select **Before** and **After** files for the same questions, then choose **Compare**. |
 | Inspect a running job | In **Watch**, enter a log path such as `C:\Training\logs`. With a project open, choose **Keep as a run** to save its metrics under **Runs**. |
 | Browse integrations | **Tools** shows the catalog. Installation, training and agent planning require a supported training backend. |
 
 ### Train with WSL 2
+
+Training and agent calls require the Linux backend on Windows. Install and sign in to your agent inside the WSL distribution to use it there.
 
 The desktop app can start its bundled Linux backend in your **default x86-64 WSL 2 distribution**. You need an existing distribution with localhost forwarding enabled. Bluefold does not install WSL or change the default distribution.
 
@@ -45,7 +77,7 @@ The desktop app can start its bundled Linux backend in your **default x86-64 WSL
 3. Create a project in the Linux environment. Choose **Train on the sample** for a first run. GPU training requires a compatible GPU and drivers available to the distribution.
 4. Choose **Bluefold → Restart in Windows** to return to native mode.
 
-Windows and Linux use separate home directories and project lists. Use paths that the active backend can read. For example, if Windows drive C is mounted at `/mnt/c`, the Linux path for `C:\Training\scores.csv` is `/mnt/c/Training/scores.csv`. Switching modes leaves your original project in place.
+Windows and Linux use separate home directories, project lists, agent preferences and research libraries by default. Use paths that the active backend can read. For example, if Windows drive C is mounted at `/mnt/c`, the Linux path for `C:\Training\scores.csv` is `/mnt/c/Training/scores.csv`. Switching modes leaves your original project in place.
 
 If the app cannot connect, reopen Bluefold in Windows mode. Check that your default WSL 2 distribution starts, can read the installation folder and forwards local ports to Windows. You can also install the CLI inside your distribution and use `bluefold open --no-browser` to print the local address.
 
@@ -53,8 +85,8 @@ If the app cannot connect, reopen Bluefold in Windows mode. Check that your defa
 
 Choose one package for x86-64 Linux.
 
-- **[AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-linux-x64.AppImage)**. After checking the file, run `chmod +x Bluefold-0.3.0-linux-x64.AppImage`, then `./Bluefold-0.3.0-linux-x64.AppImage` from the same folder.
-- **[Debian or Ubuntu package](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-linux-x64.deb)**. Open the file in your package manager, install it and launch Bluefold from the applications menu.
+- **[AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-linux-x64.AppImage)**. After checking the file, run `chmod +x Bluefold-0.4.0-linux-x64.AppImage`, then `./Bluefold-0.4.0-linux-x64.AppImage` from the same folder.
+- **[Debian or Ubuntu package](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-linux-x64.deb)**. Open the file in your package manager, install it and launch Bluefold from the applications menu.
 
 The AppImage keeps a copy of its Python runtime under `$XDG_DATA_HOME/bluefold` (normally `~/.local/share/bluefold`) so training environments still work after the image unmounts.
 
@@ -62,10 +94,10 @@ For a machine without a graphical desktop, use the CLI or [connect to it over SS
 
 ## Command line
 
-To install the standalone CLI, use Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) in the environment where you plan to work. For training on Windows, run these commands inside WSL 2.
+To install the standalone CLI, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/bluefold-0.4.0-py3-none-any.whl) or install the tagged source with Git as shown below. For training on Windows, run these commands inside WSL 2.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.3.0
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.4.0
 bluefold --version
 bluefold
 ```
@@ -75,7 +107,8 @@ The last command opens the interface in your default browser. See the [terminal 
 ## Local files
 
 - Bluefold creates new projects under `~/Bluefold`, or `%USERPROFILE%\Bluefold` in native Windows mode. **Open a folder** lets you choose a different location.
-- The local backend keeps settings, tool environments and downloaded models under `~/.bluefold` by default. The `BLUEFOLD_HOME` environment variable changes this location.
+- The local backend keeps the agent preference, research library, tool environments and downloaded models under `~/.bluefold` by default. The `BLUEFOLD_HOME` environment variable changes this location.
+- The local preference in `agent-preference.json` contains only the agent ID and model name. The shared reading library in `research.sqlite3` holds private notes and downloaded article text. Both live in the Bluefold data folder.
 - WSL 2 stores the bundled Linux runtime under `~/.local/share/bluefold` inside the distribution.
 
 The desktop window connects to a local service on `127.0.0.1`. The app keeps its session cookie in memory. Closing the window ends the service it started. A service already running from the terminal remains under the terminal’s control. Detached training jobs can continue after the window closes. To stop training, use **Stop** on the run page.

@@ -4,34 +4,35 @@
 
 Follow an agent’s tool calls, investigate failures and compare versions in **Eval**. Move reviewed examples into **Train**, fine-tune a model with LoRA and test its answers on separate cases.
 
-[Try the Eval workflow](docs/eval.md) · [Follow a live trace](docs/trace-watch.md) · [Python API](docs/api.md#agent-eval)
+[Find and study papers](docs/research.md) · [Try the Eval workflow](docs/eval.md) · [Measure agent performance](examples/agent-eval/README.md) · [Follow a live trace](docs/trace-watch.md) · [Python API](docs/api.md#agent-eval)
 
-The integrated Eval workspace is in the 0.4.0 development build. The 0.3.0 installers below predate this feature.
+Use the toolbar to switch between Codex, Claude Code and other agents you’ve connected. In **Research**, find a paper, ask your agent for a practical experiment and save the paper and your notes for offline study.
 
-## Download Bluefold 0.3.0
+## Download Bluefold 0.4.0
 
 | Platform | Installer |
 | --- | --- |
-| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-mac-x64.dmg) |
-| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-win-x64.exe) |
-| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-linux-x64.deb) |
+| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-mac-x64.dmg) |
+| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-win-x64.exe) |
+| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-linux-x64.deb) |
 
-[Desktop setup](docs/desktop.md) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.3.0)
+[Desktop setup](docs/desktop.md) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/bluefold-0.4.0-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.4.0)
 
 Each installer includes Python and uv. Bluefold downloads training tools and models when you request them. The macOS app has an ad hoc signature and no Apple notarization. The Windows installer is unsigned. If your system blocks the app, keep its protections in place and use the [command line](#command-line) where permitted.
 
-**Windows** supports data preparation, evaluation comparisons, live logs and saved runs. To train, use [WSL 2](docs/desktop.md#windows). Local training on macOS requires Apple silicon.
+**Windows** supports local trace analysis, paper search and reading, data preparation, comparisons, live logs and saved runs. For agent calls and training, use [WSL 2](docs/desktop.md#windows). Local training on macOS requires Apple silicon.
 
 [Get started](#start) · [Supported tools](#tools) · [Python API](docs/api.md) · [Testing and limitations](#tested-and-not-tested) · [Contributing](CONTRIBUTING.md)
 
-![Bluefold charts training and practice loss over 110 steps of an MLX-LM run](docs/pictures/run.png)
+![The agent switcher in a sample Eval trace with example connections](docs/pictures/switch-agent.png)
 
 Bluefold runs on your computer. It requires no Bluefold account and sends no telemetry. Once your tools and models are installed, you can [work offline](#without-internet). If you choose a cloud agent, [review what it receives](#your-agent-your-own-sign-in).
 
 ## What it does
 
 - **Evaluates agents** from Codex, Claude Code and OTLP JSON traces. Check a single local log as it changes, review selected steps with your own agent, and track fixed and regressed cases across versions.
-
+- **Measures reliability and efficiency.** Compare the same cases across versions, check repeatability and inspect cost per pass, token use and latency where measurements are available.
+- **Builds a local research library.** Search recent papers or paste an arXiv ID. Save abstracts, reading guides, private notes and available article text across projects.
 - **Trains** with TRL, LlamaFactory, ms-swift or MLX-LM, on a Mac, on a computer with an NVIDIA card, or on one you reach with SSH. For Axolotl and Unsloth it writes jobs that a computer with an NVIDIA card trains. Every tool gets an environment of its own with fixed versions, and all of them are asked and compared in the same way.
 - **Improves with your own agent.** Claude Code, Codex, Cursor, Antigravity or Gemini CLI looks at the numbers and says which settings to try next and why. Bluefold checks the proposal, trains it, asks the practice questions and shows the agent the result. A model in Ollama, LM Studio or llama.cpp can do the same without internet, and so can a fixed plan without any AI.
 - **Checks honestly.** Your examples are split into training rows, practice questions and test questions. The test questions work once, for one run. The answer is better, worse or uncertain, and uncertain is said when it could be luck.
@@ -43,7 +44,9 @@ You can also use Bluefold from the command line and [Python](docs/api.md).
 
 ## Start
 
-Open the desktop app and choose **New project** from the project menu. **Compare** reads two sets of evaluation results. **Watch** follows a training log as it changes, even without a project.
+To try Eval without a model or an agent account, open **Eval → Monitor** and choose **Open sample project**. Inspect the two failed tool calls in RF-018 from version 1.7, then open **Regression** to compare versions.
+
+For your own files, choose **New project** from the project menu. **Compare** reads two sets of evaluation results. **Watch** follows a training log as it changes, even without a project.
 
 On Apple silicon, Linux or [WSL 2](docs/desktop.md#windows), choose **Train on the sample** in an empty project. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
 
@@ -51,10 +54,10 @@ All sample messages follow the same 20 patterns. In one trial the model got all 
 
 ### Command line
 
-For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. The desktop app does not require this step.
+For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/bluefold-0.4.0-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.3.0
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.4.0
 bluefold
 ```
 
@@ -77,9 +80,13 @@ Every command after it prints the next one, too, up to the last check.
 
 ## Your agent, your own sign-in
 
+Sign in through the agent’s own program. Open **Agent** in the toolbar and choose the program or model server you want to use. Open the same menu under its new name to switch agents or choose **No agent** to clear the preference. Bluefold saves the agent ID and optional model name locally. The choice applies to future requests. Running jobs keep their original settings.
+
+**Train → Improve** starts with **Fixed plan**. Choose **Use agent** to have the selected agent propose the next run. In **Research**, choose **Use agent** to ask for keywords or a [reading guide](docs/research.md).
+
 For [trace review](docs/eval.md#ask-your-own-agent), preview the structural event summary first. Only the selected reviewer gets the approved message, together with static review instructions and a response schema. It sees the recorded outcome and step metadata. Case names, labels and raw logs stay out. Sign-in and model discovery may contact your configured providers.
 
-| Agent | You need | Sign in with | Tested by us |
+| Agent | You need | Sign in with | Tested for training plans |
 | --- | --- | --- | --- |
 | Fixed plan | nothing | | yes |
 | Claude Code | a Claude Pro, Max or Team plan, or an API key | `claude auth login` | yes |
@@ -98,15 +105,15 @@ bluefold agents test claude
 bluefold improve run-0001 --agent claude --goal "It mixes up billing and account questions"
 ```
 
-![The offline fixed plan doubled training from 55 to 110 steps. The practice score rose from 29/40 to 40/40.](docs/pictures/improve.png)
+[Training loss chart](docs/pictures/run.png) · [Fixed-plan results](docs/pictures/improve.png) from an earlier desktop build.
 
 In this example, the offline fixed plan trained for a second epoch. The practice score rose from 29/40 to 40/40. The held-out test questions were untouched.
 
-Bluefold starts the program you installed, exactly as its maker ships it, and that program uses the sign-in you made there. Bluefold never reads, stores or passes on a login. The questions count towards your own plan, and the terms of that plan apply. For a team or a service that runs without you, use an API key.
+Bluefold starts the program you installed, exactly as its maker ships it, and that program uses the sign-in you made there. The agent switcher does not ask for or store a password or access token. The questions count towards your own plan, and the terms of that plan apply. For a team or a service that runs without you, use an API key.
 
 **For training plans, the agent gets** the settings, the losses, how many answers were right, how the runs ended, the names of the tool and the base model, and the goal you typed. Practice questions with their answers and your system prompt only when you allow a number of them. Test questions never. When a tool fails, the agent learns what kind of error it was, and the words of the error stay with you, because they can hold a path or a piece of a row. The window shows the first message before anything is sent, and the exact text of every message is kept in your project.
 
-**What an agent can do:** answer. It works in an empty folder, its own tools are switched off as far as its program allows, and on a Mac the system also keeps it out of your project. It proposes numbers within fixed limits, and Bluefold starts the runs. You set how many runs and how many minutes at most.
+**Agent access.** Bluefold starts each CLI session in an empty folder and disables tools where the program allows. On macOS it also tries to block access to your project. Use only programs you trust. For training, the agent proposes numbers within fixed limits and Bluefold starts the runs. You set how many runs and how many minutes at most.
 
 ## Without internet
 
@@ -116,7 +123,9 @@ Training, planning with the fixed plan or a model on your computer, the last che
 | --- | --- | --- |
 | You install a tool | PyPI, and GitHub if a matching Python is missing | the names of the packages |
 | You download a model | Hugging Face, or the address in `HF_ENDPOINT` | the model's name, and the Hugging Face login of this computer if there is one |
-| You start an agent that runs in the cloud | its maker, through its own program | the training summary or the approved trace review described above |
+| You start an agent that runs in the cloud | its maker, through its own program | the training summary, approved trace review or the research question and selected public paper metadata described in [Research](docs/research.md) |
+| You search or look up a paper | arXiv, with Hugging Face Papers as a fallback | the search keywords or arXiv ID |
+| You download article text or follow an original paper link | arXiv | the arXiv ID, through Bluefold for text or your browser for a link |
 | You open agent discovery | your programs and configured model servers | sign-in and model availability requests |
 | You train on a computer of your own | that computer, with SSH | the run's folder with your training and practice rows, and the test questions for the last check. That computer then gets the tool and the model itself |
 
@@ -199,7 +208,7 @@ If something here does not work for you, please open an issue. The output of the
 ## Where things are
 
 - **Your project** is a normal folder. `history.jsonl` holds what happened and is only ever added to, `runs/` has a folder for each run, `improve/` every message to an agent, `models/` the whole models you made.
-- **`~/.bluefold`** holds the tools, the models you downloaded, and the key for other programs on this computer. Set `BLUEFOLD_HOME` to put it elsewhere.
+- **`~/.bluefold`** holds the research library, your agent preference, the tools, the models you downloaded, and the key for other programs on this computer. Set `BLUEFOLD_HOME` to put it elsewhere.
 - **The interface** connects to a service on this computer only. The desktop app requests a free local port. The browser interface started by the CLI defaults to port 4680. Each new service generates a fresh session key.
 
 Uninstall the desktop app with your operating system, or use `uv tool uninstall bluefold` for a CLI installation. Keep your projects and `~/.bluefold` if you plan to use them again. See [where the desktop app stores files](docs/desktop.md#local-files).

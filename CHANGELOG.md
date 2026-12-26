@@ -1,5 +1,16 @@
 # Changes
 
+## 0.4.0
+
+- **Switch agents from the toolbar.** Use your own Codex, Claude Code, other installed CLI or model server across Eval, Train and Research. The saved preference contains the agent ID and optional model name. Changes affect future requests. Improve still starts with the fixed plan.
+- **Investigate an agent in Eval.** Import Codex, Claude Code or OTLP JSON traces, follow a live log, replay steps and ask an agent to investigate a previewed event summary.
+- **Compare the same cases.** The agent scorecard reports fixes, regressions, missing evidence, latency and usage. Check repeated trials and apply deadlines or cost caps to recorded results.
+- **Train from reviewed corrections.** Export selected examples to SFT or DPO, keep regression cases separate and compare the resulting model on held-out cases.
+- **Read papers in Research.** Search recent submissions or import an arXiv ID. Ask an agent for an abstract-based guide with a supporting excerpt, proposed experiment and limitations. Save guides, notes and available article text locally.
+- **Use a lighter desktop layout.** The Mac window combines native controls with a compact toolbar. Jump between workspaces from the keyboard.
+
+Native Windows supports local Eval, paper search, offline reading and data preparation. Agent calls and training require [WSL 2](docs/desktop.md#train-with-wsl-2) on Windows.
+
 ## 0.3.0
 
 - **Desktop apps** for macOS on Apple silicon and Intel, Windows x64 and Linux x64. Each app includes Python and uv. Training packages and models download on demand. The browser interface, CLI and Python API remain available.

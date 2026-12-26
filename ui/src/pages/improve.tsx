@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
-import { Check, CircleDot, Eye, Flag, Play, Route, WifiOff, X } from "lucide-react"
-import { call, ended, over, useAction, useCall, type Agent, type Run, type Session, type Task } from "@/api"
+import { Check, CircleDot, Eye, Flag, Play, Route, X } from "lucide-react"
+import { call, ended, over, useAction, useCall, type Run, type Session, type Task } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { CodeBlock } from "@/components/ui/code-block"
@@ -9,8 +9,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { NumberField } from "@/components/ui/number-field"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
-import { RadioCard, RadioGroup } from "@/components/ui/radio-group"
-import { Spinner } from "@/components/ui/spinner"
+import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { Timeline, TimelineItem } from "@/components/ui/timeline"
@@ -28,8 +27,8 @@ export function ImprovePage({ project, runs, open, onChange }: { project: string
   if (open) return current ? <SessionView project={project} session={current} runs={runs} onChange={() => { reload(); onChange() }} /> : <ProblemNote problem={{ message: "This improvement is not in this project", detail: null, link: null }} />
   const going = live(sessions)
   return (
-    <div className="grid gap-10">
-      <PageHeader title="Improve" description="Let someone plan the next runs for you: a fixed plan without AI, your own coding agent, or a model on this computer. It reads the numbers of the last run, changes the settings, and says why. Bluefold trains each proposal and asks the practice questions." />
+    <div className="grid gap-6">
+      <PageHeader title="Improve" description="Start from a completed run. Compare settings on practice questions before testing the best run." />
       {going ? (
         <section className="grid gap-3 rounded-(--radius-panel) border border-border p-panel">
           <p className="text-sm">{going.agentName} is planning runs from {going.startingRun}.</p>
@@ -54,12 +53,11 @@ export function ImprovePage({ project, runs, open, onChange }: { project: string
 }
 
 function NewSession({ project, runs, onStart }: { project: string; runs: Run[]; onStart: (id: string) => void }) {
-  const { data: agents } = useCall<Agent[]>("agents")
+  const { active, selected: agent } = useAgentChoice()
   const able = runs.filter(r => r.origin === "made here" && over(r.state) && !r.exported)
   const [from, setFrom] = useState<string | null>(null)
   const start = able.find(r => r.run === from) ?? best(able) ?? able.at(-1)
-  const [who, setWho] = useState("fixed")
-  const agent = agents?.find(a => a.id === who)
+  const [guided, setGuided] = useState(false)
   const [many, setMany] = useState<number | null>(3)
   const [minutes, setMinutes] = useState<number | null>(60)
   const [goal, setGoal] = useState("")
@@ -68,40 +66,45 @@ function NewSession({ project, runs, onStart }: { project: string; runs: Run[]; 
   const [reading, setReading] = useState(false)
   const [text, setText] = useState<string | null>(null)
   const act = useAction()
-  const extra = who === "fixed" ? {} : { goal, examples: examples ?? 0 }
+  // A change of agent or model never carries over permission to share examples.
+  useEffect(() => { setModel(""); setExamples(0) }, [guided, active?.agent, active?.model])
   if (!start) return <p className="max-w-[72ch] text-sm text-pretty text-muted-foreground">Train one run first. The next ones are planned from its numbers. <a href={at("new")} className="underline underline-offset-2">New run</a></p>
 
-  const here = agents?.filter(a => a.installed && a.signedIn !== false) ?? []
-  const away = agents?.filter(a => !here.includes(a)) ?? []
-  const what = (a: Agent) => a.kind === "plan" ? "No AI. Changes one setting at a time, always from the best run so far." : a.kind === "server" ? `A model on this computer. ${a.models?.length ? count(a.models.length, "model") + " here." : ""}` : `Your own sign-in: ${a.account ?? a.plans}.`
   return (
-    <form noValidate className="grid gap-8" onSubmit={e => { e.preventDefault(); void act.run(async () => onStart((await call<Task>("improve", { project, run: start.run, agent: who, runs: many ?? 3, minutes: minutes ?? 60, model: model || null, ...extra })).id)) }}>
-      <fieldset className="grid gap-3">
-        <legend className="mb-3 text-base font-medium">Who plans</legend>
-        <RadioGroup aria-label="Who plans" value={who} onValueChange={v => { setWho(v); setModel("") }} className="grid gap-3 sm:grid-cols-2">
-          {here.map(a => <RadioCard key={a.id} value={a.id} label={<span className="flex flex-wrap items-center gap-2">{a.name}{a.offline && <Badge variant="outline"><WifiOff aria-hidden="true" />Works offline</Badge>}</span>} description={what(a)} />)}
-        </RadioGroup>
-        {!agents && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />Looking for agents and models on this computer</p>}
-        {away.length > 0 && <p className="text-sm text-muted-foreground">Also possible: {away.map(a => a.name).join(", ")}. <a href={at("agents")} className="underline underline-offset-2">Connect them</a></p>}
-      </fieldset>
-
+    <form noValidate className="grid gap-6" onSubmit={e => {
+      e.preventDefault()
+      if (act.going || guided && !active) return
+      const options = guided && active
+        ? { agent: active.agent, model: model.trim() || active.model, goal, examples: examples ?? 0 }
+        : { agent: "fixed" }
+      void act.run(async () => onStart((await call<Task>("improve", { project, run: start.run, runs: many ?? 3, minutes: minutes ?? 60, ...options })).id))
+    }}>
+      <div className="grid gap-3">
+        <div role="group" aria-label="Who plans" className="flex w-fit rounded-lg bg-muted p-0.5">
+          {["Fixed plan", "Use agent"].map((name, i) =>
+            <button type="button" key={name} aria-pressed={guided === !!i} disabled={act.going}
+              className="rounded-md px-3 py-1 text-xm text-muted-foreground focus-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+              onClick={() => setGuided(!!i)}>{name}</button>)}
+        </div>
+        {guided ? <AgentFields label="Training" disabled={act.going} /> :
+          <p className="text-xm text-muted-foreground">Changes one setting at a time from the best run so far. Works offline.</p>}
+      </div>
       <div className="grid gap-5 sm:grid-cols-3">
         <Field><FieldLabel htmlFor="from">Start from</FieldLabel><Select value={start.run} onValueChange={setFrom}><SelectTrigger id="from" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{[...able].reverse().map(r => <SelectItem key={r.run} value={r.run}>{r.run}{r === best(able) && able.length > 1 ? " (best so far)" : ""}</SelectItem>)}</SelectContent></Select></Field>
         <Field><FieldLabel htmlFor="many">Runs at most</FieldLabel><NumberField id="many" min={1} max={20} value={many} onValueChange={setMany} /></Field>
         <Field><FieldLabel htmlFor="minutes">Minutes at most</FieldLabel><NumberField id="minutes" min={5} max={100000} step={5} value={minutes} onValueChange={setMinutes} /></Field>
       </div>
 
-      {agent && who !== "fixed" && (
+      {guided && agent && (
         <div className="grid gap-5">
-          {agent.kind === "server" && agent.models && agent.models.length > 0 && <Field><FieldLabel htmlFor="model">Model</FieldLabel><Select value={model || agent.models[0]} onValueChange={setModel}><SelectTrigger id="model" className="w-full sm:w-80"><SelectValue /></SelectTrigger><SelectContent>{agent.models.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select></Field>}
-          {agent.kind === "program" && <Field><FieldLabel htmlFor="model">Model</FieldLabel><Input id="model" className="sm:w-80" autoComplete="off" spellCheck={false} value={model} onChange={e => setModel(e.target.value)} placeholder={`What ${agent.name} uses by default`} /></Field>}
+          {agent.kind === "program" && <Field><FieldLabel htmlFor="model">Model for this session</FieldLabel><Input id="model" className="sm:w-80" autoComplete="off" spellCheck={false} value={model} onChange={e => setModel(e.target.value)} placeholder={`What ${agent.name} uses by default`} /></Field>}
           <Field><FieldLabel htmlFor="goal">What matters to you</FieldLabel><Textarea id="goal" rows={2} value={goal} onChange={e => setGoal(e.target.value)} placeholder="It mixes up billing and account questions" /><FieldDescription>Optional. Sent as you write it.</FieldDescription></Field>
           <Field><FieldLabel htmlFor="examples">Practice questions it may read</FieldLabel><NumberField id="examples" className="w-40" min={0} max={30} value={examples} onValueChange={setExamples} /><FieldDescription className="max-w-[72ch] text-pretty">{agent.offline ? "With them it sees what goes wrong, and not only how often." : `With 0, ${agent.name} gets settings, numbers and what you typed above, and nothing from your files. With more, it also gets that many questions, the right answers, the model’s answers and your system prompt. All of it goes to ${agent.maker}.`} Test questions are never sent to anyone.</FieldDescription></Field>
           <div><Button type="button" variant="outline" size="sm" onClick={() => { setReading(true); setText(null); void act.run(async () => setText(await call<string>("message_to_agent", { project, run: start.run, runs: many ?? 3, minutes: minutes ?? 60, goal, examples: examples ?? 0 }))) }}><Eye aria-hidden="true" />Read what it will be sent</Button></div>
         </div>
       )}
       <ProblemNote problem={act.problem} />
-      <Button type="submit" size="lg" className="w-fit" loading={act.going && !reading}><Route aria-hidden="true" />Plan and train</Button>
+      <Button type="submit" className="w-fit" disabled={act.going || guided && !active} loading={act.going && !reading}><Route aria-hidden="true" />Plan and train</Button>
       <Dialog open={reading} onOpenChange={setReading}>
         <DialogContent className="sm:max-w-3xl"><DialogHeader><DialogTitle>The first message to {agent?.name}</DialogTitle><DialogDescription>Word for word{start.answers?.practice && start.answers["practice-before"] ? "" : `, except that ${start.run} answers the practice questions first and what comes out is added`}. Later messages add the runs in between, and every one of them is kept in your project.</DialogDescription></DialogHeader>{text && <CodeBlock title="Message" label="Message" wrap code={text} className="[--code-height:55vh]" />}</DialogContent>
       </Dialog>

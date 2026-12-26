@@ -158,6 +158,15 @@ def label(project, id, revision, prompt, expected, actual, use):
                     raise Problem("This case has a regression check for this version already")
                 if use == "train" and question(old["prompt"]) == key:
                     raise Problem("This input is already in the training set")
+        if t.get("answerOnly"):
+            changed_run = (prompt, actual) != (t["prompt"], t["actual"])
+            if "verdict" in t and (changed_run or expected != t["expected"]):
+                t["verdict"] = "unknown"
+                t["notes"] = ["The labels changed. The original external check no longer applies. No runtime events were recorded."]
+            if changed_run:
+                t.update(durationMs=None, inputTokens=None, outputTokens=None)
+                t.pop("costUsd", None)
+                t["notes"] = ["The input or response changed. Original measurements and checks no longer apply. No runtime events were recorded."]
         t.update(prompt=prompt, expected=expected, actual=actual, use=use, outcome=outcome(expected, actual), review=None)
         return persist(db, t)
 
@@ -217,6 +226,26 @@ def suite(project, version):
                 stamp=suite_stamp(cases))
 
 
+def _answer_evidence(row):
+    """Keep only the reported measurements and external check. Neither determines the exact match."""
+    evidence = {}
+    for key in ("durationMs", "inputTokens", "outputTokens", "costUsd"):
+        value = row.get(key)
+        if value is None:
+            continue
+        integer = key in ("inputTokens", "outputTokens")
+        if type(value) not in (int, float) or not 0 <= value < 2**53 or (integer and type(value) is not int):
+            kind = "whole number" if integer else "number"
+            raise Problem(f"Give {key} as a nonnegative {kind} below 2^53 or omit it")
+        evidence[key] = value
+    verdict = row.get("verdict")
+    if verdict is not None:
+        if type(verdict) is not str or verdict not in ("pass", "fail", "unknown"):
+            raise Problem("Give verdict as pass, fail or unknown, or omit it")
+        evidence["verdict"] = verdict
+    return evidence
+
+
 def score(project, baseline, version, stamp, answers):
     """Score only supplied outputs. Never execute recorded actions."""
     version = field(version, 40, "a new version")
@@ -236,10 +265,13 @@ def score(project, baseline, version, stamp, answers):
             seen.add(name)
             old = cases[name]
             actual = field(row.get("response"), 16000, "the observed answer", multiline=True, optional=True)
+            evidence = _answer_evidence(row)
+            note = "Any measurements or external check shown came with the answer." if evidence else "Answer only."
             event = dict(kind="message", status="unknown", label="Recorded answer", startMs=None, durationMs=None, parent=None)
             t = make(dict(source="bluefold", status="unknown", inputTokens=None, outputTokens=None, durationMs=None,
-                          events=[event], notes=["Answer only. No runtime events were recorded."]), name, version, old["example"])
-            t.update(use="regression", prompt=old["prompt"], expected=old["expected"], actual=actual, outcome=outcome(old["expected"], actual))
+                          events=[event], notes=[note + " No runtime events were recorded."]), name, version, old["example"])
+            t.update(use="regression", prompt=old["prompt"], expected=old["expected"], actual=actual, outcome=outcome(old["expected"], actual),
+                     answerOnly=True, **evidence)
             persist(db, t)
     return dict(version=version, scored=len(seen), missing=len(cases) - len(seen))
 

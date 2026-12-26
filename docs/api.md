@@ -249,8 +249,12 @@ Bluefold uses the `ssh` program and settings you already have. It never asks for
 
 ## Agents and improvements
 
+The toolbar shares a local preference across Eval, Train and Research. It applies to future actions. Switching agents leaves running jobs unchanged. Scripts still pass an agent explicitly to the calls below. The default for `improve` remains `"fixed"`.
+
 | Call | Result |
 | --- | --- |
+| `agent_preference()` | The saved choice as `{agent, model}` or `null` if none is set. The agent is an ID and the model is a name or `null`. This call does not sign in or contact the provider. |
+| `set_agent_preference(agent, model=None)` | Save a known program or server ID and optional model name locally and return the saved choice. To clear the choice, call `set_agent_preference(None)`. The fixed plan is a training mode and cannot be saved as an agent. The preference contains no credentials. |
 | `agents()` | Who can plan: `{id, name, maker, kind, program, installed, version, signedIn, account, plans, signIn, offline, tested, models, link, note}`. `kind` is `plan` (the fixed plan), `program` or `server`. `account` says who pays, never a name or an address. `offline` means that nothing leaves this computer |
 | `test_agent(agent, model=None)` | Asks for one tiny answer: `{seconds, fenced}`. `fenced` says whether the system also keeps the agent out of the project folder |
 | `message_to_agent(project, run, runs=3, minutes=60, goal="", examples=0)` | The first message, word for word, with the numbers as they are now. Nothing is sent |
@@ -313,4 +317,23 @@ Read [Agent Eval](eval.md) for the local workflow. The window sends the selected
 - `label_trace(project, id, revision, prompt, expected, actual, use)` accepts none, regression or train for use. Pass, fail or unknown is computed using case-sensitive exact match after trimming outer whitespace. Missing expected or actual stays unknown. Editing invalidates the previous review.
 - `trace_message(project, id)` returns the user message to preview. `review_trace(project, id, revision, agent, preview, model=None)` sends that message once through your chosen adapter. A changed revision or message blocks the request. Returns the updated trace. The review has finding, hypothesis, nextCheck and evidence.
 - `compare_traces(project, before, after)` pairs regression cases by name and checks that inputs and targets match. `regression_suite(project, version)` returns inputs with id and prompt plus a stamp. `score_traces(project, baseline, version, stamp, answers)` records a new version from a list of objects with id and response. Missing cases stay missing. No recorded actions are executed.
+- An answer may include `durationMs`, `inputTokens`, `outputTokens`, `costUsd` and `verdict`. Use whole token counts, nonnegative numbers below 2^53 and an external verdict of `pass`, `fail` or `unknown`. Omit absent values. These measurements are reported by the caller. They do not imply a successful runtime. `outcome` and `compare_traces` keep their exact-match meaning.
+- `agent_scorecard(project, before, after, deadline_ms=None, budget_usd=None, require_checks=False)` returns matched case counts, exclusions, fixes, regressions, and summaries for `before` and `after`. Each matched entry in `rows` links the original summaries with the combined `checked` result and the per-request `budget` result. Limits are inclusive. `pass` and `withinBudget` are counts out of `cases`, including unverified cases. `externalChecks` counts decisive verdicts. `elapsedCount`, `tokenCount` and `costCount` show coverage. Missing price or token coverage leaves the corresponding total and cost per pass null. `p95Ms` uses timed cases.
+- `trace_reliability(project, baseline, stamp, trials, k, require_checks=False)` checks up to 5,000 rows in memory against the stamped baseline. Supply `id`, `trial` (unique text per case), `response` and optionally `verdict`. Use 2–20 for `k`. With `require_checks=True`, a missing external verdict leaves a matching answer unresolved. `passAt1`, `passAtK` and `passAllK` are fractions across eligible cases or null if none qualify. `missing`, `insufficient` and `unscored` count mutually exclusive exclusions. See [the worked example](../examples/agent-eval/README.md).
 - `trace_training_data(project, method, ids)` takes sft or dpo and a list of objects with id and revision. Writes only selected training examples to a JSONL file. Returns path, name, method and rows. Supply separate practice and optional test files in Train.
+
+## Research
+
+[Research in the client](research.md) uses the following calls. The library is per Bluefold home, shared across projects. The API never reads a user-supplied URL to resolve a paper.
+
+- `paper_query(topic, agent, model=None)` asks the selected agent for editable keywords. It sends no query to a paper index.
+- `search_papers(query)` searches recent machine learning submissions with up to 180 characters of public keywords. It returns up to 12 papers ordered by submission date. arXiv is the primary source. Hugging Face Papers may supply metadata during an outage, with different coverage.
+- `lookup_paper(identifier)` looks up one modern numeric arXiv ID or an arxiv.org abstract, HTML or PDF URL. The returned ID can include a version. A specific version must match exactly.
+- `recommend_papers(topic, refs, agent, model=None)` sends a topic of up to 500 characters and the selected titles, identifiers, dates and abstracts to the chosen agent. Returns up to four papers in suggested order with a `guide` containing agent and model identifiers, generation time, relevance, experiment, limitation and an excerpt checked against the abstract. It may return no matches. Both agent calls require macOS, Linux or WSL 2.
+- `save_papers(refs)` saves the selection in one transaction and returns the IDs. A new guide for an identical abstract replaces the saved guide. Existing notes and text stay intact. Distinct versions have distinct entries.
+- `paper_library()` returns local papers, newest save first, with `savedAt`, `read`, `notes`, `hasText` and `revision`. No network or agent call is made.
+- `update_paper(id, revision, notes, read)` saves up to 20,000 characters of private notes and a Boolean reading status. Returns the new revision.
+- `download_paper(id)` fetches an available arXiv HTML article for a saved paper, stores the plain text locally and returns a list of `{heading, paragraphs}`. Repeat calls use the existing copy. `read_paper(id)` returns only a cached copy, or raises `not_ready`.
+- `remove_paper(id, revision)` deletes the local record, annotations and downloaded text. Mutations can change revisions. Reload the library before another edit. Stale writes raise `changed`.
+
+Each paper has `id`, `title`, `authors`, `published`, `abstract`, `source`, `url`, `pdf` and `ref`. Pass one to twelve different paper references as `refs`. Use the returned references from a recommendation to save its guides. Unsaved results are held in the current service process only, up to 256 records. Re-run the search after a restart or eviction.
