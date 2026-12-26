@@ -3,13 +3,14 @@ const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
 const { start } = require("./backend.cjs")
+const { UpdateStore, UpdateController } = require("./updates.cjs")
 
 const testing = process.argv.includes("--bluefold-smoke")
 const mac = process.platform === "darwin"
 const windows = process.platform === "win32"
 const wsl = windows && process.argv.includes("--bluefold-wsl")
 const resources = app.isPackaged ? process.resourcesPath : __dirname
-let main, backend, closing = false
+let main, backend, updates, store, boot, current, closing = false
 if (testing) {
   app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "bluefold-test-")))
   app.disableHardwareAcceleration()
@@ -43,8 +44,64 @@ function navigation(label, key, command) {
   }
 }
 
+function restart() {
+  const args = wsl ? ["--bluefold-wsl"] : []
+  if (!app.isPackaged) args.unshift(app.getAppPath())
+  const image = process.platform === "linux" && process.env.APPIMAGE
+  app.relaunch(image ? { execPath: image, args } : { args })
+  app.quit()
+}
+
+function updateUI() {
+  return {
+    status(label, progress, cancel = true) {
+      if (closing || main.isDestroyed()) return
+      main.setProgressBar(progress)
+      const menu = Menu.getApplicationMenu()
+      const item = menu.getMenuItemById("check-updates")
+      item.label = label || "Check for Updates…"
+      item.enabled = !label
+      menu.getMenuItemById("cancel-update").visible = !!label && cancel
+    },
+    message(message, detail, buttons = ["OK"]) {
+      return dialog.showMessageBox(main, {
+        type: "info", title: "Bluefold", message, detail, buttons, defaultId: 0, cancelId: buttons.length - 1
+      })
+    },
+    error(detail) {
+      if (!closing && !main.isDestroyed()) dialog.showMessageBox(main, {
+        type: "warning", title: "Bluefold", message: "Update unavailable", detail
+      })
+    },
+    restart,
+    async install(installer) {
+      if (installer.endsWith(".AppImage")) {
+        fs.chmodSync(installer, 0o700)
+        shell.showItemInFolder(installer)
+        await this.message("Your new AppImage is ready", "Quit Bluefold and move this file to your applications folder to replace the previous image.")
+        return
+      }
+      // Preserve Windows' normal checks for a file received from the internet.
+      if (windows) fs.writeFileSync(installer + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n")
+      const error = await shell.openPath(installer)
+      if (error) {
+        shell.showItemInFolder(installer)
+        await this.message("Your installer is ready", "Open the verified file with your system installer to finish updating Bluefold.")
+      } else if (windows) app.quit()
+    }
+  }
+}
+
 function menu() {
-  const items = [{ role: "about" }, { type: "separator" }]
+  const items = [
+    { role: "about" },
+    { type: "separator" },
+    { id: "check-updates", label: "Check for Updates…", click: () => updates.check() },
+    { id: "cancel-update", label: "Cancel Update", visible: false, click: () => updates.cancel() },
+    { label: "Automatically Check for Updates", type: "checkbox", checked: !!store.state.automatic,
+      click(item) { item.checked = updates.automatic(item.checked) } },
+    { type: "separator" }
+  ]
   if (windows) items.push({
     label: wsl ? "Restart in Windows" : "Restart with WSL 2",
     click() {
@@ -79,7 +136,12 @@ function menu() {
 
 async function open() {
   progress("Starting backend")
-  backend = start(resources, wsl, app.getVersion(), failure)
+  store = new UpdateStore(path.join(app.getPath("userData"), "updates"), app.getVersion(),
+    fs.readFileSync(path.join(__dirname, "update-public.pem"), "utf8"))
+  boot = store.boot()
+  current = boot.update?.version || app.getVersion()
+  app.setAboutPanelOptions({ applicationVersion: current, version: current })
+  backend = start(resources, wsl, current, failure, boot.update)
   const url = await backend.ready
   progress("Local service ready")
   main = new BrowserWindow({
@@ -98,7 +160,7 @@ async function open() {
     }
   })
   const web = main.webContents
-  web.setUserAgent(web.getUserAgent() + " BluefoldDesktop/" + app.getVersion() + (mac ? " BluefoldNativeMenu/1" : ""))
+  web.setUserAgent(web.getUserAgent() + " BluefoldDesktop/" + current + (mac ? " BluefoldNativeMenu/1" : ""))
   web.session.setPermissionRequestHandler((_web, _access, respond) => respond(false))
   web.session.setPermissionCheckHandler(() => false)
   web.on("will-navigate", (event, target) => {
@@ -116,6 +178,7 @@ async function open() {
     url: url.origin, name: "bluefold_" + url.port, value: url.searchParams.get("key"),
     path: "/", httpOnly: true, sameSite: "strict"
   })
+  updates = new UpdateController(store, current, updateUI())
   Menu.setApplicationMenu(menu())
   main.on("closed", () => app.quit())
   if (wsl) main.on("page-title-updated", (event, title) => {
@@ -130,7 +193,25 @@ async function open() {
       await new Promise(resolve => setTimeout(resolve, 350))
     }
   }
-  if (!testing) { main.show(); return }
+  if (boot.update) {
+    // Do not commit a trial on the strength of a handshake alone. A broken
+    // renderer or missing web assets must also roll back.
+    const healthy = await web.executeJavaScript(`(async () => {
+      for (let i = 0; i < 150; i++) {
+        if (document.querySelector("main h1") && document.querySelector("[data-slot=sidebar-trigger]")) return true
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      return false
+    })()`)
+    if (!healthy) throw Error("The updated interface did not start.")
+    if (boot.trial) store.save({ active: boot.update.id })
+  }
+  if (!testing) {
+    main.show()
+    if (boot.rejected) updates.ui.error("A saved update failed verification. Bluefold has opened the last working version.")
+    if (app.isPackaged) updates.schedule()
+    return
+  }
   progress("Page loaded")
   const status = await web.executeJavaScript(`(async () => {
     const call = async (name) => {
@@ -163,7 +244,7 @@ async function open() {
     throw Error('The desktop navigation did not render at width ' + innerWidth + ', title ' + document.title +
       ', controls ' + document.querySelectorAll('button').length + ', links ' + document.querySelectorAll('a').length)
   })()`)
-  if (status.version !== app.getVersion() || !status.isolated || !status.count ||
+  if (status.version !== current || !status.isolated || !status.count ||
       status.platform !== (wsl ? "linux" : { win32: "windows", linux: "linux", darwin: "macos" }[process.platform])) {
     throw Error("Unexpected desktop state: " + JSON.stringify(status))
   }
@@ -179,6 +260,7 @@ else {
   })
   let drained = false
   app.on("before-quit", event => {
+    updates?.close()
     if (drained || !backend) return
     event.preventDefault()
     if (closing) return
@@ -186,5 +268,17 @@ else {
     backend.stop().then(() => { drained = true; app.quit() })
   })
   app.on("window-all-closed", () => app.quit())
-  app.whenReady().then(open).catch(failure)
+  app.whenReady().then(open).catch(async error => {
+    if (!boot?.update || testing || closing) return failure(error)
+    // A trial has already been consumed. If an older, previously accepted
+    // package also fails, allow one last restart with the bundled version.
+    if (!boot.trial) {
+      try { store.save({ active: null }) } catch { return failure(error) }
+    }
+    await dialog.showMessageBox({
+      type: "warning", message: "Bluefold could not start version " + current,
+      detail: "Bluefold will reopen the previous version. Your projects are unchanged.", buttons: ["Reopen"]
+    })
+    restart()
+  })
 }

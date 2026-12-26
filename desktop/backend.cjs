@@ -47,7 +47,12 @@ function nvmAgentPaths(root) {
       ["codex", "claude"].some(name => fs.existsSync(path.join(bin, name))))
 }
 
-function command(resources, wsl) {
+function command(resources, wsl, update) {
+  // Read through Electron's asar support. The sidecar cannot open files inside it.
+  const launch = update ? [
+    fs.readFileSync(path.join(__dirname, "launch-update.py"), "utf8").replaceAll("\r\n", "\n"),
+    update.wheel, update.sha256, update.version
+  ] : []
   const home = os.homedir()
   const env = { ...process.env }
   for (const key of ["PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "ELECTRON_RUN_AS_NODE", "NODE_OPTIONS"]) delete env[key]
@@ -56,7 +61,7 @@ function command(resources, wsl) {
     const digest = crypto.createHash("sha256").update(fs.readFileSync(archive)).digest("hex")
     return {
       exe: path.join(process.env.SystemRoot, "System32", "wsl.exe"), env,
-      args: ["--cd", "~", "--exec", "/bin/sh", "-c", fs.readFileSync(path.join(__dirname, "wsl.sh"), "utf8").replaceAll("\r\n", "\n"), "bluefold", archive, digest]
+      args: ["--cd", "~", "--exec", "/bin/sh", "-c", fs.readFileSync(path.join(__dirname, "wsl.sh"), "utf8").replaceAll("\r\n", "\n"), "bluefold", archive, digest, ...launch]
     }
   }
   const windows = process.platform === "win32"
@@ -76,12 +81,14 @@ function command(resources, wsl) {
   env[pathKey] = available.filter(Boolean).join(path.delimiter)
   return {
     exe: path.join(folder, windows ? "python.exe" : "bin/python3"), env,
-    args: ["-I", "-B", "-u", "-X", "utf8", "-m", "bluefold.desktop"]
+    args: ["-I", "-B", "-u", "-X", "utf8", ...(update
+      ? ["-c", ...launch, path.dirname(update.wheel)]
+      : ["-m", "bluefold.desktop"])]
   }
 }
 
-function start(resources, wsl, version, disconnected) {
-  const { exe, args, env } = command(resources, wsl)
+function start(resources, wsl, version, disconnected, update) {
+  const { exe, args, env } = command(resources, wsl, update)
   const child = spawn(exe, args, { cwd: os.homedir(), env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
   let closed = false, owned = false, errorText = "", stopping
   const finished = new Promise(resolve => child.once("close", resolve))

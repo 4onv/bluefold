@@ -1,0 +1,40 @@
+# Publishing a desktop update
+
+Bluefold checks the latest stable GitHub release for `Bluefold-update.json`. Its signature covers the version, desktop runtime number, and exact filenames, sizes and SHA-256 hashes of the Python wheel and five installers. Bluefold verifies the signature with the public key shipped in the client.
+
+## Decide which components change
+
+Keep the integer in [update-runtime.json](../desktop/update-runtime.json) for Python and web interface changes compatible with the installed desktop runtime. The wheel contains both components. Test it on the oldest supported desktop with that runtime number.
+
+**Increase the integer before packaging** when a release requires changes to the Electron shell, native libraries, Python interpreter, bundled dependencies, WSL launcher, updater or other files outside the wheel. An older runtime then needs a full installer. Keep the number increasing across incompatible versions.
+
+Use the same stable `X.Y.Z` for the Python package, desktop package and lockfile. The release tag must be `vX.Y.Z`. Never replace a published release with a different build at the same version.
+
+## Prepare a draft
+
+1. Build the wheel and run the desktop packaging workflow against the same reviewed commit. The workflow needs the draft in place before it stages the installers. Confirm that the release target and tag point to the tested commit.
+2. Check the five installers and wheel against the SHA-256 values from the trusted build. Prepare `SHA256SUMS` with exactly six lines. Each line contains the lowercase digest, two spaces and the filename. Keep an independent copy of these checksums for signing.
+3. Put the six packages and `SHA256SUMS` in a clean directory such as `dist/v0.4.1`. Do not add the manifest to its own input checksums.
+
+If downloading every installer to the signing machine is impractical, use `--assets /path/to/verified-assets.json` on **both** commands below. Supply a pre-verified JSON array of the six uploaded packages, optionally including `SHA256SUMS`. Each entry needs `name`, `size` in bytes, `state` equal to `uploaded`, and `digest` in `sha256:<lowercase hex>` format. Confirm the source commit, hashes and sizes against trusted build records before signing. Downloading metadata and checksums from the same unverified draft gives no independent assurance. Keep the trusted `SHA256SUMS` in the release directory. The tool also checks every package present locally.
+
+## Sign offline
+
+Use a trusted, reviewed checkout and Node.js 24. Keep the existing Ed25519 private key in a protected file outside the repository and release directory. Restrict access to the signing account, using mode `0600` on Unix. Keep a secure backup. Never put the key in a build artifact, shared folder, CI job or commit. Only the [public key](../desktop/update-public.pem) ships in Bluefold. Changing it requires a migration plan for clients that already trust the previous key.
+
+Run from the repository root. The key argument is a path to a PEM file.
+
+```sh
+version=$(node -p 'require("./desktop/package.json").version')
+dir="dist/v$version"
+node desktop/sign-update.cjs --dir "$dir" --key /path/to/private-signing-key.pem
+node desktop/sign-update.cjs --dir "$dir" --verify
+```
+
+The tool reads the checkout's desktop version and runtime by default. Use `--version X.Y.Z` and `--runtime N` only to reproduce the metadata of a specific build. It checks the signing key against the pinned public key and verifies the signature using the same code as the desktop app. It refuses to overwrite an existing `Bluefold-update.json`. If verification fails, stop and inspect the inputs before preparing a new draft.
+
+## Publish and check
+
+Transfer only the signed manifest back to the release machine. Confirm the release is still a draft and upload `Bluefold-update.json` beside the five installers, wheel and `SHA256SUMS`. Compare the uploaded manifest with the signed copy and check the six package digests again. Publish as the latest stable release.
+
+Download the public manifest and packages into a fresh directory and run `node desktop/sign-update.cjs --dir /path/to/downloads --verify` from the matching checkout. From a previous update-capable desktop, run **Check for Updates** and test the offered update with a disposable profile. Verify the version after restarting and the ability to start again offline.

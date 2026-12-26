@@ -13,10 +13,12 @@ import select
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
+WINDOWS_WHEEL = r"C:\Users\someone\Bluefold app\update.whl"
 WINDOWS_PATH = r"C:\Program Files\Bluefold\resources\linux-runtime.tar.gz"
 
 
@@ -25,7 +27,7 @@ def mock(path, body):
     path.chmod(0o700)
 
 
-def launch(command, env, home):
+def launch(command, env, home, version=None):
     with subprocess.Popen(command, cwd=home, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
             if not select.select([proc.stdout], [], [], 90)[0]:
@@ -34,7 +36,7 @@ def launch(command, env, home):
             if not line:
                 raise RuntimeError("The sidecar stopped before its handshake")
             reply = json.loads(line)
-            assert reply["version"] == json.loads((HERE / "package.json").read_text(encoding="utf-8"))["version"]
+            assert reply["version"] == (version or json.loads((HERE / "package.json").read_text(encoding="utf-8"))["version"])
             assert reply["owned"] is True
             assert re.fullmatch(r"http://127\.0\.0\.1:\d{1,5}/\?key=[\w-]{32,64}", reply["url"])
             url = urlsplit(reply["url"])
@@ -47,7 +49,9 @@ def launch(command, env, home):
                 login.read()
                 client.request("GET", "/", headers={"Cookie": cookie})
                 page = client.getresponse()
-                assert page.status == 200 and b"<title>Bluefold</title>" in page.read()
+                body = page.read()
+                assert page.status == 200 and b"<title>Bluefold</title>" in body
+                assert (b"updated WSL page" in body) == bool(version)
             finally:
                 client.close()
         finally:
@@ -68,8 +72,12 @@ def exercise(archive, home):
   -m) echo x86_64 ;;
   *) exec /usr/bin/uname "$@" ;;
 esac""")
-    mock(home / "wslpath", """[ "$#" = 2 ] && [ "$1" = "-u" ] && [ "$2" = "$WINDOWS_ARCHIVE" ] || exit 1
-echo "$ARCHIVE" """)
+    mock(home / "wslpath", """[ "$#" = 2 ] && [ "$1" = "-u" ] || exit 1
+case "$2" in
+  "$WINDOWS_ARCHIVE") echo "$ARCHIVE" ;;
+  "$WINDOWS_WHEEL") echo "$WHEEL" ;;
+  *) exit 1 ;;
+esac""")
     env = dict(HOME=str(home), PATH=f"{home}:/usr/bin:/bin", UV_OFFLINE="1",
                ARCHIVE=str(archive), WINDOWS_ARCHIVE=WINDOWS_PATH)
     script = (HERE / "wsl.sh").read_text(encoding="utf-8")
@@ -83,6 +91,31 @@ echo "$ARCHIVE" """)
     # With a warm cache the archive need not be read a second time.
     launch([*command, digest], {**env, "ARCHIVE": str(home / "missing")}, home)
 
+    # Run the real installed backend with a small change in the wheel. Only
+    # the authenticated package should supply the new UI and handshake.
+    version = "9.8.7"
+    package = base / f"runtime-{digest}/lib/python3.12/site-packages/bluefold"
+    wheel = home / "Bluefold app.whl"
+    with zipfile.ZipFile(wheel, "w", zipfile.ZIP_DEFLATED) as archive:
+        for source in package.rglob("*"):
+            if source.is_file() and "__pycache__" not in source.parts:
+                name = source.relative_to(package.parent).as_posix()
+                data = source.read_bytes()
+                if name == "bluefold/__init__.py":
+                    data = f'__version__ = "{version}"'.encode()
+                if name == "bluefold/web/index.html":
+                    data += b"<!-- updated WSL page -->"
+                archive.writestr(name, data)
+        archive.writestr(f"bluefold-{version}.dist-info/METADATA", f"Name: bluefold\nVersion: {version}\n")
+    env.update(WHEEL=str(wheel), WINDOWS_WHEEL=WINDOWS_WHEEL)
+    update = [*command, digest, (HERE / "launch-update.py").read_text(encoding="utf-8"), WINDOWS_WHEEL]
+    wheel_hash = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    failed = subprocess.run([*update, "0" * 64, version], cwd=home, env=env, input=b"", capture_output=True, timeout=60)
+    assert failed.returncode != 0 and not list(base.glob("update-*"))
+    launch([*update, wheel_hash, version], env, home, version)
+    assert (base / f"update-{wheel_hash}/bluefold/desktop.py").is_file()
+    launch([*command, digest], env, home)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -92,4 +125,4 @@ if __name__ == "__main__":
         parser.error("Run on Linux with an archive built for this CPU")
     with tempfile.TemporaryDirectory(prefix="Bluefold WSL ") as folder:
         exercise(args.archive.resolve(strict=True), Path(folder))
-    print("Verified checksum rejection, cold and cached starts, handshake, UI and shutdown.")
+    print("Verified checksum rejection, cold and cached starts, wheel update, rollback, handshake, UI and shutdown.")

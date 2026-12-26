@@ -6,6 +6,11 @@ directories:
 files:
   - main.cjs
   - backend.cjs
+  - updates.cjs
+  - update-feed.cjs
+  - update-runtime.json
+  - update-public.pem
+  - launch-update.py
   - wsl.sh
   - package.json
 extraResources:

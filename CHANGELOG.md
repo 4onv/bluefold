@@ -1,5 +1,11 @@
 # Changes
 
+## 0.4.1
+
+- **Check for Updates…** in the Bluefold menu shows the available version and download size. Choose **Update** to install or **Later** to keep working. Daily checks are optional.
+- Compatible releases update the interface and Python service together with a small signed package. The desktop checks both before accepting the new version and can fall back after an interrupted restart.
+- Native runtime changes use a verified installer. [Update instructions](docs/desktop.md#updating-bluefold) cover the one-time installation for 0.4.0 and earlier.
+
 ## 0.4.0
 
 - **Switch agents from the toolbar.** Use your own Codex, Claude Code, other installed CLI or model server across Eval, Train and Research. The saved preference contains the agent ID and optional model name. Changes affect future requests. Improve still starts with the fixed plan.

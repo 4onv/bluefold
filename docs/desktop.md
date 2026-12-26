@@ -1,8 +1,28 @@
 # Bluefold desktop
 
-[Download Bluefold 0.4.0](https://github.com/bluefold-ai/bluefold/releases/tag/v0.4.0) for your operating system. The app includes Python, uv and the Bluefold interface. You can open it and work with local files without first setting up a development environment.
+[Download Bluefold 0.4.1](https://github.com/bluefold-ai/bluefold/releases/tag/v0.4.1) for your operating system. The app includes Python, uv and the Bluefold interface. You can open it and work with local files without first setting up a development environment.
 
 Training packages, model weights and third-party agents are separate. The first sample run installs a training tool and downloads a 272 MB base model. The training tool can take considerably more space than the model. For offline training, [prepare a kit](../README.md#without-internet) on a compatible machine.
+
+## Updating Bluefold
+
+If you’re on **0.4.0 or earlier**, install 0.4.1 once using the links above. The earlier apps have no update menu. Your projects and saved agent preference stay in place.
+
+1. Choose **Bluefold → Check for Updates…**. Bluefold checks GitHub’s latest stable release and verifies its signed list of files.
+2. Review the new version and download size. Choose **Later** to continue working, or save any drafts and click **Update**. You can choose **Bluefold → Cancel Update** during the download.
+3. For a compatible update, Bluefold downloads the interface and Python service together and restarts. Reopen **Check for Updates…** to see the running version. The installed desktop shell can still show its original version in Finder or your system’s application list.
+
+For notifications, turn on **Bluefold → Automatically Check for Updates**. This is off by default. When enabled, Bluefold checks about once a day while open, including shortly after launch if a check is due. Only checks run automatically. No background service runs when Bluefold is closed.
+
+The check contacts GitHub without a login. The request includes no project content, agent credentials or device identifier. GitHub receives ordinary connection information, including your IP address. You can disable automatic checks and keep using the installed version offline.
+
+### Recovery and native upgrades
+
+The desktop checks the release signature with a built-in public key and verifies the download size and SHA-256. It keeps the last working version until the updated local service and interface start. If a trial fails or is interrupted, reopen Bluefold to use the previous version. A failed or cancelled download leaves your current version in place.
+
+Occasionally the desktop runtime itself changes, for example when upgrading Electron or bundled dependencies. Bluefold will tell you before downloading the larger package. Stop local training first. Bluefold opens the verified installer or disk image for you to complete the system steps. For an AppImage, it shows the verified file to move into place. The operating system can require permission to finish installation. Separate CLI and Python installations have their own update process.
+
+For maintainers, see [Publishing a desktop update](publishing-updates.md).
 
 ## Workspace
 
@@ -34,13 +54,13 @@ On macOS, the **View** menu also contains these actions. The sidebar button swit
 
 ## Check your download
 
-Download [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/SHA256SUMS) from the same release. Run the command for your platform in the download folder, substituting the exact filename you downloaded.
+Download [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/SHA256SUMS) from the same release. Run the command for your platform in the download folder, substituting the exact filename you downloaded.
 
 | System | Command |
 | --- | --- |
-| macOS | `shasum -a 256 Bluefold-0.4.0-mac-arm64.dmg` |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Bluefold-0.4.0-win-x64.exe` |
-| Linux | `sha256sum Bluefold-0.4.0-linux-x64.AppImage` |
+| macOS | `shasum -a 256 Bluefold-0.4.1-mac-arm64.dmg` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Bluefold-0.4.1-win-x64.exe` |
+| Linux | `sha256sum Bluefold-0.4.1-linux-x64.AppImage` |
 
 Compare the full hash with the line for your filename. Letter case is immaterial. If the values differ, stop and download the file again from the release page.
 
@@ -48,13 +68,13 @@ The macOS app is ad hoc signed and has no Apple notarization. The Windows instal
 
 ## macOS
 
-The app requires macOS 13 or newer. Choose the [Apple silicon DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-mac-arm64.dmg) for an M-series Mac or the [Intel DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-mac-x64.dmg) for an Intel Mac. Open the disk image, drag Bluefold to Applications and launch it from there.
+The app requires macOS 13 or newer. Choose the [Apple silicon DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-mac-arm64.dmg) for an M-series Mac or the [Intel DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-mac-x64.dmg) for an Intel Mac. Open the disk image, drag Bluefold to Applications and launch it from there.
 
 Local training requires Apple silicon. TRL requires macOS 14 or later and MLX-LM requires macOS 15 or later. On Intel, you can compare evaluation files and monitor logs. Use the Apple silicon build on an M-series Mac so the trainers see its native architecture.
 
 ## Windows
 
-Run the [Windows x64 installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-win-x64.exe) and open Bluefold. It starts in native Windows mode. WSL is optional for working with existing data and results.
+Run the [Windows x64 installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-win-x64.exe) and open Bluefold. It starts in native Windows mode. WSL is optional for working with existing data and results.
 
 | Task | Where to start |
 | --- | --- |
@@ -85,8 +105,8 @@ If the app cannot connect, reopen Bluefold in Windows mode. Check that your defa
 
 Choose one package for x86-64 Linux.
 
-- **[AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-linux-x64.AppImage)**. After checking the file, run `chmod +x Bluefold-0.4.0-linux-x64.AppImage`, then `./Bluefold-0.4.0-linux-x64.AppImage` from the same folder.
-- **[Debian or Ubuntu package](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-linux-x64.deb)**. Open the file in your package manager, install it and launch Bluefold from the applications menu.
+- **[AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-linux-x64.AppImage)**. After checking the file, run `chmod +x Bluefold-0.4.1-linux-x64.AppImage`, then `./Bluefold-0.4.1-linux-x64.AppImage` from the same folder.
+- **[Debian or Ubuntu package](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-linux-x64.deb)**. Open the file in your package manager, install it and launch Bluefold from the applications menu.
 
 The AppImage keeps a copy of its Python runtime under `$XDG_DATA_HOME/bluefold` (normally `~/.local/share/bluefold`) so training environments still work after the image unmounts.
 
@@ -94,10 +114,10 @@ For a machine without a graphical desktop, use the CLI or [connect to it over SS
 
 ## Command line
 
-To install the standalone CLI, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/bluefold-0.4.0-py3-none-any.whl) or install the tagged source with Git as shown below. For training on Windows, run these commands inside WSL 2.
+To install the standalone CLI, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/bluefold-0.4.1-py3-none-any.whl) or install the tagged source with Git as shown below. For training on Windows, run these commands inside WSL 2.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.4.0
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.4.1
 bluefold --version
 bluefold
 ```

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bluefold"
-version = "0.4.0"
+version = "0.4.1"
 description = "A local workbench for language model post-training and evaluation with TRL, LlamaFactory, ms-swift and MLX-LM."
 readme = "README.md"
 license = "Apache-2.0"

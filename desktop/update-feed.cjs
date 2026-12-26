@@ -1,0 +1,174 @@
+// Only the main process checks the public release feed. The release tag locates
+// the manifest. An independent signing key authenticates the exact payload bytes.
+const crypto = require("node:crypto")
+const fs = require("node:fs/promises")
+
+const latest = "https://api.github.com/repos/bluefold-ai/bluefold/releases/latest"
+const releases = "https://github.com/bluefold-ai/bluefold/releases/download/"
+const manifestLimit = 64 * 1024
+
+function parts(version) {
+  const values = typeof version === "string" && version.length <= 50 ? version.split(".") : []
+  if (values.length !== 3 || !values.every(v => /^(?:0|[1-9]\d*)$/.test(v) && Number.isSafeInteger(Number(v)))) {
+    throw Error("Expected a stable Bluefold version.")
+  }
+  return values.map(Number)
+}
+
+function newer(version, current) {
+  const a = parts(version), b = parts(current)
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]
+  return false
+}
+
+function names(version) {
+  parts(version)
+  return [
+    "bluefold-" + version + "-py3-none-any.whl",
+    ...["mac-arm64.dmg", "mac-x64.dmg", "win-x64.exe", "linux-x64.deb", "linux-x64.AppImage"]
+      .map(target => "Bluefold-" + version + "-" + target)
+  ]
+}
+
+function validateFile(file, remaining) {
+  if (!file || !remaining.delete(file.name) || Object.keys(file).length !== 3 ||
+      !Number.isSafeInteger(file.size) || file.size <= 0 ||
+      file.size > (file.name.endsWith(".whl") ? 64 : 1024) * 1024 * 1024 ||
+      typeof file.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(file.sha256)) {
+    throw Error("The update lists an invalid file.")
+  }
+}
+
+function validateManifest(payload, expectedVersion) {
+  if (payload?.schema !== 1 || Object.keys(payload).length !== 4 ||
+      !Number.isSafeInteger(payload.runtime) || payload.runtime < 1 ||
+      (expectedVersion !== undefined && payload.version !== expectedVersion) ||
+      !Array.isArray(payload.files) || payload.files.length !== 6) {
+    throw Error("The update manifest does not match this release.")
+  }
+  const remaining = new Set(names(payload.version))
+  for (const file of payload.files) validateFile(file, remaining)
+  return payload
+}
+
+function decode(value) {
+  if (typeof value === "string" && value.length) {
+    const bytes = Buffer.from(value, "base64")
+    if (bytes.toString("base64") === value) return bytes
+  }
+  throw Error("Invalid update signature encoding.")
+}
+
+function json(data) {
+  try { return JSON.parse(typeof data === "string" ? data : new TextDecoder("utf8", { fatal: true }).decode(data)) }
+  catch { throw Error("Invalid update metadata.") }
+}
+
+function verifyManifest(raw, publicKey, expectedVersion) {
+  if (Buffer.byteLength(raw) > manifestLimit) throw Error("Update manifest too large.")
+  const envelope = json(raw)
+  if (!envelope || Object.keys(envelope).length !== 2) throw Error("Invalid update manifest.")
+  const bytes = decode(envelope.payload), signature = decode(envelope.signature)
+  const key = publicKey instanceof crypto.KeyObject ? publicKey : crypto.createPublicKey(publicKey)
+  if (key.type !== "public" || key.asymmetricKeyType !== "ed25519" ||
+      signature.length !== 64 || !crypto.verify(null, bytes, key, signature)) {
+    throw Error("Could not verify Bluefold’s update signature.")
+  }
+  return validateManifest(json(bytes), expectedVersion)
+}
+
+// Never follow a URL supplied in release notes or the manifest. GitHub redirects
+// binary downloads to its CDN, where the URL can contain temporary query tokens.
+async function* chunks(address, limit, signal, fetch) {
+  const source = new URL(address)
+  let url = source
+  for (let hop = 0; hop <= 3; hop++) {
+    signal.throwIfAborted()
+    const response = await fetch(url.href, {
+      signal, credentials: "omit", redirect: "manual", cache: "no-store", referrerPolicy: "no-referrer",
+      headers: { "User-Agent": "BluefoldDesktop" }
+    })
+    if (response.status !== 200 || response.redirected || !response.body) {
+      await response.body?.cancel()
+      const location = response.headers.get("location")
+      if (!location || response.redirected || address === latest ||
+          ![301, 302, 303, 307, 308].includes(response.status)) {
+        throw Error("GitHub could not provide the update (HTTP " + response.status + ").")
+      }
+      url = new URL(location, url)
+      if (url.protocol !== "https:" || url.username || url.password || url.hash ||
+          !(url.origin === "https://release-assets.githubusercontent.com" ||
+            (url.origin === source.origin && url.pathname === source.pathname))) {
+        throw Error("Unexpected update redirect.")
+      }
+      continue
+    }
+    let received = 0
+    for await (const chunk of response.body) {
+      signal.throwIfAborted()
+      received += chunk.byteLength
+      if (received > limit) throw Error("The update response exceeded its size limit.")
+      yield chunk
+    }
+    signal.throwIfAborted()
+    return
+  }
+  throw Error("Too many update redirects.")
+}
+
+function deadline(signal, milliseconds) {
+  const timeout = AbortSignal.timeout(milliseconds)
+  return signal ? AbortSignal.any([signal, timeout]) : timeout
+}
+
+async function text(address, limit, signal, fetch) {
+  const buffers = []
+  for await (const chunk of chunks(address, limit, signal, fetch)) buffers.push(chunk)
+  return new TextDecoder("utf8", { fatal: true }).decode(Buffer.concat(buffers))
+}
+
+async function check(current, publicKey, { signal, fetch = globalThis.fetch } = {}) {
+  const until = deadline(signal, 30000)
+  const release = json(await text(latest, 512 * 1024, until, fetch))
+  if (release?.draft !== false || release.prerelease !== false ||
+      typeof release.tag_name !== "string" || !release.tag_name.startsWith("v")) {
+    throw Error("GitHub did not return a stable Bluefold release.")
+  }
+  const version = release.tag_name.slice(1)
+  if (!newer(version, current)) return null
+  const raw = await text(releases + "v" + version + "/Bluefold-update.json", manifestLimit, until, fetch)
+  return { manifest: verifyManifest(raw, publicKey, version), raw }
+}
+
+// The caller supplies a fresh path in a private staging directory. Only promote
+// the file after this promise succeeds. Never overwrite an existing file.
+async function download(version, file, destination, { signal, fetch = globalThis.fetch, onProgress } = {}) {
+  validateFile(file, new Set(names(version)))
+  const until = deadline(signal, 30 * 60 * 1000)
+  const { name, size, sha256 } = file
+  const digest = crypto.createHash("sha256")
+  const output = await fs.open(destination, "wx", 0o600)
+  try {
+    try {
+      let received = 0
+      for await (const chunk of chunks(releases + "v" + version + "/" + name, size, until, fetch)) {
+        digest.update(chunk)
+        await output.writeFile(chunk)
+        received += chunk.byteLength
+        onProgress?.(received, size)
+      }
+      if (received !== size || digest.digest("hex") !== sha256) {
+        throw Error("Update verification failed. Please try again.")
+      }
+      await output.sync()
+    } finally {
+      await output.close()
+    }
+    until.throwIfAborted()
+  } catch (error) {
+    await fs.unlink(destination)
+    throw error
+  }
+}
+
+module.exports = { newer, names, validateManifest, verifyManifest, check, download }

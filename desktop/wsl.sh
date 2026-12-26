@@ -1,5 +1,5 @@
 #!/bin/sh
-# Invoked by wsl.exe via /bin/sh -c, with both arguments passed as data.
+# Invoked by wsl.exe via /bin/sh -c, with paths and digests passed as arguments.
 set -eu
 umask 077
 case "$(uname -r)" in *WSL2*|*microsoft-standard*) ;; *) echo "Choose a WSL 2 distribution." >&2; exit 1 ;; esac
@@ -21,4 +21,10 @@ if [ ! -x "$target/bin/python3" ]; then
 fi
 export PATH="$target/bin:$HOME/.local/bin:$PATH"
 cd "$HOME"
+if [ "$#" = 6 ]; then
+  # Load the verified wheel from Windows, keeping detached workers on Linux storage.
+  wheel=$(wslpath -u "$4")
+  exec "$target/bin/python3" -I -B -u -X utf8 -c "$3" "$wheel" "$5" "$6" "$base"
+fi
+[ "$#" = 2 ] || exit 1
 exec "$target/bin/python3" -I -B -u -X utf8 -m bluefold.desktop

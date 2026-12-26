@@ -8,15 +8,17 @@ Follow an agent’s tool calls, investigate failures and compare versions in **E
 
 Use the toolbar to switch between Codex, Claude Code and other agents you’ve connected. In **Research**, find a paper, ask your agent for a practical experiment and save the paper and your notes for offline study.
 
-## Download Bluefold 0.4.0
+## Download Bluefold 0.4.1
+
+Install this version once to get **Bluefold → Check for Updates…**. Compatible updates download just the interface and Python service. Select **Automatically Check for Updates** for optional daily notifications.
 
 | Platform | Installer |
 | --- | --- |
-| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-mac-x64.dmg) |
-| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-win-x64.exe) |
-| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/Bluefold-0.4.0-linux-x64.deb) |
+| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-mac-x64.dmg) |
+| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-win-x64.exe) |
+| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/Bluefold-0.4.1-linux-x64.deb) |
 
-[Desktop setup](docs/desktop.md) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/bluefold-0.4.0-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.4.0)
+[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/bluefold-0.4.1-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.4.1)
 
 Each installer includes Python and uv. Bluefold downloads training tools and models when you request them. The macOS app has an ad hoc signature and no Apple notarization. The Windows installer is unsigned. If your system blocks the app, keep its protections in place and use the [command line](#command-line) where permitted.
 
@@ -54,10 +56,10 @@ All sample messages follow the same 20 patterns. In one trial the model got all 
 
 ### Command line
 
-For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.0/bluefold-0.4.0-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step.
+For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.4.1/bluefold-0.4.1-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.4.0
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.4.1
 bluefold
 ```
 
@@ -121,6 +123,7 @@ Training, planning with the fixed plan or a model on your computer, the last che
 
 | When | Where to | What is sent |
 | --- | --- | --- |
+| You check for desktop updates or enable daily checks | GitHub | A request for the latest stable release and its signed manifest. Selecting **Update** requests the appropriate file. |
 | You install a tool | PyPI, and GitHub if a matching Python is missing | the names of the packages |
 | You download a model | Hugging Face, or the address in `HF_ENDPOINT` | the model's name, and the Hugging Face login of this computer if there is one |
 | You start an agent that runs in the cloud | its maker, through its own program | the training summary, approved trace review or the research question and selected public paper metadata described in [Research](docs/research.md) |
