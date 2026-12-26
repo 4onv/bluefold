@@ -1,0 +1,86 @@
+"""A project-local record of decisions on matched regression cases."""
+
+import json
+import uuid
+
+from . import traces
+from .engine import Problem
+from .engine.files import now
+from .repeats import judge
+
+
+def _value(trace, metric, outcome):
+    if metric == "correctness":
+        return int(outcome == "pass")
+    if metric == "latency":
+        return trace.get("durationMs")
+    if metric == "cost":
+        return trace.get("costUsd")
+    if metric == "tokens" and trace.get("inputTokens") is not None and trace.get("outputTokens") is not None:
+        return trace["inputTokens"] + trace["outputTokens"]
+    # Missing measurements stay unknown. One observation cannot establish repeatability.
+    return None
+
+
+def _side(trace, metric):
+    outcome = judge(trace["outcome"], trace.get("verdict"))
+    if outcome == "unknown":
+        raise Problem("Verify both task results before recording a decision")
+    # Keep a small allowlist. Never copy answers, event data, reviews or a candidate's plan.
+    side = dict(id=trace["id"], revision=trace["revision"], name=trace["name"], version=trace["version"],
+                example=trace["example"], outcome=outcome, value=_value(trace, metric, outcome))
+    if trace.get("promptTrial"):
+        side["promptTrial"] = True
+        if trace.get("trialEdited"):
+            side["trialEdited"] = True
+    return side
+
+
+def record(project, id, revision, candidate_id, candidate_revision, decision, note):
+    if decision not in ("keep", "revise", "revert"):
+        raise Problem("Choose whether to keep, revise or revert the change")
+    note = traces.field(note, 2000, "a reason for the decision", multiline=True)
+    with traces.store(project, writing=True) as db:
+        source = traces.read(db, id, revision)
+        candidate = traces.read(db, candidate_id, candidate_revision)
+        if not source.get("changeKind"):
+            raise Problem("Plan a change on the original trace first")
+        if source["use"] != "regression" or candidate["use"] != "regression":
+            raise Problem("Use two regression traces")
+        if source["version"] == candidate["version"]:
+            raise Problem("Choose two different versions")
+        if source["example"] != candidate["example"]:
+            raise Problem("Compare sample traces only with other samples")
+        if any(source[key] != candidate[key] for key in ("name", "prompt", "expected")):
+            raise Problem("Choose the same case, input and expected answer in both versions")
+
+        if candidate.get("trialSource") and candidate.get("trialEdited"):
+            raise Problem("This trial was edited. Test the prompt again before deciding.")
+        if candidate.get("trialSource") and (candidate["trialSource"] != id or candidate.get("trialRevision") != revision):
+            raise Problem("This trial used a different plan. Test the current prompt again.")
+
+        # Plans saved before metrics were introduced default to correctness.
+        metric = source.get("changeMetric", "correctness")
+        entry = dict(id=uuid.uuid4().hex, createdAt=now(), source=_side(source, metric), candidate=_side(candidate, metric),
+                     kind=source["changeKind"], proposal=source["changeNote"], metric=metric,
+                     target=source.get("changeTarget", ""), paper=source.get("changePaper"), decision=decision, note=note)
+        db.execute("INSERT INTO iterations(id,source,candidate,record) VALUES(?,?,?,?)",
+                   (entry["id"], id, candidate_id, json.dumps(entry)))
+        traces.clear_change(source)
+        traces.persist(db, source)
+        return entry
+
+
+def listing(project):
+    with traces.store(project) as db:
+        # Viewing history must also work in an older read-only project.
+        if db is None or not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='iterations'").fetchone():
+            return []
+        return [json.loads(row) for row, in db.execute("SELECT record FROM iterations ORDER BY rowid DESC")]
+
+
+def remove(project, id):
+    with traces.store(project, writing=True) as db:
+        if db.execute("DELETE FROM iterations WHERE id=?", (id,)).rowcount != 1:
+            raise Problem("This decision is no longer in the project", "not_found")
+    return {"removed": True}

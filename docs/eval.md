@@ -1,6 +1,8 @@
-# Agent Eval and Train
+# Improve an agent or model
 
-The desktop and browser windows share a local project. No GPU or agent account is required to read a trace, monitor a file, label an answer or compare results. Start at **Home** or **Eval → Monitor**. The free-standing [collector](trace-watch.md) is optional.
+The desktop and browser windows share a local project. No GPU or agent account is required to read a trace, monitor a file, label an answer or compare results. Choose **Manual** on **Home** to work without an agent, or **Agent** to ask for help with traces or research. The free-standing [collector](trace-watch.md) is optional.
+
+Use **Improvement** in the sidebar to move between **Observe**, **Evaluate**, **Diagnose**, **Improve**, **Verify**, and **Repeat**. You can open **Research** at any stage to find and save a paper for an experiment.
 
 ## Try an investigation
 
@@ -8,7 +10,7 @@ Choose **Open sample project** on a fresh **Home** screen. Bluefold creates a se
 
 ![The RF-018 trace shows two tool failures, an OK runtime and a failed task](pictures/trace.png)
 
-Select **Plan a change** and choose **Prompt**. Enter “Report unknown when neither lookup returns a receipt.” Choose **Save change**, then **Verify change**. Bluefold opens **Regression** with the original version as the baseline. The sample already includes version 1.8. Two fixes and one regression move the number of passes from 6/8 to 7/8. Open RF-012 to inspect the new failure. [Try the comparison in your browser](https://bluefold-ai.github.io/bluefold/#example). Use the project menu to open a separate project for your own data.
+Select **Plan a change** and choose **Prompt**. Enter “Report unknown when neither lookup returns a receipt.” Choose **Save change**, then **Verify change**. Bluefold opens **Regression** with the original version as the baseline. The sample already includes version 1.8, so this comparison uses recorded results. Two fixes and one regression move the number of passes from 6/8 to 7/8. Open RF-012 to inspect the new failure. [Try the comparison in your browser](https://bluefold-ai.github.io/bluefold/#example). Use the project menu to open a separate project for your own data.
 
 ![Paired scores show a regression alongside two fixes](pictures/regression.png)
 
@@ -36,17 +38,43 @@ Monitor shows the filtered records in this project, including failed or unscored
 
 Local checks run without AI. Use the toolbar to choose a signed-in agent or a model server. That selection is shared with Train and Research. Switching agents affects future requests and leaves running jobs unchanged.
 
+### Analyze several traces
+
+On **Home**, choose **Agent → Analyze traces**. Ask a question such as “How often did tasks fail when the runtime reported success?” Choose one version or all versions and a limit from 1 to 100. Bluefold selects the most recently saved executions, excluding answer-only results.
+
+Choose **Preview analysis** and read the message before selecting **Send for analysis**. The agent receives your question, numbered rows, anonymous version groups, sample flags, task and runtime outcomes, tool counts, and available timing, token, and cost measurements. Names, raw events, inputs, answers, plans, and notes stay out of the summary. Avoid putting private details in your question.
+
+Check the cited traces against the proposed explanation. Choose **Review proposal** on a cited trace to edit the change, metric, and target before saving. Existing plans stay in place. For related work, choose **Find research** and describe the problem in your own words. Select **Continue to Research** and review suggested search terms before searching. See [Research](research.md) for what each request shares.
+
+### Review one trace
+
 For a second opinion, open **Agent review**, inspect the proposed message and confirm the selected reviewer before choosing **Send for review**. Discovery can check program versions, sign-in status and configured model servers. The original log, case name, version and label text are excluded from the message. The adapter adds a review instruction and a response schema. A long trace contributes up to 128 steps with original numbering, prioritizing errors. Your account or provider may charge for the request.
 
 The answer contains an observation, a hypothesis, a next check and step references. References must exist in the message. Check the explanation yourself. An answer cannot update labels or start a run. Editing labels clears the old review. A custom agent is a program you trust to run on your machine. Bluefold cannot control everything the program itself does. See [agent setup](../README.md#your-agent-your-own-sign-in).
 
 ## Plan and verify a change
 
-1. Open a trace and select **Plan a change**. Choose **Prompt**, **Tools**, **Context**, **Workflow**, **Model**, or **Other**. Describe one change and the outcome you expect. If a review suggests a next check, you can use it as a starting point. Choose **Save change**.
-2. For an investigation-only trace, choose **Label for regression** and save the task input and expected answer. If the trace is a training example, verify the change on a separate case.
-3. Make the change in your own agent. Choose **Verify change** on the regression trace. Bluefold shows your plan alongside results for this case. Select a candidate or [score a new version](#keep-a-regression-suite) with fresh answers. Check for regressions across the rest of the suite.
+1. Open a trace and select **Plan a change**. Under **What to change**, choose **Prompt**, **Tools**, **Context**, **Memory**, **Workflow**, **Model**, **Model routing**, **Data**, **Fine-tuning**, **Reinforcement learning**, or **Other**.
+2. Pick **Correctness**, **Latency**, **Cost**, **Tokens**, or **Reliability** as the metric. Choose **Use starter** for an editable experiment and target, use the review’s next check, or write your own. A good target specifies a threshold and what must keep working. For example, “Reduce median latency by 20% on the same 20 tasks without losing a pass.”
+3. Optionally choose **Attach a saved paper**. Bluefold copies the title and ID from the local library. Your notes and article text stay in the library. Choose **Save change**. Use **Edit change** to revise or remove the plan.
+4. For an investigation-only trace, choose **Label for regression** and save the input and expected answer. For a training example, verify on a separate case.
+5. Apply the change in your own agent or [train a model](#send-corrections-to-train) on separate examples. Run reinforcement learning externally. Choose **Verify change** on the original regression case and select a candidate or [score a new version](#keep-a-regression-suite).
 
-The note stays in the local project. Saving it leaves the agent, labels, reviews, and scores unchanged. It stays out of review messages and training exports. Choose **Edit change** to revise or remove it.
+Saving the plan leaves your agent, labels, reviews, and scores unchanged. Plans stay out of trace reviews and training exports. You choose whether to share a proposed instruction in a prompt test.
+
+### Test a prompt
+
+For a saved **Prompt** plan on a regression case, choose **Verify change → Test prompt**. Choose **This case only** or **Full baseline (up to 12)**. The baseline must contain either all sample cases or all real cases. Enter a new **Candidate version**. Review the message and selected agent, check the consent box, and choose **Run prompt trial**. All selected inputs share one request.
+
+The request includes the proposed instruction and task inputs. Reference answers, previous responses, and runtime logs stay out. Bluefold scores the replies locally and records a new answer-only version. This tests text responses. It cannot verify tool use, production side effects, or execution costs. For that evidence, rerun the full agent in a test environment and [import its traces](#bring-a-real-trace).
+
+### Record a decision
+
+Compare the same case, input, and expected answer across two versions with known outcomes. Check the target and look for regressions elsewhere in the suite. Use [Check repeatability](#evaluate-an-agent-under-limits) for reliability. One attempt per version cannot establish it.
+
+In **Verify change**, confirm **Candidate includes this change** only if you know the candidate used it. Choose **Keep**, **Revise**, or **Revert**, enter a **Reason for decision**, and select **Save decision**. This closes the plan and records the choice locally. You handle any deployment or rollback yourself.
+
+Open **Repeat** for the history and choose **Plan next change**. A revert starts from the original version. Keep and revise start from the candidate.
 
 ## Keep a regression suite
 
@@ -81,6 +109,6 @@ The handoff checks overlapping case names and normalized inputs across active tr
 
 ## Storage and platforms
 
-Structural records, user-entered labels, change plans, and agent reviews live in `eval/traces.sqlite3` under the project. They are local and unencrypted. Source logs stay where you put them. Deleting a trace removes that record. Independent exports, trained runs and backups remain. Keep all of these files private.
+Structural records, user-entered labels, change plans, decisions, and agent reviews live in `eval/traces.sqlite3` under the project. They are local and unencrypted. Source logs stay where you put them. Deleting a trace also removes decisions linked to it. Independent exports, trained runs and backups remain. Keep all of these files private.
 
-Native Windows supports local trace import, monitoring, checks, labels, answer-file comparisons and training file preparation. Use [WSL 2](desktop.md#windows) for model execution, training and agent review. Open the same project folder through the appropriate path for each environment.
+Native Windows supports local trace import, monitoring, checks, labels, answer-file comparisons and training file preparation. Use [WSL 2](desktop.md#windows) for model execution, training, agent analysis, and prompt tests. Open the same project folder through the appropriate path for each environment.

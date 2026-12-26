@@ -1,0 +1,261 @@
+import { useState, type ReactNode } from "react"
+import { ArrowRight, BookOpen, ChevronRight, FlaskConical } from "lucide-react"
+import { useCall, type Run } from "@/api"
+import { Button } from "@/components/ui/button"
+import { PageHeader, SectionHeader } from "@/components/ui/page-header"
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { shortModel } from "@/lib/words"
+import { Assistant, PromptTrial, type ResearchAction } from "@/parts/assistance"
+import { cycleLink, nextCase, stageFor, stages } from "@/parts/cycle"
+import { ProblemNote } from "@/parts/state"
+import { changeKinds, changeMetrics, elapsed, StatusBadge, taskOutcome, tokens, type Trace, type TraceSummary } from "@/parts/trace"
+import { useNativeWindows } from "@/platform"
+import { at, go } from "@/route"
+import { History, ModelHistory } from "./history"
+import { RepeatTrials } from "./repeat-trials"
+
+const paths = [
+  ["prompt", "Prompt", "Change one instruction or output constraint."],
+  ["tools", "Tool selection", "Test a different tool, permission, or fallback."],
+  ["context", "Context", "Check which evidence reaches the final answer."],
+  ["memory", "Memory", "Test recall, expiry, or stale information."],
+  ["workflow", "Workflow", "Change the order of steps, retries, or handoffs."],
+  ["routing", "Model routing", "Escalate harder requests to a different model."],
+  ["data", "Data", "Review labels and curate examples."],
+  ["finetune", "Fine-tuning", "Use SFT or DPO on separate training examples."],
+  ["rl", "Reinforcement learning", "Design a reward check and import an external run."],
+] as const
+
+function Link({ href, children, primary = false }: { href: string; children: ReactNode; primary?: boolean }) {
+  return <Button variant={primary ? "default" : "outline"} size="sm" asChild><a href={href}>{children}{primary && <ArrowRight />}</a></Button>
+}
+function Actions({ children }: { children: ReactNode }) {
+  return <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>
+}
+function Stats({ items }: { items: [string, string | number][] }) {
+  return <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-y border-border py-4 sm:grid-cols-4">
+    {items.map(([name, value]) => <div key={name} className="min-w-0">
+      <dt className="mb-1 text-xs text-muted-foreground">{name}</dt>
+      <dd className="text-lg font-medium tracking-tight tabular-nums [overflow-wrap:anywhere]">{value}</dd>
+    </div>)}
+  </dl>
+}
+function Cases({ traces, next }: { traces: TraceSummary[]; next: string }) {
+  const [more, show] = useState(8)
+  return <div className="grid min-w-0 divide-y divide-border">
+    {traces.slice(0, more).map(t => <a key={t.id} href={next === "trace" ? at("eval", t.id) : cycleLink(next, t.id)}
+      className="flex min-w-0 items-center gap-3 rounded-sm px-1 py-2.5 text-xm focus-ring hover:bg-muted">
+      <span className="min-w-0 flex-1 truncate font-medium">{t.name} <span className="font-normal text-muted-foreground">· {t.version}</span></span>
+      <span className="hidden text-muted-foreground sm:block">{t.trialEdited ? "Edited trial" : t.promptTrial ? "Text-only trial" : t.changeKind ? changeKinds[t.changeKind] + " change" : t.answerOnly ? "Answer only" : t.toolErrors ? t.toolErrors + " tool errors" : ""}</span>
+      <span className="w-16 text-right tabular-nums text-muted-foreground">{elapsed(t.durationMs)}</span>
+      <span className="w-20"><StatusBadge value={taskOutcome(t)} task /></span>
+      <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+    </a>)}
+    {traces.length > more && <Button variant="ghost" onClick={() => show(more + 30)}>Show more</Button>}
+  </div>
+}
+
+function Evaluate({ project, rows, trace }: { project: string; rows: TraceSummary[]; trace: TraceSummary }) {
+  const [repeat, setRepeat] = useState(false)
+  const passing = rows.filter(t => taskOutcome(t) === "pass").length
+  const failed = rows.filter(t => taskOutcome(t) === "fail")
+  const unknown = rows.length - passing - failed.length
+  const measured = rows.flatMap(t => t.durationMs == null ? [] : [t.durationMs]).sort((a, b) => a - b)
+  const costs = rows.flatMap(t => t.costUsd == null ? [] : [t.costUsd])
+  const tokenCounts = rows.flatMap(t => tokens(t) ?? [])
+  const perPass = (values: number[]) => passing && values.length === rows.length ? values.reduce((a, b) => a + b, 0) / passing : null
+  const total = perPass(costs)
+  const t = perPass(tokenCounts)
+  return <>
+    <Stats items={[["Tasks passed", passing + " / " + rows.length], ["Tokens per pass", t?.toLocaleString("en", { maximumFractionDigits: 1 }) ?? "—"],
+      ["Cost per pass", total == null ? "—" : total.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 6 })],
+      ["P95 duration", elapsed(measured[Math.ceil(.95 * measured.length) - 1] ?? null)]]} />
+    <p className="text-xm text-muted-foreground">{failed.length} failed · {unknown} unverified · {measured.length} timed · {costs.length} with cost · {tokenCounts.length} with tokens.
+      {" "}Totals include unsuccessful attempts. Per-pass figures require complete usage data and at least one pass.</p>
+    <SectionHeader title="Reliability" description="Use repeated attempts on a fixed set of cases to measure consistency. A single observation cannot show repeatability." />
+    <Actions>{rows.some(t => t.use === "regression") ? <Button size="sm" variant="outline" onClick={() => setRepeat(true)}>Check repeatability</Button>
+      : <Link href={at("eval", trace.id)}>Label a reference case</Link>}
+      <Link href={at("regression")}>Compare versions</Link><Link href={at("compare")}>Compare eval files</Link></Actions>
+    {repeat && <RepeatTrials project={project} baseline={trace.version} strict={false} close={() => setRepeat(false)} />}
+    <section><SectionHeader title={failed.length ? "Failed tasks" : "Inspect a case"} description="Select a case to diagnose it." />
+      <Cases traces={failed.length ? failed : rows} next="diagnose" /></section>
+    <Actions><Link primary href={cycleLink("diagnose", trace.id)}>Diagnose selected case</Link></Actions>
+  </>
+}
+
+function Diagnose({ project, trace, rows, research }: { project: string; trace: Trace; rows: TraceSummary[]; research: ResearchAction }) {
+  const [assisted, toggle] = useState(false)
+  const windows = useNativeWindows()
+  const events = trace.events.flatMap((e, i) => e.status === "error" ? [{ ...e, index: i + 1 }] : [])
+  const mismatch = taskOutcome(trace) === "fail"
+  const lastTool = trace.events.filter(e => e.kind === "tool").at(-1)
+  const next = lastTool?.status === "error" ? "tools" : trace.events.some(e => e.kind === "retrieval" && e.status === "error") ? "context" : "prompt"
+  return <>
+    <section className="grid min-w-0 gap-3 text-xm">
+      <SectionHeader title="Local checks" actions={<StatusBadge task value={taskOutcome(trace)} />} />
+      <p>{trace.answerOnly ? "Only the answer is available. Import a trace to inspect the steps." :
+        lastTool?.status === "error" ? "The last tool call failed. Check which evidence the agent used to produce its answer." :
+        events.length ? "An error occurred before the final step. Check whether later steps recovered the missing information." :
+        "No step reports an error. Check the instructions and the information available to the model."}
+        {mismatch && (trace.verdict === "fail" ? " An external check failed." : " The response differs from the reference.")}</p>
+      {events.length > 0 && <ol className="divide-y divide-border border-y border-border">{events.slice(0, 6).map(e =>
+        <li className="flex items-baseline gap-4 py-2" key={e.index}><span className="text-muted-foreground">Step {e.index}</span><span className="flex-1 [overflow-wrap:anywhere]">{e.label}</span><span>{elapsed(e.durationMs)}</span></li>)}</ol>}
+      {trace.expected && <div className="grid min-w-0 grid-cols-2 gap-4 [overflow-wrap:anywhere]">
+        {[["Expected", trace.expected], ["Observed", trace.actual]].map(([key, text]) => <div key={key}>
+          <h3 className="mb-1 text-xs text-muted-foreground">{key}</h3><p className="max-h-40 overflow-auto whitespace-pre-wrap">{text || "No answer"}</p>
+        </div>)}</div>}
+      {trace.review && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]"><strong>{trace.review.agent} · </strong>{trace.review.hypothesis} {trace.review.nextCheck}</p>}
+      <Actions><Link href={at("eval", trace.id)}>Inspect evidence</Link>
+        {!windows && !trace.answerOnly && <Link href={at("eval", trace.id, "review")}>Preview agent review</Link>}
+        <Link primary href={cycleLink("improve", trace.id)}>Improve this case</Link></Actions>
+    </section>
+    {!windows && <div className="grid min-w-0 gap-4 border-t border-border pt-4">
+      <SectionHeader title="Look for a pattern" description="Ask your agent to review a set of execution traces together."
+        actions={<Button variant="outline" size="sm" aria-expanded={assisted} onClick={() => toggle(!assisted)}>{assisted ? "Close analysis" : "Analyze traces"}</Button>} />
+      {assisted && <Assistant project={project} traces={rows} focused={trace.id} research={research} initialVersion={rows.some(t => !t.answerOnly && t.version === trace.version) ? trace.version : ""} />}
+    </div>}
+    {!trace.changeKind && <p className="text-xs text-muted-foreground">One place to start · <a className="underline underline-offset-2" href={at("eval", trace.id, "plan", next)}>{changeKinds[next]}</a></p>}
+  </>
+}
+
+function PlanSummary({ trace }: { trace: Trace }) {
+  const windows = useNativeWindows()
+  if (!trace.changeKind) return null
+  return <section className="grid min-w-0 gap-3 border-y border-border py-4 text-xm [overflow-wrap:anywhere]">
+    <SectionHeader title={changeKinds[trace.changeKind] + " change"} description={changeMetrics[trace.changeMetric ?? "correctness"]} />
+    <p className="whitespace-pre-wrap">{trace.changeNote}</p>
+    {trace.changeTarget && <p className="text-muted-foreground">Target · {trace.changeTarget}</p>}
+    {trace.changePaper && <p>arXiv {trace.changePaper.id} · {trace.changePaper.title}</p>}
+    <Actions><Link href={at("eval", trace.id, "plan")}>Edit change</Link>
+      {trace.use === "regression" ? <>
+        {trace.changeKind === "prompt" && !windows && <Link href={cycleLink("test", trace.id)}>Test prompt</Link>}
+        <Link primary href={at("regression", "case-" + trace.id)}>Verify change</Link>
+      </> : <Link href={at("eval", trace.id)}>{trace.use === "train" ? "Review training label" : "Label for regression"}</Link>}
+    </Actions>
+  </section>
+}
+
+function CaseStage({ stage, project, trace, rows, research }: { stage: string; project: string; trace: Trace; rows: TraceSummary[]; research: ResearchAction }) {
+  const windows = useNativeWindows()
+  const pending = rows.filter(t => t.id !== trace.id && t.changeKind)
+  if (stage === "test") return !windows && trace.changeKind === "prompt" && trace.use === "regression"
+    ? <PromptTrial trace={trace} project={project} versions={rows.filter(t => t.use === "regression").map(t => t.version)} />
+    : <p className="text-sm">This trial needs a prompt plan on a regression case. On Windows, open Bluefold in WSL 2.</p>
+  if (stage === "diagnose") return <Diagnose trace={trace} project={project} rows={rows} research={research} />
+  if (stage === "verify") return <>
+    <PlanSummary trace={trace} />
+    {!trace.changeKind && <Actions><Link primary href={cycleLink("improve", trace.id)}>Plan a change</Link></Actions>}
+    {pending.length > 0 && <section><SectionHeader title="Other planned changes" /><Cases traces={pending} next="verify" /></section>}
+    <SectionHeader title="Check for regressions" description="Compare recorded answers, import new results, or score a trained model. Review the full suite before recording a decision." />
+    <Actions><Link href={at("regression")}>Compare versions</Link><Link href={at("compare")}>Compare eval files</Link>
+      <Link href={cycleLink("repeat")}>Decision history</Link></Actions>
+  </>
+  return <>
+    <PlanSummary trace={trace} />
+    {!trace.changeKind && <section className="grid min-w-0 gap-2">
+      <SectionHeader title="What would you change?" description="Pick one variable. Set a target before testing the change." />
+      <ul className="divide-y divide-border border-y border-border">
+        {paths.map(([key, label, description]) => <li key={key}>
+          <a className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-sm px-1 py-2.5 text-xm focus-ring hover:bg-muted sm:grid-cols-[10rem_minmax(0,1fr)_auto]" href={at("eval", trace.id, "plan", key)}>
+            <span className="font-medium">{label}</span><span className="col-start-1 text-muted-foreground sm:col-start-2">{description}</span>
+            <ChevronRight aria-hidden="true" className="col-start-2 row-span-2 row-start-1 size-3.5 text-muted-foreground sm:col-start-3 sm:row-span-1" />
+          </a></li>)}
+      </ul>
+    </section>}
+    <p className="text-xs leading-5 text-muted-foreground">Apply changes in your own agent. You can also test prompt instructions here with a text-only trial. Training is optional.</p>
+    <Actions><Link href={at("examples")}>Review training data</Link><Link href={at("runs")}>Model runs</Link>
+      <Link href={at("watch")}>Watch a training log</Link></Actions>
+  </>
+}
+
+function ModelStage({ stage, runs, run }: { stage: string; runs: Run[]; run?: Run }) {
+  const windows = useNativeWindows()
+  const titles: Record<string, string> = {
+    observe: "Training activity", evaluate: "Held-out answers", diagnose: "Inspect the run",
+    improve: "Choose a training approach", verify: "Compare on the same test set", repeat: "Next experiment",
+  }
+  const detail: Record<string, string> = {
+    observe: "Open a run to inspect its progress or follow logs from a job started elsewhere.",
+    evaluate: "Check answers and exact matches. Keep practice questions separate from the final test.",
+    diagnose: "Review the loss curve and look for mistakes by case. Lower loss alone does not establish better answers.",
+    improve: "Review data, run supervised fine-tuning or DPO, or ask your agent for a plan. Run reinforcement learning externally and import the results.",
+    verify: "Compare base and trained answers on unchanged inputs. Test the full agent separately for tool use.",
+    repeat: "Use what you learned to choose the next run. Keep held-out test cases out of training.",
+  }
+  return <>
+    <SectionHeader title={titles[stage]} description={detail[stage]} />
+    {run && <><Stats items={[["Training state", run.state], ["Method", run.method?.toUpperCase() ?? "—"],
+      ["Practice loss", run.practiceLossAfter?.toPrecision(4) ?? "—"], ["Test matches", run.answers?.test ? run.answers.test.matches + " / " + run.answers.test.rows : "—"]]} />
+      <p className="text-xm text-muted-foreground [overflow-wrap:anywhere]">{shortModel(run.model)} · {run.tool ?? run.origin}{run.reason ? " · " + run.reason : ""}</p></>}
+    <Actions>
+      {run && <Link href={at("runs", run.run)}>Inspect run</Link>}
+      {stage === "observe" && <Link href={at("watch")}>Watch logs</Link>}
+      {["evaluate", "diagnose", "verify"].includes(stage) && <Link href={at("compare")}>Compare eval files</Link>}
+      {stage === "verify" && run && <Link href={at("regression", run.run)}>Score regression cases</Link>}
+      {["improve", "repeat"].includes(stage) && <Link href={at("examples")}>Review corrections</Link>}
+      {!windows && runs.length > 0 && ["improve", "repeat"].includes(stage) && <Link href={at("improve")}>Plan runs</Link>}
+      <Link href={at("runs")}>{runs.length ? "All runs" : "Get started"}</Link>
+      {runs.length > 0 && ["improve", "repeat"].includes(stage) && <Link primary href={at(windows ? "prepare" : "new")}>{windows ? "Prepare data" : "New run"}</Link>}
+    </Actions>
+    {stage === "repeat" && <ModelHistory runs={runs} />}
+  </>
+}
+
+type Props = { project: string | null; runs: Run[]; stage: string; focus?: string; research: ResearchAction }
+export function CyclePage({ project, runs, stage, focus, research }: Props) {
+  const { data, problem } = useCall<TraceSummary[]>(project ? "traces" : null, { project })
+  const rows = data ?? []
+  const info = stageFor(stage)
+  const model = stage !== "test" && (focus?.startsWith("run:") || (!focus && !rows.length && runs.length > 0))
+  const run = runs.find(r => r.run === focus?.slice(4)) ?? runs[0]
+  const picked = rows.find(t => t.id === focus) ?? (!focus || model ? nextCase(rows) : undefined)
+  const details = !!picked && !model && ["diagnose", "improve", "verify", "test"].includes(stage)
+  const trace = useCall<Trace>(details ? "trace" : null, { project, id: picked?.id })
+  const current = model ? "run:" + (run?.run ?? "") : picked?.id
+  const index = stages.indexOf(info)
+  const next = stages[(index + 1) % stages.length]
+  const matching = picked ? rows.filter(t => t.version === picked.version && t.example === picked.example) : []
+  const planned = rows.filter(t => t.changeKind)
+  const isTest = stage === "test"
+  const showPicker = !isTest && (model ? runs.length > 0 : !!picked && stage !== "repeat")
+  const researchAction = () => research({
+    back: cycleLink(stage, current), question: info.goal, keywords: info.topic, caseId: !model ? picked?.id : undefined,
+  })
+  return <div className="mx-auto grid min-w-0 max-w-[53rem] gap-5 pb-6">
+    <PageHeader title={isTest ? "Test prompt" : info.title} actions={<>
+      {!isTest && <SegmentedControl aria-label="Improvement subject" value={model ? "model" : "agent"} onValueChange={v => go("cycle", stage, v === "model" ? "run:" + (run?.run ?? "") : picked?.id ?? "agent")}>
+        <SegmentedControlItem value="agent">Agent</SegmentedControlItem><SegmentedControlItem value="model">Model</SegmentedControlItem>
+      </SegmentedControl>}
+      <Button variant="ghost" size="sm" onClick={researchAction}><BookOpen />Research</Button>
+    </>} />
+    {showPicker && <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+      <span className="text-xm text-muted-foreground">{model ? "Training run" : "Working case"}</span>
+      <Select value={current} onValueChange={id => go("cycle", stage, id)}>
+        <SelectTrigger size="sm" className="max-w-full sm:max-w-[26rem]" aria-label={model ? "Training run" : "Working case"}><SelectValue /></SelectTrigger>
+        <SelectContent>{model ? runs.map(r => <SelectItem key={r.run} value={"run:" + r.run}>{r.run} · {shortModel(r.model)}</SelectItem>)
+          : rows.map(t => <SelectItem key={t.id} value={t.id}>{t.name} · {t.version}{t.changeKind ? " · Planned" : ""}</SelectItem>)}</SelectContent>
+      </Select>
+      {!model && picked && <><StatusBadge task value={taskOutcome(picked)} />{picked.example && <span className="text-xs text-muted-foreground">Simulated</span>}</>}
+    </div>}
+    <ProblemNote problem={problem ?? trace.problem} />
+    {project && !data && !problem ? <p className="text-xm">Loading project…</p>
+      : model ? <ModelStage runs={runs} run={run} stage={stage} />
+      : !project || !rows.length ? <>
+        <SectionHeader title="Start with a trace" description="Import a Codex, Claude Code, or OpenTelemetry trace. For an offline walkthrough, use the refund sample in Monitor." />
+        <Actions><Link primary href={at("import")}>Import trace</Link><Link href={at("eval")}>Open monitor</Link><Link href={at("live")}>Follow a log</Link></Actions>
+      </> : stage === "repeat" ? <History project={project} research={research} traces={rows} />
+      : !picked ? <Actions><p className="text-sm">This case is no longer available.</p><Link href={cycleLink("observe")}>Choose a case</Link></Actions>
+      : stage === "observe" ? <>
+        <Stats items={[["Saved traces", rows.filter(t => !t.answerOnly).length], ["Tool errors", rows.reduce((n, t) => n + t.toolErrors, 0)],
+          ["Planned changes", planned.length], ["Selected case cost", picked.costUsd == null ? "—" : "$" + picked.costUsd]]} />
+        <Actions><Link href={at("import")}>Import trace</Link><Link href={at("live")}>Follow a log</Link><Link href={at("eval")}>Open monitor</Link><Link primary href={cycleLink("evaluate", picked.id)}>Evaluate {picked.version}</Link></Actions>
+        <section><SectionHeader title="Recent cases" description="Open a row to inspect its steps, timing and task evidence." /><Cases traces={rows} next="trace" /></section>
+      </> : stage === "evaluate" ? <Evaluate project={project} trace={picked} rows={matching} />
+      : trace.data && <CaseStage project={project} trace={trace.data} rows={rows} stage={stage} research={research} />}
+    {!isTest && <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+      <span className="flex items-center gap-1.5"><FlaskConical className="size-3.5" />{model ? "Model" : "Agent"} · {index + 1} of {stages.length}</span>
+      <Button asChild size="sm" variant="ghost"><a href={cycleLink(next.id, current)}>{index === 5 ? "Start another cycle" : "Next · " + next.title}<ArrowRight /></a></Button>
+    </footer>}
+  </div>
+}

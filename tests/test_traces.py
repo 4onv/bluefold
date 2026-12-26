@@ -131,7 +131,8 @@ def test_change_plan_is_local_and_separate_from_evidence_and_review(place, monke
     reviewed = api.review_trace(place, **ref(trace), agent="test", preview=message)
     note = "Handle a missing receipt.\nPRIVATE_CHANGE"
     planned = api.plan_trace_change(place, **ref(reviewed), kind="tools", note=" " + note + " ")
-    assert planned == {**reviewed, "revision": reviewed["revision"] + 1, "changeKind": "tools", "changeNote": note}
+    assert planned == {**reviewed, "revision": reviewed["revision"] + 1, "changeKind": "tools", "changeNote": note,
+                       "changeMetric": "correctness", "changeTarget": "", "changePaper": None}
     assert api.trace(place, trace["id"]) == planned
     assert api.trace_message(place, trace["id"]) == message
     summary = api.traces(place)[0]

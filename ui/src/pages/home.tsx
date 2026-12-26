@@ -1,3 +1,7 @@
+import { useState } from "react"
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
+import { Assistant, type ResearchAction } from "@/parts/assistance"
+import { cycleLink, stages } from "@/parts/cycle"
 import { ArrowUpRight, BookOpen, ChartNoAxesCombined, FolderOpen, FolderPlus, Layers, Upload, type LucideIcon } from "lucide-react"
 import { call, going, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -9,6 +13,7 @@ import { useNativeWindows } from "@/platform"
 import { at } from "@/route"
 
 type Props = {
+  research: ResearchAction
   project: string | null
   runs: Run[]
   onProject: (kind: "new" | "open") => void
@@ -63,9 +68,10 @@ function nextStep(traces: TraceSummary[], runs: Run[], windows: boolean) {
   }
 }
 
-export function HomePage({ project, runs, onProject, onSample, desktop, mac }: Props) {
+export function HomePage({ research, project, runs, onProject, onSample, desktop, mac }: Props) {
   const windows = useNativeWindows()
   const agent = useAgentChoice()
+  const [mode, setMode] = useState("manual")
   const { data: traces, problem } = useCall<TraceSummary[]>(project ? "traces" : null, { project })
   const sample = useAction()
   const recent = [
@@ -80,11 +86,22 @@ export function HomePage({ project, runs, onProject, onSample, desktop, mac }: P
     const examples = await call<TraceSummary[]>("traces", { project: folder })
     onSample(folder, examples.find(t => t.name === "RF-018" && t.version === "1.7")?.id)
   })
-  return <div className="mx-auto grid min-h-[calc(100dvh-var(--bar-height)-5rem)] max-w-[43rem] content-center gap-5 pb-[5vh]">
-    <div className="grid gap-1">
-      <h1 className="text-[19px] font-semibold tracking-tight">{windows ? "Bluefold for Windows" : "Bluefold"}</h1>
-      <p className="text-sm text-muted-foreground">Build better agents and models.</p>
+  return <div className="mx-auto grid min-h-[calc(100dvh-var(--bar-height)-5rem)] max-w-[46rem] content-center gap-5 pb-[5vh]">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="grid gap-1"><h1 className="text-[19px] font-semibold tracking-tight">{windows ? "Bluefold for Windows" : "Bluefold"}</h1>
+      <p className="text-sm text-muted-foreground">Build better agents and models.</p></div>
+      {!windows && <SegmentedControl aria-label="Work mode" value={mode} onValueChange={setMode}>
+        <SegmentedControlItem value="manual">Manual</SegmentedControlItem>
+        <SegmentedControlItem value="agent">Agent</SegmentedControlItem>
+      </SegmentedControl>}
     </div>
+    <nav aria-label="Improvement cycle" className="flex min-w-0 flex-wrap items-center justify-between gap-x-1 gap-y-2 border-y border-border py-3">
+      {stages.map(({ title, id, icon: Icon }) => <a key={id} href={cycleLink(id)}
+        className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-xm focus-ring hover:bg-control-hover">
+        <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />{title}
+      </a>)}
+    </nav>
+    {mode === "agent" && !windows ? <Assistant project={project} traces={traces ?? []} research={research} /> :
     <div className="grid min-w-0 gap-6 sm:grid-cols-2 sm:gap-9">
       <section className="grid min-w-0 content-start">
         <h2 className="mb-1 text-xs font-medium text-muted-foreground">Start</h2>
@@ -116,6 +133,7 @@ export function HomePage({ project, runs, onProject, onSample, desktop, mac }: P
         </>}
       </section>
     </div>
+    }
     <ProblemNote problem={problem ?? sample.problem} />
     {(next || (!recent.length && !problem && (!project || traces))) && <section className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
       <div className="min-w-0 flex-1 basis-52">

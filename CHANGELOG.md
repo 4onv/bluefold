@@ -1,5 +1,15 @@
 # Changes
 
+## 0.6.0
+
+- **Follow an experiment from trace to decision.** Open **Observe**, **Evaluate**, **Diagnose**, **Improve**, **Verify**, or **Repeat** in the sidebar. Training settings now live under **Train → Plan runs**.
+- **Choose Manual or Agent on Home.** Work without an agent or ask your own agent to [analyze up to 100 recent execution traces](docs/eval.md#ask-your-own-agent) or find research. Review the request before sending and edit any proposal before saving.
+- **Plan a measurable change.** Pick an experiment and a target for correctness, latency, cost, tokens, or reliability. Attach a saved paper from your local library. Training is optional. Reinforcement learning runs outside Bluefold.
+- **[Test a prompt](docs/eval.md#test-a-prompt).** Preview the instruction and up to 12 task inputs. Bluefold scores the answers as a new version. Reference answers stay local. This test does not replay your deployed agent.
+- **[Save a decision](docs/eval.md#record-a-decision).** Compare matched cases, record why you chose **Keep**, **Revise**, or **Revert**, and plan the next change from history.
+
+On **0.4.1 or 0.5.0**, choose **Bluefold → Check for Updates… → Update**. On **0.4.0 or earlier**, [install the new version once](docs/desktop.md#updating-bluefold).
+
 ## 0.5.0
 
 - **Start with a failure.** On a fresh Home screen, open the sample project directly at a failed refund lookup. In your own project, Home suggests a running job, a planned change, or a failed case to revisit.

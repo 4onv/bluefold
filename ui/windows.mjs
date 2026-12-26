@@ -45,7 +45,8 @@ try {
   await page.goto(address)
   await heading("Bluefold for Windows")
   await page.getByText(/Restart with WSL 2/).waitFor()
-  assert.equal(await nav("Improve").count(), 0)
+  await nav("Improve").waitFor()
+  assert.equal(await nav("Plan runs").count(), 0)
   await nav("Research").click()
   await heading("Research")
   await page.getByText(/Use WSL 2 for agent reviews/).waitFor()
@@ -95,7 +96,7 @@ try {
   platform = "linux"
   await page.goto(new URL("/#/runs", address).href)
   await page.reload()
-  await nav("Improve").waitFor()
+  await nav("Plan runs").waitFor()
   await page.getByRole("link", { name: "New run" }).waitFor()
   assert.deepEqual(errors, [])
   console.log("Windows projects, comparisons, tools, logs and Linux training navigation passed")

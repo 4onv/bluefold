@@ -16,12 +16,19 @@ from . import catalog as _catalog
 from . import computers as _computers
 from . import endpoint as _endpoint
 from . import evals as _evals  # noqa: F401 - adds its readers to the engine's
+from . import iterations as _iterations
 from . import logs as _logs
 from . import paper_agent as _paper_agent
 from . import papers as _papers
 from . import platforms as _platforms
 from . import projects as _projects
 from . import traces as _traces
+from .diagnosis import (
+    diagnose_traces,
+    diagnosis_preview,
+    prompt_preview,
+    run_prompt_trial,
+)
 from .engine import Problem
 from .engine import api as engine
 from .engine import job as _job
@@ -34,7 +41,8 @@ from .engine.project import Project
 __all__ = [
     "agent_preference", "set_agent_preference",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
-    "agent_scorecard", "trace_reliability", "plan_trace_change",
+    "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
+    "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
     "preview_trace", "import_trace", "poll_trace", "save_trace_snapshot", "traces", "trace", "example_traces", "remove_trace", "label_trace", "trace_message", "review_trace", "compare_traces", "regression_suite", "score_traces", "trace_training_data",
     *engine.__all__, "add_computer", "agents", "begin", "carry_on", "computers", "endpoint", "find_file", "forget_computer", "forget_project", "improve", "improvements", "keep_log", "look_at_computer", "make_project", "merge", "merged", "message_to_agent",
     "open_project", "pack", "platform", "projects", "read_log", "sample", "sent_to_agent", "split", "test_agent", "unpack", "verdict", "verdicts", "write_log",
@@ -463,9 +471,25 @@ def label_trace(project, id, revision, prompt, expected, actual, use):
 
 
 @call
-def plan_trace_change(project, id, revision, kind, note):
+def plan_trace_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness"):
     """Save one proposed change on a trace. Pass two empty strings to clear it."""
-    return _traces.plan_change(project, id, revision, kind, note)
+    return _traces.plan_change(project, id, revision, kind, note, target, paper_id, metric)
+
+
+@call
+def record_iteration(project, id, revision, candidate_id, candidate_revision, decision, note):
+    """Save a decision and close its active plan in the same transaction."""
+    return _iterations.record(project, id, revision, candidate_id, candidate_revision, decision, note)
+
+
+@call
+def iterations(project):
+    return _iterations.listing(project)
+
+
+@call
+def delete_iteration(project, id):
+    return _iterations.remove(project, id)
 
 
 @call

@@ -12,6 +12,9 @@ import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { count } from "@/lib/words"
 import { AgentsPage } from "@/pages/agents"
+import { CyclePage } from "@/pages/cycle"
+import { cycleLink, stageFor, stages } from "@/parts/cycle"
+import type { ResearchAction, ResearchLaunch } from "@/parts/assistance"
 import { EvalPage } from "@/pages/eval"
 import type { Handoff } from "@/pages/examples"
 import { HomePage } from "@/pages/home"
@@ -176,7 +179,7 @@ function Activity({ runs }: { runs: Run[] }) {
 }
 
 const evalPages = ["eval", "live", "import", "regression", "examples"]
-const pages: Record<string, string> = { home: "Home", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Improve", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
+const pages: Record<string, string> = { home: "Home", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
 
 export function App() {
   const route = useRoute()
@@ -186,15 +189,21 @@ export function App() {
   const { data: platform, problem: platformProblem } = useCall<Platform>("platform")
   const windows = platform === "windows"
   const [dialog, setDialog] = useState<"new" | "open" | null>(null)
+  const [researchIntent, setResearchIntent] = useState<{ project: string | null; intent: ResearchLaunch }>()
   const [visitedResearch, setVisitedResearch] = useState(false)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
   const [sample, setSample] = useState<{ folder: string; id?: string } | null>(null)
   const requested = route[0] ?? "home"
-  const page = windows && ![...evalPages, "home", "research", "runs", "watch", "compare", "tools", "prepare"].includes(requested) ? "runs" : requested
+  const page = windows && ![...evalPages, "cycle", "home", "research", "runs", "watch", "compare", "tools", "prepare"].includes(requested) ? "runs" : requested
   const detail = page === requested ? route[1] : undefined
-  const next = page === "home" || page === "research" ? page : evalPages.includes(page) ? "eval" : windows && (page === "compare" || page === "prepare") ? page : "runs"
+  const next = page === "cycle" ? "home" : page === "home" || page === "research" ? page : evalPages.includes(page) ? "eval" : windows && (page === "compare" || page === "prepare") ? page : "runs"
   const { data: projects, problem, reload } = useCall<Project[]>("projects")
   const project = projects?.[0]?.folder ?? null
+  const research: ResearchAction = intent => {
+    setResearchIntent({ project, intent })
+    go("research")
+  }
+  const cycleFocus = page === "cycle" ? route[2] : page === "eval" ? detail : page === "regression" && detail?.startsWith("case-") ? detail.slice(5) : page === "runs" && detail ? "run:" + detail : undefined
   const fromEval = detail === "eval" && handoff?.project === project ? handoff : undefined
   const { data: runs, reload: reloadRuns } = useCall<Run[]>(project ? "runs" : null, { project }, rows => rows?.some(r => !over(r.state) && r.state !== "ready") ? 1500 : 5000)
 
@@ -206,9 +215,9 @@ export function App() {
       if (page === "home") go("eval", ...(sample.id ? [sample.id] : []))
     }
   }, [sample, project, page])
-  const breadcrumb = page === "regression" && detail?.startsWith("case-") ? "Verify change" : page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : detail
+  const breadcrumb = page === "cycle" ? (detail === "test" ? "Test prompt" : stageFor(detail).title) : page === "regression" && detail?.startsWith("case-") ? "Verify change" : page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : detail
   useEffect(() => { document.title = `${breadcrumb ?? pages[page] ?? "Bluefold"} · Bluefold` }, [page, route])
-  useEffect(() => { window.scrollTo(0, 0) }, [page, route[1]])
+  useEffect(() => { window.scrollTo(0, 0) }, [page, route[1], route[2]])
 
   if (platformProblem || (problem && !projects)) return <main className="mx-auto grid min-h-dvh max-w-lg place-items-center p-6"><ProblemNote problem={platformProblem ?? problem} className="w-full" /></main>
   if (!projects || !platform) return null
@@ -238,12 +247,16 @@ export function App() {
         </header>
         <div className="workspace flex min-h-[calc(100dvh-var(--bar-height))]">
           <Sidebar label="Bluefold" className="sticky top-(--bar-height) h-[calc(100dvh-var(--bar-height))] w-(--sidebar-size) p-2 data-collapsed:w-[49px]">
-            <SidebarNav aria-label="Workspace" className="-mx-2 gap-3 px-2 pt-0">
+            <SidebarNav aria-label="Workspace" className="-mx-2 gap-2 px-2 pt-0">
               <SidebarGroup>
                 {item("home", "Home", <House aria-hidden="true" />)}
                 {item("research", "Research", <BookOpen aria-hidden="true" />)}
               </SidebarGroup>
-              <SidebarGroup label="Eval">
+              <SidebarGroup label="Improvement">
+                {stages.map(({ id, title, icon: Icon }) =>
+                  <SidebarItem key={id} label={title} icon={<Icon aria-hidden="true" />} href={cycleLink(id, cycleFocus)} active={page === "cycle" && stageFor(detail).id === id} />)}
+              </SidebarGroup>
+              <SidebarGroup label="Evidence">
                 {item("eval", "Monitor", <ChartNoAxesCombined aria-hidden="true" />)}
                 {item("live", "Live trace", <Radio aria-hidden="true" />)}
                 {item("regression", "Regression", <ClipboardCheck aria-hidden="true" />)}
@@ -251,7 +264,7 @@ export function App() {
               </SidebarGroup>
               <SidebarGroup label="Train">
                 {item("runs", "Runs", <Rows3 aria-hidden="true" />, runs?.length)}
-                {windows ? item("prepare", "Prepare data", <FileText aria-hidden="true" />) : item("improve", "Improve", <Route aria-hidden="true" />)}
+                {windows ? item("prepare", "Prepare data", <FileText aria-hidden="true" />) : item("improve", "Plan runs", <Route aria-hidden="true" />)}
                 {item("examples", "Training examples", <Database aria-hidden="true" />)}
                 {item("watch", "Watch", <Watching aria-hidden="true" />)}
               </SidebarGroup>
@@ -267,10 +280,11 @@ export function App() {
           <div className="workspace-pane min-w-0 flex-1 bg-background">
             <main className="mx-auto w-full max-w-5xl px-4 py-5 sm:px-7">
               {(visitedResearch || page === "research") && <RetainedView mode={page === "research" ? "visible" : "hidden"}>
-                <ResearchPage />
+                <ResearchPage project={project} intent={researchIntent?.project === project ? researchIntent.intent : undefined} />
               </RetainedView>}
               {page === "research" ? null
-                : page === "home" ? <HomePage key={project} project={project} runs={runs ?? []} onProject={setDialog} onSample={(folder, id) => { setSample({ folder, id }); reload() }} desktop={desktop} mac={macWindow} />
+                : page === "cycle" ? <CyclePage key={JSON.stringify([project, detail, route[2]])} stage={detail === "test" ? detail : stageFor(detail).id} focus={route[2]} project={project} runs={runs ?? []} research={research} />
+                : page === "home" ? <HomePage research={research} key={project} project={project} runs={runs ?? []} onProject={setDialog} onSample={(folder, id) => { setSample({ folder, id }); reload() }} desktop={desktop} mac={macWindow} />
                 : evalPages.includes(page) ? <EvalPage key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
                 : page === "tools" ? <ToolsPage />
                 : page === "models" ? <ModelsPage />

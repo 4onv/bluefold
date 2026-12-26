@@ -15,10 +15,12 @@ import { count, shortModel } from "@/lib/words"
 import { RepeatTrials } from "@/pages/repeat-trials"
 import { noLimits, Scorecard, ScoringRules, type Limits, type Pair, type Report } from "@/parts/agent-scorecard"
 import { readAnswers } from "@/parts/eval-files"
+import type { Iteration } from "@/parts/iteration"
+import { IterationCheckpoint, IterationSaved } from "@/parts/iteration-checkpoint"
 import { Panel, ProblemNote, TaskLine } from "@/parts/state"
 import { changeKinds, taskOutcome, type Trace, type TraceSummary } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
-import { at } from "@/route"
+import { at, useRoute } from "@/route"
 
 type Suite = { stamp: string; inputs: { id: string; prompt: string }[] }
 type Answer = { id: string; response: string }
@@ -48,15 +50,21 @@ function Change({ change }: { change: Pair["change"] }) {
   return <span className={cn("text-xm text-muted-foreground", change === "regressed" && "text-destructive", change === "fixed" && "text-success")}>{changes[change]}</span>
 }
 
-function Verification({ project, source, pair, baseline, restore }: {
-  project: string; source: TraceSummary; pair?: Pair; baseline: string; restore?: () => void
+function Verification({ project, source, report, baseline, restore, saved }: {
+  project: string; source: TraceSummary; report?: Report; baseline: string; restore?: () => void
+  saved: (entry: Iteration) => void
 }) {
   const { data, problem } = useCall<Trace>("trace", { project, id: source.id })
+  const windows = useNativeWindows()
+  const pair = report?.rows.find(p => p.name === source.name)
   const result = (t: NonNullable<Pair["before"]>) => outcomes[t.checked ?? taskOutcome(t)]
   return <section aria-label="Verify change" className="grid min-w-0 gap-1.5 border-y border-border py-3 text-xm [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="min-w-0 text-sm font-medium">{source.name} · {source.changeKind ? changeKinds[source.changeKind] + " change" : "Case comparison"}</h2>
-      <Button asChild variant="link" size="sm"><a href={at("eval", source.id)}>View original trace</a></Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button asChild variant="link" size="sm"><a href={at("eval", source.id)}>View original trace</a></Button>
+        {!windows && source.changeKind === "prompt" && <Button asChild variant="outline" size="sm"><a href={at("cycle", "test", source.id)}>Test prompt</a></Button>}
+      </div>
     </div>
     {data?.changeNote && <p className="max-h-32 overflow-auto whitespace-pre-wrap">{data.changeNote}</p>}
     <ProblemNote problem={problem} />
@@ -69,10 +77,14 @@ function Verification({ project, source, pair, baseline, restore }: {
     </p> : pair.before?.id === source.id && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground" role="status">
       <span>{baseline} · {result(pair.before)}</span><span aria-hidden="true">→</span>
       <a className="rounded-sm underline underline-offset-2 focus-ring" href={at("eval", pair.after.id)}>{pair.after.version} · {result(pair.after)}</a>
-      <Change change={pair.change} />
-      {pair.change === "changed" ? <span>Input or expected answer differs. Excluded from scoring.</span>
-        : source.changeKind && <span>Check that the candidate includes your change.</span>}
+      {pair.after.promptTrial && <span>{pair.after.trialEdited ? "Edited trial" : "Text-only trial"}</span>}
+      {pair.before.example === pair.after.example && <Change change={pair.change} />}
+      {pair.change === "changed" && <span>Input, expected answer or sample origin differs. Excluded from scoring.</span>}
     </div>}
+    {source.changeKind && data?.changeKind && !problem && report && baseline === source.version &&
+      pair?.before?.id === source.id && pair.after && pair.change !== "changed" && pair.change !== "missing" &&
+      <IterationCheckpoint key={pair.after.id + "-" + pair.after.revision} project={project} plan={data}
+        before={pair.before} after={pair.after} report={report} saved={saved} />}
   </section>
 }
 
@@ -232,8 +244,12 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
   const cases = traces.filter(t => t.use === "regression")
   const versions = [...new Set(cases.map(t => t.version))]
   const source = changeId ? cases.find(t => t.id === changeId) : undefined
-  // Trace listings are newest first. Prefer a candidate that actually contains this case.
-  const matching = source && cases.find(t => t.name === source.name && t.version !== source.version)
+  // A scored trial links to the requested version. Otherwise prefer a result for the same case.
+  const requested = useRoute()[2]
+  const alternatives = source ? cases.filter(t => t.name === source.name && t.version !== source.version && t.example === source.example) : []
+  const matching = alternatives.find(t => t.version === requested) ?? alternatives.find(t => taskOutcome(t) !== "unknown") ?? alternatives[0]
+  const [recorded, setRecorded] = useState<Iteration | null>(null)
+  const saved = (entry: Iteration) => { setRecorded(entry); reload() }
   const [selection, setSelection] = useState<string[]>([])
   const [baseline, setBaseline] = useState("")
   const [score, setScore] = useState<Score | null>(null)
@@ -278,8 +294,10 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
             <Button size="icon" variant="ghost" className="h-field" aria-label="Swap versions" onClick={() => select(after, before)}><ArrowLeftRight aria-hidden="true" /></Button>
             <Version label="Candidate" version={after} versions={versions} onChange={v => select(v === before ? after : before, v)} />
           </div>
-          {source && comparison.data && !comparison.problem && <Verification key={source.revision} project={project} source={source} baseline={before}
-            pair={comparison.data.rows.find(p => p.name === source.name)} restore={() => select(source.version, matching?.version ?? "")} />}
+          {recorded && recorded.source.id === source?.id && recorded.source.version === before && recorded.candidate.version === after ?
+            <IterationSaved entry={recorded} /> :
+            source && comparison.data && !comparison.problem && <Verification key={source.revision} project={project} source={source} baseline={before}
+              report={comparison.data} saved={saved} restore={() => select(source.version, matching?.version ?? "")} />}
           <ScoringRules limits={limits} onApply={setLimits} />
           <ProblemNote problem={comparison.problem} />
           {comparison.data && !comparison.problem ? <>
@@ -287,7 +305,7 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
             <Comparison key={JSON.stringify([before, after])} rows={comparison.data.rows} />
           </> : !comparison.problem && <p role="status" className="text-sm text-muted-foreground">Comparing cases…</p>}
         </> : <Panel title={<span className="[overflow-wrap:anywhere]">Baseline · {before}</span>} description="Score a new version or add a trace with the same case name, input and expected answer under another version.">
-          {source && <Verification key={source.revision} project={project} source={source} baseline={before} />}
+          {source && <Verification key={source.revision} project={project} source={source} baseline={before} saved={saved} />}
           <ul className="divide-y divide-border">{cases.map(t => <li key={t.id} className="flex justify-between gap-4 py-3 text-sm"><span className="min-w-0 [overflow-wrap:anywhere]">{t.name}</span><ResultLink trace={t} /></li>)}</ul>
         </Panel>}
       </>}

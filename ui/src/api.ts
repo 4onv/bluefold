@@ -36,7 +36,7 @@ type Loaded<T> = { data: T | undefined; problem: Problem | null; reload: () => v
  */
 export function useCall<T>(name: string | null, args: object = {}, every?: number | ((data: T | undefined) => number | undefined)): Loaded<T> {
   // Do not retain case labels, agent messages or large trace bodies after closing the view.
-  const cache = !["trace", "trace_message", "regression_suite", "agent_scorecard", "paper_library", "read_paper"].includes(name ?? "")
+  const cache = !["trace", "trace_message", "regression_suite", "agent_scorecard", "paper_library", "read_paper", "iterations", "diagnosis_preview", "prompt_preview"].includes(name ?? "")
   const key = name && `${name} ${JSON.stringify(args)}`
   const [state, setState] = useState<{ key: string | null; data: T | undefined; problem: Problem | null }>({ key, data: key ? kept.get(key) as T : undefined, problem: null })
   const pace = useRef(every)

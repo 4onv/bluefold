@@ -13,10 +13,14 @@ type Runtime = {
   durationMs: number | null; inputTokens: number | null; outputTokens: number | null
 }
 export type Snapshot = Runtime & { events: Event[]; notes: string[] }
-export const changeKinds = { prompt: "Prompt", tools: "Tools", context: "Context", workflow: "Workflow", model: "Model", other: "Other" }
+export const changeKinds = {
+  prompt: "Prompt", tools: "Tools", context: "Context", memory: "Memory", workflow: "Workflow",
+  model: "Model", routing: "Model routing", data: "Data", finetune: "Fine-tuning", rl: "Reinforcement learning", other: "Other"
+}
+export const changeMetrics = { correctness: "Correctness", latency: "Latency", cost: "Cost", tokens: "Tokens", reliability: "Reliability" }
 export type TraceSummary = Runtime & {
   changeKind?: keyof typeof changeKinds
-  answerOnly?: boolean; verdict?: Outcome; costUsd?: number
+  answerOnly?: boolean; promptTrial?: boolean; trialEdited?: boolean; trialSource?: string; trialRevision?: number; verdict?: Outcome; costUsd?: number
   id: string; version: string; name: string; createdAt: string; revision: number; example: boolean
   use: "none" | "train" | "regression"; outcome: Outcome; toolErrors: number; toolCalls: number; steps: number
 }
@@ -26,6 +30,9 @@ export function taskOutcome(t: TraceSummary): Outcome {
 }
 export type Trace = Snapshot & TraceSummary & {
   changeNote?: string
+  changeTarget?: string
+  changeMetric?: keyof typeof changeMetrics
+  changePaper?: { id: string; title: string } | null
   prompt: string; expected: string; actual: string
   review: null | { agent: string; finding: string; hypothesis: string; nextCheck: string; evidence: number[]; at: string }
 }

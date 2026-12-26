@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Bookmark, BookmarkCheck, Bot, ChevronRight, Search } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -8,6 +8,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "@/components/ui/toast"
 import { useAgentChoice } from "@/parts/agent-switcher"
 import { AgentChoice, Citation, Reader, type Paper, type Saved } from "@/parts/research"
+import type { ResearchLaunch } from "@/parts/assistance"
+import { ChangePlan } from "@/parts/change-plan"
+import type { Trace } from "@/parts/trace"
+import { at, go } from "@/route"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
 
@@ -24,7 +28,10 @@ const examples = [
 ]
 const needsLookup = (text: string) => /^(?:[a-z]+:\/\/|arxiv:|www\.|arxiv\.org\/|\d{4}\.\d+)/i.test(text.trim())
 
-export function ResearchPage() {
+export function ResearchPage({ project, intent }: { project: string | null; intent?: ResearchLaunch }) {
+  const last = useRef<ResearchLaunch | undefined>(undefined)
+  const [proposal, setProposal] = useState<Saved>()
+  const trace = useCall<Trace>(project && proposal && intent?.caseId ? "trace" : null, { project, id: intent?.caseId })
   const windows = useNativeWindows()
   const { data, reload, problem } = useCall<Saved[]>("paper_library")
   const saved = data ?? []
@@ -49,6 +56,23 @@ export function ResearchPage() {
   const other = results?.filter(p => !picks.some(r => r.id === p.id)) ?? []
   const missing = picks.filter(p => byId.get(p.id)?.ref !== p.ref)
   const visible = saved.filter(p => (!unread || !p.read) && [p.title, ...p.authors, p.id, p.notes].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))
+
+  useEffect(() => {
+    if (!intent || intent === last.current || action.going || opened || (intent.paperId && !data)) return
+    last.current = intent
+    setProposal(undefined)
+    if (intent.paperId) {
+      const item = data?.find(p => p.id === intent.paperId)
+      if (item) { setOpened(item); return }
+    }
+    setTab("discover")
+    setEnabled(!!intent.guided && !windows)
+    setQuery(intent.keywords)
+    setGoal(intent.question)
+    setResults(undefined)
+    setReview(undefined)
+    action.clear()
+  }, [intent, action.going, action.clear, opened, data, windows])
 
   function run(label: string, work: () => Promise<void>) {
     setStep(label)
@@ -90,6 +114,7 @@ export function ResearchPage() {
             <span className="line-clamp-2 text-xm leading-5 text-muted-foreground [overflow-wrap:anywhere]">{p.guide?.why ?? p.abstract}</span>
             {tab === "library" && item && <span className="mt-1 text-xs text-muted-foreground">{[item.read ? "Read" : "Unread", item.hasText && "Offline text", item.guide && "Reading guide", item.notes && "Notes"].filter(Boolean).join(" · ")}</span>}
           </button>
+          {item && project && intent?.caseId && <Button variant="outline" size="sm" onClick={() => setProposal(item)}>Use in plan</Button>}
           {tab === "library" ? <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             : done ? <BookmarkCheck className="m-2 size-4 shrink-0 text-muted-foreground" aria-label="Saved" />
             : <Button variant="ghost" size="icon-sm" disabled={action.going} title={item ? "Save guide" : "Save to library"} aria-label={`Save ${p.title}`} onClick={() => run("Saving…", () => save([p]))}><Bookmark /></Button>}
@@ -99,7 +124,14 @@ export function ResearchPage() {
   }
   if (opened) return <Reader key={opened.ref} paper={opened} saved={byId.get(opened.id)} refresh={reload} save={save} back={() => { setOpened(undefined); window.scrollTo(0, 0) }} />
   return <div className="mx-auto grid min-w-0 max-w-3xl gap-4">
-    <PageHeader title="Research" />
+    <PageHeader title="Research" actions={intent && <Button variant="outline" size="sm" asChild><a href={intent.back}>Return to {intent.back.startsWith("#/home") ? "Home" : "cycle"}</a></Button>} />
+    {intent?.caseId && <p className="text-xs leading-5 text-muted-foreground">Save a paper, then choose Use in plan to attach its citation to the working case. No private case data goes to the index.</p>}
+    {intent?.question && !enabled && <p className="text-xm text-muted-foreground">{intent.question}</p>}
+    <ProblemNote problem={trace.problem} />
+    {proposal && trace.data && project && (trace.data.changeKind
+      ? <p className="text-xm">This case has a plan. <a className="underline" href={at("eval", trace.data.id, "plan")}>Edit the plan</a> to choose a saved paper.</p>
+      : <ChangePlan project={project} trace={trace.data} close={() => setProposal(undefined)} reload={() => go("eval", trace.data!.id)}
+          suggestion={{ kind: "prompt", note: proposal.guide?.experiment ?? "", target: "", metric: "correctness", paper: { id: proposal.id, title: proposal.title } }} />)}
     <ProblemNote problem={problem} />
     <Tabs value={tab} onValueChange={next => { setTab(next); action.clear() }} className="min-w-0 gap-5">
       <TabsList variant="line">

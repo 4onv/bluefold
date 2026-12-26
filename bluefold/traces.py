@@ -14,6 +14,10 @@ from .engine import Problem, data
 from .engine.files import digest, lines, now, write
 from .engine.project import Project
 
+CHANGE_KINDS = ("prompt", "tools", "context", "memory", "workflow", "routing", "data", "finetune", "rl", "model", "other")
+CHANGE_METRICS = ("correctness", "cost", "tokens", "latency", "reliability")
+_CHANGE_DETAILS = ("changeNote", "changeMetric", "changeTarget", "changePaper")
+
 
 def field(value, size, label, *, multiline=False, optional=False):
     if not isinstance(value, str) or not optional and not value.strip() or len(value) > size:
@@ -49,6 +53,8 @@ def store(project, *, writing=False):
                 db.execute("BEGIN IMMEDIATE")
                 db.execute("CREATE TABLE IF NOT EXISTS traces (id TEXT PRIMARY KEY, summary TEXT, record TEXT)")
                 db.execute("CREATE TABLE IF NOT EXISTS exported (question TEXT PRIMARY KEY)")
+                db.execute("""CREATE TABLE IF NOT EXISTS iterations (
+                    id TEXT PRIMARY KEY, source TEXT NOT NULL, candidate TEXT NOT NULL, record TEXT NOT NULL)""")
             else:
                 db.execute("BEGIN")  # compare both versions in one read snapshot
             yield db
@@ -57,7 +63,7 @@ def store(project, *, writing=False):
 
 
 def summary(t):
-    return {k: v for k, v in t.items() if k not in ("events", "notes", "prompt", "expected", "actual", "review", "changeNote")}
+    return {k: v for k, v in t.items() if k not in ("events", "notes", "prompt", "expected", "actual", "review", *_CHANGE_DETAILS)}
 
 
 def persist(db, t):
@@ -104,6 +110,7 @@ def get(project, id):
 def remove(project, id, revision):
     with store(project, writing=True) as db:
         read(db, id, revision)
+        db.execute("DELETE FROM iterations WHERE source=? OR candidate=?", (id, id))
         db.execute("DELETE FROM traces WHERE id=?", (id,))
     return {"removed": True}
 
@@ -167,24 +174,55 @@ def label(project, id, revision, prompt, expected, actual, use):
                 t.update(durationMs=None, inputTokens=None, outputTokens=None)
                 t.pop("costUsd", None)
                 t["notes"] = ["The input or response changed. Original measurements and checks no longer apply. No runtime events were recorded."]
+                if t.get("promptTrial"):
+                    t["trialEdited"] = True
+                    t["notes"].append("This answer was edited after a text-only prompt trial. No original agent tools were replayed.")
         t.update(prompt=prompt, expected=expected, actual=actual, use=use, outcome=outcome(expected, actual), review=None)
         return persist(db, t)
 
 
-def plan_change(project, id, revision, kind, note):
+def clear_change(trace):
+    for key in ("changeKind", *_CHANGE_DETAILS):
+        trace.pop(key, None)
+
+
+def _citation(paper_id, previous):
+    from . import papers
+
+    if paper_id == "":
+        return None
+    paper_id = field(paper_id, 40, "a saved paper ID")
+    # Snapshot only the citation. A later library edit or removal cannot rewrite the plan.
+    if previous and previous["id"] == paper_id:
+        return previous
+    with papers._store() as db:
+        if db is not None:
+            row = db.execute("SELECT metadata FROM papers WHERE id=?", (paper_id,)).fetchone()
+            if row:
+                return dict(id=paper_id, title=json.loads(row[0])["title"])
+    raise Problem("Choose a paper saved in your local library", "not_found")
+
+
+def plan_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness"):
     """Keep the plan with the original trace, separate from labels and agent input."""
     clear = kind == "" and note == ""
-    if not clear:
-        if kind not in ("prompt", "tools", "context", "workflow", "model", "other"):
+    if clear:
+        if target != "" or paper_id != "" or metric != "correctness":
+            raise Problem("Clear the target, paper and metric when removing a plan")
+    else:
+        if kind not in CHANGE_KINDS:
             raise Problem("Choose what to change")
+        if metric not in CHANGE_METRICS:
+            raise Problem("Choose what to measure")
         note = field(note, 2000, "a proposed change", multiline=True)
+        target = field(target, 500, "a target", multiline=True, optional=True)
     with store(project, writing=True) as db:
         t = read(db, id, revision)
         if clear:
-            t.pop("changeKind", None)
-            t.pop("changeNote", None)
+            clear_change(t)
         else:
-            t.update(changeKind=kind, changeNote=note)
+            paper = _citation(paper_id, t.get("changePaper"))
+            t.update(changeKind=kind, changeNote=note, changeMetric=metric, changeTarget=target, changePaper=paper)
         return persist(db, t)
 
 
@@ -218,7 +256,7 @@ def compare(project, before, after):
         x, y = a.get(name), b.get(name)
         if not x or not y:
             change = "missing"
-        elif (x["prompt"], x["expected"]) != (y["prompt"], y["expected"]):
+        elif any(x[key] != y[key] for key in ("prompt", "expected", "example")):
             change = "changed"
         elif "unknown" in (x["outcome"], y["outcome"]):
             change = "unknown"
@@ -263,7 +301,7 @@ def _answer_evidence(row):
     return evidence
 
 
-def score(project, baseline, version, stamp, answers):
+def score(project, baseline, version, stamp, answers, *, simulation=False, trial_source=None):
     """Score only supplied outputs. Never execute recorded actions."""
     version = field(version, 40, "a new version")
     if not isinstance(answers, list) or not 1 <= len(answers) <= 5000:
@@ -284,6 +322,11 @@ def score(project, baseline, version, stamp, answers):
             actual = field(row.get("response"), 16000, "the observed answer", multiline=True, optional=True)
             evidence = _answer_evidence(row)
             note = "Any measurements or external check shown came with the answer." if evidence else "Answer only."
+            if simulation:
+                note = "Prompt trial. Text-only simulation using a proposed instruction. No original agent tools were replayed."
+                evidence["promptTrial"] = True
+                if trial_source:
+                    evidence.update(trialSource=trial_source[0], trialRevision=trial_source[1])
             event = dict(kind="message", status="unknown", label="Recorded answer", startMs=None, durationMs=None, parent=None)
             t = make(dict(source="bluefold", status="unknown", inputTokens=None, outputTokens=None, durationMs=None,
                           events=[event], notes=[note + " No runtime events were recorded."]), name, version, old["example"])

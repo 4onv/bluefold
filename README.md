@@ -1,22 +1,22 @@
 # Build better agents and models.
 
-[**Bluefold**](https://bluefold-ai.github.io/bluefold/) is an open-source desktop app for evaluating AI agents, fine-tuning language models, and tracking what actually improves.
+[**Bluefold**](https://bluefold-ai.github.io/bluefold/) · An open-source desktop app for improving AI agents and language models.
 
-Trace a failed tool call, try a change to your agent or model, then compare the same cases across versions. Work locally without an account or get help from Codex, Claude Code, or a model you run yourself.
+Find a failure in a trace, test one change, and decide what to keep. Work locally in **Manual** mode or ask your own Codex, Claude Code, or local model for help in **Agent** mode. Training is optional.
 
 [Try the interactive demo](https://bluefold-ai.github.io/bluefold/#example) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Contribute](CONTRIBUTING.md)
 
-## Download Bluefold 0.5.0
+## Download Bluefold 0.6.0
 
-On **0.4.1**, choose **Bluefold → Check for Updates…** and click **Update**. On **0.4.0 or earlier**, install the new version once using the links below.
+On **0.4.1 or 0.5.0**, choose **Bluefold → Check for Updates…** and click **Update** for the small in-app update. On **0.4.0 or earlier**, install the new version once using the links below.
 
 | Platform | Installer |
 | --- | --- |
-| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-mac-x64.dmg) |
-| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-win-x64.exe) |
-| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-linux-x64.deb) |
+| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/Bluefold-0.6.0-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/Bluefold-0.6.0-mac-x64.dmg) |
+| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/Bluefold-0.6.0-win-x64.exe) |
+| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/Bluefold-0.6.0-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/Bluefold-0.6.0-linux-x64.deb) |
 
-[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/bluefold-0.5.0-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.5.0)
+[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/bluefold-0.6.0-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.6.0)
 
 Each installer includes Python and uv. Download training tools and model weights when you need them. The Mac app is ad hoc signed without Apple notarization. The Windows installer is unsigned. If your system blocks installation, keep its protections in place and use the [command line](#command-line) where permitted.
 
@@ -27,28 +27,34 @@ Windows supports local evaluation in native mode. For agent calls and training o
 **Did the new agent actually improve?** Inspect eight simulated refund cases from two versions of an agent. You can do this offline without a GPU, model download, or agent account.
 
 1. On a fresh **Home** screen, choose **Open sample project**. Bluefold opens **RF-018** from version **1.7** in a separate project. Both lookups failed, yet the agent reported the refund as settled.
-2. Select **Plan a change → Prompt**. Enter “Report unknown when neither lookup returns a receipt.” Choose **Save change**.
+2. Select **Plan a change** and choose **Prompt**. Enter “Report unknown when neither lookup returns a receipt.” Set a **Correctness** target of “Fix RF-018 without losing any previous passes.” Choose **Save change**.
 3. Choose **Verify change** to see the recorded **1.8** result alongside the plan. Correct answers rise from **6/8 to 7/8**. Open **RF-012** to inspect a new failure. The agent says `unknown` even though the receipt confirms settlement.
 4. Set **Deadline (s)** to **2** and choose **Apply**. Both versions get **4/8** right in time. The corrected answer for **RF-018** arrived after 2.75 seconds.
+
+The sample results were recorded in advance. For your own experiments, [test a prompt or run the full agent](docs/eval.md#plan-and-verify-a-change), then record **Keep**, **Revise**, or **Revert** with your reasoning.
 
 ![Bluefold compares the same refund cases across two versions and highlights fixes and regressions](docs/pictures/regression.png)
 
 [Inspect the traces](docs/eval.md#try-an-investigation) · [Test cost and repeatability](examples/agent-eval/README.md) · [Follow a live trace](docs/trace-watch.md)
 
-## What it does
+## How it works
 
-| What you want to change | How to test it |
+Open **Improvement** in the sidebar. Choose any stage to pick up where you left off.
+
+| Stage | What to do |
 | --- | --- |
-| **Agent behavior** | [Import a trace](docs/eval.md#bring-a-real-trace) from Codex, Claude Code, or OpenTelemetry. [Plan a change](docs/eval.md#plan-and-verify-a-change) and apply it in your own agent. Run the same cases in your test environment and bring the answers back with **Verify change → Score a new version**. |
-| **Model answers** | [Send reviewed corrections to Train](docs/eval.md#send-corrections-to-train) for SFT or DPO. Keep separate practice and test questions. Evaluate the model on its own, then run your full agent again to check tool use. |
-| **Reliability and cost** | [Measure repeated attempts](examples/agent-eval/README.md#test-consistency), check external verdicts, and compare latency, tokens, and cost per pass when recorded. **Compare** also reads results from [evaluation tools](#tools). |
-| **The next experiment** | [Find papers](docs/research.md), keep notes, and save available text for offline reading. Ask your agent to propose an experiment grounded in a paper’s abstract. |
+| **Observe** | [Import a trace](docs/eval.md#bring-a-real-trace) from Codex, Claude Code, or OpenTelemetry, or [follow a live log](docs/trace-watch.md). |
+| **Evaluate** | Compare answers on matched tasks. Check [latency, cost, and repeatability](docs/eval.md#evaluate-an-agent-under-limits). |
+| **Diagnose** | Inspect the failed step or [ask your own agent](docs/eval.md#ask-your-own-agent) to identify patterns across recent traces. |
+| **Improve** | [Plan a change](docs/eval.md#plan-and-verify-a-change) to a prompt, tool, memory, workflow, or model. Pick a metric and target. Attach a [saved paper](docs/research.md) or [fine-tune on separate examples](docs/eval.md#send-corrections-to-train). |
+| **Verify** | Try a prompt on up to 12 inputs or bring back results from your own test environment. Check the rest of the suite for regressions. |
+| **Repeat** | Review your decisions and start the next experiment from the result you chose. |
 
 ### Work manually or with your own agent
 
-Inspect traces, label answers, and compare results locally. In **Train → Improve**, the default **Fixed plan** tries training settings without an agent. Use **Watch** to follow training logs, including jobs you started elsewhere.
+On **Home**, choose **Manual** to work without an agent. In **Train → Plan runs**, **Fixed plan** tries training settings locally. Use **Watch** to follow logs, including jobs you started elsewhere.
 
-For a second opinion, choose a program or model server from **Agent** in the toolbar. Preview the summary before [asking for a trace review](docs/eval.md#ask-your-own-agent). In Train, select **Use agent** to have the agent propose settings within your run and time limits. [See what your agent receives](#your-agent-your-own-sign-in).
+Choose **Agent** to **Analyze traces** or **Find research** in plain English. Try “How often did tasks fail even when the runtime reported success?” Preview the request and approve what goes to the selected agent. Review its evidence and edit the proposed change before saving. [See what your agent receives](#your-agent-your-own-sign-in).
 
 ![The agent switcher in a sample Eval trace with example connections](docs/pictures/switch-agent.png)
 
@@ -62,10 +68,10 @@ All sample messages follow the same 20 patterns. In one trial the model got all 
 
 ### Command line
 
-For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/bluefold-0.5.0-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step.
+For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/bluefold-0.6.0-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.5.0
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.6.0
 bluefold
 ```
 
@@ -90,9 +96,9 @@ Every command after it prints the next one, too, up to the last check.
 
 Sign in through the agent’s own program. Open **Agent** in the toolbar and choose the program or model server you want to use. Open the same menu under its new name to switch agents or choose **No agent** to clear the preference. Bluefold saves the agent ID and optional model name locally. The choice applies to future requests. Running jobs keep their original settings.
 
-**Train → Improve** starts with **Fixed plan**. Choose **Use agent** to have the selected agent propose the next run. In **Research**, choose **Use agent** to ask for keywords or a [reading guide](docs/research.md).
+**Train → Plan runs** starts with **Fixed plan**. Choose **Use agent** to have the selected agent propose the next run. In **Research**, choose **Use agent** to ask for keywords or a [reading guide](docs/research.md).
 
-For [trace review](docs/eval.md#ask-your-own-agent), preview the structural event summary first. Only the selected reviewer gets the approved message, together with static review instructions and a response schema. It sees the recorded outcome and step metadata. Case names, labels and raw logs stay out. Sign-in and model discovery may contact your configured providers.
+For [trace analysis](docs/eval.md#ask-your-own-agent), preview the redacted summary of up to 100 recent executions. The request can include the question you type. For [Test prompt](docs/eval.md#test-a-prompt), the approved request includes your proposed instruction and case inputs. Reference answers stay local. Sign-in and model discovery may contact your configured providers.
 
 | Agent | You need | Sign in with | Tested for training plans |
 | --- | --- | --- | --- |
@@ -132,7 +138,7 @@ Training, planning with the fixed plan or a model on your computer, the last che
 | You check for desktop updates or enable daily checks | GitHub | A request for the latest stable release and its signed manifest. Selecting **Update** requests the appropriate file. |
 | You install a tool | PyPI, and GitHub if a matching Python is missing | the names of the packages |
 | You download a model | Hugging Face, or the address in `HF_ENDPOINT` | the model's name, and the Hugging Face login of this computer if there is one |
-| You start an agent that runs in the cloud | its maker, through its own program | the training summary, approved trace review or the research question and selected public paper metadata described in [Research](docs/research.md) |
+| You start an agent that runs in the cloud | its maker, through its own program | training summaries, approved trace reviews or analyses, prompt tests with task inputs, or research questions and [public paper metadata](docs/research.md) |
 | You search or look up a paper | arXiv, with Hugging Face Papers as a fallback | the search keywords or arXiv ID |
 | You download article text or follow an original paper link | arXiv | the arXiv ID, through Bluefold for text or your browser for a link |
 | You open agent discovery | your programs and configured model servers | sign-in and model availability requests |
@@ -180,7 +186,7 @@ The table covers all platforms combined. Available actions depend on your operat
 | **Serves your runs** | | | | | Ollama, llama.cpp, LM Studio, vLLM, SGLang |
 | **Listed only** | verifiers | lighteval | | | |
 
-Methods today, all with LoRA: SFT with every training tool, and DPO with TRL, LlamaFactory and ms-swift. GRPO and other kinds of training with rewards are planned.
+Methods today, all with LoRA: SFT with every training tool, and DPO with TRL, LlamaFactory and ms-swift. Run reinforcement learning, including GRPO, outside Bluefold. You can plan the experiment here and import results for comparison.
 
 On a Mac with Apple silicon and macOS 15 or later, MLX-LM takes the least space and is the quickest to install. TRL is the one we know best, also on NVIDIA cards. Choose LlamaFactory or ms-swift if you work with it already. With the same rows and settings, both ended close to TRL in our tests: almost the same loss, and at most two of 40 answers apart.
 

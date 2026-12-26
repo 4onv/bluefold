@@ -1,12 +1,12 @@
 # Bluefold desktop
 
-[Bluefold](https://bluefold-ai.github.io/bluefold/) is an open-source desktop app for evaluating AI agents and fine-tuning language models. [Download Bluefold 0.5.0](https://github.com/bluefold-ai/bluefold/releases/tag/v0.5.0) for your operating system. The app includes Python, uv, and the interface.
+[Bluefold](https://bluefold-ai.github.io/bluefold/) is an open-source desktop app for improving AI agents and language models. [Download Bluefold 0.6.0](https://github.com/bluefold-ai/bluefold/releases/tag/v0.6.0) for your operating system. The app includes Python, uv, and the interface.
 
 [macOS](#macos) · [Windows](#windows) · [Linux](#linux) · [Updates](#updating-bluefold) · [Local files](#local-files)
 
 ## Your first investigation
 
-On a fresh **Home** screen, choose **Open sample project**. Bluefold creates a separate local project with two versions of a simulated refund agent. The sample works offline without a model download, GPU, or agent account. You can also [try the comparison online](https://bluefold-ai.github.io/bluefold/#example).
+On **Home**, select **Manual**, then **Open sample project**. Bluefold creates a separate local project with two versions of a simulated refund agent. The sample works offline without a model download, GPU, or agent account. You can also [try the comparison online](https://bluefold-ai.github.io/bluefold/#example).
 
 1. Bluefold opens **RF-018** in version **1.7**. The lookup and retry both failed, but the agent reported a settled payment.
 2. Select **Plan a change**, choose **Prompt**, and enter “Report unknown when neither lookup returns a receipt.” Choose **Save change**, then **Verify change** to compare **1.7** with the recorded **1.8** results. Two cases improved and one got worse. Open **RF-012** to inspect the new failure.
@@ -16,14 +16,17 @@ On a fresh **Home** screen, choose **Open sample project**. Bluefold creates a s
 
 Start a new project for your own data. [Import a trace](eval.md#bring-a-real-trace), select **Label task**, and keep the case for **Regression**. Investigate the recorded steps yourself or [connect your own agent](#switch-agents) and review the summary before sending it for a second opinion.
 
+- **To try a prompt**, save a **Prompt** plan and choose [**Verify change → Test prompt**](eval.md#test-a-prompt). Check the instruction and task inputs before sending them to your selected agent. Bluefold scores the replies locally.
 - **To test an agent change**, [record a plan](eval.md#plan-and-verify-a-change) and apply it in your own agent. Choose **Verify change → Score a new version**, run the cases in your test environment, and [import the answers](eval.md#keep-a-regression-suite).
-- **To test a model change**, [prepare corrections from separate examples](eval.md#send-corrections-to-train) and fine-tune a model. In **Train → Improve**, use **Fixed plan** to work without an agent or **Use agent** for suggested settings. Check the model against the same regression cases, then test the full agent separately.
+- **To test a model change**, [prepare corrections from separate examples](eval.md#send-corrections-to-train) and fine-tune a model. In **Train → Plan runs**, use **Fixed plan** to work without an agent or **Use agent** for suggested settings. Check the model against the same regression cases, then test the full agent separately.
+
+Once you have results for the same case, [record your decision](eval.md#record-a-decision) and open **Repeat** to plan the next change.
 
 Training packages, model weights, and third-party agents are separate. **Train on the sample** installs a training tool and downloads a 272 MB base model. The tool can take considerably more space than the model. For offline training, [prepare a kit](../README.md#without-internet) on a compatible machine.
 
 ## Updating Bluefold
 
-On **0.4.1**, use **Check for Updates…** below. On **0.4.0 or earlier**, install 0.5.0 once using the links above. The earlier apps have no update menu. Your projects and saved agent preference stay in place.
+On **0.4.1 or 0.5.0**, use **Check for Updates…** for the small in-app update. On **0.4.0 or earlier**, install 0.6.0 once using the links above. The earlier apps have no update menu. Your projects and saved agent preference stay in place.
 
 1. Choose **Bluefold → Check for Updates…**. Bluefold checks GitHub’s latest stable release and verifies its signed list of files.
 2. Review the new version and download size. Choose **Later** to continue working, or save any drafts and click **Update**. You can choose **Bluefold → Cancel Update** during the download.
@@ -43,7 +46,11 @@ For maintainers, see [Publishing a desktop update](publishing-updates.md).
 
 ## Workspace
 
-Use **Home** to resume a recent trace or training run. The suggested next step prioritizes a running job, then a planned change or a failed answer. Choose **Verify change** to return to a planned regression case or **Review trace** to investigate a failure. The project menu in the toolbar switches the active folder for both [Eval and Train](eval.md). The [Research library](research.md) is shared across projects in the same Bluefold home.
+On **Home**, choose **Manual** to work without an agent. Choose **Agent** to ask a question with **Analyze traces** or **Find research**. Review the request before sending. On Windows, [restart with WSL 2](#train-with-wsl-2) to use an agent.
+
+The **Improvement** group in the sidebar follows six stages. **Observe**, **Evaluate**, and **Diagnose** help you find a problem. **Improve** records an experiment and a target. **Verify** compares the results. **Repeat** shows decision history and lets you choose **Plan next change**. You can open **Research** from any stage.
+
+Use the project menu in the toolbar to switch the active folder for [evaluation and training](eval.md). The [Research library](research.md) is shared across projects in the same Bluefold home.
 
 ### Switch agents
 
@@ -53,7 +60,7 @@ Use **Home** to resume a recent trace or training run. The suggested next step p
 
 If an agent is missing, choose **Manage agents** to check setup. After signing in, choose **Refresh agents**. If your saved agent is unavailable, choose another explicitly.
 
-For example, ask Codex to review a trace, then switch to Claude Code to study a paper. **Train → Improve** starts with **Fixed plan**. Choose **Use agent** if you want the selected agent to propose settings. See [agent setup](../README.md#your-agent-your-own-sign-in).
+For example, ask Codex to review a trace, then switch to Claude Code to study a paper. **Train → Plan runs** starts with **Fixed plan**. Choose **Use agent** if you want the selected agent to propose settings. See [agent setup](../README.md#your-agent-your-own-sign-in).
 
 ### Appearance and shortcuts
 
@@ -71,13 +78,13 @@ On macOS, the **View** menu also contains these actions. The sidebar button swit
 
 ## Check your download
 
-Download [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/SHA256SUMS) from the same release. Run the command for your platform in the download folder, substituting the exact filename you downloaded.
+Download [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/SHA256SUMS) from the same release. Run the command for your platform in the download folder, substituting the exact filename you downloaded.
 
 | System | Command |
 | --- | --- |
-| macOS | `shasum -a 256 Bluefold-0.5.0-mac-arm64.dmg` |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Bluefold-0.5.0-win-x64.exe` |
-| Linux | `sha256sum Bluefold-0.5.0-linux-x64.AppImage` |
+| macOS | `shasum -a 256 Bluefold-0.6.0-mac-arm64.dmg` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Bluefold-0.6.0-win-x64.exe` |
+| Linux | `sha256sum Bluefold-0.6.0-linux-x64.AppImage` |
 
 Compare the full hash with the line for your filename. Letter case is immaterial. If the values differ, stop and download the file again from the release page.
 
@@ -85,18 +92,18 @@ The macOS app is ad hoc signed and has no Apple notarization. The Windows instal
 
 ## macOS
 
-The app requires macOS 13 or newer. Choose the [Apple silicon DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-mac-arm64.dmg) for an M-series Mac or the [Intel DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-mac-x64.dmg) for an Intel Mac. Open the disk image, drag Bluefold to Applications and launch it from there.
+The app requires macOS 13 or newer. Choose the [Apple silicon DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/Bluefold-0.6.0-mac-arm64.dmg) for an M-series Mac or the [Intel DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/Bluefold-0.6.0-mac-x64.dmg) for an Intel Mac. Open the disk image, drag Bluefold to Applications and launch it from there.
 
 Local training requires Apple silicon. TRL requires macOS 14 or later and MLX-LM requires macOS 15 or later. On Intel, you can compare evaluation files and monitor logs. Use the Apple silicon build on an M-series Mac so the trainers see its native architecture.
 
 ## Windows
 
-Run the [Windows x64 installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-win-x64.exe) and open Bluefold. It starts in native Windows mode. WSL is optional for working with existing data and results.
+Run the [Windows x64 installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/Bluefold-0.6.0-win-x64.exe) and open Bluefold. It starts in native Windows mode. WSL is optional for working with existing data and results.
 
 | Task | Where to start |
 | --- | --- |
 | Create or reopen a local project | Select **New project** or **Open a folder** from the project menu. |
-| Investigate a trace | In **Monitor**, import a trace or open the sample project. Use **Regression** to compare versions. |
+| Investigate a trace | In **Monitor**, import a trace or open the sample project. Use **Regression** to compare versions and **Repeat** to review decisions. |
 | Study papers | In **Research**, search for a topic, save papers and download available article text for offline reading. |
 | Prepare SFT or DPO data | In **Prepare data**, drop one file to split it into training, practice and test files, or check separate files. Copy the output paths from the results. |
 | Compare evaluations | In **Compare**, select **Before** and **After** files for the same questions, then choose **Compare**. |
@@ -122,8 +129,8 @@ If the app cannot connect, reopen Bluefold in Windows mode. Check that your defa
 
 Choose one package for x86-64 Linux.
 
-- **[AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-linux-x64.AppImage)**. After checking the file, run `chmod +x Bluefold-0.5.0-linux-x64.AppImage`, then `./Bluefold-0.5.0-linux-x64.AppImage` from the same folder.
-- **[Debian or Ubuntu package](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/Bluefold-0.5.0-linux-x64.deb)**. Open the file in your package manager, install it and launch Bluefold from the applications menu.
+- **[AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/Bluefold-0.6.0-linux-x64.AppImage)**. After checking the file, run `chmod +x Bluefold-0.6.0-linux-x64.AppImage`, then `./Bluefold-0.6.0-linux-x64.AppImage` from the same folder.
+- **[Debian or Ubuntu package](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/Bluefold-0.6.0-linux-x64.deb)**. Open the file in your package manager, install it and launch Bluefold from the applications menu.
 
 The AppImage keeps a copy of its Python runtime under `$XDG_DATA_HOME/bluefold` (normally `~/.local/share/bluefold`) so training environments still work after the image unmounts.
 
@@ -131,10 +138,10 @@ For a machine without a graphical desktop, use the CLI or [connect to it over SS
 
 ## Command line
 
-To install the standalone CLI, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.5.0/bluefold-0.5.0-py3-none-any.whl) or install the tagged source with Git as shown below. For training on Windows, run these commands inside WSL 2.
+To install the standalone CLI, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.6.0/bluefold-0.6.0-py3-none-any.whl) or install the tagged source with Git as shown below. For training on Windows, run these commands inside WSL 2.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.5.0
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.6.0
 bluefold --version
 bluefold
 ```
