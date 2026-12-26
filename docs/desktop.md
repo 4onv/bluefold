@@ -20,7 +20,7 @@ The macOS app is ad hoc signed and has no Apple notarization. The Windows instal
 
 ## macOS
 
-Choose the [Apple silicon DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-mac-arm64.dmg) for an M-series Mac or the [Intel DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-mac-x64.dmg) for an Intel Mac. Open the disk image, drag Bluefold to Applications and launch it from there.
+The app requires macOS 13 or newer. Choose the [Apple silicon DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-mac-arm64.dmg) for an M-series Mac or the [Intel DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-mac-x64.dmg) for an Intel Mac. Open the disk image, drag Bluefold to Applications and launch it from there.
 
 Local training requires Apple silicon. TRL requires macOS 14 or later and MLX-LM requires macOS 15 or later. On Intel, you can compare evaluation files and monitor logs. Use the Apple silicon build on an M-series Mac so the trainers see its native architecture.
 

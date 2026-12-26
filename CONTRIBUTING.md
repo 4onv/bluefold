@@ -37,6 +37,30 @@ npm run notices                # after a change of packages: writes ../THIRD_PAR
 
 `ui/clicks.mjs` uses the built window with clicks only and the real tools, from a new project to one whole model. It takes a few minutes and finds what the tests cannot see. It says at the top what it needs.
 
+## Desktop builds
+
+The [desktop workflow](.github/workflows/desktop.yml) builds each package on its target operating system. Use Python 3.12, uv, Node 24 and an empty `desktop/runtime` directory. On Windows, first copy the Linux archive described below into `desktop/`.
+
+```sh
+python desktop/runtime.py desktop/runtime
+cd desktop
+npm ci
+npm test
+npm run build
+python smoke.py
+```
+
+The last command opens a hidden window with an isolated profile. It checks the renderer, the local API and shutdown. Run it under `xvfb-run -a` on a headless Linux builder. On Windows it tests the unpacked app locally. The disposable GitHub runner installs the EXE first.
+
+To prepare the WSL component, run the following commands from the repository root on Linux x86-64, after building the runtime from the same revision.
+
+```sh
+tar -czf desktop/linux-runtime.tar.gz -C desktop/runtime .
+python desktop/test_wsl.py desktop/linux-runtime.tar.gz
+```
+
+This exercises extraction and startup using simulated WSL kernel and path information. A Windows host with a working WSL 2 distribution is needed to verify actual forwarding and training.
+
 ## Where things are
 
 | | |

@@ -59,7 +59,7 @@ async function open() {
   const url = await backend.ready
   progress("Local service ready")
   main = new BrowserWindow({
-    width: 1250, height: 820, minWidth: 790, minHeight: 560,
+    width: testing && (windows || !app.isPackaged) ? 900 : 1250, height: 820, minWidth: 790, minHeight: 560,
     backgroundColor: "#fafafa", show: false, title: "Bluefold",
     icon: path.join(resources, app.isPackaged ? "icon.png" : "build/icon.png"),
     webPreferences: {
@@ -110,13 +110,19 @@ async function open() {
     }
     const version = await call('version'), platform = await call('platform'), tools = await call('tools')
     for (let i = 0; i < 150; i++) {
-      const text = document.body.innerText
-      if (text.includes('Bluefold') && text.includes('Compare') && text.includes('Watch') && text.includes('Tools')) {
-        return { version, platform, count: tools.length, isolated: !window.require && !window.process }
+      // A small screen uses a drawer. Exercise that control before checking its links.
+      const opener = document.querySelector('button[aria-label="Open sidebar"]')
+      if (opener?.getClientRects().length && opener.getAttribute('aria-expanded') === 'false') opener.click()
+      const nav = document.querySelector('[data-slot="sidebar-nav"]')?.innerText || ''
+      const title = document.querySelector('main h1')?.textContent
+      if (title && ['Compare', 'Watch', 'Tools'].every(item => nav.includes(item)) &&
+          (platform !== 'windows' || (title === 'Bluefold for Windows' && nav.includes('Prepare data')))) {
+        return { version, platform, count: tools.length, width: innerWidth, isolated: !window.require && !window.process }
       }
       await new Promise(resolve => setTimeout(resolve, 100))
     }
-    throw Error('The desktop navigation did not render')
+    throw Error('The desktop navigation did not render at width ' + innerWidth + ', title ' + document.title +
+      ', controls ' + document.querySelectorAll('button').length + ', links ' + document.querySelectorAll('a').length)
   })()`)
   if (status.version !== app.getVersion() || !status.isolated || !status.count ||
       status.platform !== (wsl ? "linux" : { win32: "windows", linux: "linux", darwin: "macos" }[process.platform])) {
