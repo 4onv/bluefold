@@ -51,7 +51,7 @@ page.setDefaultTimeout(20_000)
 const menu = name => page.getByRole("navigation").getByRole("link", { name, exact: false }).first()
 let failed = false
 try {
-  await step("First page", async () => { await page.goto(address); await page.getByText("Try the sample").waitFor() })
+  await step("First page", async () => { await page.goto(address); await page.getByRole("link", { name: "Open Train" }).click(); await page.getByText("Try the sample").waitFor() })
   await step("New project", async () => {
     await button("first").click(); await page.getByRole("menuitem", { name: "New project" }).click()
     await page.getByLabel("Name").fill("Shop mail"); await button("Create").click(); await button("Shop mail").waitFor()

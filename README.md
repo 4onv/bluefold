@@ -1,8 +1,12 @@
 # Bluefold
 
-**A local workbench for post-training and evaluating language models.**
+**One local app for agent evaluation and model post-training.**
 
-Compare answers side by side, track training loss, and fine-tune models with LoRA. Use the desktop app, a browser, or the command line.
+Follow an agent’s tool calls, investigate failures and compare versions in **Eval**. Move reviewed examples into **Train**, fine-tune a model with LoRA and test its answers on separate cases.
+
+[Try the Eval workflow](docs/eval.md) · [Follow a live trace](docs/trace-watch.md) · [Python API](docs/api.md#agent-eval)
+
+The integrated Eval workspace is in the 0.4.0 development build. The 0.3.0 installers below predate this feature.
 
 ## Download Bluefold 0.3.0
 
@@ -25,6 +29,8 @@ Each installer includes Python and uv. Bluefold downloads training tools and mod
 Bluefold runs on your computer. It requires no Bluefold account and sends no telemetry. Once your tools and models are installed, you can [work offline](#without-internet). If you choose a cloud agent, [review what it receives](#your-agent-your-own-sign-in).
 
 ## What it does
+
+- **Evaluates agents** from Codex, Claude Code and OTLP JSON traces. Check a single local log as it changes, review selected steps with your own agent, and track fixed and regressed cases across versions.
 
 - **Trains** with TRL, LlamaFactory, ms-swift or MLX-LM, on a Mac, on a computer with an NVIDIA card, or on one you reach with SSH. For Axolotl and Unsloth it writes jobs that a computer with an NVIDIA card trains. Every tool gets an environment of its own with fixed versions, and all of them are asked and compared in the same way.
 - **Improves with your own agent.** Claude Code, Codex, Cursor, Antigravity or Gemini CLI looks at the numbers and says which settings to try next and why. Bluefold checks the proposal, trains it, asks the practice questions and shows the agent the result. A model in Ollama, LM Studio or llama.cpp can do the same without internet, and so can a fixed plan without any AI.
@@ -71,6 +77,8 @@ Every command after it prints the next one, too, up to the last check.
 
 ## Your agent, your own sign-in
 
+For [trace review](docs/eval.md#ask-your-own-agent), preview the structural event summary first. Only the selected reviewer gets the approved message, together with static review instructions and a response schema. It sees the recorded outcome and step metadata. Case names, labels and raw logs stay out. Sign-in and model discovery may contact your configured providers.
+
 | Agent | You need | Sign in with | Tested by us |
 | --- | --- | --- | --- |
 | Fixed plan | nothing | | yes |
@@ -96,7 +104,7 @@ In this example, the offline fixed plan trained for a second epoch. The practice
 
 Bluefold starts the program you installed, exactly as its maker ships it, and that program uses the sign-in you made there. Bluefold never reads, stores or passes on a login. The questions count towards your own plan, and the terms of that plan apply. For a team or a service that runs without you, use an API key.
 
-**What an agent gets:** the settings, the losses, how many answers were right, how the runs ended, the names of the tool and the base model, and the goal you typed. Practice questions with their answers and your system prompt only when you allow a number of them. Test questions never. When a tool fails, the agent learns what kind of error it was, and the words of the error stay with you, because they can hold a path or a piece of a row. The window shows the first message before anything is sent, and the exact text of every message is kept in your project.
+**For training plans, the agent gets** the settings, the losses, how many answers were right, how the runs ended, the names of the tool and the base model, and the goal you typed. Practice questions with their answers and your system prompt only when you allow a number of them. Test questions never. When a tool fails, the agent learns what kind of error it was, and the words of the error stay with you, because they can hold a path or a piece of a row. The window shows the first message before anything is sent, and the exact text of every message is kept in your project.
 
 **What an agent can do:** answer. It works in an empty folder, its own tools are switched off as far as its program allows, and on a Mac the system also keeps it out of your project. It proposes numbers within fixed limits, and Bluefold starts the runs. You set how many runs and how many minutes at most.
 
@@ -108,7 +116,8 @@ Training, planning with the fixed plan or a model on your computer, the last che
 | --- | --- | --- |
 | You install a tool | PyPI, and GitHub if a matching Python is missing | the names of the packages |
 | You download a model | Hugging Face, or the address in `HF_ENDPOINT` | the model's name, and the Hugging Face login of this computer if there is one |
-| You start an agent that runs in the cloud | its maker, through its own program | what is listed above |
+| You start an agent that runs in the cloud | its maker, through its own program | the training summary or the approved trace review described above |
+| You open agent discovery | your programs and configured model servers | sign-in and model availability requests |
 | You train on a computer of your own | that computer, with SSH | the run's folder with your training and practice rows, and the test questions for the last check. That computer then gets the tool and the model itself |
 
 The training and evaluation tools that Bluefold starts are told to stay offline and to report nothing home. Commands for services such as Weights & Biases are only shown. Nothing happens until you run them yourself.

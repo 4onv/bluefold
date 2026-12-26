@@ -18,6 +18,7 @@ import { at, go } from "@/route"
 import { CopyButton } from "@/components/ui/copy-button"
 import { useNativeWindows } from "@/platform"
 import { WindowsTraining } from "@/pages/windows"
+import type { Handoff } from "@/pages/examples"
 import { firstTool } from "@/pages/start"
 
 type Chosen = Partial<Record<Part, { path: string; name: string }>>
@@ -52,13 +53,13 @@ function Rows({ rows }: { rows: Partial<Record<Part, number>> }) {
   )
 }
 
-export function NewRunPage({ project, runs, onChange }: { project: string; runs: Run[]; onChange: () => void }) {
+export function NewRunPage({ project, runs, onChange, fromEval }: { project: string; runs: Run[]; onChange: () => void; fromEval?: Handoff }) {
   const windows = useNativeWindows()
-  const [one, setOne] = useState(true)
-  const [method, setMethod] = useState("sft")
+  const [one, setOne] = useState(!fromEval)
+  const [method, setMethod] = useState<string>(fromEval?.method ?? "sft")
   const [source, setSource] = useState<{ path: string; name: string } | null>(null)
   const [split, setSplit] = useState<Split | null>(null)
-  const [three, setThree] = useState<Chosen>({})
+  const [three, setThree] = useState<Chosen>(fromEval ? { train: fromEval } : {})
   const [checked, setChecked] = useState<Checked | null>(null)
   const reading = useAction()
 
@@ -74,7 +75,7 @@ export function NewRunPage({ project, runs, onChange }: { project: string; runs:
 
   const last = [...runs].reverse().find(r => r.origin === "made here")
   const [system, setSystem] = useState("")
-  const [note, setNote] = useState("")
+  const [note, setNote] = useState(fromEval ? "From Eval · " + fromEval.name : "")
   const [set, setSet] = useState<Record<string, string>>({})
   const beginning = useAction()
   const [id, setId] = useState<string | null>(null)
@@ -137,6 +138,10 @@ export function NewRunPage({ project, runs, onChange }: { project: string; runs:
 
   const examples = (
       <Part_ title="Examples" text="Questions with the right answer. Your file is copied into the project on this computer, and never changed.">
+        {fromEval && !one && three.train?.path === fromEval.path && <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm">
+          <b className="font-medium">From Eval · {count(fromEval.rows, "example")}</b>
+          <p className="mt-1 text-muted-foreground">Your {fromEval.method.toUpperCase()} file is ready. Choose a separate practice file. A final test file is optional.</p>
+        </div>}
         <Field>
           <FieldLabel id="method">What your examples hold</FieldLabel>
           <SegmentedControl aria-labelledby="method" value={method} onValueChange={v => v && change(v)} className="w-fit">

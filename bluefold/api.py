@@ -19,6 +19,7 @@ from . import evals as _evals  # noqa: F401 - adds its readers to the engine's
 from . import logs as _logs
 from . import platforms as _platforms
 from . import projects as _projects
+from . import traces as _traces
 from .engine import Problem
 from .engine import api as engine
 from .engine import job as _job
@@ -29,6 +30,7 @@ from .engine.models import find_model
 from .engine.project import Project
 
 __all__ = [
+    "preview_trace", "import_trace", "poll_trace", "save_trace_snapshot", "traces", "trace", "example_traces", "remove_trace", "label_trace", "trace_message", "review_trace", "compare_traces", "regression_suite", "score_traces", "trace_training_data",
     *engine.__all__, "add_computer", "agents", "begin", "carry_on", "computers", "endpoint", "find_file", "forget_computer", "forget_project", "improve", "improvements", "keep_log", "look_at_computer", "make_project", "merge", "merged", "message_to_agent",
     "open_project", "pack", "platform", "projects", "read_log", "sample", "sent_to_agent", "split", "test_agent", "unpack", "verdict", "verdicts", "write_log",
 ]  # fmt: skip
@@ -388,3 +390,90 @@ def verdicts(project):
     from . import verdict as v
 
     return v.listing(project)
+
+
+# Agent evaluation. Raw files are parsed before any project write.
+
+
+@call
+def preview_trace(text):
+    from .trace_readers import parse_trace
+
+    return parse_trace(text)
+
+
+@call
+def import_trace(project, text, name, version):
+    return _traces.save(project, preview_trace(text), name, version)
+
+
+@call
+def poll_trace(path, previous=None, project=None):
+    from .trace_watch import poll
+
+    return poll(project, path, previous)
+
+
+@call
+def save_trace_snapshot(project, path, cursor, name, version):
+    snapshot = poll_trace(path)
+    if not snapshot["trace"] or snapshot["cursor"] != cursor:
+        raise Problem("This log changed. Review the current snapshot and try again.", "not_ready")
+    return _traces.save(project, snapshot["trace"], name, version)
+
+
+@call
+def traces(project):
+    return _traces.listing(project)
+
+
+@call
+def trace(project, id):
+    return _traces.get(project, id)
+
+
+@call
+def example_traces(project):
+    return _traces.examples(project)
+
+
+@call
+def remove_trace(project, id, revision):
+    return _traces.remove(project, id, revision)
+
+
+@call
+def label_trace(project, id, revision, prompt, expected, actual, use):
+    return _traces.label(project, id, revision, prompt, expected, actual, use)
+
+
+@call
+def trace_message(project, id):
+    from .trace_review import preview
+
+    return preview(trace(project, id))
+
+
+@call
+def review_trace(project, id, revision, agent, preview, model=None):
+    return _traces.review(project, id, revision, agent, model, preview)
+
+
+@call
+def compare_traces(project, before, after):
+    return _traces.compare(project, before, after)
+
+
+@call
+def regression_suite(project, version):
+    return _traces.suite(project, version)
+
+
+@call
+def score_traces(project, baseline, version, stamp, answers):
+    return _traces.score(project, baseline, version, stamp, answers)
+
+
+@call
+def trace_training_data(project, method, ids):
+    return _traces.training(project, method, ids)

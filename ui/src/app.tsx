@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Activity as Watching, Bot, Check, ChevronsUpDown, FileText, FolderOpen, FolderPlus, GitCompareArrows, HardDrive, Moon, Package, Route, Rows3, Server, Sun } from "lucide-react"
+import { Activity as Watching, Bot, ChartNoAxesCombined, Check, ClipboardCheck, Database, Radio, ChevronsUpDown, FileText, FolderOpen, FolderPlus, GitCompareArrows, HardDrive, Moon, Package, Route, Rows3, Server, Sun } from "lucide-react"
 import { over, going, useAction, useCall, call, type Project, type Run, type Task, ended } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -12,6 +12,9 @@ import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { count } from "@/lib/words"
 import { AgentsPage } from "@/pages/agents"
+import { EvalPage } from "@/pages/eval"
+import type { Handoff } from "@/pages/examples"
+import { HomePage } from "@/pages/home"
 import { ComparePage } from "@/pages/compare"
 import { ComputersPage } from "@/pages/computers"
 import { ImprovePage } from "@/pages/improve"
@@ -61,7 +64,7 @@ function ProjectDialog({ kind, onDone, next }: { kind: "new" | "open" | null; on
         <form className="grid gap-5" onSubmit={event => { event.preventDefault(); void run(async () => { await call(fresh ? "make_project" : "open_project", fresh ? { name: text } : { folder: text }); onDone(); go(next) }) }}>
           <DialogHeader>
             <DialogTitle>{fresh ? "New project" : "Open a folder"}</DialogTitle>
-            <DialogDescription>{fresh ? "A folder in Bluefold, in your home folder. Runs, answers and their history are kept there." : "A folder that holds a project already, or a new one."}</DialogDescription>
+            <DialogDescription>{fresh ? "A folder in Bluefold, in your home folder. Traces, labels, runs and answers are kept there." : "A folder that holds a project already, or a new one."}</DialogDescription>
           </DialogHeader>
           <Field>
             <FieldLabel htmlFor="project">{fresh ? "Name" : "Folder"}</FieldLabel>
@@ -124,28 +127,33 @@ function Activity({ runs }: { runs: Run[] }) {
   return training ? <a href={at("runs", training.run)} className={look + " focus-ring transition-shadow hover:shadow-raised"}>{inner}</a> : <div className={look}>{inner}</div>
 }
 
-const pages: Record<string, string> = { runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Improve", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
+const evalPages = ["eval", "live", "import", "regression", "examples"]
+const pages: Record<string, string> = { home: "Home", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Improve", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
 
 export function App() {
   const route = useRoute()
   const { data: platform, problem: platformProblem } = useCall<Platform>("platform")
   const windows = platform === "windows"
   const [dialog, setDialog] = useState<"new" | "open" | null>(null)
-  const requested = route[0] ?? "runs"
-  const page = windows && !["runs", "watch", "compare", "tools", "prepare"].includes(requested) ? "runs" : requested
+  const [handoff, setHandoff] = useState<Handoff | null>(null)
+  const requested = route[0] ?? "home"
+  const page = windows && ![...evalPages, "home", "runs", "watch", "compare", "tools", "prepare"].includes(requested) ? "runs" : requested
   const detail = page === requested ? route[1] : undefined
-  const next = windows && (page === "compare" || page === "prepare") ? page : "runs"
+  const next = evalPages.includes(page) ? "eval" : windows && (page === "compare" || page === "prepare") ? page : "runs"
   const { data: projects, problem, reload } = useCall<Project[]>("projects")
   const project = projects?.[0]?.folder ?? null
+  const fromEval = detail === "eval" && handoff?.project === project ? handoff : undefined
   const { data: runs, reload: reloadRuns } = useCall<Run[]>(project ? "runs" : null, { project }, rows => rows?.some(r => !over(r.state) && r.state !== "ready") ? 1500 : 5000)
 
-  useEffect(() => { document.title = `${detail ?? pages[page] ?? "Bluefold"} · Bluefold` }, [page, route])
+  useEffect(() => { if (!fromEval) setHandoff(null) }, [fromEval])
+  const breadcrumb = page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : detail
+  useEffect(() => { document.title = `${breadcrumb ?? pages[page] ?? "Bluefold"} · Bluefold` }, [page, route])
   useEffect(() => { window.scrollTo(0, 0) }, [page, route[1]])
 
   if (platformProblem || (problem && !projects)) return <main className="mx-auto grid min-h-dvh max-w-lg place-items-center p-6"><ProblemNote problem={platformProblem ?? problem} className="w-full" /></main>
   if (!projects || !platform) return null
 
-  const item = (id: string, label: string, icon: React.ReactNode, badge?: number) => <SidebarItem label={label} icon={icon} href={at(id)} active={page === id || id === "runs" && page === "new"} badge={badge || undefined} />
+  const item = (id: string, label: string, icon: React.ReactNode, badge?: number) => <SidebarItem label={label} icon={icon} href={at(id)} active={page === id || id === "runs" && page === "new" || id === "eval" && page === "import"} badge={badge || undefined} />
   const shared = project ? { project, runs: runs ?? [] } : null
 
   return (
@@ -153,13 +161,19 @@ export function App() {
       <TooltipProvider><SidebarProvider>
         <div className="flex min-h-dvh">
           <Sidebar label="Bluefold" className="sticky top-0 h-dvh">
-            <SidebarHeader className="mb-3 text-foreground"><Mark className="size-5 shrink-0" /><span className="text-base font-semibold tracking-tight group-data-collapsed/sidebar:sr-only">Bluefold</span></SidebarHeader>
+            <SidebarHeader className="mb-3 text-foreground"><a href={at("home")} className="flex items-center gap-2 rounded-sm focus-ring" aria-label="Bluefold home"><Mark className="size-5 shrink-0" /><span className="text-base font-semibold tracking-tight group-data-collapsed/sidebar:sr-only">Bluefold</span></a></SidebarHeader>
             <ProjectMenu projects={projects} onChange={reload} onProject={setDialog} next={next} />
             <SidebarNav>
-              <SidebarGroup>
+              <SidebarGroup label="Eval">
+                {item("eval", "Monitor", <ChartNoAxesCombined aria-hidden="true" />)}
+                {item("live", "Live trace", <Radio aria-hidden="true" />)}
+                {item("regression", "Regression", <ClipboardCheck aria-hidden="true" />)}
+                {item("compare", "Compare", <GitCompareArrows aria-hidden="true" />)}
+              </SidebarGroup>
+              <SidebarGroup label="Train">
                 {item("runs", "Runs", <Rows3 aria-hidden="true" />, runs?.length)}
                 {windows ? item("prepare", "Prepare data", <FileText aria-hidden="true" />) : item("improve", "Improve", <Route aria-hidden="true" />)}
-                {item("compare", "Compare", <GitCompareArrows aria-hidden="true" />)}
+                {item("examples", "Training examples", <Database aria-hidden="true" />)}
                 {item("watch", "Watch", <Watching aria-hidden="true" />)}
               </SidebarGroup>
               <SidebarGroup label="On this computer">
@@ -178,17 +192,19 @@ export function App() {
               <SidebarTrigger />
               <nav aria-label="Where you are" className="flex min-w-0 flex-1 items-center gap-2 text-sm">
                 <a href={at(page === "new" ? "runs" : page)} className="rounded-sm px-1 font-medium focus-ring">{pages[page === "new" ? "runs" : page] ?? "Bluefold"}</a>
-                {(detail || page === "new") && <><span aria-hidden="true" className="text-subtle-foreground">/</span><span aria-current="page" className="truncate text-muted-foreground">{detail ?? "New run"}</span></>}
+                {(detail || page === "new") && <><span aria-hidden="true" className="text-subtle-foreground">/</span><span aria-current="page" className="truncate text-muted-foreground">{breadcrumb ?? "New run"}</span></>}
               </nav>
               <Theme />
             </header>
             <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-8">
-              {page === "tools" ? <ToolsPage />
+              {page === "home" ? <HomePage />
+                : evalPages.includes(page) ? <EvalPage key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
+                : page === "tools" ? <ToolsPage />
                 : page === "models" ? <ModelsPage />
                 : page === "agents" ? <AgentsPage />
                 : page === "computers" ? <ComputersPage />
                 : page === "watch" ? <WatchPage project={project} path={detail} />
-                : (page === "new" || windows && page === "prepare") && shared ? <NewRunPage key={project} {...shared} onChange={reloadRuns} />
+                : (page === "new" || windows && page === "prepare") && shared ? <NewRunPage key={project + (fromEval?.name ?? "")} {...shared} fromEval={fromEval} onChange={reloadRuns} />
                 : page === "compare" && shared ? <ComparePage key={project} project={shared.project} />
                 : !shared || page === "runs" && !detail && runs?.length === 0 ? windows
                   ? <WindowsStart ready={!!shared} page={page} onProject={setDialog} />

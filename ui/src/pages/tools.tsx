@@ -5,6 +5,7 @@ import { call, ended, exportsJobs, useAction, useCall, type Task, type Tool } fr
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
+import { at } from "@/route"
 import { size } from "@/lib/words"
 import { ProblemNote, TaskLine } from "@/parts/state"
 
@@ -47,6 +48,15 @@ export function ToolsPage() {
   return (
     <div className="grid gap-10">
       <PageHeader title="Tools" description={windows ? "On Windows, open evaluation results in Compare and training logs in Watch. This catalog also includes tools you can use with Bluefold on Linux or macOS." : "A tool that Bluefold installs gets an environment of its own, with fixed versions, so it cannot break another tool or your own Python. The others stay as you have them."} />
+      <section className="grid gap-3">
+        <SectionHeader title="Agent evaluation" description="Read Codex and Claude Code event streams or OpenTelemetry traces from other agents. Local checks work without a sign-in." />
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline"><a href={at("import")}>Import trace</a></Button>
+          <Button asChild variant="outline"><a href={at("live")}>Follow a live log</a></Button>
+          {!windows && <Button asChild variant="outline"><a href={at("agents")}>Connect a reviewer</a></Button>}
+          <Button asChild variant="outline"><a href={at("regression")}>Compare versions</a></Button>
+        </div>
+      </section>
       <ProblemNote problem={act.problem} />
       {kinds.map(k => {
         const rows = tools?.filter(t => t.kind === k.id) ?? []

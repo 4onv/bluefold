@@ -115,7 +115,7 @@ async function open() {
       if (opener?.getClientRects().length && opener.getAttribute('aria-expanded') === 'false') opener.click()
       const nav = document.querySelector('[data-slot="sidebar-nav"]')?.innerText || ''
       const title = document.querySelector('main h1')?.textContent
-      if (title && ['Compare', 'Watch', 'Tools'].every(item => nav.includes(item)) &&
+      if (title && ['Monitor', 'Regression', 'Training examples', 'Compare', 'Watch', 'Tools'].every(item => nav.includes(item)) &&
           (platform !== 'windows' || (title === 'Bluefold for Windows' && nav.includes('Prepare data')))) {
         return { version, platform, count: tools.length, width: innerWidth, isolated: !window.require && !window.process }
       }

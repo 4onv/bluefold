@@ -1,4 +1,4 @@
-"""Who plans the next run: your own coding agent, a model on this computer, or nobody but a fixed plan.
+"""Ask a coding agent or a model server to plan a run or review a trace.
 
 A coding agent: Bluefold starts the program you installed, exactly as its maker ships it, and it uses the sign-in you
 made there. Bluefold never reads, stores or passes on a login. Each question is one short run of that program: text in,
@@ -97,10 +97,10 @@ def unknown_account(path):
 # The question itself always goes in through standard input, because other users of a computer can see a command line.
 
 
-def claude_ask(path, folder, prompt, schema, model):
+def claude_ask(path, folder, prompt, schema, model, *, role=ROLE):
     """https://code.claude.com/docs/en/headless. Not --bare, which would ignore the user's plan."""
     command = [
-        path, "-p", "--output-format", "json", "--json-schema", json.dumps(schema), "--system-prompt", ROLE,
+        path, "-p", "--output-format", "json", "--json-schema", json.dumps(schema), "--system-prompt", role,
         "--tools", "", "--restricted", "--strict-mcp-config", "--no-session-persistence", *(["--model", model] if model else []),
     ]  # fmt: skip
 
@@ -119,7 +119,7 @@ CODEX_TOOLS = ("shell_tool", "unified_exec", "view_image", "apps", "plugins", "r
                "image_generation", "multi_agent", "multi_agent_v2", "goals", "hooks", "memories", "sleep_tool", "skill_mcp_dependency_install")  # fmt: skip
 
 
-def codex_ask(path, folder, prompt, schema, model):
+def codex_ask(path, folder, prompt, schema, model, *, role=ROLE):
     """https://learn.chatgpt.com/docs/non-interactive-mode. Only switches that this version knows are used."""
     known = {line.split()[0] for line in text_of(path, "features", "list")[1].splitlines() if line.strip()}
     (folder / "schema.json").write_text(json.dumps(schema))
@@ -137,10 +137,10 @@ def codex_ask(path, folder, prompt, schema, model):
         used = next((e.get("usage") or {} for e in reversed(events) if e.get("type") == "turn.completed"), {})
         return found_json((folder / "answer.json").read_text(encoding="utf-8")), used.get("input_tokens"), used.get("output_tokens")
 
-    return command, f"{ROLE}\n\n{prompt}", read
+    return command, f"{role}\n\n{prompt}", read
 
 
-def cursor_ask(path, folder, prompt, schema, model):
+def cursor_ask(path, folder, prompt, schema, model, *, role=ROLE):
     """`cursor-agent --help`. Its question mode can still read any file, so these rules forbid that as well."""
     (folder / ".cursor").mkdir()
     (folder / ".cursor/cli.json").write_text(json.dumps({"permissions": {"allow": [], "deny": ["Shell(**)", "Read(**)", "Read(/**)", "Write(**)", "WebFetch(*)", "Mcp(*:*)"]}}))
@@ -153,10 +153,10 @@ def cursor_ask(path, folder, prompt, schema, model):
         used = said.get("usage") or {}
         return found_json(said.get("result")), used.get("inputTokens"), used.get("outputTokens")
 
-    return command, with_schema(prompt, schema), read
+    return command, with_schema(prompt, schema, role=role), read
 
 
-def antigravity_ask(path, folder, prompt, schema, model):
+def antigravity_ask(path, folder, prompt, schema, model, *, role=ROLE):
     """https://antigravity.google/docs/cli/headless and https://antigravity.google/docs/permissions. `--settings` holds for this run only."""
     deny = [f"{action}(*)" for action in ("read_file", "write_file", "command", "read_url", "execute_url", "download_url", "mcp")]
     command = [
@@ -171,10 +171,10 @@ def antigravity_ask(path, folder, prompt, schema, model):
         used = said.get("usage") or {}
         return said.get("structured_output") or found_json(said.get("response")), used.get("input_tokens"), used.get("output_tokens")
 
-    return command, json.dumps({"event": "user", "message": {"content": f"{ROLE}\n\n{prompt}"}}) + "\n", read
+    return command, json.dumps({"event": "user", "message": {"content": f"{role}\n\n{prompt}"}}) + "\n", read
 
 
-def gemini_ask(path, folder, prompt, schema, model):
+def gemini_ask(path, folder, prompt, schema, model, *, role=ROLE):
     """https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/headless.md and docs/reference/configuration.md (tools.core)"""
     (folder / ".gemini").mkdir()
     (folder / ".gemini/settings.json").write_text(json.dumps({"tools": {"core": []}}))
@@ -186,7 +186,7 @@ def gemini_ask(path, folder, prompt, schema, model):
             raise Problem(str(said["error"].get("message") or said["error"]), "agent_failed")
         return found_json(said.get("response")), None, None
 
-    return command, with_schema(prompt, schema), read
+    return command, with_schema(prompt, schema, role=role), read
 
 
 AGENTS = {
@@ -277,7 +277,7 @@ def served(a, seconds=2):
     return [name for name in found if "embed" not in name.lower()]
 
 
-def ask_server(a, prompt, schema, model, check, seconds):
+def ask_server(a, prompt, schema, model, check, seconds, *, role=ROLE):
     """(answer, tokens in, tokens out)"""
     name, address = a["name"], a["address"]
     model = model or a.get("model")
@@ -292,7 +292,7 @@ def ask_server(a, prompt, schema, model, check, seconds):
         if model not in have and f"{model}:latest" not in have:
             # Ollama also passes on models that run in its cloud. The text would then leave this computer.
             raise Problem(f"{name} has no model {model} on this computer. It has: {', '.join(have[:20])}", "agent_missing")
-    said = [{"role": "system", "content": ROLE}, {"role": "user", "content": with_schema(prompt, schema, role=False)}]
+    said = [{"role": "system", "content": role}, {"role": "user", "content": with_schema(prompt, schema, role=False)}]
     if a["style"] == "ollama":
         # Its usual limit can be 4,096 tokens, and it cuts longer text without a word: https://docs.ollama.com/context-length
         room = -(-(sum(len(m["content"]) for m in said) // 3 + LONGEST_ANSWER) // 4096) * 4096
@@ -341,8 +341,8 @@ def own():
         if id in AGENTS or id in SERVERS or id == FIXED or not isinstance(a, dict) or not a.get("command") or not all(isinstance(x, str) for x in a["command"]):
             raise Problem(f"{home() / 'agents.json'}: {id} needs a name of its own, and a command (a list of texts) or an address")
 
-        def ask(path, folder, prompt, schema, model, rest=tuple(a["command"][1:])):
-            return [path, *rest], with_schema(prompt, schema), lambda out: (found_json(out), None, None)
+        def ask(path, folder, prompt, schema, model, *, role=ROLE, rest=tuple(a["command"][1:])):
+            return [path, *rest], with_schema(prompt, schema, role=role), lambda out: (found_json(out), None, None)
 
         result[id] = dict(name=a.get("name") or id, maker=a.get("maker") or "its maker", program=a["command"][0], account=unknown_account, ask=ask, tested=None,
                           plans="set up by you", sign_in=None, link=None, own=True)
@@ -400,8 +400,8 @@ def listing():
         return list(pool.map(look, every()))
 
 
-def with_schema(prompt, schema, role=True):
-    return (f"{ROLE}\n\n" if role else "") + f"{prompt}\n\nReply with one JSON object and nothing else. It has to follow this JSON Schema:\n{json.dumps(schema)}"
+def with_schema(prompt, schema, role=ROLE):
+    return (f"{role}\n\n" if role else "") + f"{prompt}\n\nReply with one JSON object and nothing else. It has to follow this JSON Schema:\n{json.dumps(schema)}"
 
 
 def found_json(text):
@@ -436,7 +436,7 @@ LIMITS = re.compile(r"usage limit|rate.?limit|hit your .*limit|quota|out of cred
 SIGNED_OUT = re.compile(r"not logged in|log ?in to|please (log|sign) ?in|unauthori[sz]ed|authentication|invalid api key|401", re.I)
 
 
-def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds=600):
+def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds=600, *, role=ROLE):
     """{answer, inputTokens, outputTokens, seconds, fenced}. `check` is called while waiting and may raise to give up.
     `fenced` says whether the system kept the agent out of the folders. It is None for a server, which only gets the text."""
     a = known(id)
@@ -444,7 +444,7 @@ def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds
         raise Problem("The fixed plan answers no questions", "not_supported")
     began = time.monotonic()
     if "address" in a:
-        answer, tokens_in, tokens_out = ask_server(a, prompt, schema, model, check, seconds)
+        answer, tokens_in, tokens_out = ask_server(a, prompt, schema, model, check, seconds, role=role)
         return dict(answer=answer, inputTokens=tokens_in, outputTokens=tokens_out, seconds=round(time.monotonic() - began, 1), fenced=None)
     path = shutil.which(a["program"])
     if not path:
@@ -452,7 +452,7 @@ def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds
     with tempfile.TemporaryDirectory(prefix="bluefold-agent-") as place:
         folder = Path(place) / "empty"
         folder.mkdir()
-        command, text, read = a["ask"](path, folder, prompt, schema, model)
+        command, text, read = a["ask"](path, folder, prompt, schema, model, role=role)
         wall, complete = fence(keep_out)
         given, out, err = (Path(place) / n for n in ("in.txt", "out.txt", "err.txt"))
         given.write_text(text, encoding="utf-8")

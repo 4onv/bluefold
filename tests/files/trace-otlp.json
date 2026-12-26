@@ -1,0 +1,66 @@
+{
+  "resourceSpans": [
+    {
+      "scopeSpans": [
+        {
+          "spans": [
+            {
+              "traceId": "12121212121212121212121212121212",
+              "spanId": "0000000000000001",
+              "name": "example",
+              "startTimeUnixNano": "1784000000000000000",
+              "endTimeUnixNano": "1784000000004000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "12121212121212121212121212121212",
+              "spanId": "0000000000000002",
+              "parentSpanId": "0000000000000001",
+              "name": "example",
+              "startTimeUnixNano": "1784000000000000000",
+              "endTimeUnixNano": "1784000000001900000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                }
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "12121212121212121212121212121212",
+              "spanId": "0000000000000003",
+              "parentSpanId": "0000000000000001",
+              "name": "example",
+              "startTimeUnixNano": "1784000000001700000",
+              "endTimeUnixNano": "1784000000003000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                }
+              ],
+              "status": {
+                "code": 2
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

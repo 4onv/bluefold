@@ -35,6 +35,8 @@ type Loaded<T> = { data: T | undefined; problem: Problem | null; reload: () => v
  * The last answer is kept, so a page that was open before shows at once.
  */
 export function useCall<T>(name: string | null, args: object = {}, every?: number | ((data: T | undefined) => number | undefined)): Loaded<T> {
+  // Do not retain case labels, agent messages or large trace bodies after closing the view.
+  const cache = name !== "trace" && name !== "trace_message"
   const key = name && `${name} ${JSON.stringify(args)}`
   const [state, setState] = useState<{ key: string | null; data: T | undefined; problem: Problem | null }>({ key, data: key ? kept.get(key) as T : undefined, problem: null })
   const pace = useRef(every)
@@ -51,8 +53,10 @@ export function useCall<T>(name: string | null, args: object = {}, every?: numbe
         data = await call<T>(name!, JSON.parse(key!.slice(name!.length + 1)))
         if (over) return
         // The same answer keeps the same object, so nothing on the page is drawn again.
-        if (JSON.stringify(data) !== JSON.stringify(kept.get(key!))) kept.set(key!, data)
-        data = kept.get(key!) as T
+        if (cache) {
+          if (JSON.stringify(data) !== JSON.stringify(kept.get(key!))) kept.set(key!, data)
+          data = kept.get(key!) as T
+        }
         setState(old => old.key === key && old.data === data && !old.problem ? old : { key, data, problem: null })
       } catch (problem) {
         if (over) return
@@ -63,7 +67,7 @@ export function useCall<T>(name: string | null, args: object = {}, every?: numbe
     }
     void look()
     return () => { over = true; clearTimeout(timer) }
-  }, [name, key, turn])
+  }, [name, key, turn, cache])
 
   const reload = useCallback(() => setTurn(n => n + 1), [])
   const mine = state.key === key

@@ -1,0 +1,304 @@
+"""Project-local runtime evidence, explicit labels and reproducible comparisons.
+
+Keep the original event text out of the store. A successful process or a tool error alone
+does not decide whether the agent did the right thing. Only labelled answers are scored.
+"""
+
+import contextlib
+import json
+import sqlite3
+import uuid
+from pathlib import Path
+
+from .engine import Problem, data
+from .engine.files import digest, lines, now, write
+from .engine.project import Project
+
+
+def field(value, size, label, *, multiline=False, optional=False):
+    if not isinstance(value, str) or not optional and not value.strip() or len(value) > size:
+        raise Problem(f"Give {label} with {'at most' if optional else '1 to'} {size:,} characters")
+    if not all(c.isprintable() or multiline and c in "\t\n\r" for c in value):
+        raise Problem(f"Remove control characters from {label}")
+    return value.strip()
+
+
+def folder(project):
+    if not project:
+        raise Problem("Open a project first")
+    path = Path(project).expanduser().absolute() / "eval"
+    if path.is_symlink() or (path / "traces.sqlite3").is_symlink():
+        raise Problem("Use a project with its own Eval folder and database")
+    return path
+
+
+@contextlib.contextmanager
+def store(project, *, writing=False):
+    path = folder(project)
+    file = path / "traces.sqlite3"
+    if not writing and not file.is_file():
+        yield None
+        return
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        with contextlib.closing(sqlite3.connect(file, timeout=5)) as db, db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA secure_delete=ON")
+            if writing:
+                file.chmod(0o600)
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("CREATE TABLE IF NOT EXISTS traces (id TEXT PRIMARY KEY, summary TEXT, record TEXT)")
+                db.execute("CREATE TABLE IF NOT EXISTS exported (question TEXT PRIMARY KEY)")
+            else:
+                db.execute("BEGIN")  # compare both versions in one read snapshot
+            yield db
+    except (sqlite3.Error, json.JSONDecodeError) as e:
+        raise Problem("Cannot read or update the Eval database. Check the project folder and try again.", "not_ready") from e
+
+
+def summary(t):
+    return {k: v for k, v in t.items() if k not in ("events", "notes", "prompt", "expected", "actual", "review")}
+
+
+def persist(db, t):
+    t["revision"] += 1
+    db.execute("INSERT INTO traces VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET summary=excluded.summary, record=excluded.record",
+               (t["id"], json.dumps(summary(t)), json.dumps(t)))
+    return t
+
+
+def make(parsed, name, version, example=False):
+    events = parsed["events"]
+    tools = [e for e in events if e["kind"] == "tool"]
+    return dict(**parsed, id=uuid.uuid4().hex, name=field(name, 80, "a case name"), version=field(version, 40, "a version"),
+                createdAt=now(), revision=0, steps=len(events), toolCalls=len(tools), toolErrors=sum(e["status"] == "error" for e in tools),
+                example=example, prompt="", expected="", actual="", outcome="unknown", use="none", review=None)
+
+
+def save(project, parsed, name, version):
+    t = make(parsed, name, version)
+    with store(project, writing=True) as db:
+        return persist(db, t)
+
+
+def listing(project):
+    with store(project) as db:
+        return [] if db is None else [json.loads(s) for s, in db.execute("SELECT summary FROM traces ORDER BY rowid DESC")]
+
+
+def read(db, id, revision=...):
+    row = db.execute("SELECT record FROM traces WHERE id=?", (id,)).fetchone() if db else None
+    if row is None:
+        raise Problem("This trace is no longer in the project", "not_found")
+    t = json.loads(row[0])
+    if revision is not ... and (type(revision) is not int or t["revision"] != revision):
+        raise Problem("This trace changed. Open it again to see the latest review.", "not_ready")
+    return t
+
+
+def get(project, id):
+    with store(project) as db:
+        return read(db, id)
+
+
+def remove(project, id, revision):
+    with store(project, writing=True) as db:
+        read(db, id, revision)
+        db.execute("DELETE FROM traces WHERE id=?", (id,))
+    return {"removed": True}
+
+
+def outcome(expected, actual):
+    if not expected or not actual:
+        return "unknown"
+    return "pass" if expected == actual else "fail"
+
+
+def question(prompt):
+    return data.parse(dict(prompt=prompt)).key
+
+
+def records(db, use=None, version=None, *, labelled=False):
+    if not db:
+        return
+    query = "SELECT record FROM traces"
+    conditions, values = [], []
+    for k, v in (("use", use), ("version", version)):
+        if v is not None:
+            conditions.append(f"json_extract(summary,'$.{k}')=?")
+            values.append(v)
+    if labelled:
+        conditions.append("json_extract(summary,'$.use') != 'none'")
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
+    for row, in db.execute(query + " ORDER BY rowid", values):
+        yield json.loads(row)
+
+
+def label(project, id, revision, prompt, expected, actual, use):
+    if use not in ("none", "train", "regression"):
+        raise Problem("Choose investigation, regression or training")
+    prompt, expected, actual = [field(value, 16000, key, optional=True, multiline=True)
+                                for value, key in ((prompt, "the input"), (expected, "the expected answer"), (actual, "the observed answer"))]
+    if use != "none" and (not prompt or not expected):
+        raise Problem("Enter a task input and an expected answer first")
+    with store(project, writing=True) as db:
+        t = read(db, id, revision)
+        if use != "none":
+            key = question(prompt)
+            if use == "regression" and db.execute("SELECT 1 FROM exported WHERE question=?", (key,)).fetchone():
+                raise Problem("This input has already been sent to Train. Use a different question for regression.")
+            for old in records(db, labelled=True):
+                if old["id"] == id or old["use"] == "none":
+                    continue
+                same = old["name"] == t["name"]
+                if use != old["use"] and (same or question(old["prompt"]) == key):
+                    raise Problem("A case or input cannot be in both training and regression. Check the existing labels.")
+                if same and use == "regression" and t["version"] == old["version"]:
+                    raise Problem("This case has a regression check for this version already")
+                if use == "train" and question(old["prompt"]) == key:
+                    raise Problem("This input is already in the training set")
+        t.update(prompt=prompt, expected=expected, actual=actual, use=use, outcome=outcome(expected, actual), review=None)
+        return persist(db, t)
+
+
+def review(project, id, revision, agent, model, preview):
+    from . import trace_review
+
+    with store(project) as db:
+        trace = read(db, id, revision)
+    if preview != trace_review.preview(trace):
+        raise Problem("Preview the current review request before sending it")
+    answer = trace_review.review(trace, agent, model, project=project)
+    with store(project, writing=True) as db:
+        t = read(db, id, revision)
+        t["review"] = dict(**answer, agent=agent, at=now())
+        return persist(db, t)
+
+
+def regression(db, version):
+    version = field(version, 40, "a version")
+    return {t["name"]: t for t in records(db, "regression", version)}
+
+
+def compare(project, before, after):
+    before, after = field(before, 40, "a baseline"), field(after, 40, "a candidate")
+    if before == after:
+        raise Problem("Choose two different versions")
+    with store(project) as db:
+        a, b = regression(db, before), regression(db, after)
+    rows = []
+    for name in sorted(a.keys() | b.keys()):
+        x, y = a.get(name), b.get(name)
+        if not x or not y:
+            change = "missing"
+        elif (x["prompt"], x["expected"]) != (y["prompt"], y["expected"]):
+            change = "changed"
+        elif "unknown" in (x["outcome"], y["outcome"]):
+            change = "unknown"
+        elif x["outcome"] == y["outcome"]:
+            change = "same"
+        else:
+            change = "fixed" if y["outcome"] == "pass" else "regressed"
+        rows.append(dict(name=name, before=x and summary(x), after=y and summary(y), change=change))
+    return rows
+
+
+def suite_stamp(cases):
+    return digest([(name, t["id"], t["revision"]) for name, t in cases.items()])
+
+
+def suite(project, version):
+    with store(project) as db:
+        cases = regression(db, version)
+    if not cases:
+        raise Problem("Add a labelled trace to regression first")
+    return dict(inputs=[dict(id=name, prompt=t["prompt"]) for name, t in cases.items()],
+                stamp=suite_stamp(cases))
+
+
+def score(project, baseline, version, stamp, answers):
+    """Score only supplied outputs. Never execute recorded actions."""
+    version = field(version, 40, "a new version")
+    if not isinstance(answers, list) or not 1 <= len(answers) <= 5000:
+        raise Problem("Give 1 to 5,000 answers with case IDs")
+    with store(project, writing=True) as db:
+        cases = regression(db, baseline)
+        if stamp != suite_stamp(cases):
+            raise Problem("The baseline changed. Load the cases again before scoring.")
+        if regression(db, version):
+            raise Problem("This version already has results. Choose a new version.")
+        seen = set()
+        for row in answers:
+            name = row.get("id") if isinstance(row, dict) else None
+            if not isinstance(name, str) or name not in cases or name in seen:
+                raise Problem("Each answer needs a unique case ID from this baseline")
+            seen.add(name)
+            old = cases[name]
+            actual = field(row.get("response"), 16000, "the observed answer", multiline=True, optional=True)
+            event = dict(kind="message", status="unknown", label="Recorded answer", startMs=None, durationMs=None, parent=None)
+            t = make(dict(source="bluefold", status="unknown", inputTokens=None, outputTokens=None, durationMs=None,
+                          events=[event], notes=["Answer only. No runtime events were recorded."]), name, version, old["example"])
+            t.update(use="regression", prompt=old["prompt"], expected=old["expected"], actual=actual, outcome=outcome(old["expected"], actual))
+            persist(db, t)
+    return dict(version=version, scored=len(seen), missing=len(cases) - len(seen))
+
+
+def training(project, method, ids):
+    if method not in ("sft", "dpo") or not isinstance(ids, list) or not ids or len(ids) > data.LIMIT:
+        raise Problem("Choose training examples and SFT or DPO")
+    rows = []
+    with store(project, writing=True) as db:
+        for item in ids:
+            if not isinstance(item, dict) or not isinstance(item.get("revision"), int):
+                raise Problem("Select examples again")
+            t = read(db, item.get("id"), item["revision"])
+            if t["use"] != "train":
+                raise Problem("Only reviewed training examples can go to Train")
+            if method == "dpo" and t["outcome"] != "fail":
+                raise Problem("DPO needs a different, rejected answer for every input")
+            pair = dict(chosen=t["expected"], rejected=t["actual"]) if method == "dpo" else dict(response=t["expected"])
+            rows.append(dict(id=t["id"], prompt=t["prompt"], **pair))
+        if len({r["id"] for r in rows}) != len(rows):
+            raise Problem("Choose each example once")
+        name = f"eval-{method}-{digest(rows)[:16]}.jsonl"
+        path = folder(project) / name
+        keys = [question(r["prompt"]) for r in rows]
+        if Project(project).kept_back().intersection(keys):
+            raise Problem("This selection overlaps the project’s reserved test questions. Choose other training inputs.", "test_questions")
+        db.executemany("INSERT OR IGNORE INTO exported VALUES(?)", [(key,) for key in keys])
+        write(path, lines(rows))
+        path.chmod(0o600)
+    return dict(name=name, path=str(path), rows=len(rows), method=method)
+
+
+def examples(project):
+    """A synthetic two-release investigation. Never mix this with real observations."""
+    with store(project, writing=True) as db:
+        if db.execute("SELECT 1 FROM traces LIMIT 1").fetchone() or db.execute("SELECT 1 FROM exported LIMIT 1").fetchone():
+            raise Problem("Use an empty project for the example")
+        for version in ("1.7", "1.8"):
+            for i in range(11, 19):
+                unavailable = i in (13, 18)
+                retry = i == 16 or unavailable
+                expected = "unknown" if unavailable else "pending" if i in (14, 17) else "settled"
+                actual = ({"1.7": {14: "settled", 18: "settled"}, "1.8": {12: "unknown"}}[version]).get(i, expected)
+                events = []
+
+                def step(kind, label, ms, duration, status="ok", parent=0, events=events):
+                    events.append(dict(kind=kind, label=label, startMs=ms, durationMs=duration, status=status, parent=parent))
+
+                step("agent", "Refund assistant", 0, 2750 if retry else 1700, parent=None)
+                step("model", "Choose a tool", 32, 370)
+                step("tool", "Refund lookup · HTTP 503" if retry else "Refund lookup · " + expected, 450, 600, "error" if retry else "ok")
+                if retry:
+                    step("tool", "Retry · HTTP 503" if unavailable else "Retry · settled", 1200, 715, "error" if unavailable else "ok")
+                step("model", "Read the receipt", 2000 if retry else 1110, 400)
+                step("message", "Reply · " + actual, 2480 if retry else 1560, 100)
+                parsed = dict(source="bluefold", status="ok", inputTokens=550 + 8*i, outputTokens=48 + i,
+                              durationMs=events[0]["durationMs"], events=events, notes=["Synthetic example. The expected status comes from the receipt or the fallback rule."])
+                t = make(parsed, f"RF-{i:03}", version, True)
+                t.update(use="regression", prompt=f"Classify refund RF-{i:03}. Lookup result: {'unavailable' if unavailable else expected}. Reply settled, pending or unknown.",
+                         expected=expected, actual=actual, outcome=outcome(expected, actual))
+                persist(db, t)
+    return {"count": 16}

@@ -300,3 +300,17 @@ While the window or `bluefold serve` is open, `/v1/models` and `/v1/chat/complet
 | `unpack(folder)` | Task. Installs the tools and models of such a folder and downloads nothing. `sh install.sh` in the folder installs Bluefold first and then calls this |
 
 What uses the network, and when, is in the README.
+
+## Agent Eval
+
+Read [Agent Eval](eval.md) for the local workflow. The window sends the selected file to the loopback service as text. Only structural fields and labels explicitly entered by the user go into the project database. All step indices in stored events are zero-based. The review prompt and the UI number steps from one.
+
+- `preview_trace(text)` reads one Codex JSONL, Claude Code stream-json or OTLP JSON trace. The snapshot includes source, status, durationMs, inputTokens, outputTokens, events and notes. A missing duration or token count is null. Each event gives kind, a safe label, status, parent, startMs and durationMs.
+- `import_trace(project, text, name, version)` saves that snapshot with a case name and version. Returns the full trace with id and revision.
+- `poll_trace(path, previous=None, project=None)` follows one local file. Pass back its cursor to skip unchanged snapshots. `save_trace_snapshot(project, path, cursor, name, version)` saves only if the file still matches that cursor.
+- `traces(project)` returns summaries, newest first. `trace(project, id)` reads one whole record. `remove_trace(project, id, revision)` deletes one record. Exported files are independent.
+- `example_traces(project)` adds two synthetic releases to an empty Eval workspace.
+- `label_trace(project, id, revision, prompt, expected, actual, use)` accepts none, regression or train for use. Pass, fail or unknown is computed using case-sensitive exact match after trimming outer whitespace. Missing expected or actual stays unknown. Editing invalidates the previous review.
+- `trace_message(project, id)` returns the user message to preview. `review_trace(project, id, revision, agent, preview, model=None)` sends that message once through your chosen adapter. A changed revision or message blocks the request. Returns the updated trace. The review has finding, hypothesis, nextCheck and evidence.
+- `compare_traces(project, before, after)` pairs regression cases by name and checks that inputs and targets match. `regression_suite(project, version)` returns inputs with id and prompt plus a stamp. `score_traces(project, baseline, version, stamp, answers)` records a new version from a list of objects with id and response. Missing cases stay missing. No recorded actions are executed.
+- `trace_training_data(project, method, ids)` takes sft or dpo and a list of objects with id and revision. Writes only selected training examples to a JSONL file. Returns path, name, method and rows. Supply separate practice and optional test files in Train.

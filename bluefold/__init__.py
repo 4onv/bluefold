@@ -1,3 +1,3 @@
-"""One client for open-source post-training tools."""
+"""One client for agent evaluation and model post-training."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

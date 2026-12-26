@@ -45,7 +45,7 @@ export function AgentsPage() {
   const offline = agents?.filter(a => a.offline) ?? [], signed = agents?.filter(a => !a.offline) ?? []
   return (
     <div className="grid gap-10">
-      <PageHeader title="Agents" description="Whoever plans your next runs. Bluefold has no AI account of its own and sells none: you use the plan you already pay for, or a model on this computer." actions={<Button variant="outline" onClick={reload}><RotateCw aria-hidden="true" />Look again</Button>} />
+      <PageHeader title="Agents" description="Use your own agents to review a trace in Eval or plan a run in Train. Choose what to send each time. Local checks and fixed plans work without a sign-in." actions={<Button variant="outline" onClick={reload}><RotateCw aria-hidden="true" />Look again</Button>} />
       <ProblemNote problem={problem} />
       {!agents && !problem && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />Looking for agents and models on this computer</p>}
       {agents && <>

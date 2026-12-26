@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { Check, Download, FileUp, FlaskConical } from "lucide-react"
 import { call, ended, useAction, useCall, useTask, type Model, type Settings, type Tool } from "@/api"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
+import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { shortModel, size } from "@/lib/words"
 import { ProblemNote, TaskLine } from "@/parts/state"
 import { at, go } from "@/route"
@@ -64,7 +64,12 @@ export function StartPage({ project, onChange }: { project: string | null; onCha
           <Button variant="outline" className="w-fit" disabled={running || false} onClick={() => run(async () => { if (!project) { await call("make_project", { name: "My project" }); onChange() } go("new") })}>Choose files</Button>
         </section>
       </div>
-      <p className="max-w-[72ch] text-sm text-pretty text-muted-foreground">Everything stays on this computer. Bluefold has no server and no account, and works without internet. It only goes online when you install a tool, download a model, or let an agent that runs in the cloud plan for you.</p>
+      <section className="grid gap-3 border-t border-border pt-6">
+        <SectionHeader title="Continue from Eval" description="Choose cases you corrected in Eval and bring them into a new run. After training, check the model on a separate regression set." actions={<Button variant="outline" asChild><a href={at("examples")}>Training examples</a></Button>} />
+      </section>
+      <section className="grid gap-3 border-t border-border pt-6">
+        <SectionHeader title="Plan the next run" description="Once a run finishes, open Improve to use a fixed plan or to let your own agent suggest settings. You control what it sees, how many runs to try and when to stop." actions={<Button variant="outline" asChild><a href={at("agents")}>Connect an agent</a></Button>} />
+      </section>
     </div>
   )
 }

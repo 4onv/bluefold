@@ -37,6 +37,8 @@ npm run notices                # after a change of packages: writes ../THIRD_PAR
 
 `ui/clicks.mjs` uses the built window with clicks only and the real tools, from a new project to one whole model. It takes a few minutes and finds what the tests cannot see. It says at the top what it needs.
 
+Run `node eval.mjs` in `ui/` with the same Playwright setup for the offline Eval workflow. It uses an isolated project and a test reviewer. It verifies redaction, regression scoring, DPO handoff and responsive layouts. `node windows.mjs` checks the native Windows navigation with a simulated platform response.
+
 ## Desktop builds
 
 The [desktop workflow](.github/workflows/desktop.yml) builds each package on its target operating system. Use Python 3.12, uv, Node 24 and an empty `desktop/runtime` directory. On Windows, first copy the Linux archive described below into `desktop/`.
@@ -70,6 +72,7 @@ This exercises extraction and startup using simulated WSL kernel and path inform
 | `bluefold/api.py` | Every call. The window and the command line use nothing else |
 | `bluefold/agents.py`, `plan.py`, `improve.py`, `verdict.py` | Who plans, how, and the last check |
 | `bluefold/computers.py`, `there.py` | Training on another computer. `there.py` runs on that one, with nothing but Python |
+| `bluefold/traces.py`, `trace_readers.py`, `trace_review.py`, `trace_watch.py` | Agent Eval, local collection, labels, regression suites and the handoff to Train |
 | `bluefold/logs.py`, `evals.py`, `convert.py` | Reading what other tools write: logs, results, examples |
 | `bluefold/merge.py`, `endpoint.py` | Handing a finished run to other tools |
 | `bluefold/kit.py` | The folder for a computer without internet |

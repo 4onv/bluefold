@@ -77,6 +77,9 @@ export function RunPage({ project, name, runs, onChange }: { project: string; na
 
       {!windows && state === "finished" && <Answers project={project} run={run} busy={!!mine} onChange={again} />}
       {!windows && state === "finished" && <Proof project={project} run={run} runs={runs} busy={!!mine} onChange={again} />}
+      {!windows && state === "finished" && run.origin === "made here" && !run.computer && (
+        <Panel title="Check this model in Eval" description="Compare the base and trained model on the same labelled cases. This checks answers without executing any agent tools." action={<Button variant="outline" asChild><a href={at("regression", run.run)}>Open regression</a></Button>} />
+      )}
       {!windows && state === "finished" && <Try project={project} run={run} />}
       {!windows && state === "finished" && <Elsewhere project={project} run={run} />}
 
