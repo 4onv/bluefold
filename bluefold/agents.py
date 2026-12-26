@@ -457,7 +457,7 @@ def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds
         given, out, err = (Path(place) / n for n in ("in.txt", "out.txt", "err.txt"))
         given.write_text(text, encoding="utf-8")
         with given.open() as i, out.open("w") as o, err.open("w") as e:
-            child = subprocess.Popen([*wall, *command], cwd=folder, env=environment(), stdin=i, stdout=o, stderr=e, start_new_session=True)
+            child = subprocess.Popen([*wall, *command], cwd=folder, env=environment(), stdin=i, stdout=o, stderr=e, **programs.SESSION)
         try:
             while child.poll() is None:
                 check()

@@ -1,0 +1,80 @@
+const { spawn } = require("node:child_process")
+const crypto = require("node:crypto")
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+const readline = require("node:readline")
+
+function handshake(line, version) {
+  const message = JSON.parse(line)
+  if (message.version !== version || typeof message.owned !== "boolean" ||
+    typeof message.url !== "string" || !/^http:\/\/127\.0\.0\.1:\d{1,5}\/\?key=[\w-]{32,64}$/.test(message.url)) {
+    throw Error("The local service returned an invalid address or version.")
+  }
+  return { url: new URL(message.url), owned: message.owned }
+}
+
+function command(resources, wsl) {
+  const home = os.homedir()
+  const env = { ...process.env }
+  for (const key of ["PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "ELECTRON_RUN_AS_NODE", "NODE_OPTIONS"]) delete env[key]
+  if (wsl) {
+    const archive = path.join(resources, "linux-runtime.tar.gz")
+    const digest = crypto.createHash("sha256").update(fs.readFileSync(archive)).digest("hex")
+    return {
+      exe: path.join(process.env.SystemRoot, "System32", "wsl.exe"), env,
+      args: ["--cd", "~", "--exec", "/bin/sh", "-c", fs.readFileSync(path.join(__dirname, "wsl.sh"), "utf8").replaceAll("\r\n", "\n"), "bluefold", archive, digest]
+    }
+  }
+  const windows = process.platform === "win32"
+  const folder = path.join(resources, "runtime")
+  const pathKey = Object.keys(env).find(k => k.toUpperCase() === "PATH") || "PATH"
+  const available = [path.join(folder, windows ? "Scripts" : "bin"), env[pathKey]]
+  if (!windows) available.push(path.join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")
+  env[pathKey] = available.filter(Boolean).join(path.delimiter)
+  return {
+    exe: path.join(folder, windows ? "python.exe" : "bin/python3"), env,
+    args: ["-I", "-B", "-u", "-X", "utf8", "-m", "bluefold.desktop"]
+  }
+}
+
+function start(resources, wsl, version, disconnected) {
+  const { exe, args, env } = command(resources, wsl)
+  const child = spawn(exe, args, { cwd: os.homedir(), env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
+  let closed = false, owned = false, errorText = ""
+  const stop = () => {
+    if (closed) return
+    closed = true
+    child.stdin.end()
+    const timer = setTimeout(() => { if (child.exitCode === null) child.kill() }, 5000)
+    timer.unref()
+  }
+  child.stdin.on("error", () => {})
+  child.stderr.on("data", buf => { errorText = (errorText + buf.toString("utf8")).slice(-1200) })
+  const ready = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { stop(); reject(Error("The local service did not start in time.")) }, wsl ? 120000 : 45000)
+    function fail(reason) {
+      clearTimeout(timer)
+      reject(reason)
+      if (owned && !closed) disconnected(reason)
+    }
+    child.once("error", fail)
+    child.once("exit", code => {
+      if (!closed) fail(Error(errorText.trim() || "The local service stopped (exit " + code + ")."))
+    })
+    const lines = readline.createInterface({ input: child.stdout })
+    lines.once("line", line => {
+      clearTimeout(timer)
+      try {
+        const received = handshake(line, version)
+        owned = received.owned
+        resolve(received.url)
+      } catch {
+        stop()
+        reject(Error("Bluefold could not verify the local service."))
+      }
+    })
+  })
+  return { ready, stop }
+}
+module.exports = { handshake, command, start }

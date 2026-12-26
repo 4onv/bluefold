@@ -6,6 +6,7 @@ Everything in and out is plain JSON. Nothing is printed. What cannot be done rai
 import functools
 import json
 
+from ..platforms import require_training
 from . import Problem, __version__, data, importer, judge
 from . import answers as _answers
 from . import ask as _ask
@@ -78,6 +79,7 @@ def tools():
 
 @call
 def install(tool, project=None, run=None):
+    require_training()
     job = None
     if run is not None:
         p = Project(project)
@@ -109,6 +111,7 @@ def models():
 
 @call
 def add_model(folder, name=None):
+    require_training()
     return _models.add(folder, name)
 
 
@@ -120,6 +123,7 @@ def model_info(name, revision=None):
 
 @call
 def download(name, revision=None):
+    require_training()
     return _models.download(name, revision)
 
 
@@ -134,11 +138,13 @@ def check_files(train, practice, test=None, method="sft"):
 
 @call
 def count_tokens(questions, model=None, revision=None, project=None, run=None, system=None, max_new_tokens=0, limit=None, thinking=False):
+    require_training()
     return _ask.count_tokens(questions, model, revision, project, run, system, max_new_tokens, limit, thinking)
 
 
 @call
 def ask(questions, model=None, revision=None, project=None, run=None, base=False, system=None, max_new_tokens=None, tool=None, thinking=False):
+    require_training()
     return _ask.ask(questions, model, revision, project, run, base, system, max_new_tokens, tool, thinking)
 
 
@@ -157,6 +163,7 @@ def practice_text(value):
 @call
 def create_run(project, train, practice, test=None, tool="trl", method="sft", model=None, revision=None, model_dir=None, system="", chat_template=None,
                device=None, settings=None, note="", tag=None, thinking=False):
+    require_training()
     p = Project(project)
     if tag is not None and (not isinstance(tag, str) or not 0 < len(tag.strip()) <= 200):
         raise Problem("The tag must be a text of 1 to 200 characters")
@@ -179,6 +186,7 @@ def set_test(project, run, test):
 
 @call
 def set_time_limit(project, run, minutes):
+    require_training()
     _run.set_time_limit(Project(project), run, minutes)
     return one(project, run)
 
@@ -233,6 +241,7 @@ def metrics(project, run, after=0):
 
 @call
 def start(project, run):
+    require_training()
     p = Project(project)
     _run.start(p, run)
     return one(project, run)
@@ -240,12 +249,14 @@ def start(project, run):
 
 @call
 def stop(project, run):
+    require_training()
     _run.stop(Project(project), run)
     return one(project, run)
 
 
 @call
 def answer(project, run, part="practice", base=False):
+    require_training()
     return _answers.answer(Project(project), run, part, base)
 
 

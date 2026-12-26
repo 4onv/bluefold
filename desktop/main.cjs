@@ -1,0 +1,131 @@
+const { app, BrowserWindow, dialog, Menu, shell } = require("electron")
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+const { start } = require("./backend.cjs")
+
+const testing = process.argv.includes("--bluefold-smoke")
+const windows = process.platform === "win32"
+const wsl = windows && process.argv.includes("--bluefold-wsl")
+const resources = app.isPackaged ? process.resourcesPath : __dirname
+let main, backend, closing = false
+if (testing) {
+  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "bluefold-test-")))
+  app.disableHardwareAcceleration()
+}
+
+function failure(error) {
+  if (closing) return
+  closing = true
+  backend?.stop()
+  const hint = wsl ? "Make sure your default WSL 2 distribution is installed, runs on x86-64 and supports localhost forwarding. Reopen Bluefold to use Windows mode.\n\n" : ""
+  const message = hint + String(error.message).replace(/key=[^\s]+/g, "key=[redacted]").slice(0, 1200)
+  if (testing) console.error(message)
+  else dialog.showErrorBox("Bluefold could not connect to its local service", message)
+  app.exit(1)
+}
+
+function menu() {
+  const mac = process.platform === "darwin"
+  const items = [{ role: "about" }, { type: "separator" }]
+  if (windows) items.push({
+    label: wsl ? "Restart in Windows" : "Restart with WSL 2",
+    click() {
+      app.relaunch({ args: wsl ? [] : ["--bluefold-wsl"] })
+      app.quit()
+    }
+  }, { type: "separator" })
+  if (mac) items.push({ role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" })
+  items.push({ role: "quit" })
+  return Menu.buildFromTemplate([
+    { label: "Bluefold", submenu: items },
+    { role: "editMenu" },
+    { label: "View", submenu: [{ role: "reload" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
+    { role: "windowMenu" },
+    { label: "Help", submenu: [
+      { label: "Desktop guide", click: () => shell.openExternal("https://github.com/bluefold-ai/bluefold/blob/main/docs/desktop.md") },
+      { label: "GitHub releases", click: () => shell.openExternal("https://github.com/bluefold-ai/bluefold/releases") }
+    ] }
+  ])
+}
+
+async function open() {
+  backend = start(resources, wsl, app.getVersion(), failure)
+  const url = await backend.ready
+  main = new BrowserWindow({
+    width: 1250, height: 820, minWidth: 790, minHeight: 560,
+    backgroundColor: "#fafafa", show: false, title: "Bluefold",
+    icon: path.join(resources, app.isPackaged ? "icon.png" : "build/icon.png"),
+    webPreferences: {
+      nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false,
+      partition: "bluefold", devTools: !app.isPackaged, spellcheck: false
+    }
+  })
+  const web = main.webContents
+  web.setUserAgent(web.getUserAgent() + " BluefoldDesktop/" + app.getVersion())
+  web.session.setPermissionRequestHandler((_web, _access, respond) => respond(false))
+  web.session.setPermissionCheckHandler(() => false)
+  web.on("will-navigate", (event, target) => {
+    if (new URL(target).origin !== url.origin) event.preventDefault()
+  })
+  web.setWindowOpenHandler(({ url: link }) => {
+    if (/^https:\/\//i.test(link)) shell.openExternal(link).catch(() => {})
+    return { action: "deny" }
+  })
+  web.session.webRequest.onBeforeRequest((request, done) => {
+    done({ cancel: new URL(request.url).origin !== url.origin })
+  })
+  // The session is in memory only. Keep the local secret out of navigation history.
+  await web.session.cookies.set({
+    url: url.origin, name: "bluefold_" + url.port, value: url.searchParams.get("key"),
+    path: "/", httpOnly: true, sameSite: "strict"
+  })
+  Menu.setApplicationMenu(menu())
+  main.on("closed", () => app.quit())
+  if (wsl) main.on("page-title-updated", (event, title) => {
+    event.preventDefault()
+    main.setTitle(title + " (WSL 2)")
+  })
+  // On WSL the forwarding service can take a moment to see a new port.
+  for (let i = 0; ; i++) {
+    try { await main.loadURL(url.origin + "/"); break }
+    catch (err) {
+      if (!wsl || i >= 12 || closing) throw err
+      await new Promise(resolve => setTimeout(resolve, 350))
+    }
+  }
+  if (!testing) { main.show(); return }
+  const status = await web.executeJavaScript(`(async () => {
+    const call = async (name) => {
+      const result = await fetch('/api/' + name, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' })
+      if (!result.ok) throw Error('Desktop API unavailable: ' + name)
+      return result.json()
+    }
+    const version = await call('version'), platform = await call('platform'), tools = await call('tools')
+    for (let i = 0; i < 150; i++) {
+      const text = document.body.innerText
+      if (text.includes('Bluefold') && text.includes('Compare') && text.includes('Watch') && text.includes('Tools')) {
+        return { version, platform, count: tools.length, isolated: !window.require && !window.process }
+      }
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    throw Error('The desktop navigation did not render')
+  })()`)
+  if (status.version !== app.getVersion() || !status.isolated || !status.count ||
+      status.platform !== (wsl ? "linux" : { win32: "windows", linux: "linux", darwin: "macos" }[process.platform])) {
+    throw Error("Unexpected desktop state: " + JSON.stringify(status))
+  }
+  fs.writeFileSync(path.join(app.getPath("userData"), "smoke.json"), JSON.stringify(status))
+  console.log("Bluefold desktop ready", status)
+  app.quit()
+}
+
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on("second-instance", () => {
+    if (main && !main.isDestroyed()) { if (main.isMinimized()) main.restore(); main.show(); main.focus() }
+  })
+  app.on("before-quit", () => { closing = true; backend?.stop() })
+  app.on("window-all-closed", () => app.quit())
+  app.whenReady().then(open).catch(failure)
+}

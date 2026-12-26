@@ -186,11 +186,13 @@ def running():
     return None
 
 
-def serve(project=None, port=None, browser=True, tools=False):
+def serve(project=None, port=None, browser=True, tools=False, *, desktop=None):
     """Open the window, and stay until Ctrl+C. Runs go on without it. `tools` prints what other tools need to question the runs, or the run it names."""
     at = api.open_project(project)  # without one: this folder, if it holds runs
     help = lambda: print(endpoint.told(at and at["folder"], tools if isinstance(tools, str) else None), flush=True)  # noqa: E731
     if found := running():
+        if desktop:
+            return desktop(found, None)
         if tools:
             return help()
         print("The window is already open. " + ("Opening it again" if browser else f"Its address: {found}"), flush=True)
@@ -209,7 +211,9 @@ def serve(project=None, port=None, browser=True, tools=False):
         json.dump(dict(port=window.server_port, key=window.key, pid=os.getpid()), f)
     os.replace(f.name, mark)
     address = f"{window.address}/?key={window.key}"
-    if tools:
+    if desktop:
+        desktop(address, window)
+    elif tools:
         help()
         print("\nAnswering until Ctrl+C.", flush=True)
     else:

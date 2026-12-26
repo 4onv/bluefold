@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import api
+from . import api, platforms
 from .engine import Problem, cli
 from .engine.cli import follow, print_answers, show_json, table
 from .engine.tools import RUNS, TOOLS
@@ -70,6 +70,7 @@ def cmd_sample(a):
     """The three files of the sample, and with --start a first run."""
     found = api.sample()
     if a.start:
+        platforms.require_training()
         tool = a.tool or (first_tool() or {}).get("id")
         if not tool:
             raise Problem("No training tool runs on this computer. Use your own graphics card: bluefold computers", "not_supported")

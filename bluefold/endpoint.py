@@ -14,7 +14,7 @@ import time
 import uuid
 from collections import Counter
 
-from . import projects
+from . import platforms, projects
 from .engine import Problem, api, tasks
 from .engine.files import home, locked, read_json
 
@@ -41,7 +41,7 @@ def places():
 
 
 def able(run):
-    return run["state"] == "finished" and run["origin"] == "made here"
+    return not platforms.WINDOWS and run["state"] == "finished" and run["origin"] == "made here"
 
 
 def models():
@@ -71,6 +71,7 @@ def text_of(content):
 
 def complete(given):
     """One answer, in OpenAI's format."""
+    platforms.require_training()
     project, run, base = find(given.get("model"))
     if bad := next((k for k in CANNOT if given.get(k)), None):
         raise Problem(f"{bad} is not supported")
@@ -113,6 +114,7 @@ def stream(whole):
 
 def told(project, run=None):
     """The same for a terminal. Without a run, only the address, the key and the names."""
+    platforms.require_training()
     if not run:
         names = [m["id"] for m in models()["data"]]
         return f"Address: {address()}\nKey: {key()}\nModels:\n" + ("".join(f"  {n}\n" for n in names) or "  none yet. A run has to finish first\n") + "Commands for one of them: bluefold serve RUN"
@@ -134,6 +136,7 @@ def info(project, run):
     https://github.com/promptfoo/promptfoo/blob/0.126.0/site/docs/providers/openai.md
     https://github.com/modelscope/evalscope/blob/v1.16.0/docs/en/get_started/parameters.md
     """
+    platforms.require_training()
     folder = projects.remember(project)["folder"]
     name = f"{next(n for n, f in places().items() if f == folder)}/{run}"
     find(name)

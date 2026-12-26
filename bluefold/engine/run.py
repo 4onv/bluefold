@@ -10,6 +10,7 @@ import sys
 import time
 from pathlib import Path
 
+from .. import platforms
 from . import Problem, hold, job, judge, metrics, models, tools
 from .files import (
     awake,
@@ -264,7 +265,8 @@ def refresh(project, run):
     """Current status. Picks up a run whose watcher was killed, and settles one that disappeared."""
     folder = project.folder(run)
     status = read_json(folder / "status.json")
-    if status is None or status["state"] in ENDED or watched(folder):
+    # A Windows viewer cannot determine whether a Linux worker in WSL2 has stopped.
+    if platforms.WINDOWS or status is None or status["state"] in ENDED or watched(folder):
         return status
     status = read_json(folder / "status.json")  # it may have ended just now
     if status["state"] in ENDED:

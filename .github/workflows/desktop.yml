@@ -1,0 +1,123 @@
+name: Desktop clients
+
+on:
+  push:
+    branches: [desktop-clients]
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Attach tested clients to the existing draft release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  wsl:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv==0.14.0
+      - run: python desktop/runtime.py desktop/runtime
+      - run: tar -czf desktop/linux-runtime.tar.gz -C desktop/runtime .
+      - run: python desktop/test_wsl.py desktop/linux-runtime.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wsl-runtime
+          path: desktop/linux-runtime.tar.gz
+          compression-level: 0
+          retention-days: 2
+
+  package:
+    needs: wsl
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, windows-2025, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: python -m pip install uv==0.14.0
+      - name: Test native Windows data, comparison and log workflows
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest -q tests/test_platforms.py
+      - if: runner.os == 'Windows'
+        uses: actions/download-artifact@v8
+        with:
+          name: wsl-runtime
+          path: desktop
+      - name: Build Python runtime
+        run: python desktop/runtime.py desktop/runtime
+      - name: Build desktop packages
+        working-directory: desktop
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
+      - name: Test macOS disk image or Windows installation
+        if: runner.os != 'Linux'
+        run: python desktop/smoke.py
+      - name: Test Linux AppImage and Debian package
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python desktop/smoke.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-${{ matrix.os }}
+          path: |
+            desktop/out/*.dmg
+            desktop/out/*.exe
+            desktop/out/*.AppImage
+            desktop/out/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+
+  stage:
+    if: github.event_name == 'push' || inputs.stage
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: client-*
+          merge-multiple: true
+          path: downloads
+      - name: Upload verified files to a draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd downloads
+          version=$(gh api "repos/$GH_REPO/contents/desktop/package.json?ref=$GITHUB_SHA" --jq .content | base64 -d | jq -r .version)
+          test "$(gh release view "v$version" --json isDraft --jq .isDraft)" = "true"
+          files=(Bluefold-"$version"-{mac-arm64.dmg,mac-x64.dmg,win-x64.exe,linux-x64.AppImage,linux-x64.deb})
+          sha256sum "${files[@]}"
+          gh release upload "v$version" "${files[@]}" --clobber

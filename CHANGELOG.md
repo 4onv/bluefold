@@ -1,5 +1,14 @@
 # Changes
 
+## 0.3.0
+
+- **Desktop apps** for macOS on Apple silicon and Intel, Windows x64 and Linux x64. Each app includes Python and uv. Training packages and models download on demand. The browser interface, CLI and Python API remain available.
+- **Native Windows mode** lets you prepare SFT and DPO data, compare evaluation files, follow logs, save runs and browse the tools catalog.
+- **WSL 2 mode** runs the Linux backend inside your default x86-64 WSL 2 distribution. Choose **Bluefold → Restart with WSL 2** to access the training workflow. This requires an existing distribution with localhost forwarding.
+- **Platform-aware navigation** follows the operating system running the backend, including when a Windows desktop connects to Linux. Python clients can call `bluefold.api.platform()`.
+
+See the [desktop guide](docs/desktop.md) for downloads, checksum verification, signing status and platform limits.
+
 ## 0.2.0
 
 - **LlamaFactory and ms-swift train as well**, with SFT and DPO, on this computer or on one of your own with SSH. Bluefold installs them, follows them, asks what they trained and compares it, as it does with TRL. They get the tokens ready-made, so the model sees the same text in training and when it answers.

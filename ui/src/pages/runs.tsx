@@ -1,10 +1,12 @@
-import { Plus } from "lucide-react"
+import { useNativeWindows } from "@/platform"
+import { Activity, Plus } from "lucide-react"
 import { useCall, type Project, type Run, type Session, type Verdict } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/ui/page-header"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { ago, loss, madeWith, shortModel } from "@/lib/words"
+import { WindowsTraining } from "@/pages/windows"
 import { RunBadge } from "@/parts/state"
 import { at, go } from "@/route"
 
@@ -25,16 +27,17 @@ export function Share({ count, className }: { count?: { matches: number; rows: n
 }
 
 export function RunsPage({ project, runs }: { project: Project["folder"]; runs: Run[] }) {
-  const { data: sessions } = useCall<Session[]>("improvements", { project }, 5000)
-  const { data: verdicts } = useCall<Record<string, Verdict>>("verdicts", { project }, 5000)
+  const windows = useNativeWindows()
+  const { data: sessions } = useCall<Session[]>(windows ? null : "improvements", { project }, 5000)
+  const { data: verdicts } = useCall<Record<string, Verdict>>(windows ? null : "verdicts", { project }, 5000)
   const top = best([...runs])
   const planner = (r: Run) => sessions?.find(s => r.tag?.startsWith(s.id))?.agentName ?? "You"
   return (
     <div className="grid gap-6">
-      <PageHeader title="Runs" actions={<Button asChild><a href={at("new")}><Plus aria-hidden="true" />New run</a></Button>} />
+      <PageHeader title="Runs" actions={windows ? <Button asChild><a href={at("watch")}><Activity aria-hidden="true" />Watch logs</a></Button> : <Button asChild><a href={at("new")}><Plus aria-hidden="true" />New run</a></Button>} />
       <div className="min-w-0 rounded-(--radius-panel) border border-border">
         <Table>
-          <TableHeader><TableRow><TableHead className="pl-5">Run</TableHead><TableHead>State</TableHead><TableHead>Practice answers right</TableHead><TableHead className="text-right">Practice loss</TableHead><TableHead>Model and tool</TableHead><TableHead>Planned by</TableHead><TableHead className="pr-5 text-right">Made</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead className="pl-5">Run</TableHead><TableHead>State</TableHead><TableHead>Practice answers right</TableHead><TableHead className="text-right">Practice loss</TableHead><TableHead>Model and tool</TableHead><TableHead>{windows ? "Steps" : "Planned by"}</TableHead><TableHead className="pr-5 text-right">Made</TableHead></TableRow></TableHeader>
           <TableBody>
             {[...runs].reverse().map(r => (
               <TableRow key={r.run} className="cursor-pointer" onClick={event => { if (!(event.target as HTMLElement).closest("a")) go("runs", r.run) }}>
@@ -46,13 +49,14 @@ export function RunsPage({ project, runs }: { project: Project["folder"]; runs: 
                 <TableCell><Share count={r.answers?.practice} /></TableCell>
                 <TableCell className="text-right tabular-nums">{r.practiceLossAfter === null ? <span className="text-subtle-foreground">none</span> : loss(r.practiceLossAfter)}</TableCell>
                 <TableCell><span className="block max-w-52 truncate" title={r.model ?? undefined}>{r.model ? shortModel(r.model) : "not known"}</span><span className="text-xs text-muted-foreground">{madeWith(r)}</span></TableCell>
-                <TableCell>{r.tool === null ? <span className="text-subtle-foreground">not known</span> : planner(r)}</TableCell>
+                <TableCell>{windows ? r.step ?? "–" : r.tool === null ? <span className="text-subtle-foreground">not known</span> : planner(r)}</TableCell>
                 <TableCell className="pr-5 text-right text-muted-foreground">{ago(r.createdAt)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
+      {windows && <WindowsTraining />}
     </div>
   )
 }

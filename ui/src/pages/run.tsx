@@ -1,3 +1,4 @@
+import { useNativeWindows } from "@/platform"
 import { useEffect, useState } from "react"
 import { Check, CornerDownLeft, Play, Route, Scale, Square, X } from "lucide-react"
 import { call, ended, going, over, Problem, useAction, useCall, useTask, useWhenEnded, type Answer, type Metric, type Run, type Session, type Task, type Verdict } from "@/api"
@@ -24,10 +25,11 @@ import { at } from "@/route"
 const words = { better: "Better", worse: "Worse", uncertain: "Still uncertain" }
 
 export function RunPage({ project, name, runs, onChange }: { project: string; name: string; runs: Run[]; onChange: () => void }) {
+  const windows = useNativeWindows()
   const { data: run, problem, reload } = useCall<Run>("run", { project, run: name }, r => r && going(r.state) ? 1000 : 5000)
   const { data: metrics, reload: reloadMetrics } = useCall<{ rows: Metric[] }>("metrics", { project, run: name }, () => run && going(run.state) ? 1000 : undefined)
-  const { data: sessions } = useCall<Session[]>("improvements", { project })
-  const { data: tasks, reload: reloadTasks } = useCall<Task[]>("tasks", {}, 2000)
+  const { data: sessions } = useCall<Session[]>(windows ? null : "improvements", { project })
+  const { data: tasks, reload: reloadTasks } = useCall<Task[]>(windows ? null : "tasks", {}, 2000)
   const act = useAction()
   const state = run?.state
   useEffect(() => { reloadMetrics(); onChange() }, [state, reloadMetrics, onChange])
@@ -44,7 +46,7 @@ export function RunPage({ project, name, runs, onChange }: { project: string; na
       <div className="grid gap-3">
         <PageHeader
           title={name}
-          actions={<>
+          actions={!windows && <>
             {state === "ready" && run.origin === "made here" && !run.exported && <Button loading={act.going} onClick={() => act.run(async () => { await call("start", { project, run: name }); again() })}><Play aria-hidden="true" />Start training</Button>}
             {going(run.state) && <Button variant="outline" loading={act.going} onClick={() => act.run(async () => { await call("stop", { project, run: name }); again() })}><Square aria-hidden="true" />Stop</Button>}
             {state === "finished" && run.origin === "made here" && <Button asChild variant="outline"><a href={at("improve")}><Route aria-hidden="true" />Plan better runs</a></Button>}
@@ -73,10 +75,10 @@ export function RunPage({ project, name, runs, onChange }: { project: string; na
 
       {(metrics?.rows.length ?? 0) > 0 && <section aria-label="Loss" className="min-w-0 rounded-(--radius-panel) border border-border p-panel"><LossChart rows={metrics!.rows} total={run.totalSteps} /></section>}
 
-      {state === "finished" && <Answers project={project} run={run} busy={!!mine} onChange={again} />}
-      {state === "finished" && <Proof project={project} run={run} runs={runs} busy={!!mine} onChange={again} />}
-      {state === "finished" && <Try project={project} run={run} />}
-      {state === "finished" && <Elsewhere project={project} run={run} />}
+      {!windows && state === "finished" && <Answers project={project} run={run} busy={!!mine} onChange={again} />}
+      {!windows && state === "finished" && <Proof project={project} run={run} runs={runs} busy={!!mine} onChange={again} />}
+      {!windows && state === "finished" && <Try project={project} run={run} />}
+      {!windows && state === "finished" && <Elsewhere project={project} run={run} />}
 
       <Panel title="Details">
         <DescriptionList>

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bluefold"
-version = "0.2.0"
+version = "0.3.0"
 description = "A local workbench for language model post-training and evaluation with TRL, LlamaFactory, ms-swift and MLX-LM."
 readme = "README.md"
 license = "Apache-2.0"
@@ -17,6 +17,7 @@ classifiers = [
   "Intended Audience :: Developers",
   "Intended Audience :: Science/Research",
   "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
@@ -39,6 +40,9 @@ packages = ["bluefold"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+extend-exclude = ["desktop/runtime", "desktop/out"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

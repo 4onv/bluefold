@@ -1,3 +1,4 @@
+import { useNativeWindows } from "@/platform"
 import { useEffect, useMemo, useState } from "react"
 import { FolderOpen } from "lucide-react"
 import { call, useAction, useCall, type Log } from "@/api"
@@ -22,13 +23,14 @@ export function WatchPage({ project, path }: { project: string | null; path?: st
 }
 
 function Choose() {
+  const windows = useNativeWindows()
   const [text, setText] = useState("")
   const [earlier] = useState(recent)
   return (
     <div className="grid gap-8">
       <PageHeader title="Watch" description="Runs of any other training tool, also while they are going on. Name the folder or the file it writes its logs to. Bluefold only reads them." />
       <form className="grid max-w-2xl gap-2" onSubmit={e => { e.preventDefault(); if (text.trim()) go("watch", text.trim()) }}>
-        <div className="flex gap-2"><Input autoFocus aria-label="Folder or file with logs" autoComplete="off" spellCheck={false} value={text} onChange={e => setText(e.target.value)} placeholder="~/verl/outputs/tensorboard" /><Button type="submit" className="h-field" disabled={!text.trim()}><FolderOpen aria-hidden="true" />Open</Button></div>
+        <div className="flex gap-2"><Input autoFocus aria-label="Folder or file with logs" autoComplete="off" spellCheck={false} value={text} onChange={e => setText(e.target.value)} placeholder={windows ? "C:\\Training\\logs" : "~/verl/outputs/tensorboard"} /><Button type="submit" className="h-field" disabled={!text.trim()}><FolderOpen aria-hidden="true" />Open</Button></div>
         <p className="text-sm text-pretty text-muted-foreground">TensorBoard, MLflow, Trackio, trainer_state.json, and lines of JSON or CSV with a step. That covers verl, OpenRLHF, NeMo RL, LlamaFactory, ms-swift, Axolotl, TRL and most others.</p>
       </form>
       {earlier.length > 0 && (
@@ -87,7 +89,7 @@ function Open({ project, path }: { project: string | null; path: string }) {
             )
           })}
         </ul>
-        <p className="text-xs text-muted-foreground">{count(log.runs.length, "run")}, up to five in the charts. Keeping one puts its numbers next to the runs of your project.</p>
+        <p className="text-xs text-muted-foreground">{count(log.runs.length, "run")}, up to five in the charts. {project ? "Keeping one puts its numbers next to the runs of your project." : <>To keep a run, <a href={at("runs")} className="underline underline-offset-2">open a project</a> first.</>}</p>
       </section>
 
       <section aria-label="Numbers" className="grid gap-3">

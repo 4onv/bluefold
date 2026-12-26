@@ -14,7 +14,7 @@ import { FilePick } from "@/parts/file"
 import { ProblemNote } from "@/parts/state"
 
 const words = { better: "Better", worse: "Worse", uncertain: "Still uncertain" }
-const file = (path: string) => path.split("/").at(-1)!
+const file = (path: string) => path.split(/[\\/]/).at(-1)!
 // lm-eval names the folder after the model. A dropped file has lost that folder, and lies in one of ours.
 const nameOf = (r: Result) => [/^[0-9a-f]{8}$/.test(r.model) ? "" : r.model, r.task, r.metric].filter(Boolean).join(", ")
 const share = (value: number | null, kind: Result["kind"]) => value === null ? "none" : kind === "right_wrong" ? `${(value * 100).toFixed(1)}%` : value.toLocaleString("en", { maximumFractionDigits: 3 })
@@ -23,7 +23,7 @@ function Side({ title, project, found, chosen, onFound, onChoose }: { title: str
   const act = useAction()
   const r = found?.results[chosen]
   return (
-    <div className="grid content-start gap-3">
+    <div className="grid min-w-0 content-start gap-3">
       <FilePick project={project} label={`${title} results`} going={act.going} title={title} text="Drop a results file"
         chosen={found && <span className="min-w-0"><span className="block text-xs text-muted-foreground">{title}, from {found.tool === "table" ? "a table" : found.tool}</span><span className="block truncate" title={file(found.file)}>{file(found.file)}</span></span>}
         onPick={pick => void act.run(async () => { onFound(null); onFound(await call<Results>("read_results", { file: (await pick()).path })) })} />

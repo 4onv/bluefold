@@ -7,7 +7,7 @@
 - Nothing is printed. Every call may be used from several threads and processes at once.
 - `project` is the path of a project folder. Installed tools and models are in `$BLUEFOLD_HOME`, or `~/.bluefold`.
 - In the engine, only `install`, `model_info` and `download` use the network.
-- Bluefold needs macOS or Linux, and must be started by a normal Python, because it starts copies of itself with `sys.executable`.
+- Training requires macOS or Linux (including a supported WSL 2 distribution). See [Windows mode](desktop.md#windows) for the native subset. The desktop app bundles Python so workers can use `sys.executable`.
 
 ## Errors
 
@@ -221,6 +221,7 @@ These calls are in `bluefold.api` only. They connect the engine to agents, other
 
 | Call | Result |
 | --- | --- |
+| `platform()` | Operating system of the backend. Returns `macos`, `windows` or `linux` (including WSL 2) |
 | `projects()` | `[{name, folder, openedAt}]`, the last opened first. A folder that is gone is left out |
 | `open_project(folder=None)` | `{name, folder}`, remembered for the window. Without a folder: this one if it holds runs, otherwise the last one, or null |
 | `make_project(name)` | A new empty project in `~/Bluefold` |

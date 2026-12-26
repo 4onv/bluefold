@@ -12,6 +12,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
+from .. import platforms
 from . import Problem, catalog, tasks
 from .files import disk_size, home, human, now, read_json, sha, write_json
 from .models import existing
@@ -166,6 +167,8 @@ def can_run(tool, method=None):
     if method and method not in info["methods"]:
         return f"Bluefold does not run {method} with {name}"
     system, chip, mac = computer()
+    if platforms.WINDOWS or system == "Windows":
+        return platforms.WINDOWS_TRAINING
     if chip == "intel-mode":
         return "Bluefold was started with a Python for Intel Macs. Start it with one for Apple silicon"
     if system == "Darwin" and (chip != "arm64" or mac < info["macos"]):
@@ -179,7 +182,7 @@ def can_run(tool, method=None):
 
 def useful(tool):
     """Whether installing it here has a purpose: it trains here, or checks the settings of its jobs."""
-    return TOOLS[tool]["label"] == RUNS or tool == "axolotl"
+    return not platforms.WINDOWS and (TOOLS[tool]["label"] == RUNS or tool == "axolotl")
 
 
 def needs(tool):
@@ -190,6 +193,7 @@ def needs(tool):
 def install(tool, job=None):
     """Start installing. With a job folder, the exact version that job was made with."""
     info = known(tool)
+    platforms.require_training()
     source, version = lock(tool), info["version"]
     if job and sha(Path(job) / "requirements.lock") != (sha(source) if source.is_file() else None):
         source, version = Path(job) / "requirements.lock", read_json(Path(job) / "job.json")["tool"]["version"]

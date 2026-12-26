@@ -186,7 +186,7 @@ def failure(e):
 
 
 def os_problem(e):
-    if e.errno in (errno.ENOSPC, errno.EDQUOT):
+    if e.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)):
         return Problem("The disk is full. Make some space and start it again", "no_space")
     return Problem(f"{e.strerror or e}: {e.filename}" if e.filename else str(e), "file_error")
 

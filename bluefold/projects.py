@@ -1,8 +1,10 @@
 """Project folders: where the user's data, the runs and their history are. Bluefold remembers the ones it has opened."""
 
+import ntpath
 import re
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
+from . import platforms
 from .engine import Problem
 from .engine.files import home, locked, now, read_json, write_json
 
@@ -26,7 +28,7 @@ def remember(folder):
         raise Problem("A project needs a folder of its own")
     folder.mkdir(parents=True, exist_ok=True)
     with locked(home() / ".projects.lock"):
-        write_json(home() / "projects.json", {**{k: v for k, v in known().items() if k != str(folder)}, str(folder): now()})  # the last one at the end
+        write_json(home() / "projects.json", {**{k: v for k, v in known().items() if Path(k) != folder}, str(folder): now()})  # the last one at the end
     return dict(name=folder.name, folder=str(folder))
 
 
@@ -34,6 +36,8 @@ def make(name):
     name = (name or "").strip()
     if not re.fullmatch(r"\w[\w .-]{0,60}", name) or name.endswith("."):
         raise Problem("A project name may hold letters, digits, spaces, dots and dashes")
+    if platforms.WINDOWS and (ntpath.isreserved(name) if hasattr(ntpath, "isreserved") else PureWindowsPath(name).is_reserved()):
+        raise Problem("Windows reserves this name. Choose another project name")
     folder = place() / name
     if folder.exists() and any(folder.iterdir()):
         raise Problem(f"There already is a folder {folder}", "not_ready")
@@ -43,7 +47,7 @@ def make(name):
 def forget(folder):
     """Only the list forgets it. The folder stays."""
     with locked(home() / ".projects.lock"):
-        write_json(home() / "projects.json", {k: v for k, v in known().items() if k != str(folder)})
+        write_json(home() / "projects.json", {k: v for k, v in known().items() if Path(k) != Path(folder)})
     return dict(folder=str(folder), removed=True)
 
 

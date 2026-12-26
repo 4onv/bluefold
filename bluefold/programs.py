@@ -10,9 +10,16 @@ import signal
 import subprocess
 import tempfile
 
+SESSION = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+
 
 def end(child):
-    """Ask first, then insist, with everything it started in its own group."""
+    """Stop our child. On POSIX, also stop everything in its process group."""
+    if os.name == "nt":
+        # No POSIX process groups on Windows. Only signal the child we started.
+        child.kill()
+        child.wait()
+        return
     for sig, wait in ((signal.SIGTERM, 3), (signal.SIGKILL, 3)):
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(child.pid, sig)
@@ -26,7 +33,7 @@ def run(command, given=b"", out=None, seconds=60, **options):
     with tempfile.TemporaryFile() as first, tempfile.TemporaryFile() as second, tempfile.TemporaryFile() as third:
         first.write(given)
         first.seek(0)
-        child = subprocess.Popen(command, stdin=first, stdout=out or second, stderr=third, start_new_session=True, **options)
+        child = subprocess.Popen(command, stdin=first, stdout=out or second, stderr=third, **SESSION, **options)
         try:
             code = child.wait(seconds)
         except subprocess.TimeoutExpired:

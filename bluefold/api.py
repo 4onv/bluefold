@@ -5,6 +5,7 @@ and what cannot be done raises Problem.
 """
 
 import datetime
+import sys
 import tempfile
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from . import computers as _computers
 from . import endpoint as _endpoint
 from . import evals as _evals  # noqa: F401 - adds its readers to the engine's
 from . import logs as _logs
+from . import platforms as _platforms
 from . import projects as _projects
 from .engine import Problem
 from .engine import api as engine
@@ -28,12 +30,17 @@ from .engine.project import Project
 
 __all__ = [
     *engine.__all__, "add_computer", "agents", "begin", "carry_on", "computers", "endpoint", "find_file", "forget_computer", "forget_project", "improve", "improvements", "keep_log", "look_at_computer", "make_project", "merge", "merged", "message_to_agent",
-    "open_project", "pack", "projects", "read_log", "sample", "sent_to_agent", "split", "test_agent", "unpack", "verdict", "verdicts", "write_log",
+    "open_project", "pack", "platform", "projects", "read_log", "sample", "sent_to_agent", "split", "test_agent", "unpack", "verdict", "verdicts", "write_log",
 ]  # fmt: skip
 
 
 def version():
     return __version__
+
+
+def platform():
+    """The operating system hosting the API. WSL uses the Linux backend."""
+    return {"win32": "windows", "darwin": "macos"}.get(sys.platform, sys.platform)
 
 
 # Projects
@@ -71,6 +78,7 @@ def sample():
 @call
 def begin(project, files, tool, method="sft", model=None, revision=None, system="", settings=None, note="", on=None, go=True):
     """Task. Installs the tool and downloads the base model if they are missing, then makes the run and starts it."""
+    _platforms.require_training()
     return _begin.start(project, files, tool, method, model, revision, system, settings, note, on, go)
 
 
@@ -106,6 +114,7 @@ def tools():
 @call
 def pack(folder, tools=(), models=()):
     """Task. A new folder with Bluefold, these tools and these models, for a computer of the same kind without internet."""
+    _platforms.require_training()
     from . import kit
 
     return kit.pack(folder, tools, models)
@@ -114,6 +123,7 @@ def pack(folder, tools=(), models=()):
 @call
 def unpack(folder):
     """Task. Installs the tools and models of such a folder. Downloads nothing."""
+    _platforms.require_training()
     from . import kit
 
     return kit.unpack(folder)
@@ -125,6 +135,7 @@ def unpack(folder):
 @call
 def create_run(project, train, practice, test=None, tool="trl", method="sft", model=None, revision=None, model_dir=None, chat_template=None, device=None, on=None, thinking=False, **options):
     """As in the engine. With `on`, the job is made for that computer, and the base model need not be on this one. A model that is here only once needs no revision."""
+    _platforms.require_training()
     if model and not revision and not model_dir and not on:
         here = [m["revision"] for m in engine.models() if m["name"] == model]
         if not here:
@@ -172,6 +183,7 @@ def metrics(project, run, after=0):
 
 @call
 def start(project, run, on=None):
+    _platforms.require_training()
     p = Project(project)
     if on:
         _computers.start(p, run, on)
@@ -183,6 +195,7 @@ def start(project, run, on=None):
 
 @call
 def stop(project, run):
+    _platforms.require_training()
     p = Project(project)
     if _computers.where(p, run) and _computers.going(p, run):
         _computers.stop(p, run)
@@ -203,6 +216,7 @@ def set_time_limit(project, run, minutes):
 @call
 def answer(project, run, part="practice", base=False):
     """Test questions of a run from another computer are answered there, before and after training in one task."""
+    _platforms.require_training()
     p = Project(project)
     if part == "test" and _computers.where(p, run):
         return _computers.answer_test(p, run)
@@ -229,11 +243,13 @@ def computers():
 
 @call
 def add_computer(name, host):
+    _platforms.require_training()
     return _computers.add(name, host)
 
 
 @call
 def look_at_computer(name):
+    _platforms.require_training()
     return _computers.look(name)
 
 
@@ -278,6 +294,7 @@ def write_log(project, run, folder=None):
 @call
 def merge(project, run):
     """Task. The base model and what was trained on it as one model in the project's models/, for Ollama, vLLM and others."""
+    _platforms.require_training()
     from . import merge as m
 
     return m.begin(project, run)
@@ -309,6 +326,7 @@ def agents():
 
 @call
 def test_agent(agent, model=None):
+    _platforms.require_training()
     return _agents.test(agent, model)
 
 
@@ -316,6 +334,7 @@ def test_agent(agent, model=None):
 def improve(project, run, agent="fixed", runs=3, minutes=60, goal="", examples=0, model=None, on=None):
     """Task. Up to `runs` new runs like `run`, planned by an agent, or by the fixed plan, which has no AI and needs no internet.
     `examples` also sends an agent that many practice questions."""
+    _platforms.require_training()
     from . import improve as i
 
     return i.start(project, run, agent, runs, minutes, goal, examples, model, on)
@@ -324,6 +343,7 @@ def improve(project, run, agent="fixed", runs=3, minutes=60, goal="", examples=0
 @call
 def carry_on(project, id):
     """Task. An improvement that was interrupted or stopped, from the round it was in."""
+    _platforms.require_training()
     from . import improve as i
 
     return i.carry_on(project, id)
@@ -357,6 +377,7 @@ def sent_to_agent(project, id, round):
 @call
 def verdict(project, run):
     """Task. Uses the test questions of this run, once, and says better, worse or uncertain."""
+    _platforms.require_training()
     from . import verdict as v
 
     return v.start(project, run)

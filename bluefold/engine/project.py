@@ -1,14 +1,13 @@
 """The project folder: the user's data with right answers, the runs, and a history that is only ever added to."""
 
 import contextlib
-import fcntl
 import json
 import os
 import re
 from pathlib import Path
 
 from . import Problem, data
-from .files import digest, lines, now, read_json, read_lines, write
+from .files import digest, lines, locked, now, read_json, read_lines, write
 
 STATES = ("ready", "waiting", "running", "stalled", "finished", "failed", "stopped", "unknown")
 ENDED = ("finished", "failed", "stopped", "unknown")
@@ -22,9 +21,7 @@ class Project:
 
     @contextlib.contextmanager
     def lock(self):
-        self.root.mkdir(parents=True, exist_ok=True)
-        with (self.root / ".lock").open("a") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
+        with locked(self.root / ".lock"):
             yield
 
     def add(self, event, run=None, **values):

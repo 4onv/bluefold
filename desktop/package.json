@@ -1,0 +1,20 @@
+{
+  "name": "bluefold-desktop",
+  "version": "0.3.0",
+  "private": true,
+  "description": "A local workbench for post-training and evaluating language models.",
+  "main": "main.cjs",
+  "author": "Bluefold",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/bluefold-ai/bluefold",
+  "scripts": {
+    "icons": "node icons.cjs",
+    "build": "npm run icons && electron-builder --publish never",
+    "test": "node --test test.cjs"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}

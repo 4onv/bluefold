@@ -1,0 +1,47 @@
+appId: org.bluefold.desktop
+productName: Bluefold
+directories:
+  output: out
+  buildResources: build
+files:
+  - main.cjs
+  - backend.cjs
+  - wsl.sh
+  - package.json
+extraResources:
+  - from: build/icon.png
+    to: icon.png
+  - from: ..
+    filter:
+      - LICENSE
+      - NOTICE
+      - THIRD_PARTY_NOTICES.md
+    to: licenses
+afterPack: ./include-runtime.cjs
+npmRebuild: false
+asar: true
+icon: build/icon.png
+artifactName: Bluefold-${version}-${os}-${arch}.${ext}
+publish: null
+mac:
+  category: public.app-category.developer-tools
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false
+  target: dmg
+dmg:
+  writeUpdateInfo: false
+win:
+  target: nsis
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+linux:
+  executableName: bluefold-desktop
+  category: Development
+  maintainer: "panlinying <5563073+panlinying@users.noreply.github.com>"
+  target:
+    - AppImage
+    - deb

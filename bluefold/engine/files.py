@@ -2,7 +2,6 @@
 
 import contextlib
 import datetime
-import fcntl
 import hashlib
 import json
 import os
@@ -11,6 +10,8 @@ import sys
 import time
 import uuid
 from pathlib import Path
+
+from ..platforms import WINDOWS, lock_file
 
 
 def home():
@@ -21,6 +22,8 @@ def home():
 def awake():
     """Seconds this computer has been awake since it started. Time asleep does not count, and every process sees the same clock."""
     # macOS: CLOCK_MONOTONIC goes on during sleep, CLOCK_UPTIME_RAW does not (man clock_gettime). Linux: the other way round.
+    if WINDOWS:
+        return time.monotonic()
     return time.clock_gettime(time.CLOCK_UPTIME_RAW if sys.platform == "darwin" else time.CLOCK_MONOTONIC)
 
 
@@ -32,7 +35,7 @@ def locked(path, wait=None):
     with path.open("a") as f:
         while True:
             try:
-                fcntl.flock(f, fcntl.LOCK_EX | (0 if end is None else fcntl.LOCK_NB))
+                lock_file(f, blocking=end is None)
                 break
             except BlockingIOError:
                 if time.monotonic() >= end:
@@ -45,7 +48,7 @@ def locked(path, wait=None):
 def is_locked(path):
     with contextlib.suppress(FileNotFoundError), path.open() as f:
         try:
-            fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            lock_file(f, blocking=False, shared=True)
         except BlockingIOError:
             return True
     return False
@@ -53,6 +56,8 @@ def is_locked(path):
 
 def processes(group):
     """[(pid, started, command)] of a process group. The start time tells a reused number apart."""
+    if WINDOWS:  # Native Windows never starts a POSIX training group.
+        return []
     text = subprocess.run(["ps", "-axo", "pid=,pgid=,lstart=,command="], capture_output=True, text=True, env={"PATH": os.environ.get("PATH", "") + ":/bin:/usr/bin", "LC_ALL": "C"}).stdout
     result = []
     for line in text.splitlines():
@@ -71,7 +76,7 @@ def disk_size(folder):
                 s = os.lstat(os.path.join(base, name))
                 if (s.st_dev, s.st_ino) not in seen:
                     seen.add((s.st_dev, s.st_ino))
-                    total += s.st_blocks * 512
+                    total += s.st_blocks * 512 if hasattr(s, "st_blocks") else s.st_size
     return total
 
 
@@ -102,7 +107,7 @@ def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}")
     try:
-        part.write_text(text, encoding="utf-8")
+        part.write_text(text, encoding="utf-8", newline="\n")
         os.replace(part, path)
     except BaseException:
         part.unlink(missing_ok=True)

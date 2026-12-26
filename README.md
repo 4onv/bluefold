@@ -2,7 +2,21 @@
 
 **A local workbench for post-training and evaluating language models.**
 
-Run LoRA fine-tuning, compare answers side by side, and track training loss from a browser or the command line. Use your Mac or connect to your own GPU over SSH.
+Compare answers side by side, track training loss, and fine-tune models with LoRA. Use the desktop app, a browser, or the command line.
+
+## Download Bluefold 0.3.0
+
+| Platform | Installer |
+| --- | --- |
+| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-mac-x64.dmg) |
+| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-win-x64.exe) |
+| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/Bluefold-0.3.0-linux-x64.deb) |
+
+[Desktop setup](docs/desktop.md) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.3.0/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.3.0)
+
+Each installer includes Python and uv. Bluefold downloads training tools and models when you request them. The macOS app has an ad hoc signature and no Apple notarization. The Windows installer is unsigned. If your system blocks the app, keep its protections in place and use the [command line](#command-line) where permitted.
+
+**Windows** supports data preparation, evaluation comparisons, live logs and saved runs. To train, use [WSL 2](docs/desktop.md#windows). Local training on macOS requires Apple silicon.
 
 [Get started](#start) · [Supported tools](#tools) · [Python API](docs/api.md) · [Testing and limitations](#tested-and-not-tested) · [Contributing](CONTRIBUTING.md)
 
@@ -19,27 +33,32 @@ Bluefold runs on your computer. It requires no Bluefold account and sends no tel
 - **Watches** the logs of any other trainer, such as verl, OpenRLHF or NeMo RL, and of runs you start yourself, also while they train.
 - **Hands over.** One whole model for Ollama, vLLM, SGLang, llama.cpp, LM Studio or MLX-LM, an address where evaluation tools can question it, and its curves for TensorBoard, Trackio, Aim, SwanLab or Weights & Biases.
 
-Everything in the window can also be done with commands and from [Python](docs/api.md).
+You can also use Bluefold from the command line and [Python](docs/api.md).
 
 ## Start
 
-You need macOS on Apple silicon or Linux, and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+Open the desktop app and choose **New project** from the project menu. **Compare** reads two sets of evaluation results. **Watch** follows a training log as it changes, even without a project.
+
+On Apple silicon, Linux or [WSL 2](docs/desktop.md#windows), choose **Train on the sample** in an empty project. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
+
+All sample messages follow the same 20 patterns. In one trial the model got all 40 test questions right, but only 13 of 20 reworded messages. Use the sample to learn the workflow.
+
+### Command line
+
+For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. The desktop app does not require this step.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.2.0
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.3.0
 bluefold
 ```
 
-The window opens in your browser. "Train on the sample" installs a training tool, downloads a very small model (272 MB) and trains it to sort made-up messages to a shop. With MLX-LM on a Mac that needs about 0.8 GB in all, and the training itself took 40 seconds on an M4 Pro.
-
-The sample shows how everything works. Its model is of no use beyond that: all the messages follow the same 20 patterns, so it can get 40 of 40 test questions right, but of 20 messages in other words it sorted only 13 right when we tried.
-
-The same in a terminal:
+The command opens the local interface in your browser. To train from the terminal instead, run these commands in a new project folder on a training-capable system. Wait for each run to finish and replace `RUN` with the ID you choose for the final check.
 
 ```sh
-bluefold sample --start                # the first run
-bluefold improve run-0001 --runs 3     # up to three more, planned by the fixed plan
-bluefold verdict RUN --yes             # is the best one really better? Uses the test questions, once
+bluefold sample --start
+bluefold watch run-0001
+bluefold improve run-0001 --runs 3
+bluefold verdict RUN --yes             # uses the held-out test questions once
 ```
 
 With your own examples in one file (OpenAI messages, ShareGPT, Alpaca, CSV, Label Studio, Argilla and others):
@@ -118,7 +137,7 @@ We rent out no graphics cards and send you to nobody.
 
 ## Tools
 
-What Bluefold does with each tool. `bluefold tools show NAME` says more, and the Tools page of the window has the same.
+The table covers all platforms combined. Available actions depend on your operating system and hardware. See **Tools** or run `bluefold tools show NAME` for details.
 
 | | Train | Evaluate | Watch | Data | Serve |
 | --- | --- | --- | --- | --- | --- |
@@ -134,7 +153,7 @@ What Bluefold does with each tool. `bluefold tools show NAME` says more, and the
 
 Methods today, all with LoRA: SFT with every training tool, and DPO with TRL, LlamaFactory and ms-swift. GRPO and other kinds of training with rewards are planned.
 
-Which one? On a Mac, MLX-LM takes the least space and is the quickest to install. TRL is the one we know best, also on NVIDIA cards. Choose LlamaFactory or ms-swift if you work with it already. With the same rows and settings, both ended close to TRL in our tests: almost the same loss, and at most two of 40 answers apart.
+On a Mac with Apple silicon and macOS 15 or later, MLX-LM takes the least space and is the quickest to install. TRL is the one we know best, also on NVIDIA cards. Choose LlamaFactory or ms-swift if you work with it already. With the same rows and settings, both ended close to TRL in our tests: almost the same loss, and at most two of 40 answers apart.
 
 ## Tested and not tested
 
@@ -164,7 +183,7 @@ Not tested yet:
 - **Models over 0.6 billion parameters.**
 - Antigravity, Gemini CLI and LM Studio as planners, and vLLM, SGLang and LM Studio with a finished model. The commands come from their documentation.
 - Logs of verl, OpenRLHF and NeMo RL from a real run. We read the formats in their source code.
-- Windows is not supported.
+- **GPU training inside WSL 2.** The Windows app can start the Linux backend, but GPU access depends on your distribution and drivers.
 
 If something here does not work for you, please open an issue. The output of the command with `--json` helps, and it holds no examples of yours unless you asked for them.
 
@@ -172,9 +191,9 @@ If something here does not work for you, please open an issue. The output of the
 
 - **Your project** is a normal folder. `history.jsonl` holds what happened and is only ever added to, `runs/` has a folder for each run, `improve/` every message to an agent, `models/` the whole models you made.
 - **`~/.bluefold`** holds the tools, the models you downloaded, and the key for other programs on this computer. Set `BLUEFOLD_HOME` to put it elsewhere.
-- **The window** is served to this computer only, on port 4680, with a new key each time.
+- **The interface** connects to a service on this computer only. The desktop app requests a free local port. The browser interface started by the CLI defaults to port 4680. Each new service generates a fresh session key.
 
-To remove everything: `uv tool uninstall bluefold`, and delete `~/.bluefold`. Your projects stay.
+Uninstall the desktop app with your operating system, or use `uv tool uninstall bluefold` for a CLI installation. Keep your projects and `~/.bluefold` if you plan to use them again. See [where the desktop app stores files](docs/desktop.md#local-files).
 
 ## Work on it
 

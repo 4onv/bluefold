@@ -8,3 +8,10 @@ build/
 /dist/
 node_modules/
 .DS_Store
+
+# Desktop build outputs
+/desktop/runtime/
+/desktop/build/
+/desktop/out/
+/desktop/linux-runtime.tar.gz
+/desktop/.cache/

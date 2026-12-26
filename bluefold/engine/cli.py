@@ -7,6 +7,7 @@ import sys
 import time
 from pathlib import Path
 
+from ..platforms import require_training
 from . import Problem, api, tools
 from .files import human
 from .job import SETTINGS
@@ -110,6 +111,8 @@ def cmd_models(a):
         found = api.add_model(a.name, a.as_)
         return show_json(found) if a.json else print(f"Added {found['name']}, revision {found['revision']}")
     if a.action == "download":
+        if a.yes:
+            require_training()
         about = api.model_info(a.name, a.revision)
         if not a.json:
             print(f"{about['name']} at {about['revision']}\n  {human(about['size'])}, {human(about['left']) if about['left'] else 'nothing'} still to download\n"

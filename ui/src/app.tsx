@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Activity as Watching, Bot, Check, ChevronsUpDown, FolderOpen, FolderPlus, GitCompareArrows, HardDrive, Moon, Package, Route, Rows3, Server, Sun } from "lucide-react"
+import { Activity as Watching, Bot, Check, ChevronsUpDown, FileText, FolderOpen, FolderPlus, GitCompareArrows, HardDrive, Moon, Package, Route, Rows3, Server, Sun } from "lucide-react"
 import { over, going, useAction, useCall, call, type Project, type Run, type Task, ended } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -22,6 +22,8 @@ import { RunsPage } from "@/pages/runs"
 import { StartPage } from "@/pages/start"
 import { ToolsPage } from "@/pages/tools"
 import { WatchPage } from "@/pages/watch"
+import { WindowsStart } from "@/pages/windows"
+import { NativeWindows, type Platform, useNativeWindows } from "@/platform"
 import { amount, ProblemNote } from "@/parts/state"
 import { at, go, useRoute } from "@/route"
 
@@ -47,7 +49,8 @@ function Theme() {
   return <Button variant="ghost" size="icon" aria-label={dark ? "Use light colours" : "Use dark colours"} className="text-muted-foreground" onClick={change}>{dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}</Button>
 }
 
-function ProjectDialog({ kind, onDone }: { kind: "new" | "open" | null; onDone: () => void }) {
+function ProjectDialog({ kind, onDone, next }: { kind: "new" | "open" | null; onDone: () => void; next: string }) {
+  const windows = useNativeWindows()
   const [text, setText] = useState("")
   const { going, problem, run, clear } = useAction()
   useEffect(() => { setText(""); clear() }, [kind, clear])
@@ -55,14 +58,14 @@ function ProjectDialog({ kind, onDone }: { kind: "new" | "open" | null; onDone: 
   return (
     <Dialog open={kind !== null} onOpenChange={open => { if (!open) onDone() }}>
       <DialogContent>
-        <form className="grid gap-5" onSubmit={event => { event.preventDefault(); void run(async () => { await call(fresh ? "make_project" : "open_project", fresh ? { name: text } : { folder: text }); onDone(); go("runs") }) }}>
+        <form className="grid gap-5" onSubmit={event => { event.preventDefault(); void run(async () => { await call(fresh ? "make_project" : "open_project", fresh ? { name: text } : { folder: text }); onDone(); go(next) }) }}>
           <DialogHeader>
             <DialogTitle>{fresh ? "New project" : "Open a folder"}</DialogTitle>
             <DialogDescription>{fresh ? "A folder in Bluefold, in your home folder. Runs, answers and their history are kept there." : "A folder that holds a project already, or a new one."}</DialogDescription>
           </DialogHeader>
           <Field>
             <FieldLabel htmlFor="project">{fresh ? "Name" : "Folder"}</FieldLabel>
-            <Input id="project" autoFocus autoComplete="off" spellCheck={false} value={text} onChange={e => setText(e.target.value)} placeholder={fresh ? "Support mail" : "~/work/support-mail"} />
+            <Input id="project" autoFocus autoComplete="off" spellCheck={false} value={text} onChange={e => setText(e.target.value)} placeholder={fresh ? "Support mail" : windows ? "C:\\Projects\\Support" : "~/work/support-mail"} />
             {!fresh && <FieldDescription>The full path, or one that starts with ~</FieldDescription>}
           </Field>
           <ProblemNote problem={problem} />
@@ -73,8 +76,7 @@ function ProjectDialog({ kind, onDone }: { kind: "new" | "open" | null; onDone: 
   )
 }
 
-function ProjectMenu({ projects, onChange }: { projects: Project[]; onChange: () => void }) {
-  const [dialog, setDialog] = useState<"new" | "open" | null>(null)
+function ProjectMenu({ projects, onChange, onProject, next }: { projects: Project[]; onChange: () => void; onProject: (kind: "new" | "open") => void; next: string }) {
   const current = projects[0]
   return (
     <>
@@ -89,16 +91,15 @@ function ProjectMenu({ projects, onChange }: { projects: Project[]; onChange: ()
         <DropdownMenuContent align="start" className="w-64">
           {projects.length > 0 && <DropdownMenuLabel>Projects</DropdownMenuLabel>}
           {projects.slice(0, 8).map(p => (
-            <DropdownMenuItem key={p.folder} onSelect={() => { void call("open_project", { folder: p.folder }).then(() => { onChange(); go("runs") }) }}>
+            <DropdownMenuItem key={p.folder} onSelect={() => { void call("open_project", { folder: p.folder }).then(() => { onChange(); go(next) }) }}>
               <span className="min-w-0 flex-1 truncate" title={p.folder}>{p.name}</span>{p === current && <Check aria-label="Open now" className="ml-auto" />}
             </DropdownMenuItem>
           ))}
           {projects.length > 0 && <DropdownMenuSeparator />}
-          <DropdownMenuItem onSelect={() => setDialog("new")}><FolderPlus aria-hidden="true" />New project</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setDialog("open")}><FolderOpen aria-hidden="true" />Open a folder</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onProject("new")}><FolderPlus aria-hidden="true" />New project</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onProject("open")}><FolderOpen aria-hidden="true" />Open a folder</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ProjectDialog kind={dialog} onDone={() => { setDialog(null); onChange() }} />
     </>
   )
 }
@@ -123,55 +124,61 @@ function Activity({ runs }: { runs: Run[] }) {
   return training ? <a href={at("runs", training.run)} className={look + " focus-ring transition-shadow hover:shadow-raised"}>{inner}</a> : <div className={look}>{inner}</div>
 }
 
-const pages: Record<string, string> = { runs: "Runs", new: "New run", improve: "Improve", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
+const pages: Record<string, string> = { runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Improve", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
 
 export function App() {
   const route = useRoute()
-  const page = route[0] ?? "runs"
+  const { data: platform, problem: platformProblem } = useCall<Platform>("platform")
+  const windows = platform === "windows"
+  const [dialog, setDialog] = useState<"new" | "open" | null>(null)
+  const requested = route[0] ?? "runs"
+  const page = windows && !["runs", "watch", "compare", "tools", "prepare"].includes(requested) ? "runs" : requested
+  const detail = page === requested ? route[1] : undefined
+  const next = windows && (page === "compare" || page === "prepare") ? page : "runs"
   const { data: projects, problem, reload } = useCall<Project[]>("projects")
   const project = projects?.[0]?.folder ?? null
   const { data: runs, reload: reloadRuns } = useCall<Run[]>(project ? "runs" : null, { project }, rows => rows?.some(r => !over(r.state) && r.state !== "ready") ? 1500 : 5000)
 
-  useEffect(() => { document.title = `${route[1] ?? pages[page] ?? "Bluefold"} · Bluefold` }, [page, route])
+  useEffect(() => { document.title = `${detail ?? pages[page] ?? "Bluefold"} · Bluefold` }, [page, route])
   useEffect(() => { window.scrollTo(0, 0) }, [page, route[1]])
 
-  if (problem && !projects) return <main className="mx-auto grid min-h-dvh max-w-lg place-items-center p-6"><ProblemNote problem={problem} className="w-full" /></main>
-  if (!projects) return null
+  if (platformProblem || (problem && !projects)) return <main className="mx-auto grid min-h-dvh max-w-lg place-items-center p-6"><ProblemNote problem={platformProblem ?? problem} className="w-full" /></main>
+  if (!projects || !platform) return null
 
   const item = (id: string, label: string, icon: React.ReactNode, badge?: number) => <SidebarItem label={label} icon={icon} href={at(id)} active={page === id || id === "runs" && page === "new"} badge={badge || undefined} />
   const shared = project ? { project, runs: runs ?? [] } : null
 
   return (
-    <TooltipProvider>
-      <SidebarProvider>
+    <NativeWindows value={windows}>
+      <TooltipProvider><SidebarProvider>
         <div className="flex min-h-dvh">
           <Sidebar label="Bluefold" className="sticky top-0 h-dvh">
             <SidebarHeader className="mb-3 text-foreground"><Mark className="size-5 shrink-0" /><span className="text-base font-semibold tracking-tight group-data-collapsed/sidebar:sr-only">Bluefold</span></SidebarHeader>
-            <ProjectMenu projects={projects} onChange={reload} />
+            <ProjectMenu projects={projects} onChange={reload} onProject={setDialog} next={next} />
             <SidebarNav>
               <SidebarGroup>
                 {item("runs", "Runs", <Rows3 aria-hidden="true" />, runs?.length)}
-                {item("improve", "Improve", <Route aria-hidden="true" />)}
+                {windows ? item("prepare", "Prepare data", <FileText aria-hidden="true" />) : item("improve", "Improve", <Route aria-hidden="true" />)}
                 {item("compare", "Compare", <GitCompareArrows aria-hidden="true" />)}
                 {item("watch", "Watch", <Watching aria-hidden="true" />)}
               </SidebarGroup>
               <SidebarGroup label="On this computer">
                 {item("tools", "Tools", <Package aria-hidden="true" />)}
-                {item("models", "Models", <HardDrive aria-hidden="true" />)}
+                {!windows && item("models", "Models", <HardDrive aria-hidden="true" />)}
               </SidebarGroup>
-              <SidebarGroup label="Connected by you">
+              {!windows && <SidebarGroup label="Connected by you">
                 {item("agents", "Agents", <Bot aria-hidden="true" />)}
                 {item("computers", "Computers", <Server aria-hidden="true" />)}
-              </SidebarGroup>
+              </SidebarGroup>}
             </SidebarNav>
-            <SidebarFooter><Activity runs={runs ?? []} /></SidebarFooter>
+            {!windows && <SidebarFooter><Activity runs={runs ?? []} /></SidebarFooter>}
           </Sidebar>
           <div className="min-w-0 flex-1">
             <header className="sticky top-0 z-10 flex h-13 items-center gap-1 border-b border-border bg-background/90 px-3 backdrop-blur-md sm:px-5">
               <SidebarTrigger />
               <nav aria-label="Where you are" className="flex min-w-0 flex-1 items-center gap-2 text-sm">
                 <a href={at(page === "new" ? "runs" : page)} className="rounded-sm px-1 font-medium focus-ring">{pages[page === "new" ? "runs" : page] ?? "Bluefold"}</a>
-                {(route[1] || page === "new") && <><span aria-hidden="true" className="text-subtle-foreground">/</span><span aria-current="page" className="truncate text-muted-foreground">{route[1] ?? "New run"}</span></>}
+                {(detail || page === "new") && <><span aria-hidden="true" className="text-subtle-foreground">/</span><span aria-current="page" className="truncate text-muted-foreground">{detail ?? "New run"}</span></>}
               </nav>
               <Theme />
             </header>
@@ -180,19 +187,22 @@ export function App() {
                 : page === "models" ? <ModelsPage />
                 : page === "agents" ? <AgentsPage />
                 : page === "computers" ? <ComputersPage />
-                : page === "watch" ? <WatchPage project={project} path={route[1]} />
-                : page === "new" && shared ? <NewRunPage key={project} {...shared} onChange={reloadRuns} />
-                : !shared || page === "runs" && !route[1] && runs?.length === 0 ? <StartPage project={project} onChange={() => { reload(); reloadRuns() }} />
+                : page === "watch" ? <WatchPage project={project} path={detail} />
+                : (page === "new" || windows && page === "prepare") && shared ? <NewRunPage key={project} {...shared} onChange={reloadRuns} />
+                : page === "compare" && shared ? <ComparePage key={project} project={shared.project} />
+                : !shared || page === "runs" && !detail && runs?.length === 0 ? windows
+                  ? <WindowsStart ready={!!shared} page={page} onProject={setDialog} />
+                  : <StartPage project={project} onChange={() => { reload(); reloadRuns() }} />
                 : !runs ? null
-                : page === "improve" ? <ImprovePage key={project} {...shared} open={route[1]} onChange={reloadRuns} />
-                : page === "compare" ? <ComparePage key={project} project={shared.project} />
-                : route[1] ? <RunPage key={project + route[1]} {...shared} name={route[1]} onChange={reloadRuns} />
+                : page === "improve" ? <ImprovePage key={project} {...shared} open={detail} onChange={reloadRuns} />
+                : detail ? <RunPage key={project + detail} {...shared} name={detail} onChange={reloadRuns} />
                 : <RunsPage {...shared} />}
             </main>
           </div>
         </div>
         <Toaster />
-      </SidebarProvider>
-    </TooltipProvider>
+        <ProjectDialog kind={dialog} next={next} onDone={() => { setDialog(null); reload() }} />
+      </SidebarProvider></TooltipProvider>
+    </NativeWindows>
   )
 }

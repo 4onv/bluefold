@@ -1,9 +1,9 @@
 """One model in memory at a time: whoever trains or answers holds this computer."""
 
 import contextlib
-import fcntl
 import time
 
+from ..platforms import lock_file
 from . import Problem
 from .files import home, is_locked, read_json, write_json
 
@@ -25,7 +25,7 @@ def computer(what, wait, **more):
     with lock.open("a") as f:
         while True:
             try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock_file(f, blocking=False)
                 break
             except BlockingIOError:
                 if more.get("kind") != "loaded":

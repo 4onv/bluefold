@@ -53,7 +53,7 @@ A plan without AI is the default. It changes one setting at a time and follows r
 
 ## The window is a page on this computer
 
-A browser is on every computer, and a page needs no signed app. The server listens on `127.0.0.1` only. Each start makes a new key, which the browser gets once and keeps as a cookie that no script can read. Requests from other pages and for other host names are refused, and the page may load nothing from anywhere else.
+The command line opens your browser. The desktop app shows the same page in a sandboxed Electron window. It receives a local URL over a private pipe and sets the session cookie in memory before loading the page. The server listens on `127.0.0.1` only. Each start makes a new key, which the browser gets once and keeps as a cookie that no script can read. Requests from other pages and for other host names are refused, and the page may load nothing from anywhere else.
 
 Other programs get a second door, `/v1`, with a key of their own. A web page cannot use it, because a browser always says where a request comes from.
 
@@ -67,4 +67,4 @@ Every evaluation tool and every trainer writes its own format. Bluefold reads th
 
 ## Not here yet
 
-GRPO and other training with rewards, models that see or hear, more than one graphics card, and Windows.
+GRPO and other training with rewards, models that see or hear, more than one graphics card, and training directly on Windows.

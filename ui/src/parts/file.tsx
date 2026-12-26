@@ -1,3 +1,4 @@
+import { useNativeWindows } from "@/platform"
 import { useState, type ReactNode } from "react"
 import { Upload } from "lucide-react"
 import { call, upload } from "@/api"
@@ -12,6 +13,7 @@ export type Picked = { path: string; name: string }
 export function FilePick({ project, title, text, label, accept, going, chosen, small, onPick }: {
   project: string; title: ReactNode; text: ReactNode; label: string; accept?: string; going: boolean; chosen?: ReactNode; small?: boolean; onPick: (file: () => Promise<Picked>) => void
 }) {
+  const windows = useNativeWindows()
   const [typing, setTyping] = useState(false)
   const [path, setPath] = useState("")
   return (
@@ -27,7 +29,7 @@ export function FilePick({ project, title, text, label, accept, going, chosen, s
       </Dropzone>
       {typing ? (
         <form className="flex gap-2" onSubmit={e => { e.preventDefault(); const p = path.trim(); if (p) onPick(() => call<Picked>("find_file", { path: p })) }}>
-          <Input autoFocus aria-label={`${label}, as a path`} autoComplete="off" spellCheck={false} value={path} onChange={e => setPath(e.target.value)} placeholder="~/data/examples.jsonl" />
+          <Input autoFocus aria-label={`${label}, as a path`} autoComplete="off" spellCheck={false} value={path} onChange={e => setPath(e.target.value)} placeholder={windows ? "C:\\Results\\scores.csv" : "~/data/examples.jsonl"} />
           <Button type="submit" variant="outline" className="h-field" disabled={!path.trim() || going}>Read</Button>
         </form>
       ) : <button type="button" className="w-fit rounded-sm text-xs text-muted-foreground underline underline-offset-2 focus-ring hover:text-foreground" onClick={() => setTyping(true)}>Type its path instead</button>}

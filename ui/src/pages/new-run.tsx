@@ -15,6 +15,9 @@ import { count, settingNames, shortModel, size } from "@/lib/words"
 import { FilePick } from "@/parts/file"
 import { ProblemNote, TaskLine } from "@/parts/state"
 import { at, go } from "@/route"
+import { CopyButton } from "@/components/ui/copy-button"
+import { useNativeWindows } from "@/platform"
+import { WindowsTraining } from "@/pages/windows"
 import { firstTool } from "@/pages/start"
 
 type Chosen = Partial<Record<Part, { path: string; name: string }>>
@@ -50,6 +53,7 @@ function Rows({ rows }: { rows: Partial<Record<Part, number>> }) {
 }
 
 export function NewRunPage({ project, runs, onChange }: { project: string; runs: Run[]; onChange: () => void }) {
+  const windows = useNativeWindows()
   const [one, setOne] = useState(true)
   const [method, setMethod] = useState("sft")
   const [source, setSource] = useState<{ path: string; name: string } | null>(null)
@@ -58,9 +62,9 @@ export function NewRunPage({ project, runs, onChange }: { project: string; runs:
   const [checked, setChecked] = useState<Checked | null>(null)
   const reading = useAction()
 
-  const { data: tools } = useCall<Tool[]>("tools")
-  const { data: models } = useCall<Model[]>("models")
-  const { data: computers } = useCall<Computer[]>("computers")
+  const { data: tools } = useCall<Tool[]>(windows ? null : "tools")
+  const { data: models } = useCall<Model[]>(windows ? null : "models")
+  const { data: computers } = useCall<Computer[]>(windows ? null : "computers")
   const [on, setOn] = useState("here")
   const [picked, setPicked] = useState<string | null>(null)
   const [base, setBase] = useState<string | null>(null)
@@ -131,10 +135,7 @@ export function NewRunPage({ project, runs, onChange }: { project: string; runs:
     </Field>
   )
 
-  return (
-    <div>
-      <PageHeader title="New run" className="pb-8" />
-
+  const examples = (
       <Part_ title="Examples" text="Questions with the right answer. Your file is copied into the project on this computer, and never changed.">
         <Field>
           <FieldLabel id="method">What your examples hold</FieldLabel>
@@ -152,6 +153,12 @@ export function NewRunPage({ project, runs, onChange }: { project: string; runs:
             {split && (
               <div className="grid gap-5 rounded-(--radius-panel) border border-border p-panel">
                 <Rows rows={split.rows} />
+                {windows && <dl className="grid gap-3 border-t border-border pt-4">
+                  {parts.map(p => <div key={p.id}>
+                    <dt className="text-xs text-muted-foreground">{p.name} file</dt>
+                    <dd className="flex items-center gap-2"><span className="font-mono text-xs [overflow-wrap:anywhere]">{split.files[p.id]}</span><CopyButton size="icon-xs" value={split.files[p.id]} label={`Copy ${p.name.toLowerCase()} path`} /></dd>
+                  </div>)}
+                </dl>}
                 <dl className="grid gap-3 border-t border-border pt-4 text-sm sm:grid-cols-2"><div className="min-w-0"><dt className="text-xs text-muted-foreground">First question</dt><dd className="mt-0.5 line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{split.example.question}</dd></div><div className="min-w-0"><dt className="text-xs text-muted-foreground">{method === "sft" ? "Right answer" : "Better answer"}</dt><dd className="mt-0.5 line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{split.example.right}</dd></div></dl>
                 {split.notes.length > 0 && <ul className="grid gap-1 border-t border-border pt-4 text-sm text-muted-foreground">{split.notes.map(n => <li key={n}>{n}.</li>)}</ul>}
               </div>
@@ -173,6 +180,20 @@ export function NewRunPage({ project, runs, onChange }: { project: string; runs:
         <button type="button" className="w-fit rounded-sm text-sm text-muted-foreground underline underline-offset-2 focus-ring hover:text-foreground" onClick={() => { setOne(!one); reading.clear() }}>{one ? "I have separate files for training, practice and test" : "Let Bluefold split one file"}</button>
       </Part_>
 
+  )
+
+  if (windows) return (
+    <div>
+      <PageHeader title="Prepare data" description="Split one file into training, practice and test sets or check files you already have. Bluefold saves new files in this project." className="pb-8" />
+      {examples}
+      <WindowsTraining />
+    </div>
+  )
+
+  return (
+    <div>
+      <PageHeader title="New run" className="pb-8" />
+      {examples}
       <Part_ title="Base model" text="The open model you start from. It is not changed: training makes a small addition to it.">
         <Field>
           <FieldLabel htmlFor="base">Model</FieldLabel>
