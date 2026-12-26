@@ -1,0 +1,205 @@
+{
+  "results": {
+    "ft_mc": {
+      "name": "ft_mc",
+      "alias": "ft_mc",
+      "sample_len": 40,
+      "acc,none": 0.35,
+      "acc_stderr,none": 0.07637626158259733,
+      "brier_score,none": 0.6825356737753489,
+      "brier_score_stderr,none": "N/A"
+    },
+    "ft_gen": {
+      "name": "ft_gen",
+      "alias": "ft_gen",
+      "sample_len": 40,
+      "exact_match,first": 0.65,
+      "exact_match_stderr,first": 0.07637626158259732,
+      "exact_match,digits": 0.0,
+      "exact_match_stderr,digits": 0.0
+    }
+  },
+  "group_subtasks": {},
+  "configs": {
+    "ft_gen": {
+      "task": "ft_gen",
+      "dataset_path": "json",
+      "dataset_kwargs": {
+        "data_files": {
+          "test": "/tmp/ev/lmeval/tasks/d.jsonl"
+        }
+      },
+      "test_split": "test",
+      "doc_to_text": "{{question}} Answer:",
+      "doc_to_target": "answer",
+      "unsafe_code": false,
+      "description": "",
+      "target_delimiter": " ",
+      "fewshot_delimiter": "\n\n",
+      "fewshot_config": {
+        "sampler": "default",
+        "split": null,
+        "process_docs": null,
+        "fewshot_indices": null,
+        "samples": null,
+        "doc_to_text": "{{question}} Answer:",
+        "doc_to_choice": null,
+        "doc_to_target": "answer",
+        "gen_prefix": null,
+        "fewshot_delimiter": "\n\n",
+        "target_delimiter": " "
+      },
+      "num_fewshot": 0,
+      "metric_list": [
+        {
+          "metric": "exact_match",
+          "aggregation": "mean",
+          "higher_is_better": true
+        }
+      ],
+      "output_type": "generate_until",
+      "generation_kwargs": {
+        "until": [
+          "\n"
+        ]
+      },
+      "repeats": 1,
+      "filter_list": [
+        {
+          "name": "first",
+          "filter": [
+            {
+              "function": "take_first"
+            }
+          ]
+        },
+        {
+          "name": "digits",
+          "filter": [
+            {
+              "function": "regex",
+              "regex_pattern": "(\\d+)"
+            },
+            {
+              "function": "take_first"
+            }
+          ]
+        }
+      ],
+      "should_decontaminate": false,
+      "metadata": {
+        "config_source": "tasks/gen.yaml"
+      }
+    },
+    "ft_mc": {
+      "task": "ft_mc",
+      "dataset_path": "json",
+      "dataset_kwargs": {
+        "data_files": {
+          "test": "/tmp/ev/lmeval/tasks/d.jsonl"
+        }
+      },
+      "test_split": "test",
+      "doc_to_text": "{{question}} Answer:",
+      "doc_to_target": "gold",
+      "unsafe_code": false,
+      "doc_to_choice": "choices",
+      "description": "",
+      "target_delimiter": " ",
+      "fewshot_delimiter": "\n\n",
+      "fewshot_config": {
+        "sampler": "default",
+        "split": null,
+        "process_docs": null,
+        "fewshot_indices": null,
+        "samples": null,
+        "doc_to_text": "{{question}} Answer:",
+        "doc_to_choice": "choices",
+        "doc_to_target": "gold",
+        "gen_prefix": null,
+        "fewshot_delimiter": "\n\n",
+        "target_delimiter": " "
+      },
+      "num_fewshot": 0,
+      "metric_list": [
+        {
+          "metric": "acc",
+          "aggregation": "mean",
+          "higher_is_better": true
+        },
+        {
+          "metric": "brier_score",
+          "aggregation": "brier_score",
+          "higher_is_better": false
+        }
+      ],
+      "output_type": "multiple_choice",
+      "repeats": 1,
+      "should_decontaminate": false,
+      "metadata": {
+        "config_source": "tasks/mc.yaml"
+      }
+    }
+  },
+  "versions": {
+    "ft_gen": "Yaml",
+    "ft_mc": "Yaml"
+  },
+  "n-shot": {
+    "ft_gen": 0,
+    "ft_mc": 0
+  },
+  "higher_is_better": {
+    "ft_gen": {
+      "exact_match": true
+    },
+    "ft_mc": {
+      "acc": true,
+      "brier_score": false
+    }
+  },
+  "n-samples": {
+    "ft_mc": {
+      "original": 40,
+      "effective": 40
+    },
+    "ft_gen": {
+      "original": 40,
+      "effective": 40
+    }
+  },
+  "config": {
+    "model": "dummy",
+    "model_args": {},
+    "batch_size": 1,
+    "batch_sizes": [],
+    "device": "cuda:0",
+    "use_cache": null,
+    "limit": null,
+    "bootstrap_iters": 100000,
+    "gen_kwargs": {},
+    "random_seed": 1,
+    "numpy_seed": 1,
+    "torch_seed": 1,
+    "fewshot_seed": 1
+  },
+  "git_hash": null,
+  "date": 1798068692.676193,
+  "pretty_env_info": "N/A (torch not installed)",
+  "transformers_version": "N/A",
+  "lm_eval_version": "0.4.13",
+  "upper_git_hash": null,
+  "task_hashes": {
+    "ft_mc": "a2fe29878ae8c6c7121041ba092efe43dd2aae243f1d6fe3b7e316dad814031e",
+    "ft_gen": "33f7017b7e769027ff7e5acc1ee7ffee835e75d159aa8a6ebff02ca51ac14a87"
+  },
+  "model_source": "dummy",
+  "model_name": "3ykv54sv",
+  "model_name_sanitized": "3ykv54sv",
+  "system_instruction": null,
+  "system_instruction_sha": null,
+  "fewshot_as_multiturn": null,
+  "chat_template": null,
+  "chat_template_sha": null,
+  "total_evaluation_time_seconds": "6.2367867910070345"
+}

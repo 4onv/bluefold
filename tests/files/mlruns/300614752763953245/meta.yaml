@@ -1,0 +1,9 @@
+artifact_location: file:///work/mlruns/300614752763953245
+creation_time: 1798155488867
+effective_trace_archival_retention: null
+experiment_id: '300614752763953245'
+last_update_time: 1798155488867
+lifecycle_stage: active
+name: small
+trace_location: null
+workspace: default

@@ -1,0 +1,5 @@
+ms-swift==4.6.2
+# 4.6.2 uses torch.jit.script, which later versions no longer have.
+torch==2.14.1
+torchvision
+trackio==0.45.1

@@ -1,0 +1,165 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+
+/** What a call says when it cannot do something. `error` is a sentence for the person in front of the window. */
+export class Problem extends Error {
+  constructor(message: string, readonly code: string, readonly detail: string | null, readonly link: string | null) {
+    super(message)
+  }
+}
+
+export async function call<T>(name: string, args: object = {}): Promise<T> {
+  let answer: Response
+  try {
+    answer = await fetch(`/api/${name}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) })
+  } catch {
+    throw new Problem("Bluefold is not running any more. Start it again in a terminal with: bluefold", "gone", null, null)
+  }
+  const said = await answer.json()
+  if (!answer.ok) throw new Problem(said.error, said.code, said.detail, said.link)
+  return said as T
+}
+
+export async function upload(project: string, file: File) {
+  const answer = await fetch(`/upload?project=${encodeURIComponent(project)}&name=${encodeURIComponent(file.name)}`, { method: "POST", body: file })
+  const said = await answer.json()
+  if (!answer.ok) throw new Problem(said.error, said.code, said.detail, said.link)
+  return said as { path: string; name: string }
+}
+
+const kept = new Map<string, unknown>()
+
+type Loaded<T> = { data: T | undefined; problem: Problem | null; reload: () => void }
+
+/**
+ * Data that stays fresh. `every` is the time between two looks in milliseconds, or a function of the last answer.
+ * The last answer is kept, so a page that was open before shows at once.
+ */
+export function useCall<T>(name: string | null, args: object = {}, every?: number | ((data: T | undefined) => number | undefined)): Loaded<T> {
+  const key = name && `${name} ${JSON.stringify(args)}`
+  const [state, setState] = useState<{ key: string | null; data: T | undefined; problem: Problem | null }>({ key, data: key ? kept.get(key) as T : undefined, problem: null })
+  const pace = useRef(every)
+  pace.current = every
+  const [turn, setTurn] = useState(0)
+
+  useEffect(() => {
+    if (!name || !key) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let over = false
+    async function look() {
+      let data = kept.get(key!) as T | undefined
+      try {
+        data = await call<T>(name!, JSON.parse(key!.slice(name!.length + 1)))
+        if (over) return
+        // The same answer keeps the same object, so nothing on the page is drawn again.
+        if (JSON.stringify(data) !== JSON.stringify(kept.get(key!))) kept.set(key!, data)
+        data = kept.get(key!) as T
+        setState(old => old.key === key && old.data === data && !old.problem ? old : { key, data, problem: null })
+      } catch (problem) {
+        if (over) return
+        setState({ key, data, problem: problem as Problem })
+      }
+      const wait = typeof pace.current === "function" ? pace.current(data) : pace.current
+      if (wait && !over) timer = setTimeout(look, document.hidden ? Math.max(wait, 5000) : wait)
+    }
+    void look()
+    return () => { over = true; clearTimeout(timer) }
+  }, [name, key, turn])
+
+  const reload = useCallback(() => setTurn(n => n + 1), [])
+  const mine = state.key === key
+  return { data: mine ? state.data : key ? kept.get(key) as T : undefined, problem: mine ? state.problem : null, reload }
+}
+
+/** One action behind a button: whether it is going on, what went wrong, and how to start it. */
+export function useAction() {
+  const [going, setGoing] = useState(false)
+  const [problem, setProblem] = useState<Problem | null>(null)
+  const run = useCallback(async (work: () => Promise<void>) => {
+    setGoing(true)
+    setProblem(null)
+    try {
+      await work()
+    } catch (e) {
+      setProblem(e instanceof Problem ? e : new Problem(String(e), "tool_failed", null, null))
+    } finally {
+      setGoing(false)
+    }
+  }, [])
+  return { going, problem, run, clear: useCallback(() => setProblem(null), []) }
+}
+
+export type Task<R = Record<string, unknown>> = {
+  id: string; kind: string; state: "waiting" | "running" | "done" | "failed" | "cancelled"; reason: string; code: string | null; detail: string | null; link: string | null
+  done: number | null; total: number | null; unit: string | null; startedAt: string; about: Record<string, unknown>; result: R | null
+}
+export const ended = (state: string) => ["done", "failed", "cancelled"].includes(state)
+
+/** Runs `then` once when a task has ended. `then` may be a new function each time the page is drawn, and does not run again for that. */
+export function useWhenEnded(state: string | undefined, then: () => void) {
+  const latest = useRef(then)
+  latest.current = then
+  const now = !!state && ended(state)
+  useEffect(() => { if (now) latest.current() }, [now])
+}
+
+/** Follows a task until it has ended. */
+export function useTask<R = Record<string, unknown>>(id: string | null) {
+  return useCall<Task<R>>(id ? "task" : null, { id }, task => task && ended(task.state) ? undefined : 500)
+}
+
+export type Settings = Record<string, number | boolean | null> & {
+  epochs: number | null; maxSteps: number; batch: number; learningRate: number; loraR: number; loraAlpha: number; maxLength: number; seed: number; maxNewTokens: number; answersAtOnce?: number; timeLimitMinutes: number | null
+}
+/** `atOnce.text` is there when the two sides were not asked in the same groups. */
+export type Count = { rows: number; matches: number; atOnce: { text: string | null } | null }
+export type RunState = "ready" | "waiting" | "running" | "stalled" | "finished" | "failed" | "stopped" | "unknown"
+export type Run = {
+  run: string; folder: string; tool: string | null; toolVersion: string | null; method: string | null; metricsFrom: string | null; model: string | null; revision: string | null; rows: { train?: number; practice?: number; test?: number } | null
+  settings: Settings | null; origin: string; tag: string | null; userNote: string | null; note: string | null; createdAt: string; state: RunState; reason: string | null; endedBy: string | null
+  startedAt: string | null; endedAt: string | null; step: number | null; totalSteps: number | null; secondsLeft: number | null
+  practiceLossBefore: number | null; practiceLossAfter: number | null; practiceLossWhy: string | null; warnings: string[] | null
+  answers: Partial<Record<"practice" | "practice-before" | "test" | "test-before", Count>> | null; logTail: string[] | null; device: string | null; computer: string | null; exported: boolean; thinkingNote: string | null
+}
+export const over = (state: RunState) => ["finished", "failed", "stopped", "unknown"].includes(state)
+export const going = (state: RunState) => ["waiting", "running", "stalled"].includes(state)
+
+export type Metric = { step: number; loss?: number; evalLoss?: number; learningRate?: number; seconds?: number }
+export type Answer = { id: string; question: unknown; right: string | null; response: string; matches: boolean; capped: boolean }
+export type Verdict = {
+  run: string; verdict: "better" | "worse" | "uncertain"; sentence: string; questions: number; better: number; worse: number; rightBefore: number; rightAfter: number; note: string; checkedAt: string
+}
+export type Agent = {
+  id: string; name: string; maker: string; kind: "plan" | "program" | "server"; installed: boolean; version: string | null; signedIn: boolean | null; account: string | null; tested: string | null
+  plans: string | null; signIn: string | null; link: string | null; note: string | null; offline: boolean; models: string[] | null
+}
+export type Round = { n: number; at: string; reason: string; changed: Record<string, number> | null; run: string | null; stopped: boolean; inputTokens: number | null; outputTokens: number | null }
+export type Session = {
+  id: string; createdAt: string; agent: string; agentName: string; startingRun: string; runs: number; minutes: number; goal: string; examples: number; rounds: Round[]; best: string | null; sentence: string | null; outcome: string | null
+  state: Task["state"]; reason: string; code: string | null; detail: string | null
+}
+export type Tool = {
+  id: string; kind: "train" | "evaluate" | "watch" | "data" | "serve"; name: string; what: string; version: string | null; label: string; how: string; connect: string | null; methods: string[]; license: string; link: string; hardware: string
+  tested: string | null; differs: string | null; note: string | null; installed: boolean; installable: boolean; size: number; needs: number | null; versions: { version: string; size: number; current: boolean }[]
+  runs: Record<string, { canRun: boolean; why: string | null }>
+}
+/** Bluefold writes its jobs, and another computer trains them. */
+export const exportsJobs = (tool: Tool | undefined) => tool?.label === "Exports a job"
+export type Model = { name: string; revision: string; size: number; license: string | null; chatTemplate: boolean; maxTokens: number | null; parameters: number; trainingMemory: number; folder: string; from: string }
+export type ModelInfo = { name: string; revision: string; parameters: number; trainingMemory: number; size: number; left: number; license: string | null; needsPermission: boolean; link: string; ready: boolean }
+export type Setting = { name: string; type: "number" | "whole" | "yes_no"; default: number | boolean | null; min: number | null; max: number | null; text: string; group: string; usual?: number }
+export type Computer = { name: string; host: string; system: string | null; cards: { index: string; name: string; memory: number }[]; free: number | null; seenAt: string; trouble: string | null; link: string | null }
+export type Split = { files: Files; rows: Record<Part, number>; format: string; notes: string[]; example: { question: string; right: string } }
+export type Part = "train" | "practice" | "test"
+export type Files = Record<Part, string>
+export type Results = { file: string; tool: string; toolVersion: string | null; notes: string[]; results: Result[] }
+export type Result = { model: string; task: string; metric: string; prompt: string | null; kind: "right_wrong" | "score"; higherIsBetter: boolean | null; questions: number; scored: number; average: number | null }
+type Side = { file: string; tool: string; model: string; task: string; metric: string }
+export type Comparison = {
+  id: string; verdict: "better" | "worse" | "uncertain"; sentence: string; cannotKnow: string; notes: string[]; counted: string; questions: number; before: number | null; after: number | null
+  better: number; worse: number; same: number; kind: Result["kind"]; needed: number | null; old: Side; new: Side; changedFile: string; createdAt: string
+}
+export type Project = { name: string; folder: string }
+export type Log = { path: string; kind: string; tags: string[]; shown: string[]; runs: { name: string; steps: number; updatedAt: number | null; numbers: number }[]; series: Record<string, Record<string, [number, number][]>> }
+export type Command = { tool: string; command: string; id?: string; tried?: boolean; note?: string | null; reads?: boolean; sends?: boolean }
+export type Merged = { folder: string; size: number; name: string; notes: string[]; madeAt: string; check: { questions: number; same: number }; commands: Command[] }
+export type Endpoint = { address: string | null; key: string; model: string; before: string; commands: Command[] }

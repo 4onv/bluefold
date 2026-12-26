@@ -1,0 +1,315 @@
+/* Reference values stay constant across appearances. Components use the roles below. */
+:root {
+  /* Pure neutral ladder: one step per 4–9% lightness, ink at the dark end. */
+  --neutral-0: #ffffff;
+  --neutral-50: #fafafa;
+  --neutral-75: #ededed;
+  --neutral-100: #e3e3e3;
+  --neutral-150: #d9d9d9;
+  --neutral-200: #cfcfcf;
+  --neutral-300: #b8b8b8;
+  --neutral-400: #a3a3a3;
+  --neutral-500: #8c8c8c;
+  --neutral-600: #757575;
+  --neutral-700: #5c5c5c;
+  --neutral-800: #454545;
+  --neutral-850: #3b3b3b;
+  --neutral-900: #2e2e2e;
+  --neutral-925: #212121;
+  --neutral-950: #171717;
+  --neutral-1000: #0f0f10;
+
+  /* Chart and data accent. */
+  --blue-300: #93c5fd;
+  --blue-400: #60a5fa;
+  --blue-500: #3b82f6;
+  --blue-600: #2563eb;
+  --blue-700: #1d4ed8;
+
+  /* Typography */
+  --font-body: "Inter Variable", Inter, system-ui, sans-serif;
+  --font-heading: var(--font-body);
+  --font-code: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --text-micro: 0.6875rem;
+  --text-caption: 0.75rem;
+  --text-label: 0.8125rem;
+  --text-body: 0.875rem;
+  --text-section: 1.125rem;
+  --text-title: 1.75rem;
+  --text-display: clamp(1.75rem, 2.4vw, 2.25rem);
+  --tracking-caption: 0.0025em;
+  --tracking-display: -0.0075em;
+
+  /* Spacing, sizing and motion */
+  --space-unit: 0.25rem;
+  --radius: 0.625rem;
+  --badge-radius: 9999px;
+  --focus-width: 1.5px;
+  --focus-offset: 2px;
+  --duration-feedback: 75ms;
+  --duration-overlay: 150ms;
+  --duration-dialog: 200ms;
+  --duration-expand: 180ms;
+  --duration-collapse: 150ms;
+  --duration-sweep: 1.4s;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-expand: cubic-bezier(0.32, 0.72, 0, 1);
+  --backdrop-blur: 2.5px;
+  --popover-blur: 8px;
+  --toast-blur: 14px;
+  --scroll-fade-size: 2.5rem;
+}
+
+/* Bind the same roles on the root or on an explicitly themed subtree. */
+:root, [data-theme="light"] {
+  color-scheme: light;
+
+  /* Translucent ink: hover fills, borders and secondary text that work on any surface. */
+  --gray-alpha-50: #00000005;
+  --gray-alpha-100: #0000000b;
+  --gray-alpha-150: #00000013;
+  --gray-alpha-200: #0000001a;
+  --gray-alpha-300: #00000029;
+  --gray-alpha-400: #00000059;
+  --gray-alpha-450: #00000070;
+  --gray-alpha-500: #00000087;
+  --gray-alpha-550: #00000095;
+  --gray-alpha-600: #000000a4;
+  --gray-alpha-700: #000000b6;
+  --gray-alpha-800: #000000cd;
+  --gray-alpha-900: #000000db;
+  --gray-alpha-950: #000000e3;
+
+  --background: var(--neutral-0);
+  --foreground: var(--neutral-1000);
+  --surface: var(--neutral-50);
+  --popover: var(--neutral-0);
+  --strong-foreground: var(--neutral-950);
+  /* 58% ink keeps 5.4:1 on white; the 53% step would fall just under 4.5:1. */
+  --muted-foreground: var(--gray-alpha-550);
+  --subtle-foreground: var(--gray-alpha-450);
+
+  --primary-hover: var(--neutral-800);
+  --primary-pressed: var(--neutral-700);
+  --primary-disabled: var(--neutral-400);
+  --primary-disabled-foreground: var(--neutral-100);
+
+  --success: #15803d;
+  --success-surface: #f0fdf4;
+  --warning: #b45309;
+  --warning-surface: #fffbeb;
+  /* red-700: 6.5:1 on white and 5.9:1 on the danger surface (red-600 was 4.4:1 there). */
+  --destructive: #b91c1c;
+  --destructive-foreground: var(--neutral-0);
+  --danger-surface: #fef2f2;
+  --field-invalid-ring: color-mix(in srgb, var(--destructive) 24%, transparent);
+
+  --sidebar: var(--neutral-50);
+  --chart-1: var(--blue-300);
+  --chart-2: var(--blue-400);
+  --chart-3: var(--blue-500);
+  --chart-4: var(--blue-600);
+  --chart-5: var(--blue-700);
+
+  /* Data marks by meaning. Fills are the matching area washes. Success is darker than the source green for 3:1 on white. */
+  --chart-primary: #0548ff;
+  --chart-primary-fill: #f5f8ff;
+  --chart-success: #009e35;
+  --chart-success-fill: #f5fff8;
+  --chart-error: #ff0905;
+  --chart-error-fill: #fff5f5;
+  --chart-unknown: var(--neutral-500);
+  --chart-unknown-fill: var(--neutral-50);
+
+  --toast-surface: color-mix(in srgb, var(--neutral-925) 85%, transparent);
+
+  --backdrop: rgb(217 217 217 / 30%);
+  --elevation-card: 0 0 0 1px #0000000f, 0 1px 1px -0.5px #0000000f, 0 3px 3px -1.5px #0000000f;
+  --elevation-raised: var(--elevation-card), 0 6px 6px -3px #0000000f, 0 12px 12px -6px #00000005;
+  --elevation-popover: 0 0 0 1px #0000000f, 0 1px 1px -0.5px #0000000f, 0 3px 3px 0 #0000000f,
+    0 6px 6px 0 #0000000f, 0 12px 12px 0 #0000000a, 0 24px 24px 0 #0000000a;
+  --elevation-dialog: var(--elevation-card), 0 6px 6px -3px #0000000f, 0 12px 12px -6px #0000000a,
+    0 24px 24px -12px #0000000a;
+}
+
+.dark, [data-theme="dark"] {
+  color-scheme: dark;
+
+  --gray-alpha-50: #ffffff06;
+  --gray-alpha-100: #ffffff0b;
+  --gray-alpha-150: #ffffff13;
+  --gray-alpha-200: #ffffff1a;
+  --gray-alpha-300: #ffffff29;
+  --gray-alpha-400: #ffffff59;
+  --gray-alpha-450: #ffffff70;
+  --gray-alpha-500: #ffffff87;
+  --gray-alpha-550: #ffffff95;
+  --gray-alpha-600: #ffffffa4;
+  --gray-alpha-700: #ffffffb6;
+  --gray-alpha-800: #ffffffcd;
+  --gray-alpha-900: #ffffffdb;
+  --gray-alpha-950: #ffffffe3;
+
+  --background: var(--neutral-1000);
+  --foreground: var(--neutral-0);
+  --surface: var(--neutral-950);
+  --popover: var(--neutral-900);
+  --strong-foreground: var(--neutral-50);
+  --muted-foreground: var(--gray-alpha-600);
+  --subtle-foreground: var(--gray-alpha-500);
+
+  --primary-hover: var(--neutral-200);
+  --primary-pressed: var(--neutral-300);
+  --primary-disabled: var(--neutral-600);
+  --primary-disabled-foreground: var(--neutral-900);
+
+  --success: #4ade80;
+  --success-surface: color-mix(in srgb, #4ade80 12%, transparent);
+  --warning: #fbbf24;
+  --warning-surface: color-mix(in srgb, #fbbf24 12%, transparent);
+  /* red-300: 6:1 on the red-tinted highlight inside dark menus (red-400 was 4.1:1). */
+  --destructive: #fca5a5;
+  --destructive-foreground: var(--neutral-1000);
+  --danger-surface: color-mix(in srgb, #f87171 12%, transparent);
+  --field-invalid-ring: color-mix(in srgb, var(--destructive) 40%, transparent);
+
+  --sidebar: var(--neutral-950);
+  --chart-1: var(--blue-300);
+  --chart-2: var(--blue-400);
+  --chart-3: var(--blue-500);
+  --chart-4: var(--blue-600);
+  --chart-5: var(--blue-700);
+
+  --chart-primary: #1a57ff;
+  --chart-primary-fill: #000e33;
+  --chart-success: #00e64d;
+  --chart-success-fill: #003311;
+  --chart-error: #ff1d1a;
+  --chart-error-fill: #330100;
+  --chart-unknown: var(--neutral-500);
+  --chart-unknown-fill: var(--neutral-950);
+
+  --toast-surface: color-mix(in srgb, var(--neutral-850) 85%, transparent);
+
+  --backdrop: rgb(59 59 59 / 30%);
+  /* The ring matches the measured 7.5% white hairline on dark elevated tiles (gray-alpha-150). */
+  --elevation-card: 0 0 0 1px #ffffff13, 0 1px 1px -0.5px #0000003d, 0 3px 3px -1.5px #0000003d;
+  --elevation-raised: var(--elevation-card), 0 6px 6px -3px #0000003d, 0 12px 12px -6px #00000029;
+  --elevation-popover: 0 0 0 1px #ffffff1f, 0 1px 1px -0.5px #0000003d, 0 3px 3px 0 #0000003d,
+    0 6px 6px 0 #0000003d, 0 12px 12px 0 #00000029, 0 24px 24px 0 #00000029;
+  --elevation-dialog: var(--elevation-card), 0 6px 6px -3px #0000003d, 0 12px 12px -6px #00000029,
+    0 24px 24px -12px #00000029;
+}
+
+/* Toasts are dark glass in both themes, so their inner roles do not flip. */
+:root {
+  --toast-foreground: var(--neutral-50);
+  --toast-muted-foreground: #ffffffb6;
+  --toast-divider: #ffffff21;
+  --toast-control-hover: #ffffff29;
+  --toast-ring: #ffffffa4;
+  --toast-dot-success: #8ab895;
+  --toast-dot-info: #83a8cf;
+  --toast-dot-warning: #cfaa77;
+  --toast-dot-error: #c5857f;
+  --elevation-toast: inset 0 0.5px 0 #ffffff59, inset 0 0 0 0.5px #ffffff13, inset 0 -0.5px 0 #ffffff0b,
+    0 0 0 0.5px #00000070, 0 2px 6px -2px #00000021, 0 18px 40px -10px #00000059;
+}
+
+/* Rebind dependent roles at theme boundaries so local overrides reach their consumers. */
+:root, .dark, [data-theme="light"], [data-theme="dark"] {
+  /* Radii follow one base: controls 10px, fields 12px, menu rows 8px, cards 16px, dialogs 18px. */
+  --radius-control: var(--radius);
+  --radius-panel: calc(var(--radius) + 6px);
+  --radius-button: var(--radius-control);
+  --radius-field: calc(var(--radius) + 2px);
+  --radius-menu: var(--radius);
+  --radius-menu-item: max(0px, calc(var(--radius) - 2px));
+  --radius-popover: var(--radius);
+  --radius-tooltip: max(0px, calc(var(--radius) - 2px));
+  --radius-dialog: calc(var(--radius) + 8px);
+
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --surface-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --muted: var(--gray-alpha-100);
+
+  /* Solid actions invert the page: ink on light, white on dark. */
+  --primary: var(--foreground);
+  --primary-foreground: var(--background);
+  --secondary: var(--gray-alpha-100);
+  --secondary-foreground: var(--foreground);
+  --secondary-hover: var(--gray-alpha-150);
+  --secondary-pressed: var(--gray-alpha-200);
+  --accent: var(--gray-alpha-100);
+  --accent-foreground: var(--foreground);
+
+  /* Outline controls keep the page color and darken the border on hover. */
+  --border: var(--gray-alpha-150);
+  --outline-border: var(--gray-alpha-200);
+  --outline-border-hover: var(--gray-alpha-300);
+  --control-hover: var(--gray-alpha-50);
+  --control-pressed: var(--gray-alpha-100);
+  --ghost-hover: var(--gray-alpha-100);
+  --ghost-pressed: var(--gray-alpha-200);
+
+  /* Fields: hairline at rest, stronger on hover, ink when focused. */
+  --input: var(--gray-alpha-150);
+  --input-hover: var(--gray-alpha-400);
+  --input-focus: var(--foreground);
+  --field-surface: var(--background);
+  --field-hover: var(--background);
+
+  --tab-active-surface: var(--background);
+  --tab-active-border: var(--gray-alpha-800);
+  --track: var(--gray-alpha-200);
+  --tooltip: var(--foreground);
+  --tooltip-foreground: var(--background);
+  /* Segmented controls and segmented tabs: a recessed track under a page-colored segment. */
+  --segment-track: var(--gray-alpha-100);
+  --segment-track-strong: var(--gray-alpha-150);
+
+  --ring: var(--foreground);
+  --focus-color: var(--ring);
+  --destructive-hover: color-mix(in srgb, var(--destructive) 88%, var(--foreground));
+  --destructive-pressed: color-mix(in srgb, var(--destructive) 78%, var(--foreground));
+  --destructive-soft: var(--danger-surface);
+  --selection: var(--primary);
+  --selection-foreground: var(--primary-foreground);
+
+  --sidebar-foreground: var(--muted-foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--gray-alpha-100);
+  --sidebar-accent-foreground: var(--strong-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --code: var(--surface);
+  --code-foreground: var(--surface-foreground);
+  --code-highlight: var(--gray-alpha-100);
+  --code-number: var(--muted-foreground);
+}
+
+/* Density affects control and content spacing independently of text size. */
+:root, [data-density="default"] {
+  --control-height-xs: calc(6 * var(--space-unit));
+  --control-height-sm: calc(7 * var(--space-unit));
+  --control-height-md: calc(8 * var(--space-unit));
+  --control-height-lg: calc(10 * var(--space-unit));
+  --field-height: calc(9 * var(--space-unit));
+  --menu-item-height: calc(8 * var(--space-unit));
+  --panel-padding: calc(5 * var(--space-unit));
+  --stack-gap: calc(4 * var(--space-unit));
+}
+
+[data-density="compact"] {
+  --control-height-xs: calc(5 * var(--space-unit));
+  --control-height-sm: calc(6 * var(--space-unit));
+  --control-height-md: calc(7 * var(--space-unit));
+  --control-height-lg: calc(9 * var(--space-unit));
+  --field-height: calc(8 * var(--space-unit));
+  --menu-item-height: calc(7 * var(--space-unit));
+  --panel-padding: calc(4 * var(--space-unit));
+  --stack-gap: calc(3 * var(--space-unit));
+}

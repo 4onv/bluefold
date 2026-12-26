@@ -1,0 +1,226 @@
+"""The window: a web page that only this computer can open.
+
+The server listens on 127.0.0.1. Every start makes a new key, which the browser gets once in the address and keeps as a
+cookie. Requests that name another host, or come from another page, are refused.
+
+Under /v1 the same server answers other tools in OpenAI's format, with a key of its own. See endpoint.py.
+"""
+
+import contextlib
+import json
+import os
+import re
+import secrets
+import shutil
+import sys
+import tempfile
+import threading
+import urllib.request
+import uuid
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import api, endpoint
+from .engine import Problem
+from .engine.files import home, read_json
+
+WEB = Path(__file__).parent / "web"
+PORT = 4680
+LARGEST = 500_000_000  # one file, in bytes
+KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json", ".txt": "text/plain; charset=utf-8"}
+RULES = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+CALLS = set(api.__all__) - {"Problem", "practice_text"}
+
+
+class Window(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, port, project=None):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.key, self.project = secrets.token_urlsafe(24), project
+
+    @property
+    def address(self):
+        return f"http://127.0.0.1:{self.server_port}"
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version, sys_version = "Bluefold", ""
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, code, body=b"", kind="application/json", **headers):
+        self.send_response(code)
+        for name, value in {"Content-Type": kind, "Content-Length": str(len(body)), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                            "Content-Security-Policy": RULES, "Cross-Origin-Resource-Policy": "same-origin", **headers}.items():
+            self.send_header(name.replace("_", "-"), value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def json(self, value, code=200):
+        self.reply(code, json.dumps(value, ensure_ascii=False).encode())
+
+    def ours(self):
+        """Another web page can make a browser send requests here. It cannot make them look like this."""
+        hosts = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+        origin = self.headers.get("Origin")
+        return self.headers.get("Host") in hosts and (origin is None or origin.removeprefix("http://") in hosts) and self.headers.get("Sec-Fetch-Site") in (None, "same-origin", "none")
+
+    def known(self):
+        cookies = dict(c.strip().split("=", 1) for c in (self.headers.get("Cookie") or "").split(";") if "=" in c)
+        return secrets.compare_digest(cookies.get(f"bluefold_{self.server.server_port}", ""), self.server.key)
+
+    def other_tool(self, work):
+        """A request to /v1, from a program. A web page never gets here: it cannot leave out where it comes from."""
+        if self.headers.get("Host") not in (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}") or self.headers.get("Origin"):
+            return self.wrong("Only programs on this computer can ask here", "refused", 403)
+        if not secrets.compare_digest((self.headers.get("Authorization") or "").encode(), f"Bearer {endpoint.key()}".encode()):
+            return self.wrong("The key is missing or wrong. Print it with: bluefold serve", "wrong_key", 401)
+        try:
+            return work()
+        except Problem as e:
+            return self.wrong(str(e), e.code, {"not_found": 404, "busy": 503}.get(e.code, 400))
+        except (TypeError, ValueError, KeyError, AttributeError) as e:
+            return self.wrong(f"Bluefold did not understand this request ({type(e).__name__}: {e})", "bad_input", 400)
+        except Exception as e:  # noqa: BLE001
+            return self.wrong(f"Something in Bluefold went wrong ({type(e).__name__}: {e})"[:1500], "tool_failed", 500)
+
+    def wrong(self, text, code, status):
+        self.json(dict(error=dict(message=text, type="invalid_request_error" if status < 500 else "server_error", param=None, code=code)), status)
+
+    def complete(self):
+        given = json.loads(self.rfile.read(self.length(20_000_000)) or b"{}")
+        said = endpoint.complete(given)
+        if given.get("stream"):
+            return self.reply(200, "".join(endpoint.stream(said)).encode(), "text/event-stream")
+        return self.json(said)
+
+    def do_GET(self):
+        at = urlsplit(self.path)
+        if at.path.startswith("/v1/"):
+            return self.other_tool(lambda: self.json(endpoint.models()) if at.path == "/v1/models" else self.wrong(f"Nothing at {at.path}", "not_found", 404))
+        if self.headers.get("Host") not in (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"):
+            return self.reply(403, b"Refused", "text/plain")
+        if key := parse_qs(at.query).get("key"):
+            if not secrets.compare_digest(key[0], self.server.key):
+                return self.reply(403, b"This address is no longer valid. Open the window again with: bluefold", "text/plain")
+            return self.reply(303, Location="/", Set_Cookie=f"bluefold_{self.server.server_port}={self.server.key}; Path=/; HttpOnly; SameSite=Strict")
+        if not self.known():
+            return self.reply(403, b"Open the window from a terminal with: bluefold", "text/plain")
+        name = at.path.lstrip("/") or "index.html"
+        file = (WEB / name).resolve()
+        if not file.is_relative_to(WEB.resolve()) or not file.is_file():
+            return self.reply(404, b"Not found", "text/plain")
+        lasting = {"Cache-Control": "private, max-age=31536000, immutable"} if name.startswith("assets/") else {}
+        self.reply(200, file.read_bytes(), KINDS.get(file.suffix, "application/octet-stream"), **lasting)
+
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        self.close_connection = True  # an answer may come before the whole request was read
+        if (path := urlsplit(self.path).path).startswith("/v1/"):
+            return self.other_tool(self.complete if path == "/v1/chat/completions" else lambda: self.wrong(f"Nothing at {path}", "not_found", 404))
+        if not self.ours() or not self.known():
+            return self.json(dict(error="Open the window again with: bluefold", code="refused", detail=None, link=None), 403)
+        at = urlsplit(self.path)
+        try:
+            if at.path == "/upload":
+                return self.json(self.upload(parse_qs(at.query)))
+            name = at.path.removeprefix("/api/")
+            if self.headers.get("Content-Type", "").split(";")[0] != "application/json" or name not in CALLS:
+                return self.json(dict(error=f"No call named {name}", code="not_found", detail=None, link=None), 404)
+            given = json.loads(self.rfile.read(self.length(20_000_000)) or b"{}")
+            self.json(getattr(api, name)(**given))
+        except Problem as e:
+            self.json(e.as_dict(), 400)
+        except (TypeError, ValueError, KeyError) as e:
+            self.json(dict(error="Bluefold did not understand this request", code="bad_input", detail=f"{type(e).__name__}: {e}", link=None), 400)
+        except Exception as e:  # noqa: BLE001 - the person in front of the window has to see something
+            self.json(dict(error=f"Something in Bluefold went wrong ({type(e).__name__})", code="tool_failed", detail=str(e)[:1500], link=None), 500)
+
+    def length(self, most):
+        size = int(self.headers.get("Content-Length") or 0)
+        if not 0 <= size <= most:
+            raise Problem(f"The file is too large. At most {most // 1_000_000} MB")
+        return size
+
+    def upload(self, query):
+        """One chosen file, copied into the project, because a browser does not say where a file lies."""
+        project = Path(query["project"][0])
+        if str(project) not in {p["folder"] for p in api.projects()}:
+            raise Problem("Open the project first", "not_found")
+        name = re.sub(r"[^\w.-]+", "-", Path(query["name"][0]).name).strip("-.") or "file"
+        left = self.length(LARGEST)
+        target = project / "uploads" / uuid.uuid4().hex[:8] / name
+        target.parent.mkdir(parents=True)
+        try:
+            with target.open("wb") as out:
+                while left:
+                    part = self.rfile.read(min(left, 1 << 20))
+                    if not part:
+                        raise Problem("The file did not arrive whole. Choose it again")
+                    out.write(part)
+                    left -= len(part)
+        except BaseException:
+            shutil.rmtree(target.parent, ignore_errors=True)
+            raise
+        target.chmod(0o600)
+        return dict(path=str(target), name=query["name"][0])
+
+
+def running():
+    """The address of a window server that is already there, or None."""
+    mark = read_json(home() / "window.json")
+    if not mark:
+        return None
+    with contextlib.suppress(OSError, ValueError):
+        ask = urllib.request.Request(f"http://127.0.0.1:{mark['port']}/api/version", b"{}", {"Content-Type": "application/json", "Cookie": f"bluefold_{mark['port']}={mark['key']}"})
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ask, timeout=3) as answer:
+            if json.loads(answer.read()) == api.version():
+                return f"http://127.0.0.1:{mark['port']}/?key={mark['key']}"
+    return None
+
+
+def serve(project=None, port=None, browser=True, tools=False):
+    """Open the window, and stay until Ctrl+C. Runs go on without it. `tools` prints what other tools need to question the runs, or the run it names."""
+    at = api.open_project(project)  # without one: this folder, if it holds runs
+    help = lambda: print(endpoint.told(at and at["folder"], tools if isinstance(tools, str) else None), flush=True)  # noqa: E731
+    if found := running():
+        if tools:
+            return help()
+        print("The window is already open. " + ("Opening it again" if browser else f"Its address: {found}"), flush=True)
+        return webbrowser.open(found) if browser else None
+    if not (WEB / "index.html").is_file():
+        raise Problem("The window's files are missing. Install Bluefold again", "tool_failed")
+    try:
+        window = Window(PORT if port is None else port)
+    except OSError:
+        if port is not None:
+            raise Problem(f"Port {port} is already in use", "busy") from None
+        window = Window(0)
+    mark = home() / "window.json"
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=mark.parent, delete=False) as f:  # made readable for this user only
+        json.dump(dict(port=window.server_port, key=window.key, pid=os.getpid()), f)
+    os.replace(f.name, mark)
+    address = f"{window.address}/?key={window.key}"
+    if tools:
+        help()
+        print("\nAnswering until Ctrl+C.", flush=True)
+    else:
+        print(f"Bluefold is open at {address}\nClose it with Ctrl+C. Runs go on without it.", flush=True)
+    if browser:
+        threading.Timer(0.3, webbrowser.open, [address]).start()
+    try:
+        window.serve_forever()
+    except KeyboardInterrupt:
+        print("\nClosed. Runs go on.", file=sys.stderr)
+    finally:
+        window.server_close()
+        if (read_json(mark) or {}).get("key") == window.key:
+            mark.unlink(missing_ok=True)

@@ -1,0 +1,3 @@
+# Built by `npm run build` in ui/. Kept here so that installing needs no Node.
+bluefold/web/** linguist-generated -diff
+ui/package-lock.json linguist-generated -diff

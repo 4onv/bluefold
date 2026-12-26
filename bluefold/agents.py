@@ -1,0 +1,493 @@
+"""Who plans the next run: your own coding agent, a model on this computer, or nobody but a fixed plan.
+
+A coding agent: Bluefold starts the program you installed, exactly as its maker ships it, and it uses the sign-in you
+made there. Bluefold never reads, stores or passes on a login. Each question is one short run of that program: text in,
+one JSON answer out. The agent works in an empty folder, its own tools are switched off as far as its program allows,
+and on a Mac the system also keeps it out of the project folder.
+
+A model on this computer: Bluefold asks the program that serves it, such as Ollama. No text leaves the computer.
+
+The fixed plan is in plan.py. It needs no model, no sign-in and no internet.
+"""
+
+import contextlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import types
+import urllib.error
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from . import programs
+from .engine import Problem, models
+from .engine.files import home, read_json
+
+# These mark a session that Bluefold itself may have been started from. With them, some agents refuse to start.
+# Settings such as CLAUDE_CONFIG_DIR, CODEX_HOME or an API key are the user's own and stay.
+SESSION = re.compile(r"CLAUDECODE|CLAUDE_CODE_(ENTRYPOINT|EXECPATH|SESSION|CHILD|MESSAGING|SSE|EMIT|ARTIFACT|STARTER|ENABLE_BG)\w*|CLAUDE_AGENT_SDK_VERSION|CLAUDE_(PID|EFFORT)|CODEX_(THREAD_ID|SANDBOX\w*)|CURSOR_AGENT")
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+ROLE = "You plan training runs for a language model. You only see what is in the message, and you answer only with the requested JSON."
+
+
+def text_of(*command, timeout=20):
+    """(exit code, everything it printed). None when it did not answer in time."""
+    try:
+        code, out, errors = programs.run(command, seconds=timeout, env=environment(), cwd=tempfile.gettempdir())
+    except OSError:
+        return None, ""
+    return code, (out + errors).decode(errors="replace")
+
+
+def environment():
+    return {k: v for k, v in os.environ.items() if not SESSION.fullmatch(k)}
+
+
+# Who is signed in: (yes, no or None for unknown; which plan or account pays). Never an address or a name.
+
+
+def claude_account(path):
+    """https://code.claude.com/docs/en/cli-reference (claude auth status)"""
+    _, text = text_of(path, "auth", "status")
+    try:
+        found = json.loads(text[text.index("{") : text.rindex("}") + 1])
+    except ValueError:
+        return None, None
+    if not found.get("loggedIn"):
+        return False, None
+    if found.get("authMethod") == "claude.ai":
+        return True, f"Claude {str(found.get('subscriptionType') or '').title()} plan".replace("  ", " ")
+    return True, "another cloud account" if found.get("apiProvider") not in (None, "firstParty") else "an API key, billed by use"
+
+
+def codex_account(path):
+    """https://learn.chatgpt.com/docs/developer-commands (codex login status)"""
+    _, text = text_of(path, "login", "status")
+    if "Not logged in" in text:
+        return False, None
+    if "Logged in" in text:
+        return True, "ChatGPT plan" if "ChatGPT" in text else "an API key, billed by use"
+    return None, None
+
+
+def cursor_account(path):
+    _, text = text_of(path, "status")
+    if "Not logged in" in text:
+        return False, None
+    return (True, "an API key" if os.environ.get("CURSOR_API_KEY") else "Cursor account") if "Logged in" in text else (None, None)
+
+
+def antigravity_account(path):
+    """https://antigravity.google/docs/cli/reference (agy login --status): exit code 0 when signed in, 1 when not"""
+    code, _ = text_of(path, "login", "--status")
+    return {0: (True, "Google account"), 1: (False, None)}.get(code, (None, None))
+
+
+def unknown_account(path):
+    return None, None
+
+
+# How to ask: a function that gets (program, folder, schema, model) and gives (command, what to write to it, how to read the answer).
+# The question itself always goes in through standard input, because other users of a computer can see a command line.
+
+
+def claude_ask(path, folder, prompt, schema, model):
+    """https://code.claude.com/docs/en/headless. Not --bare, which would ignore the user's plan."""
+    command = [
+        path, "-p", "--output-format", "json", "--json-schema", json.dumps(schema), "--system-prompt", ROLE,
+        "--tools", "", "--restricted", "--strict-mcp-config", "--no-session-persistence", *(["--model", model] if model else []),
+    ]  # fmt: skip
+
+    def read(out):
+        said = json.loads(out[out.index("{") : out.rindex("}") + 1])
+        if said.get("is_error"):
+            raise Problem(str(said.get("result") or said.get("subtype")), "agent_failed")
+        used = said.get("usage") or {}
+        tokens = sum(used.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+        return said.get("structured_output") or found_json(said.get("result")), tokens, used.get("output_tokens")
+
+    return command, prompt, read
+
+
+CODEX_TOOLS = ("shell_tool", "unified_exec", "view_image", "apps", "plugins", "remote_plugin", "browser_use", "browser_use_external", "in_app_browser", "computer_use",
+               "image_generation", "multi_agent", "multi_agent_v2", "goals", "hooks", "memories", "sleep_tool", "skill_mcp_dependency_install")  # fmt: skip
+
+
+def codex_ask(path, folder, prompt, schema, model):
+    """https://learn.chatgpt.com/docs/non-interactive-mode. Only switches that this version knows are used."""
+    known = {line.split()[0] for line in text_of(path, "features", "list")[1].splitlines() if line.strip()}
+    (folder / "schema.json").write_text(json.dumps(schema))
+    command = [
+        path, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--sandbox", "read-only", "--web-search", "disabled",
+        *(x for name in CODEX_TOOLS if name in known for x in ("--disable", name)),
+        "--output-schema", str(folder / "schema.json"), "--output-last-message", str(folder / "answer.json"), *(["--model", model] if model else []), "-",
+    ]  # fmt: skip
+
+    def read(out):
+        events = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+        for e in events:
+            if e.get("type") in ("turn.failed", "error"):
+                raise Problem(str((e.get("error") or e).get("message")), "agent_failed")
+        used = next((e.get("usage") or {} for e in reversed(events) if e.get("type") == "turn.completed"), {})
+        return found_json((folder / "answer.json").read_text(encoding="utf-8")), used.get("input_tokens"), used.get("output_tokens")
+
+    return command, f"{ROLE}\n\n{prompt}", read
+
+
+def cursor_ask(path, folder, prompt, schema, model):
+    """`cursor-agent --help`. Its question mode can still read any file, so these rules forbid that as well."""
+    (folder / ".cursor").mkdir()
+    (folder / ".cursor/cli.json").write_text(json.dumps({"permissions": {"allow": [], "deny": ["Shell(**)", "Read(**)", "Read(/**)", "Write(**)", "WebFetch(*)", "Mcp(*:*)"]}}))
+    command = [path, "-p", "--mode", "ask", "--output-format", "json", "--trust", "--workspace", str(folder), *(["--model", model] if model else [])]
+
+    def read(out):
+        said = json.loads(out[out.index("{") : out.rindex("}") + 1])
+        if said.get("is_error"):
+            raise Problem(str(said.get("result")), "agent_failed")
+        used = said.get("usage") or {}
+        return found_json(said.get("result")), used.get("inputTokens"), used.get("outputTokens")
+
+    return command, with_schema(prompt, schema), read
+
+
+def antigravity_ask(path, folder, prompt, schema, model):
+    """https://antigravity.google/docs/cli/headless and https://antigravity.google/docs/permissions. `--settings` holds for this run only."""
+    deny = [f"{action}(*)" for action in ("read_file", "write_file", "command", "read_url", "execute_url", "download_url", "mcp")]
+    command = [
+        path, "--input-format", "stream-json", "--output-format", "stream-json", "--mode", "default", "--disable-slash-commands",
+        "--json-schema", json.dumps(schema), "--settings", json.dumps({"permissions": {"deny": deny}}), *(["--model", model] if model else []),
+    ]  # fmt: skip
+
+    def read(out):
+        said = next((e["result"] for e in map(json.loads, (x for x in out.splitlines() if x.startswith("{"))) if e.get("event") == "result"), None)
+        if said is None or said.get("status") != "SUCCESS":
+            raise Problem(str((said or {}).get("error") or "It ended without an answer"), "agent_failed")
+        used = said.get("usage") or {}
+        return said.get("structured_output") or found_json(said.get("response")), used.get("input_tokens"), used.get("output_tokens")
+
+    return command, json.dumps({"event": "user", "message": {"content": f"{ROLE}\n\n{prompt}"}}) + "\n", read
+
+
+def gemini_ask(path, folder, prompt, schema, model):
+    """https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/headless.md and docs/reference/configuration.md (tools.core)"""
+    (folder / ".gemini").mkdir()
+    (folder / ".gemini/settings.json").write_text(json.dumps({"tools": {"core": []}}))
+    command = [path, "--output-format", "json", "--approval-mode", "default", "--skip-trust", *(["--model", model] if model else []), "-p", "Follow the message above."]
+
+    def read(out):
+        said = json.loads(out[out.index("{") : out.rindex("}") + 1])
+        if said.get("error"):
+            raise Problem(str(said["error"].get("message") or said["error"]), "agent_failed")
+        return found_json(said.get("response")), None, None
+
+    return command, with_schema(prompt, schema), read
+
+
+AGENTS = {
+    "claude": dict(
+        name="Claude Code", maker="Anthropic", program="claude", account=claude_account, ask=claude_ask, tested="2.1.358",
+        plans="Claude Pro, Max or Team plan, or an API key", sign_in="claude auth login", link="https://code.claude.com/docs/en/setup",
+    ),
+    "codex": dict(
+        name="Codex", maker="OpenAI", program="codex", account=codex_account, ask=codex_ask, tested="0.180.0",
+        plans="ChatGPT plan, or an API key", sign_in="codex login", link="https://learn.chatgpt.com/docs/codex-cli",
+    ),
+    "cursor": dict(
+        name="Cursor", maker="Cursor", program="cursor-agent", account=cursor_account, ask=cursor_ask, tested="2026.12.23",
+        plans="Cursor plan", sign_in="cursor-agent login", link="https://cursor.com/cli",
+    ),
+    "antigravity": dict(
+        name="Antigravity", maker="Google", program="agy", account=antigravity_account, ask=antigravity_ask, tested=None,
+        plans="Gemini with a free Google account, Google AI Pro or Ultra", sign_in="agy login", link="https://antigravity.google/download",
+    ),
+    "gemini": dict(
+        name="Gemini CLI", maker="Google", program="gemini", account=unknown_account, ask=gemini_ask, tested=None,
+        plans="Gemini Code Assist Standard or Enterprise, or an API key", sign_in="gemini", link="https://github.com/google-gemini/gemini-cli",
+        note="Since June 2026 it no longer works with Google AI Pro or Ultra. Use Antigravity for those.",
+    ),
+}  # fmt: skip
+
+
+# Programs that serve models on this computer. Bluefold never starts them and never downloads a model with them.
+FIXED = "fixed"
+SERVERS = {
+    # https://docs.ollama.com/api/chat (format, num_ctx) and https://docs.ollama.com/api/tags (remote_host)
+    "ollama": dict(name="Ollama", maker="Ollama", address="http://127.0.0.1:11434", style="ollama", link="https://ollama.com/download", tested="0.40.26 with qwen3:1.7b"),
+    # https://lmstudio.ai/docs/developer/openai-compat/structured-output
+    "lmstudio": dict(name="LM Studio", maker="Element Labs", address="http://127.0.0.1:1234/v1", style="openai", link="https://lmstudio.ai/docs/developer/core/server"),
+    # https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md
+    "llamacpp": dict(name="llama.cpp", maker="ggml", address="http://127.0.0.1:9931/v1", style="openai", link="https://github.com/ggml-org/llama.cpp/tree/master/tools/server", tested="1.2.0 with Qwen3 1.7B"),
+}
+
+
+def ollama_address(given):
+    """Where Ollama listens when OLLAMA_HOST says so: https://github.com/ollama/ollama/blob/v0.40.26/envconfig/config.go (Host)"""
+    with contextlib.suppress(ValueError):
+        at = urlsplit(given.strip() if "://" in given else f"http://{given.strip()}")
+        if at.hostname or at.port:
+            host = "127.0.0.1" if at.hostname in (None, "0.0.0.0", "::") else f"[{at.hostname}]" if ":" in at.hostname else at.hostname
+            return f"{at.scheme}://{host}:{at.port or ({'http': 80, 'https': 443}.get(at.scheme) if '://' in given else 11434)}"
+    return "http://127.0.0.1:11434"
+
+
+LONGEST_ANSWER = 8000  # tokens, thinking included, so a small model cannot go on for ever
+
+
+def local(address):
+    return urlsplit(address).hostname in ("127.0.0.1", "localhost", "::1")
+
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def talk(address, body=None, key=None, seconds=2):
+    """One request to a model server. A key only goes to this computer or over https, and a redirect is not followed."""
+    asked = urllib.request.Request(address, None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
+    if key:
+        asked.add_unredirected_header("Authorization", f"Bearer {key}")
+    direct = [urllib.request.ProxyHandler({})] if local(address) else []
+    with urllib.request.build_opener(Stay, *direct).open(asked, timeout=seconds) as answer:
+        return json.loads(answer.read(20_000_000))
+
+
+def key_of(a):
+    if not a.get("key"):
+        return None
+    if not local(a["address"]) and urlsplit(a["address"]).scheme != "https":
+        raise Problem(f"{a['name']} needs an https address, because a key goes along")
+    if not (key := os.environ.get(a["key"], "").strip()):
+        raise Problem(f"{a['name']} needs a key. Put it into {a['key']} before you start Bluefold", "agent_signed_out")
+    return key
+
+
+def served(a, seconds=2):
+    """The names of the models a server has on this computer. Raises OSError or ValueError when it is not there."""
+    if a["style"] == "ollama":
+        found = [m["name"] for m in talk(a["address"] + "/api/tags", seconds=seconds)["models"] if not m.get("remote_host") and not m.get("remote_model")]
+    else:
+        found = [m["id"] for m in talk(a["address"] + "/models", key=key_of(a), seconds=seconds)["data"]]
+    return [name for name in found if "embed" not in name.lower()]
+
+
+def ask_server(a, prompt, schema, model, check, seconds):
+    """(answer, tokens in, tokens out)"""
+    name, address = a["name"], a["address"]
+    model = model or a.get("model")
+    if local(address) or not model:
+        try:
+            have = served(a, 5)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            raise Problem(f"{name} is not running" + (" on this computer" if local(address) else ""), "agent_missing", detail=scrub(str(e)), link=a.get("link")) from None
+        if not have:
+            raise Problem(f"{name} has no model yet. Download one with {name} first", "agent_missing", link=a.get("link"))
+        model = model or have[0]
+        if model not in have and f"{model}:latest" not in have:
+            # Ollama also passes on models that run in its cloud. The text would then leave this computer.
+            raise Problem(f"{name} has no model {model} on this computer. It has: {', '.join(have[:20])}", "agent_missing")
+    said = [{"role": "system", "content": ROLE}, {"role": "user", "content": with_schema(prompt, schema, role=False)}]
+    if a["style"] == "ollama":
+        # Its usual limit can be 4,096 tokens, and it cuts longer text without a word: https://docs.ollama.com/context-length
+        room = -(-(sum(len(m["content"]) for m in said) // 3 + LONGEST_ANSWER) // 4096) * 4096
+        address, body = address + "/api/chat", dict(model=model, messages=said, stream=False, format=schema, options=dict(num_ctx=room, num_predict=LONGEST_ANSWER))
+    else:
+        form = dict(type="json_schema", json_schema=dict(name="answer", strict=True, schema=schema))
+        address, body = address + "/chat/completions", dict(model=model, messages=said, stream=False, max_tokens=LONGEST_ANSWER, response_format=form)
+    key = key_of(a)
+    try:
+        found = next(models.aside(types.SimpleNamespace(check=check), lambda: iter([talk(address, body, key, seconds)])))
+    except urllib.error.HTTPError as e:
+        with contextlib.suppress(OSError):
+            text = e.read(5000).decode(errors="replace")
+        if e.code in (401, 403):
+            raise Problem(f"{name} refused the key", "agent_signed_out", detail=scrub(text)) from None
+        raise Problem(f"{name} answered with error {e.code}", "agent_limit" if e.code == 429 else "agent_failed", detail=scrub(text)) from None
+    except TimeoutError:
+        raise Problem(f"{name} did not answer within {round(seconds / 60)} minutes", "agent_failed") from None
+    except (OSError, ValueError) as e:
+        raise Problem(f"{name} could not answer", "agent_failed", detail=scrub(str(e))) from None
+    try:
+        if a["style"] == "ollama":
+            return found_json(found["message"]["content"]), found.get("prompt_eval_count"), found.get("eval_count")
+        used = found.get("usage") or {}
+        return found_json(found["choices"][0]["message"]["content"]), used.get("prompt_tokens"), used.get("completion_tokens")
+    except (KeyError, IndexError, TypeError):
+        raise Problem(f"{name} gave an answer Bluefold does not understand", "agent_failed", detail=scrub(json.dumps(found)[:1500])) from None
+
+
+def own():
+    """agents.json in Bluefold's folder can name more of them:
+
+    {"id": {"name": …, "command": [program, …]}} gets the question on standard input and has to print one JSON object.
+    {"id": {"name": …, "address": "http://…/v1", "model": …, "key": "NAME_OF_A_VARIABLE"}} is any server that speaks OpenAI's
+    chat completions. The key itself is only read from that environment variable, when it is needed.
+    """
+    try:
+        found = read_json(home() / "agents.json", {}) or {}
+    except ValueError:
+        raise Problem(f"{home() / 'agents.json'} is not JSON") from None
+    result = {}
+    for id, a in found.items():
+        if id not in AGENTS and id not in SERVERS and id != FIXED and isinstance(a, dict) and re.match(r"https?://[^/]", str(a.get("address"))):
+            result[id] = dict(name=a.get("name") or id, maker=a.get("maker") or "its maker", address=a["address"].rstrip("/"), style="openai", model=a.get("model"), key=a.get("key"), link=None, own=True)
+            continue
+        if id in AGENTS or id in SERVERS or id == FIXED or not isinstance(a, dict) or not a.get("command") or not all(isinstance(x, str) for x in a["command"]):
+            raise Problem(f"{home() / 'agents.json'}: {id} needs a name of its own, and a command (a list of texts) or an address")
+
+        def ask(path, folder, prompt, schema, model, rest=tuple(a["command"][1:])):
+            return [path, *rest], with_schema(prompt, schema), lambda out: (found_json(out), None, None)
+
+        result[id] = dict(name=a.get("name") or id, maker=a.get("maker") or "its maker", program=a["command"][0], account=unknown_account, ask=ask, tested=None,
+                          plans="set up by you", sign_in=None, link=None, own=True)
+    return result
+
+
+def every():
+    ollama = {**SERVERS["ollama"], "address": ollama_address(os.environ["OLLAMA_HOST"])} if os.environ.get("OLLAMA_HOST", "").strip() else SERVERS["ollama"]
+    return {FIXED: dict(name="Fixed plan", maker="Bluefold"), **AGENTS, **SERVERS, "ollama": ollama, **own()}
+
+
+def known(id):
+    every = globals()["every"]()
+    if id not in every:
+        raise Problem(f"Unknown agent. Choose from: {', '.join(every)}", "not_found")
+    return every[id]
+
+
+def shown(id, a, kind, **more):
+    return dict(dict(id=id, name=a["name"], maker=a["maker"], kind=kind, program=None, installed=True, version=None, signedIn=True, account=None, tested=None, plans=None, signIn=None,
+                     link=a.get("link"), note=None, offline=True, models=None), **more)  # fmt: skip
+
+
+def look(id):
+    """What is on this computer, without asking the agent anything."""
+    a = known(id)
+    if id == FIXED:
+        return shown(id, a, "plan", account="nobody, it is part of Bluefold", tested="yes", plans="every computer, also without internet",
+                     note="No AI. It changes one setting at a time, starting from the best run so far.")  # fmt: skip
+    if "address" in a:
+        here = local(a["address"])
+        try:
+            have, trouble = served(a), None
+        except Problem as e:
+            have, trouble = None, str(e)
+        except (OSError, ValueError, KeyError, TypeError):
+            have, trouble = None, None
+        return shown(id, a, "server", installed=have is not None, signedIn=False if trouble else True if have is not None else None, models=have, offline=here, address=a["address"], tested=a.get("tested"),
+                     account="nobody, the model runs on this computer" if here else "set up by you", plans="a model you downloaded with it" if here else "set up by you",
+                     note=trouble or ("It has no model yet" if have == [] else None))  # fmt: skip
+    path = shutil.which(a["program"])
+    version = signed_in = account = None
+    if path:
+        if m := re.search(r"\d+(\.\d+)+[\w.-]*", text_of(path, "--version")[1]) if not a.get("own") else None:
+            version = m[0]
+        signed_in, account = a["account"](path)
+    return shown(id, a, "program", program=a["program"], installed=bool(path), version=version, signedIn=signed_in, account=account, tested=a["tested"],
+                 plans=a["plans"], signIn=a["sign_in"], note=a.get("note"), offline=False)  # fmt: skip
+
+
+def listing():
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(8) as pool:
+        return list(pool.map(look, every()))
+
+
+def with_schema(prompt, schema, role=True):
+    return (f"{ROLE}\n\n" if role else "") + f"{prompt}\n\nReply with one JSON object and nothing else. It has to follow this JSON Schema:\n{json.dumps(schema)}"
+
+
+def found_json(text):
+    """The one JSON object in an answer, also when there is other text around it."""
+    text = text or ""
+    for start in (m.start() for m in re.finditer(r"\{", text)):
+        with contextlib.suppress(ValueError):
+            value, _ = json.JSONDecoder().raw_decode(text[start:])
+            if isinstance(value, dict):
+                return value
+    raise Problem("The agent did not answer with JSON", "agent_reply", detail=scrub(text[:1500]))
+
+
+def scrub(text):
+    return EMAIL.sub("…", text.replace(str(Path.home()), "~"))
+
+
+def fence(folders):
+    """(command words that make macOS keep the agent out of these folders, whether that worked for all of them).
+
+    The home folder cannot be closed, because the agent's own sign-in is there. Other systems have no such command.
+    """
+    every = {os.path.realpath(f) for f in folders}
+    closed = sorted(f for f in every if not Path(os.path.realpath(Path.home())).is_relative_to(f))
+    if sys.platform != "darwin" or not closed or not Path("/usr/bin/sandbox-exec").exists():
+        return [], False
+    quoted = " ".join('(subpath "' + f.replace("\\", "\\\\").replace('"', '\\"') + '")' for f in closed)
+    return ["/usr/bin/sandbox-exec", "-p", f"(version 1)(allow default)(deny file-read* file-write* {quoted})"], len(closed) == len(every)
+
+
+LIMITS = re.compile(r"usage limit|rate.?limit|hit your .*limit|quota|out of credits|too many requests", re.I)
+SIGNED_OUT = re.compile(r"not logged in|log ?in to|please (log|sign) ?in|unauthori[sz]ed|authentication|invalid api key|401", re.I)
+
+
+def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds=600):
+    """{answer, inputTokens, outputTokens, seconds, fenced}. `check` is called while waiting and may raise to give up.
+    `fenced` says whether the system kept the agent out of the folders. It is None for a server, which only gets the text."""
+    a = known(id)
+    if id == FIXED:
+        raise Problem("The fixed plan answers no questions", "not_supported")
+    began = time.monotonic()
+    if "address" in a:
+        answer, tokens_in, tokens_out = ask_server(a, prompt, schema, model, check, seconds)
+        return dict(answer=answer, inputTokens=tokens_in, outputTokens=tokens_out, seconds=round(time.monotonic() - began, 1), fenced=None)
+    path = shutil.which(a["program"])
+    if not path:
+        raise Problem(f"{a['name']} is not installed on this computer", "agent_missing", link=a["link"])
+    with tempfile.TemporaryDirectory(prefix="bluefold-agent-") as place:
+        folder = Path(place) / "empty"
+        folder.mkdir()
+        command, text, read = a["ask"](path, folder, prompt, schema, model)
+        wall, complete = fence(keep_out)
+        given, out, err = (Path(place) / n for n in ("in.txt", "out.txt", "err.txt"))
+        given.write_text(text, encoding="utf-8")
+        with given.open() as i, out.open("w") as o, err.open("w") as e:
+            child = subprocess.Popen([*wall, *command], cwd=folder, env=environment(), stdin=i, stdout=o, stderr=e, start_new_session=True)
+        try:
+            while child.poll() is None:
+                check()
+                if time.monotonic() - began > seconds:
+                    raise Problem(f"{a['name']} did not answer within {round(seconds / 60)} minutes", "agent_failed")
+                time.sleep(0.1)
+        finally:
+            if child.poll() is None:
+                programs.end(child)
+        said, complaint = (f.read_text(encoding="utf-8", errors="replace") for f in (out, err))
+        try:
+            answer, tokens_in, tokens_out = read(said)
+        except (ValueError, KeyError, TypeError, AttributeError, OSError, Problem) as e:
+            text = f"{e} {complaint} {said if child.returncode else ''}"
+            detail = scrub("\n".join((complaint or said).splitlines()[-8:]))
+            if LIMITS.search(text):
+                raise Problem(f"Your {a['name']} plan has reached its limit for now", "agent_limit", detail=scrub(str(e))) from None
+            if SIGNED_OUT.search(text):
+                raise Problem(f"{a['name']} is not signed in" + (f". Sign in with: {a['sign_in']}" if a["sign_in"] else ""), "agent_signed_out", detail=detail, link=a["link"]) from None
+            if isinstance(e, Problem) and e.code == "agent_reply":
+                raise
+            raise Problem(f"{a['name']} could not answer" + (f" (exit code {child.returncode})" if child.returncode else ""), "agent_failed", detail=scrub(str(e)) + "\n" + detail) from None
+    return dict(answer=answer, inputTokens=tokens_in, outputTokens=tokens_out, seconds=round(time.monotonic() - began, 1), fenced=complete)
+
+
+HELLO = {"type": "object", "additionalProperties": False, "required": ["ready"], "properties": {"ready": {"type": "boolean"}}}
+
+
+def test(id, model=None):
+    """One very small question, to see that the program, the sign-in and the plan work."""
+    if id == FIXED:
+        return dict(answer=dict(ready=True), inputTokens=None, outputTokens=None, seconds=0.0, fenced=None)
+    return ask(id, "This is a connection test. Answer with ready set to true.", HELLO, model, keep_out=[home()], seconds=120)

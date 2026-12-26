@@ -1,0 +1,301 @@
+# The calls behind Bluefold
+
+`from bluefold import api`. The window and the `bluefold` command use these calls and nothing else, so both do the same things. The first part describes the training engine, the part "Around the engine" everything that connects it.
+
+- Every value in and out is plain JSON: text, numbers, true/false, lists, objects, null. Paths are text. Times are ISO text in UTC, sizes are bytes.
+- `version()` gives Bluefold's version.
+- Nothing is printed. Every call may be used from several threads and processes at once.
+- `project` is the path of a project folder. Installed tools and models are in `$BLUEFOLD_HOME`, or `~/.bluefold`.
+- In the engine, only `install`, `model_info` and `download` use the network.
+- Bluefold needs macOS or Linux, and must be started by a normal Python, because it starts copies of itself with `sys.executable`.
+
+## Errors
+
+A call that cannot do what was asked raises `api.Problem`: `str(e)` is one plain sentence for the user, `e.code` a short code, `e.detail` the tool's own last lines or null, `e.link` a page that helps or null. `e.as_dict()` gives `{error, code, detail, link}`.
+
+| Code | Meaning |
+| --- | --- |
+| `bad_input` | A file, question or value cannot be used. The sentence names the row or the setting |
+| `not_found` | No such project item, model, tool, task or file |
+| `not_installed` | The tool, or the version this run was made with, is not installed |
+| `not_supported` | Not made for this computer, or Bluefold does not do this with this tool |
+| `no_internet` `no_space` | As it says |
+| `needs_permission` | The model's owner must let you in first. `link` is the page |
+| `wrong_file` | A downloaded file is not the file it should be |
+| `busy` | A run, an answer or an install is using this |
+| `too_long` | A question does not fit |
+| `not_ready` | Too early or too late: not trained yet, already started, already answered |
+| `changed` | A file was changed after it was made |
+| `test_questions` | These test questions were already used, or are still kept back |
+| `choose` | A file with results holds more than one model, task or metric. `detail` lists them, one per line |
+| `cancelled` `interrupted` | You cancelled it. Or its process disappeared; start it again and it carries on |
+| `out_of_memory` | The graphics chip or card was full |
+| `tool_failed` `file_error` | The tool, or this computer's file system, reported an error |
+
+## Tasks: anything that can take longer than a few seconds
+
+`install`, `download`, `answer`, `ask` and `count_tokens` return a task at once. It goes on when the caller closes. Any process can watch or cancel it. Asking for a task that is already going on returns that same task.
+
+```json
+{"id": "install-trl-1.20.0", "kind": "install", "state": "running", "reason": "Downloading 3 packages",
+ "code": null, "detail": null, "link": null, "done": 41000000, "total": 120000000, "unit": "bytes",
+ "startedAt": "…", "endedAt": null, "about": {"tool": "trl", "version": "1.20.0"}, "result": null}
+```
+
+`state` is `waiting`, `running`, `done`, `failed` or `cancelled`. `reason` is a sentence. `done` and `total` can be null, and `total` can still grow. `unit` is `bytes`, `packages`, `questions` or null. `result` is filled when the state is `done`.
+
+| Call | Result |
+| --- | --- |
+| `task(id, wait=0)` | The task. With `wait`, returns when it ends or after that many seconds |
+| `tasks(kind=None)` | The latest task of each kind and subject, newest first. Asked questions are kept for one day |
+| `cancel(id)` | The task, once it has ended |
+
+Training is not a task. It has `start`, `run` and `stop` below, and its record is never removed.
+
+## Tools
+
+| Call | Result |
+| --- | --- |
+| `tools()` | A list: `id, kind, name, what, note, version, label, license, link, hardware, tested, differs, methods, installable, installed, size, needs, versions, runs`. `size` is the space it takes, `needs` the free space an install asks for. `versions` lists every installed version: `version, folder, size, current`. `runs` has one entry per method: `{"sft": {"canRun": true, "why": null}}`; `why` is a sentence when it cannot run here. `kind` is `train`, `evaluate`, `watch`, `data` or `serve`. `what` says in one sentence what the tool is for, and `note` what to know first, or null. `label` is `Runs, tested`, `Exports a job`, `Reads its results` or `Listed only`. `differs` is text to show where MLX-LM is offered, and null for the others |
+| `install(tool, project=None, run=None)` | Task. With `project` and `run`, installs the exact version that run was made with. Result: `tool, version, folder, size` |
+| `remove(tool, version=None)` | `{tool, version, freed}`. Runs stay. `busy` while it is used |
+| `settings(tool, method)` | A list to build a form from: `name, type, default, min, max, text, group`. `type` is `whole`, `number` or `yes_no`. A default of null means Bluefold chooses, and `text` says how. `group` is `training`, `answers` or `watching` |
+
+A new version of a tool is installed next to the old one. A run is always answered with the version it was made with.
+
+The settings are `epochs, maxSteps, batch, learningRate, loraR, loraAlpha, maxLength, evalEvery, seed` (training), `maxNewTokens, answersAtOnce` (answers) and `timeLimitMinutes, keepAwake, stallSeconds, stallFactor, startSeconds` (watching). `timeLimitMinutes` is null by default and counts from the moment training starts, not while the run waits. `keepAwake` is true by default. Time the Mac sleeps never counts. `epochs` is null in this list: how many times to go through the training rows. By default as often as it takes to show about 800 rows in all, but at most 20 times and at least 3 times (twice above 1,000 rows, once above 3,000), and preference pairs only once. That is the same for every tool. A run's `settings` hold the number that was used. If you give `maxSteps`, it decides alone, and `epochs` stays null unless you gave that too. The watching settings work while Bluefold runs the job, not in a folder you start yourself on another computer.
+
+## Base models
+
+A model is `{name, revision, size, license, chatTemplate, maxTokens, parameters, trainingMemory, folder, from, ready}`. `license` and `maxTokens` can be null. `chatTemplate` says whether it has one. `from` is `downloaded`, `cache` (the usual Hugging Face folder) or `added`.
+
+`trainingMemory` is how many bytes training this model with TRL on this computer takes at least, by the same rule that picks the precision (see "Where a run trains"). It comes from two models we measured, with four short rows per step. More or longer rows and preference pairs take more, and the rest of the computer needs room too. MLX-LM was not measured. `parameters` is how many numbers the model has.
+
+| Call | Result |
+| --- | --- |
+| `models()` | The models on this computer |
+| `add_model(folder, name=None)` | The model. The folder is used where it is, not copied. A folder without a known revision gets one made from its files, and is refused later if they were changed |
+| `model_info(name, revision=None)` | Before a download: `name, revision, parameters, trainingMemory, size, left, license, files, needsPermission, link, ready`. If the server does not say how many `parameters` there are, they are worked out from the size of the files, two bytes each. `left` is what still has to be downloaded |
+| `download(name, revision=None)` | Task, in bytes. Every file is checked against its published hash. Started again, it carries on. Result: the model |
+
+A download uses the Hugging Face login already on this computer. The token is read when it is needed, sent only to Hugging Face, and never copied, stored or shown.
+
+## Before a run
+
+| Call | Result |
+| --- | --- |
+| `check_files(train, practice, test=None, method="sft")` | `{rows: {train, practice, test}, ignored: {train: ["source"], …}}`. Unknown columns are ignored and named here. A field inside a message is named like `messages.name` |
+| `count_tokens(questions, model=None, revision=None, project=None, run=None, system=None, max_new_tokens=0, limit=None, thinking=False)` | Task. Result: `{counts: [{id, tokens, tooLong}], longest, limit, tooLong}`. A question is too long when its tokens and `max_new_tokens` together exceed `limit`, by default the model's own maximum |
+| `ask(questions, model=None, revision=None, project=None, run=None, base=False, system=None, max_new_tokens=None, tool=None, thinking=False)` | Task. Result: `{model, device, answers: [{id, response, thinking, tokens, inputTokens, capped, ms}]}`. While it runs, `result` holds the answers so far |
+
+`questions` is one text, or a list of `{"id": …, "prompt": …}` or `{"id": …, "messages": […]}`. Give either `model` with `revision` (and the `project`, if there is one), or `project` with `run`. With a run, `base=True` asks the model as it was before training, and `system=None` means the run's own system prompt; `""` means none. This is the same for `count_tokens`. Answers are always the most likely ones, without chance.
+
+`count_tokens` and `ask` need one of the tools that train here (TRL, LlamaFactory, ms-swift or MLX-LM), and give `not_installed` otherwise. With a run they use that run's tool. Without one, `ask` prefers MLX-LM if it is installed, because it is faster on a Mac. To compare a base model with a run, give the `tool` you train with: the two can differ in a word here and there.
+
+The model stays loaded between questions, for everyone who asks. It leaves by itself after five minutes without a question, or at once when a run wants to start. `close_model()` ends it now. Give `project` with a base model as well: only then can Bluefold refuse that project's test questions, with `test_questions`. They work once, through `release`.
+
+### Models that think before they answer
+
+Some models have a switch in their chat template, called `enable_thinking` or `thinking`. Bluefold finds it by putting a question through the template with the switch on and off. A model without one keeps its template byte for byte.
+
+- Thinking is switched off in `create_run`, `ask` and `count_tokens`. `thinking=True` leaves it on. It also stays on when a training or practice answer contains thinking.
+- A chat template you give as a file is never changed.
+- With a run, its own template decides. Asking a run that was trained without thinking for `thinking=True` is refused.
+- `response` never holds the thinking. It is what comes after the last end mark. The rest is in `thinking`, which is null when there is none.
+- If the answer is cut off while the model still thinks, `response` is empty, `capped` is true, and it counts as not answered. With `thinking=True`, give it more room with `max_new_tokens` or `maxNewTokens`.
+
+## Runs
+
+| Call | Result |
+| --- | --- |
+| `create_run(project, train, practice, test=None, tool="trl", method="sft", model=None, revision=None, model_dir=None, system="", chat_template=None, device=None, settings=None, note="", tag=None, thinking=False)` | `{run, created, tag, folder, rows, ignored, notes, device, thinking, configCheck, testQuestionsUsed}`. `settings` holds only what differs from the defaults. `notes` are sentences to show. The test questions can come later. With a `tag` that this project already has, nothing is made and nothing is compared: you get the run made with it, with `created` false, even if the files are gone |
+| `set_test(project, run, test)` | `{run, rows, ignored}`. Gives a run its test questions, or replaces them, until they are released. Before, during and after training. Refuses questions that are in this run's training or practice rows (`bad_input`) or already used in this project (`test_questions`). The sentence names the first three, `detail` has all IDs, one per line |
+| `set_time_limit(project, run, minutes)` | The run. Also while it trains; null means no limit. A limit that has already passed ends the run at once |
+| `start(project, run)` | The run. It trains without the caller. Waits its turn when another run is training |
+| `stop(project, run)` | The run, once it has ended |
+| `runs(project)` | Every run ever made, oldest first |
+| `run(project, run)` | One run |
+| `metrics(project, run, after=0)` | `{rows, next}`. Give `next` as `after` to get only new rows |
+| `answer(project, run, part="practice", base=False)` | Task, in questions. Result: `{run, part, file, rows, matches, note, atOnce}`. See "Several questions at once" |
+| `answers(project, run, part="practice", base=False)` | A list: `id, question, right, response, thinking, matches, tokens, inputTokens, ms, capped`. `ms` is the time for this answer alone, without loading the model. Only up to 8 questions of a part have it, the others have null; see "Several questions at once" |
+| `release(project, run)` | `{run, questions, file}`. Gives the test questions to one run, once. After that both sides can answer them, see below |
+| `import_job(project, folder, stopped=None)` | A job folder that ran elsewhere. `stopped` says who ended it there, if somebody did: `"you"`, or `"time_limit 15"` with the minutes. The result also has the run's `note`, or null |
+| `import_run(project, metrics=None, adapter=None, answers=None, part="practice", name="", data_set=None)` | A run made without Bluefold |
+| `import_answers(project, run, file, part="practice")` | Answers made elsewhere, for a run that is here |
+
+A run has the same fields for every tool: `run, folder, tool, toolVersion, toolInstalled, method, model, revision, set, rows, ignored, settings, origin, tag, userNote, note, createdAt, state, reason, endedBy, startedAt, endedAt, step, totalSteps, secondsLeft, practiceLoss, practiceLossBefore, practiceLossAfter, practiceLossWhy, warnings, answers, testQuestions, logTail, device, thinking, thinkingNote`. A field that is not known is null. While it trains there are a few more, such as `trainingPid`, for looking into problems.
+
+- `state`: `ready, waiting, running, stalled, finished, failed, stopped, unknown`. It says how the process went.
+- `endedBy`: why it ended, for the program: `done, you, time_limit, not_a_number, out_of_memory, killed, disappeared, tool_failed, unknown`. Null before the end.
+- `userNote` is yours. `note` is a remark from Bluefold: that the run's folder is missing, or that an older NVIDIA card trained in another precision (see "Where a run trains").
+- `logTail`: after a failure or a normal end, the last 15 lines of the training itself. Answers given before or after it are left out, and `reason` comes from the same lines.
+- `practiceLoss`: `down, not_down, unknown`. It says what happened to the loss on the practice rows, not that the model is better. `practice_text(value)` gives the words to show, and null for null. The field is null until the run starts.
+- `device`: `metal` (the graphics chip of a Mac), `cuda` (an NVIDIA card) or `cpu`.
+- `thinking`: `off` when Bluefold switched it off, `on` when the model thinks before it answers, null when the model has no such switch or you gave the template.
+- `thinkingNote`: a sentence to show in a report, or null. With thinking off it says that the model before training also answers without thinking, so a better result means better than that.
+- `secondsLeft` is null until there have been a few steps, and is a rough guess.
+- `set` names the training and practice rows. Two runs with the same `set` had the same ones. Test questions do not count, because they can come later.
+- `rows.test` is 0 while a run has no test questions.
+- `warnings`: as soon as a run can tell that it will not finish in time, one of them says so: "About 40 minutes left, but the limit is 15." It goes away when it fits again. It needs five steps to tell.
+- `answers` holds `{rows, matches, note, atOnce}` for `practice`, `practice-before` and `test`. `matches` counts answers that are the same text as the right answer, and is null below 30.
+
+### Several questions at once
+
+Since version 0.1.1, `answer` and `bash run.sh answer` ask up to `answersAtOnce` questions together: 32 by default, 1 to 256. With 1 everything is as in 0.1.0. `ask` still asks one at a time, and so does MLX-LM, where the setting is always 1.
+
+- **One plan for both sides.** Before the first answer, the questions are sorted by length and put into groups. The plan is in the run's folder, in `answers/practice-groups.json` or `answers/test-groups.json`. The trained model and the model before training follow the same plan. After an interruption, only the groups that are missing are asked again.
+- **Long questions** start in smaller groups: questions and longest answers of one group have at most 16,384 tokens together on an NVIDIA card, and 8,192 elsewhere.
+- **When memory runs out**, all groups that are still open are cut in half, and it goes on. Finished answers stay. If a single question does not fit, the task fails with `out_of_memory`.
+- **`ms`:** first, up to 8 questions from the shortest to the longest are asked alone, after one that does not count. Those answers only give the time and are thrown away. Both sides use the same 8. All other questions have `ms` null.
+- **Do the answers stay the same?** In a group, rounding can decide between two words that are almost equally likely. Short answers of a well trained model stay the same. Long answers, and short ones the model is unsure about, can differ from the answers one at a time. With both sides in the same groups the comparison stays fair.
+- **`atOnce`** says how both sides were asked: `{sameWay, trained, before, text}`. `trained` and `before` count the questions by the size of their group, for example `{"32": 64, "16": 16}`, and are null while that side has no answers. `sameWay` is null until both sides have answers, and false when memory ran out only on the second side. Then `text` is a sentence to show, otherwise it is null. `atOnce` itself is null for answers that came in before version 0.1.1, and for files that do not say.
+- **Progress** in `log.txt` comes after each group: `answered 64 / 1,000`. Numbers from 1,000 on have a comma.
+
+### Where a run trains
+
+`device` is by default `cuda` with an NVIDIA card, `metal` on a Mac with Apple silicon, and otherwise `cpu`. With TRL you can give any of the three. MLX-LM always uses the chip, and so do LlamaFactory and ms-swift on a Mac. Jobs of Axolotl and Unsloth are always for `cuda`. A run answers on the device and in the precision it was trained with. A model without a run uses the default.
+
+On `metal`, TRL, LlamaFactory and ms-swift use `float32` for models up to about 0.6 billion parameters, the largest we have tried. For larger ones they use `bfloat16` with activation checkpointing, which saves memory. On `cuda` every tool uses `bfloat16`, also with activation checkpointing.
+
+**Older NVIDIA cards** (T4, V100, P100, RTX 20 and GTX) cannot train in `bfloat16`. A TRL job finds out when it starts, trains in `float16` there, and answers in `float16` too. `note` then says: "This NVIDIA card is older than bfloat16, so Bluefold trained in float16." `job.json` and `config.yaml` stay as they were made. Such a card holds the model in `float32` while it trains, so it needs more memory than `trainingMemory` says. Jobs of LlamaFactory, ms-swift and Unsloth stop there before training and say so. If the computer has no usable NVIDIA card, every job stops before training and says so. Jobs made with version 0.1.0 cannot do this: make them again.
+
+If the chip runs out of memory, the run fails, `endedBy` is `out_of_memory` and `reason` says it in one sentence.
+
+**One release is enough for both sides.** After `release(project, run)`, `answer(project, run, "test")` asks the trained model and `answer(project, run, "test", base=True)` asks the same model before training, with the run's own system prompt and chat template. Each can be asked again, for example after an interruption. No other run gets these questions. Before the release both are refused.
+
+Test questions that were given to a run and then replaced stay kept back as well: `ask` refuses them.
+
+A row of metrics has `step` and any of `loss, evalLoss, learningRate, gradNorm, tokens, seconds, memory`. A value that was not a number is null and named in `notANumber`. `memory` is in GiB. On a Mac it is what the whole computer uses, not the training alone, so do not show it as the training's own. It is measured every ten seconds, so the first rows, and a very short run, have none. With TRL, LlamaFactory and ms-swift the practice loss appears while they train. With MLX-LM it appears at step 0 and then, for all checks, after the last step, and `gradNorm` and `memory` are missing. The training loss of MLX-LM also counts one padding token per row, so compare tools by their practice loss.
+
+The same settings do not give the same model in two tools. MLX-LM would put rows of the same length into one batch and leave out rows that do not fill one. Bluefold therefore has it train on one row at a time and add up `batch` of them for every step: all rows are used, in a random order. `step` counts as in the other tools. In `config.yaml` and `log.txt`, MLX-LM counts single rows.
+
+## Compare two results, without training
+
+This needs no tool, no model and no graphics card.
+
+| Call | Result |
+| --- | --- |
+| `read_results(file)` | `{file, tool, toolVersion, results, notes}`. `results` has one entry for everything that can be compared: `model, task, metric, prompt, kind, higherIsBetter, questions, scored, average, repeats, groups, hasQuestions, hasRightAnswers`. `kind` is `right_wrong` or `score`. `higherIsBetter` is null when the file does not say |
+| `compare(old, new=None, project=None, metric=None, task=None, model=None, new_metric=None, new_task=None, new_model=None, lower_is_better=None)` | One comparison, see below. `project` is required, because every comparison is kept there. Leave out `new` when one file holds both models, and give `model` and `new_model`. The names with `new_` are only needed when the new side uses another name |
+| `comparisons(project)` | Every comparison ever made in this project, oldest first |
+
+Bluefold recognises a file by its contents:
+
+- **lm-eval**: `samples_*.jsonl` (`--log_samples`). A metric is named with its filter, like `exact_match,first`; `exact_match` is enough when there is one. If `results_*.json` lies beside it, Bluefold reads from there whether a higher score is better, the model's name and the version.
+- **Inspect**: `.eval` and `.json` logs. A scorer that gives several values is named like `many/tone`. C, P, I and N count as 1, 0.5, 0 and 0, as in Inspect.
+- **promptfoo**: JSON output. The metrics are `pass`, `score` and your named ones. With several prompts, a model is named like `gpt, prompt 2`. An error is no score, although promptfoo writes 0.
+- **A table**: CSV, JSON or JSON Lines. It needs `id` or `question`, and `correct` (or `right`, `passed`, `matches`: yes/no, true/false, 1/0) or `score`. It may have `expected`, `answer`, `group`, `repeat`, `model`, `task` and `metric`. An empty cell means no score.
+
+How it compares:
+
+- Question by question. By the question's text when both files hold it, otherwise by ID (`pairedBy`). Two questions that nothing tells apart are refused.
+- Repeats of a question are averaged first. A `group` counts once, as the average of its questions (`counted` is then `groups`).
+- If the right answer to a question differs between the files, it stops with `bad_input` and names the question.
+- A question or group that is in both files, but without a score on one side, counts as lost for "better" and as won for "worse". One missing repeat is enough for that.
+- The verdict is `better`, `worse` or `uncertain`: the exact one-sided sign test at 5%, in both directions, with at least 30 questions. If the wins and the average score point in opposite directions, it is uncertain.
+
+A comparison has:
+
+- `id, verdict, sentence, createdAt, old, new` (each side with `file, sha, tool, toolVersion, model, task, metric`), `kind, higherIsBetter`.
+- `why`, when it is uncertain: `too_few, luck, same, average, missing`. Otherwise null.
+- `questions, before, after, better, worse, same`. `questions` counts only those with a score on both sides. `before` and `after` are average scores; with right or wrong, the share that is right.
+- `leftOut`: `{onlyOld, onlyNew, noScore}`.
+- `chance`: how often luck alone gives a result this clear in the direction seen, with two equally good models. Between 0 and 1. Questions without a score are already counted against it.
+- `gain`, only for right or wrong without partial averages, otherwise null: `{seen, atLeast, atMost}` in percentage points. When it is better, `atLeast` is the gain it can be sure of. When it is worse, `atMost` is negative and is the loss it can be sure of.
+- `needed`: about how many new questions would settle it, planned with half of the gain seen here. Null when that is not the problem, or when no difference was seen.
+- `comparedBefore`: how many earlier comparisons in this project share at least half of these questions.
+- `cannotKnow`: always show this sentence. `notes`: more sentences to show.
+- `changedFile`: JSON Lines with every changed question: `change, id, question, right, group, old: {score, answer}, new: {score, answer}`. `noScoreFile`: the same for questions without a score, or null.
+
+`bluefold compare` ends with exit code 0, or 2 if the files cannot be compared. With `--fail-if worse` or `--fail-if not-better`: 1 when that is the case, 3 when the result is still uncertain, 0 otherwise.
+
+## Names
+
+These names change only after we have told you. New fields and new codes can be added, so ignore what you do not know.
+
+# Around the engine
+
+These calls are in `bluefold.api` only. They connect the engine to agents, other computers and other tools.
+
+## Projects and the first run
+
+| Call | Result |
+| --- | --- |
+| `projects()` | `[{name, folder, openedAt}]`, the last opened first. A folder that is gone is left out |
+| `open_project(folder=None)` | `{name, folder}`, remembered for the window. Without a folder: this one if it holds runs, otherwise the last one, or null |
+| `make_project(name)` | A new empty project in `~/Bluefold` |
+| `forget_project(folder)` | Only the list forgets it. The folder stays |
+| `sample()` | `{files, system, settings, model, revision}` of the bundled sample, ready for `begin` |
+| `find_file(path)` | `{path, name}` with `~` filled in, or `not_found` |
+| `split(project, file, method="sft")` | One file of examples as the three files a run needs: `{files: {train, practice, test}, rows, format, notes, example}`. The file is not changed, and the same file always gives the same parts |
+| `settings(tool, method, rows=None)` | As above. With the number of training rows, `epochs` also has `usual`: how many times a run goes through them if you do not say |
+| `begin(project, files, tool, method="sft", model=None, revision=None, system="", settings=None, note="", on=None, go=True)` | Task. Installs the tool and downloads the base model if they are missing, makes the run, and starts it unless `go` is false. Result: `{run}` |
+
+`split` reads JSON, JSON Lines, CSV and TSV: OpenAI messages and preferences, ShareGPT, Alpaca, prompt and completion, question and answer, text and label, chosen and rejected, and exports from Label Studio and Argilla. From Argilla only what people answered counts, not what a model suggested.
+
+`create_run` needs no `revision` here if exactly one model of that name is on this computer.
+
+## Computers of your own
+
+Bluefold uses the `ssh` program and settings you already have. It never asks for a password and keeps none.
+
+| Call | Result |
+| --- | --- |
+| `add_computer(name, host)` | `{name, host, system, cards, free, tools, trouble, link, seenAt}`. `host` is as for `ssh`. `trouble` says what is in the way, or is null |
+| `computers()` `look_at_computer(name)` `forget_computer(name)` | The list, a new look, and forgetting it here. Nothing on the other computer is removed |
+
+`create_run`, `start`, `begin`, `improve` take `on`, the name of such a computer. The run's folder, your training and practice rows and, for the last check, the test questions are copied there. The base model is downloaded there, and what was trained comes back. If the model is not on this computer as well, the job does not take its size into account, and a Mac at the other end trains it in `bfloat16`, also when it is small. A run on another computer has `computer` in its fields.
+
+## Agents and improvements
+
+| Call | Result |
+| --- | --- |
+| `agents()` | Who can plan: `{id, name, maker, kind, program, installed, version, signedIn, account, plans, signIn, offline, tested, models, link, note}`. `kind` is `plan` (the fixed plan), `program` or `server`. `account` says who pays, never a name or an address. `offline` means that nothing leaves this computer |
+| `test_agent(agent, model=None)` | Asks for one tiny answer: `{seconds, fenced}`. `fenced` says whether the system also keeps the agent out of the project folder |
+| `message_to_agent(project, run, runs=3, minutes=60, goal="", examples=0)` | The first message, word for word, with the numbers as they are now. Nothing is sent |
+| `improve(project, run, agent="fixed", runs=3, minutes=60, goal="", examples=0, model=None, on=None)` | Task. Up to `runs` new runs like `run`. Result: `{id, best, sentence, outcome, runs}`. `outcome` is `sentence` without the reason why it stopped, if the last round says that already |
+| `improvements(project)` | Every one, newest first: `{id, state, reason, agent, agentName, startingRun, rounds, best, sentence, outcome}`. A round has `n, run, reason, changed, stopped, inputTokens, outputTokens, agentSeconds, fenced` |
+| `carry_on(project, id)` | Task. An improvement that was stopped or interrupted, from the round it was in |
+| `sent_to_agent(project, id, round)` | `{sent, answer}`, the exact text of that round |
+| `verdict(project, run)` | Task. Uses the run's test questions, once, before and after training. Result: `{verdict, sentence, questions, better, worse, rightBefore, rightAfter, chance, atLeast, atMost, note}` |
+| `verdicts(project)` | `{run: result}` |
+
+New codes: `agent_missing` (not installed, or not running), `agent_signed_out`, `agent_limit` (its plan is used up for now), `agent_reply` (an answer that cannot be run) and `agent_failed`.
+
+More agents go into `~/.bluefold/agents.json`:
+
+```json
+{
+  "mine": {"name": "My planner", "command": ["/path/to/program", "--option"]},
+  "server": {"name": "Our model", "address": "http://10.0.0.5:8000/v1", "model": "some/model", "key": "NAME_OF_AN_ENVIRONMENT_VARIABLE"}
+}
+```
+
+A `command` gets the message on standard input and prints one JSON object. An `address` is any server that speaks OpenAI's chat completions. The key itself is never written down here, only the name of the variable that holds it.
+
+## Other tools
+
+| Call | Result |
+| --- | --- |
+| `tools()` | As above, with three more fields. `label` is one of the labels on the Tools page, `how` says how this kind of connection is used, `connect` what is special about this tool, or null |
+| `read_log(path, tags=None)` | `{path, kind, tags, shown, runs, series}` of a file or a folder: TensorBoard, MLflow, Trackio, `trainer_state.json`, lines of JSON, or CSV. `series` is `{tag: {run: [[step, value], …]}}` with at most 400 points for each line. Works while the run is going on |
+| `keep_log(project, path, run=None, adapter=None, name="")` | A new run in the project from one run of such a log |
+| `write_log(project, run, folder=None)` | `{folder, file, commands}`. The numbers of a run as a TensorBoard file. Memory is called `gpu/memory_gib` with an NVIDIA card. On a Mac it is `computer/memory_gib`, because there the number is what the whole computer uses |
+| `merge(project, run)` | Task. The base model and what was trained on it as one model in the project's `models/`. Result: as `merged` |
+| `merged(project, run)` | `{folder, size, name, notes, check, commands, …}`, or null before. `check` says how many of up to 20 practice answers are the same as before merging. A command is `{tool, id, command, tried, note}`. The files that say how to read the model are the base model's own, so a program that reads the base model reads this one too |
+| `endpoint(project, run)` | `{address, key, model, before, commands}`. `address` is null while no window and no `bluefold serve` is open |
+
+`read_results` and `compare` also read EvalScope reviews, DeepEval test runs and NeMo Gym rollouts.
+
+### The address for other tools
+
+While the window or `bluefold serve` is open, `/v1/models` and `/v1/chat/completions` answer in OpenAI's format on `127.0.0.1`, with the key from `~/.bluefold/key`. A run is `PROJECT/RUN`, and the same model before training is `PROJECT/RUN/before`. Answers are always the most likely ones, so `temperature` is ignored, and there is one answer at a time. Tool calls, images, logprobs and forced JSON are refused with a sentence that says so. Without a system message, the run's own system prompt is used. Test questions that are still kept back are refused.
+
+## Without internet
+
+| Call | Result |
+| --- | --- |
+| `pack(folder, tools=[], models=[])` | Task. A new folder with Bluefold, these tools and these models, for a computer of the same kind. A model is `NAME` or `NAME@REVISION`. Result: `{folder, size, computer}` |
+| `unpack(folder)` | Task. Installs the tools and models of such a folder and downloads nothing. `sh install.sh` in the folder installs Bluefold first and then calls this |
+
+What uses the network, and when, is in the README.

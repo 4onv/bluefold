@@ -1,0 +1,170 @@
+"""Stand-ins for the five programs. They check how they are called and answer in each program's own format."""
+
+import json
+import os
+import stat
+import sys
+import time
+
+import pytest
+
+from bluefold import agents, api
+from bluefold.engine import Problem
+
+ANSWER = {"ready": True}
+FAKE = """#!{python}
+import json, os, pathlib, sys
+here, name, argv = pathlib.Path({folder!r}), pathlib.Path(sys.argv[0]).name, sys.argv[1:]
+mood = (here / "mood").read_text() if (here / "mood").exists() else ""
+joined = " ".join(argv)
+if argv == ["--version"]:
+    print(dict(claude="2.1.300 (Claude Code)", codex="codex-cli 0.170.1").get(name, "1.2.3")); sys.exit()
+if joined == "auth status":
+    print(json.dumps(dict(loggedIn=mood != "out", authMethod="claude.ai", subscriptionType="max", email="somebody@example.com"))); sys.exit()
+if joined in ("login status", "status"):
+    print("Not logged in" if mood == "out" else dict(codex="Logged in using ChatGPT").get(name, "Logged in as somebody@example.com")); sys.exit()
+if joined == "login --status":
+    sys.exit(1 if mood == "out" else 0)
+if joined == "features list":
+    print("shell_tool stable true\\nview_image stable true\\nnew_thing stable true"); sys.exit()
+text = sys.stdin.read()
+(here / f"{{name}}.json").write_text(json.dumps(dict(argv=argv, text=text, cwd=os.getcwd(), files=sorted(str(p.relative_to(".")) for p in pathlib.Path(".").rglob("*") if p.is_file()), env=dict(os.environ))))
+if mood == "slow": import time; time.sleep(60)
+if mood == "limit": print("You've hit your usage limit. Contact somebody@example.com", file=sys.stderr); sys.exit(1)
+if mood == "expired": print("Error: 401 Unauthorized", file=sys.stderr); sys.exit(1)
+if mood == "crash": print("Segmentation fault in " + os.path.expanduser("~") + "/x", file=sys.stderr); sys.exit(139)
+answer = {answer!r}
+if name == "claude":
+    print(json.dumps(dict(type="result", is_error=False, structured_output=answer, usage=dict(input_tokens=5, cache_read_input_tokens=7, output_tokens=3))))
+elif name == "codex":
+    pathlib.Path(argv[argv.index("--output-last-message") + 1]).write_text(json.dumps(answer))
+    print(json.dumps(dict(type="turn.completed", usage=dict(input_tokens=12, output_tokens=3))))
+elif name == "cursor-agent":
+    print(json.dumps(dict(type="result", is_error=False, result="Here it is:\\n```json\\n" + json.dumps(answer) + "\\n```", usage=dict(inputTokens=12, outputTokens=3))))
+elif name == "agy":
+    print(json.dumps(dict(event="init"))); print(json.dumps(dict(event="result", result=dict(status="SUCCESS", structured_output=answer, usage=dict(input_tokens=12, output_tokens=3)))))
+else:
+    print(json.dumps(dict(response=json.dumps(answer))))
+"""
+
+
+@pytest.fixture
+def programs(tmp_path, monkeypatch):
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    for a in agents.AGENTS.values():
+        p = folder / a["program"]
+        p.write_text(FAKE.format(python=sys.executable, folder=str(folder), answer=ANSWER))
+        p.chmod(p.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", str(folder) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+    monkeypatch.setenv("CODEX_THREAD_ID", "x")
+    monkeypatch.setenv("CODEX_HOME", "/somewhere")
+    return folder
+
+
+def called(programs, name):
+    return json.loads((programs / f"{name}.json").read_text())
+
+
+@pytest.mark.parametrize("id", agents.AGENTS)
+def test_one_question(programs, id):
+    program = agents.AGENTS[id]["program"]
+    said = agents.ask(id, "What next? Do not tell the others", agents.HELLO, model="some-model")
+    assert said["answer"] == ANSWER and said["seconds"] >= 0
+    if id != "gemini":
+        assert (said["inputTokens"], said["outputTokens"]) == (12, 3)
+    seen = called(programs, program)
+    # The question goes in where no other user of the computer can see it, in an empty folder that is gone afterwards.
+    assert "Do not tell the others" in seen["text"] and "Do not tell the others" not in " ".join(seen["argv"]) and "some-model" in seen["argv"]
+    assert os.path.basename(seen["cwd"]) == "empty" and not os.path.exists(seen["cwd"])
+    assert seen["files"] in ([], ["schema.json"], [".cursor/cli.json"], [".gemini/settings.json"])
+    # Bluefold takes out the marks of a session it was started from, and leaves the user's own settings alone.
+    assert not {"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_THREAD_ID"} & set(seen["env"]) and seen["env"]["CODEX_HOME"] == "/somewhere"
+
+
+def test_their_own_tools_are_switched_off(programs):
+    for id in agents.AGENTS:
+        agents.ask(id, "?", agents.HELLO)
+    argv = called(programs, "claude")["argv"]
+    assert argv[argv.index("--tools") + 1] == "" and "--bare" not in argv and "--dangerously-skip-permissions" not in argv
+    argv = called(programs, "codex")["argv"]
+    assert argv[argv.index("--sandbox") + 1] == "read-only" and [argv[i + 1] for i, x in enumerate(argv) if x == "--disable"] == ["shell_tool", "view_image"]
+    argv = called(programs, "cursor-agent")["argv"]
+    assert argv[argv.index("--mode") + 1] == "ask" and "--force" not in argv
+    assert "read_file(*)" in called(programs, "agy")["argv"][called(programs, "agy")["argv"].index("--settings") + 1]
+
+
+def test_who_is_signed_in(programs):
+    found = {a["id"]: a for a in api.agents()}
+    assert found["claude"]["account"] == "Claude Max plan" and found["claude"]["version"] == "2.1.300" and found["codex"]["account"] == "ChatGPT plan"
+    assert all(found[a]["signedIn"] for a in ("claude", "codex", "cursor", "antigravity")) and found["gemini"]["signedIn"] is None
+    assert "somebody" not in json.dumps(found)
+    (programs / "mood").write_text("out")
+    found = {a["id"]: a for a in api.agents()}
+    assert not any(found[a]["signedIn"] for a in ("claude", "codex", "cursor", "antigravity"))
+
+
+def test_not_installed(monkeypatch):
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    assert [a["id"] for a in api.agents() if a["installed"] and a["kind"] == "program"] == []
+    with pytest.raises(Problem, match="not installed") as e:
+        agents.ask("claude", "?", agents.HELLO)
+    assert e.value.code == "agent_missing" and e.value.link
+
+
+@pytest.mark.parametrize("mood, code, text", [("limit", "agent_limit", "reached its limit"), ("expired", "agent_signed_out", "Sign in with: codex login"), ("crash", "agent_failed", "exit code 139")])
+def test_what_can_go_wrong(programs, mood, code, text):
+    (programs / "mood").write_text(mood)
+    with pytest.raises(Problem, match=text) as e:
+        agents.ask("codex", "?", agents.HELLO)
+    assert e.value.code == code and "somebody@" not in (e.value.detail or "") and os.path.expanduser("~") not in (e.value.detail or "")
+
+
+def test_it_can_be_ended(programs):
+    (programs / "mood").write_text("slow")
+    began = time.monotonic()
+    with pytest.raises(Problem, match="did not answer"):
+        agents.ask("claude", "?", agents.HELLO, seconds=0.5)
+
+    def check():
+        if time.monotonic() - began > 1.5:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        agents.ask("claude", "?", agents.HELLO, check=check)
+    assert time.monotonic() - began < 10
+
+
+def test_a_helper_that_stays_behind_keeps_nobody_waiting(tmp_path):
+    """Some programs start an updater that keeps their output open. Waiting for its end once took more than half an hour."""
+    helper = tmp_path / "helper.pid"
+    program = f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], start_new_session=True); open({str(helper)!r}, 'w').write(str(p.pid)); print('1.2.3')"
+    began = time.monotonic()
+    assert agents.text_of(sys.executable, "-c", program) == (0, "1.2.3\n") and time.monotonic() - began < 5
+    os.kill(int(helper.read_text()), 9)
+    assert agents.text_of(sys.executable, "-c", "import time; time.sleep(30)", timeout=0.3)[0] is None
+
+
+def test_agents_of_your_own(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.setenv("BLUEFOLD_HOME", str(home))
+    (home / "agents.json").write_text(json.dumps({"mine": {"name": "Mine", "command": [sys.executable, "-c", "import sys; assert 'JSON Schema' in sys.stdin.read(); print('Sure! {\"ready\": true} Bye')"]}}))
+    assert api.test_agent("mine")["answer"] == ANSWER and [a["name"] for a in api.agents()][-1] == "Mine"
+    (home / "agents.json").write_text(json.dumps({"claude": {"command": ["x"]}}))
+    with pytest.raises(Problem, match="needs a name of its own"):
+        api.agents()
+    (home / "agents.json").write_text("{")
+    with pytest.raises(Problem, match="is not JSON"):
+        api.agents()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the command that closes folders")
+def test_closed_folders(tmp_path):
+    words, complete = agents.fence([tmp_path])
+    assert complete and f'(subpath "{os.path.realpath(tmp_path)}")' in words[2]
+    words, complete = agents.fence([tmp_path, os.path.expanduser("~")])  # its own sign-in is in there
+    assert not complete and len(words) == 3
+    assert agents.fence([os.path.expanduser("~")]) == ([], False)

@@ -1,0 +1,224 @@
+/* Tailwind v4 mappings. Import after tailwindcss in a consuming application. */
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+@theme inline {
+  --spacing: var(--space-unit);
+  --spacing-control-xs: var(--control-height-xs);
+  --spacing-control-sm: var(--control-height-sm);
+  --spacing-control-md: var(--control-height-md);
+  --spacing-control-lg: var(--control-height-lg);
+  --spacing-field: var(--field-height);
+  --spacing-menu-item: var(--menu-item-height);
+  --spacing-panel: var(--panel-padding);
+  --spacing-stack: var(--stack-gap);
+
+  --text-2xs: var(--text-micro);
+  --text-2xs--line-height: 1rem;
+  --text-xs: var(--text-caption);
+  --text-xs--line-height: 1rem;
+  --text-xs--letter-spacing: var(--tracking-caption);
+  --text-xm: var(--text-label);
+  --text-xm--line-height: 1.25rem;
+  --text-sm: var(--text-body);
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: var(--text-section);
+  --text-lg--line-height: 1.625rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 1.875rem;
+  --text-3xl: var(--text-title);
+  --text-3xl--line-height: 2.25rem;
+  --text-3xl--letter-spacing: var(--tracking-display);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-strong-foreground: var(--strong-foreground);
+  --color-surface: var(--surface);
+  --color-surface-foreground: var(--surface-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-primary-disabled: var(--primary-disabled);
+  --color-primary-disabled-foreground: var(--primary-disabled-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary-hover: var(--secondary-hover);
+  --color-secondary-pressed: var(--secondary-pressed);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+
+  --color-border: var(--border);
+  --color-outline-border: var(--outline-border);
+  --color-outline-border-hover: var(--outline-border-hover);
+  --color-control-hover: var(--control-hover);
+  --color-control-pressed: var(--control-pressed);
+  --color-ghost-hover: var(--ghost-hover);
+  --color-ghost-pressed: var(--ghost-pressed);
+  --color-input: var(--input);
+  --color-input-hover: var(--input-hover);
+  --color-input-focus: var(--input-focus);
+  --color-field-surface: var(--field-surface);
+  --color-field-hover: var(--field-hover);
+  --color-field-invalid-ring: var(--field-invalid-ring);
+  --color-tab-active-surface: var(--tab-active-surface);
+  --color-tab-active-border: var(--tab-active-border);
+  --color-track: var(--track);
+  --color-tooltip: var(--tooltip);
+  --color-tooltip-foreground: var(--tooltip-foreground);
+  --color-segment-track: var(--segment-track);
+  --color-segment-track-strong: var(--segment-track-strong);
+  --color-toast: var(--toast-surface);
+  --color-toast-foreground: var(--toast-foreground);
+  --color-toast-muted-foreground: var(--toast-muted-foreground);
+  --color-toast-divider: var(--toast-divider);
+  --color-toast-control-hover: var(--toast-control-hover);
+  --color-ring: var(--ring);
+  --color-selection: var(--selection);
+  --color-selection-foreground: var(--selection-foreground);
+  --color-backdrop: var(--backdrop);
+
+  --color-gray-alpha-50: var(--gray-alpha-50);
+  --color-gray-alpha-100: var(--gray-alpha-100);
+  --color-gray-alpha-150: var(--gray-alpha-150);
+  --color-gray-alpha-200: var(--gray-alpha-200);
+  --color-gray-alpha-300: var(--gray-alpha-300);
+  --color-gray-alpha-400: var(--gray-alpha-400);
+  --color-gray-alpha-450: var(--gray-alpha-450);
+  --color-gray-alpha-500: var(--gray-alpha-500);
+  --color-gray-alpha-550: var(--gray-alpha-550);
+  --color-gray-alpha-600: var(--gray-alpha-600);
+  --color-gray-alpha-700: var(--gray-alpha-700);
+  --color-gray-alpha-800: var(--gray-alpha-800);
+  --color-gray-alpha-900: var(--gray-alpha-900);
+  --color-gray-alpha-950: var(--gray-alpha-950);
+
+  --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-destructive-pressed: var(--destructive-pressed);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-danger-surface: var(--danger-surface);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-code: var(--code);
+  --color-code-foreground: var(--code-foreground);
+  --color-code-highlight: var(--code-highlight);
+  --color-code-number: var(--code-number);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-primary: var(--chart-primary);
+  --color-chart-primary-fill: var(--chart-primary-fill);
+  --color-chart-success: var(--chart-success);
+  --color-chart-success-fill: var(--chart-success-fill);
+  --color-chart-error: var(--chart-error);
+  --color-chart-error-fill: var(--chart-error-fill);
+  --color-chart-unknown: var(--chart-unknown);
+  --color-chart-unknown-fill: var(--chart-unknown-fill);
+
+  --font-sans: var(--font-body);
+  --font-display: var(--font-heading);
+  --font-mono: var(--font-code);
+
+  --radius-xs: max(0px, calc(var(--radius) - 6px));
+  --radius-sm: max(0px, calc(var(--radius) - 4px));
+  --radius-md: max(0px, calc(var(--radius) - 2px));
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 2px);
+  --radius-2xl: calc(var(--radius) + 6px);
+  --radius-3xl: calc(var(--radius) + 14px);
+
+  --shadow-card: var(--elevation-card);
+  --shadow-raised: var(--elevation-raised);
+  --shadow-popover: var(--elevation-popover);
+  --shadow-dialog: var(--elevation-dialog);
+  --shadow-toast: var(--elevation-toast);
+
+  --animate-expand: expand var(--duration-expand) var(--ease-expand);
+  --animate-collapse: collapse var(--duration-collapse) var(--ease-expand);
+  --animate-progress-sweep: progress-sweep var(--duration-sweep) ease-in-out infinite;
+}
+
+/* Keyboard focus: a 1.5px ring in the text color, separated from the control by the page color. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 var(--focus-offset) var(--background),
+      0 0 0 calc(var(--focus-offset) + var(--focus-width)) var(--focus-color);
+  }
+}
+
+/* Keyboard focus inside a clipped or edge-to-edge container, where an outer ring would be cut off. */
+@utility focus-ring-inset {
+  &:focus-visible {
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+    box-shadow: inset 0 0 0 var(--focus-width) var(--focus-color);
+  }
+}
+
+/* Content that opens in place. Set --expand-height to its measured height. */
+@keyframes expand { from { height: 0; opacity: 0; } to { height: var(--expand-height); opacity: 1; } }
+@keyframes collapse { from { height: var(--expand-height); opacity: 1; } to { height: 0; opacity: 0; } }
+
+/* A bar one third of its track, crossing from just before the start to just past the end. */
+@keyframes progress-sweep { from { translate: -100%; } to { translate: 300%; } }
+
+/* Scroll containers fade the edge that still hides content. Browsers without scroll timelines show a hard edge. */
+@property --scroll-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --scroll-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --scroll-fade-on { syntax: "<number>"; inherits: false; initial-value: 0; }
+@keyframes scroll-fade-on { from, to { --scroll-fade-on: 1; } }
+@keyframes scroll-fade-start { from { --scroll-fade-start: 0px; } to { --scroll-fade-start: var(--scroll-fade-size); } }
+@keyframes scroll-fade-end { from { --scroll-fade-end: var(--scroll-fade-size); } to { --scroll-fade-end: 0px; } }
+@utility scroll-fade-y {
+  mask-image: linear-gradient(to bottom, transparent, #000 calc(var(--scroll-fade-start) * var(--scroll-fade-on)), #000 calc(100% - var(--scroll-fade-end) * var(--scroll-fade-on)), transparent);
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-on 1ms linear both, scroll-fade-start 1ms linear both, scroll-fade-end 1ms linear both;
+    animation-timeline: scroll(self block);
+    animation-range: 0 calc(100% + 1px), 0 var(--scroll-fade-size), calc(100% - var(--scroll-fade-size)) 100%;
+  }
+}
+@utility scroll-fade-x {
+  mask-image: linear-gradient(to right, transparent, #000 calc(var(--scroll-fade-start) * var(--scroll-fade-on)), #000 calc(100% - var(--scroll-fade-end) * var(--scroll-fade-on)), transparent);
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-on 1ms linear both, scroll-fade-start 1ms linear both, scroll-fade-end 1ms linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 calc(100% + 1px), 0 var(--scroll-fade-size), calc(100% - var(--scroll-fade-size)) 100%;
+  }
+}
+
+/* Text for work in progress: a lighter band sweeps across the letters. */
+@keyframes text-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@utility text-shimmer {
+  background-image: linear-gradient(90deg, currentColor 40%, color-mix(in oklab, currentColor 30%, transparent) 50%, currentColor 60%);
+  background-size: 250% 100%;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: text-shimmer 2s linear infinite;
+}

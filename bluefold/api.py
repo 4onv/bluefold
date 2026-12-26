@@ -1,0 +1,369 @@
+"""Every call of Bluefold, for the command line, the window and your own scripts. Described in docs/api.md.
+
+The training engine's calls are here under their own names. Everything in and out is plain JSON, nothing is printed,
+and what cannot be done raises Problem.
+"""
+
+import datetime
+import tempfile
+from pathlib import Path
+
+from . import __version__
+from . import agents as _agents
+from . import begin as _begin
+from . import catalog as _catalog
+from . import computers as _computers
+from . import endpoint as _endpoint
+from . import evals as _evals  # noqa: F401 - adds its readers to the engine's
+from . import logs as _logs
+from . import projects as _projects
+from .engine import Problem
+from .engine import api as engine
+from .engine import job as _job
+from .engine import tasks as _tasks
+from .engine.api import *  # noqa: F403 - the engine's calls are part of this list
+from .engine.api import call
+from .engine.models import find_model
+from .engine.project import Project
+
+__all__ = [
+    *engine.__all__, "add_computer", "agents", "begin", "carry_on", "computers", "endpoint", "find_file", "forget_computer", "forget_project", "improve", "improvements", "keep_log", "look_at_computer", "make_project", "merge", "merged", "message_to_agent",
+    "open_project", "pack", "projects", "read_log", "sample", "sent_to_agent", "split", "test_agent", "unpack", "verdict", "verdicts", "write_log",
+]  # fmt: skip
+
+
+def version():
+    return __version__
+
+
+# Projects
+
+
+@call
+def projects():
+    """The project folders Bluefold has opened, the last one first."""
+    return _projects.listing()
+
+
+@call
+def open_project(folder=None):
+    """Remember this folder as a project. Without one: the last project, or null."""
+    return _projects.current(folder)
+
+
+@call
+def make_project(name):
+    """A new empty project in ~/Bluefold."""
+    return _projects.make(name)
+
+
+@call
+def forget_project(folder):
+    return _projects.forget(folder)
+
+
+@call
+def sample():
+    """Files, base model, system prompt and settings of the bundled sample, ready for `begin`."""
+    return _begin.sample()
+
+
+@call
+def begin(project, files, tool, method="sft", model=None, revision=None, system="", settings=None, note="", on=None, go=True):
+    """Task. Installs the tool and downloads the base model if they are missing, then makes the run and starts it."""
+    return _begin.start(project, files, tool, method, model, revision, system, settings, note, on, go)
+
+
+@call
+def find_file(path):
+    """The full path of a file on this computer. ~ is your home folder."""
+    file = Path(path).expanduser().absolute()
+    if not file.is_file():
+        raise Problem(f"File not found: {file}", "not_found")
+    return dict(path=str(file), name=file.name)
+
+
+@call
+def split(project, file, method="sft"):
+    """One file of examples, in any of the common formats, as the three files a run needs. The file itself is not changed."""
+    from . import convert
+
+    return convert.split(project, file, method)
+
+
+# Tools
+
+
+@call
+def tools():
+    """Every tool Bluefold knows: what it does with it (`label`, `how`, `connect`), what was tried (`tested`), and whether it is installed."""
+    return _catalog.listing()
+
+
+# Without internet
+
+
+@call
+def pack(folder, tools=(), models=()):
+    """Task. A new folder with Bluefold, these tools and these models, for a computer of the same kind without internet."""
+    from . import kit
+
+    return kit.pack(folder, tools, models)
+
+
+@call
+def unpack(folder):
+    """Task. Installs the tools and models of such a folder. Downloads nothing."""
+    from . import kit
+
+    return kit.unpack(folder)
+
+
+# Runs. `on` is the name of a computer of your own, see computers.py. Without it, everything happens here.
+
+
+@call
+def create_run(project, train, practice, test=None, tool="trl", method="sft", model=None, revision=None, model_dir=None, chat_template=None, device=None, on=None, thinking=False, **options):
+    """As in the engine. With `on`, the job is made for that computer, and the base model need not be on this one. A model that is here only once needs no revision."""
+    if model and not revision and not model_dir and not on:
+        here = [m["revision"] for m in engine.models() if m["name"] == model]
+        if not here:
+            raise Problem(f"{model} is not on this computer. Download it first: bluefold models download {model} --yes", "not_found")
+        if len(here) > 1:
+            raise Problem(f"{model} is here {len(here)} times. Say which one, with its revision: {', '.join(here)}")
+        revision = here[0]
+    with tempfile.TemporaryDirectory(prefix="bluefold-") as place:
+        if on:
+            device = device or (None if _computers.exports(tool) else _computers.device(on))
+            if model and not model_dir and not chat_template and (not revision or not find_model(model, revision)[2]):
+                if method == "dpo" and tool == "trl":
+                    raise Problem("TRL takes the chat template for DPO from the base model, so the model has to be on this computer as well. Download it first, or choose LlamaFactory or ms-swift", "not_found")
+                model, revision, text = _computers.template(model, revision, thinking)
+                chat_template = Path(place) / "chat_template.jinja"
+                chat_template.write_text(text, encoding="utf-8")
+        return engine.create_run(project, train, practice, test, tool, method, model=model, revision=revision, model_dir=model_dir, chat_template=chat_template, device=device, thinking=thinking, **options)
+
+
+@call
+def settings(tool, method, rows=None):
+    """As in the engine. With the number of training rows, `usual` of `epochs` is how many times a run goes through them if nobody says."""
+    found = engine.settings(tool, method)
+    return [dict(s, usual=_job.passes(rows, method)) if rows and s["name"] == "epochs" else s for s in found]
+
+
+@call
+def runs(project):
+    return _computers.shown(Project(project), engine.runs(project))
+
+
+@call
+def run(project, run):
+    return _computers.shown(Project(project), [engine.run(project, run)])[0]
+
+
+@call
+def metrics(project, run, after=0):
+    p = Project(project)
+    if engine.run(project, run)["state"] == "ready" and _computers.where(p, run):
+        rows = _computers.numbers(p, run)
+        return dict(rows=rows[after:], next=max(after, len(rows)))
+    return engine.metrics(project, run, after)
+
+
+@call
+def start(project, run, on=None):
+    p = Project(project)
+    if on:
+        _computers.start(p, run, on)
+        return globals()["run"](project, run)
+    if _computers.where(p, run) and _computers.going(p, run):
+        raise Problem(f"{run} is already going on", "not_ready")
+    return {**engine.start(project, run), "computer": None}
+
+
+@call
+def stop(project, run):
+    p = Project(project)
+    if _computers.where(p, run) and _computers.going(p, run):
+        _computers.stop(p, run)
+    else:
+        engine.stop(project, run)
+    return globals()["run"](project, run)
+
+
+@call
+def set_time_limit(project, run, minutes):
+    p = Project(project)
+    if _computers.where(p, run) and _computers.going(p, run):
+        raise Problem(f"The time limit of {run} was sent along with it and cannot be changed any more", "not_ready")
+    engine.set_time_limit(project, run, minutes)
+    return globals()["run"](project, run)
+
+
+@call
+def answer(project, run, part="practice", base=False):
+    """Test questions of a run from another computer are answered there, before and after training in one task."""
+    p = Project(project)
+    if part == "test" and _computers.where(p, run):
+        return _computers.answer_test(p, run)
+    return engine.answer(project, run, part, base)
+
+
+@call
+def cancel(id):
+    """A run on another computer is ended there as well, and what it did so far is brought back."""
+    task = engine.task(id)
+    if task["kind"] == "away" and task["state"] not in _tasks.ENDED and "train" in task["about"]["steps"]:
+        return _computers.stop(Project(task["about"]["project"]), task["about"]["run"])
+    return engine.cancel(id)
+
+
+# Computers of your own
+
+
+@call
+def computers():
+    """The computers you added, as they were when Bluefold last looked."""
+    return _computers.listing()
+
+
+@call
+def add_computer(name, host):
+    return _computers.add(name, host)
+
+
+@call
+def look_at_computer(name):
+    return _computers.look(name)
+
+
+@call
+def forget_computer(name):
+    return _computers.forget(name)
+
+
+# Logs of other tools
+
+
+@call
+def read_log(path, tags=None):
+    """What a file or a folder with logs holds: TensorBoard, MLflow, Trackio, trainer_state.json, lines of JSON, or CSV.
+    `{path, kind, tags, shown, runs: [{name, steps, updatedAt, numbers}], series: {tag: {run: [[step, value], …]}}}`, with the points of `tags`, or of the first six."""
+    return _logs.show(path, tags)
+
+
+@call
+def keep_log(project, path, run=None, adapter=None, name=""):
+    """A new run in this project from one of the runs in such a log. `adapter` is the folder with the trained part, if you have it."""
+    return _logs.keep(project, path, run, adapter, name)
+
+
+@call
+def write_log(project, run, folder=None):
+    """This run as a TensorBoard file, by default in the project's folder tensorboard/. Most tools that show runs can read it."""
+    p = Project(project)
+    about = engine.run(project, run)
+    rows = globals()["metrics"](project, run)["rows"]
+    if not rows:
+        raise Problem(f"{run} has no numbers yet", "not_ready")
+    place = Path(folder).expanduser().absolute() if folder else p.root.resolve() / "tensorboard"
+    started = datetime.datetime.fromisoformat(about["startedAt"] or about["createdAt"]).timestamp()
+    file = _logs.write_events(place / run, rows, started, "gpu/memory_gib" if about["device"] == "cuda" else "computer/memory_gib")
+    return dict(folder=str(place), file=str(file), commands=_logs.commands(place))
+
+
+# The finished model
+
+
+@call
+def merge(project, run):
+    """Task. The base model and what was trained on it as one model in the project's models/, for Ollama, vLLM and others."""
+    from . import merge as m
+
+    return m.begin(project, run)
+
+
+@call
+def merged(project, run):
+    """That model, once it is made, and the command that starts it in each program. Null before."""
+    from . import merge as m
+
+    return m.shown(project, run)
+
+
+@call
+def endpoint(project, run):
+    """Where other tools on this computer can question this run, in OpenAI's format, and how each finds it: `{address, key, model, before, commands}`.
+    `address` is null while the window is closed: the window's server answers."""
+    return _endpoint.info(project, run)
+
+
+# Agents
+
+
+@call
+def agents():
+    """Who can plan runs: the fixed plan, agents with your own sign-in, and models on this computer."""
+    return _agents.listing()
+
+
+@call
+def test_agent(agent, model=None):
+    return _agents.test(agent, model)
+
+
+@call
+def improve(project, run, agent="fixed", runs=3, minutes=60, goal="", examples=0, model=None, on=None):
+    """Task. Up to `runs` new runs like `run`, planned by an agent, or by the fixed plan, which has no AI and needs no internet.
+    `examples` also sends an agent that many practice questions."""
+    from . import improve as i
+
+    return i.start(project, run, agent, runs, minutes, goal, examples, model, on)
+
+
+@call
+def carry_on(project, id):
+    """Task. An improvement that was interrupted or stopped, from the round it was in."""
+    from . import improve as i
+
+    return i.carry_on(project, id)
+
+
+@call
+def message_to_agent(project, run, runs=3, minutes=60, goal="", examples=0):
+    """The first message `improve` would send, word for word. Nothing is sent."""
+    from . import improve as i
+
+    return i.message(Project(project), run, runs, minutes, goal, examples)
+
+
+@call
+def improvements(project):
+    from . import improve as i
+
+    return i.sessions(project)
+
+
+@call
+def sent_to_agent(project, id, round):
+    from . import improve as i
+
+    return i.sent(project, id, round)
+
+
+# The last check
+
+
+@call
+def verdict(project, run):
+    """Task. Uses the test questions of this run, once, and says better, worse or uncertain."""
+    from . import verdict as v
+
+    return v.start(project, run)
+
+
+@call
+def verdicts(project):
+    from . import verdict as v
+
+    return v.listing(project)

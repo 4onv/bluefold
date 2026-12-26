@@ -1,0 +1,58 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -q -e ".[dev]"
+      - run: pytest -q -n 4
+
+  style:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install -q -e ".[dev]"
+      - run: ruff check .
+
+  # The built window has to be the one that its source makes.
+  window:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund && npm run build && npm run notices
+        working-directory: ui
+      - run: git status --porcelain && test -z "$(git status --porcelain)"
+
+  # A wheel has everything in it and starts without the source.
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install -q uv && uv build --wheel -o dist && uv tool install dist/*.whl
+      - run: cd / && "$(uv tool dir --bin)/bluefold" --version && "$(uv tool dir --bin)/bluefold" tools

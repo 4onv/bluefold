@@ -1,0 +1,11 @@
+@import "./components.css";
+@source "../app.tsx";
+@source "../pages";
+@source "../parts";
+
+/* Series next to each other need more than shades of blue. Checked for contrast (3:1) and for colour-blind readers. */
+:root, [data-theme="light"] { --chart-practice: #b45309; --run-1: #0548ff; --run-2: #b45309; --run-3: #1f2937; --run-4: #3e8d9d; --run-5: #782b93; }
+.dark, [data-theme="dark"] { --chart-practice: #d97706; --run-1: #1a57ff; --run-2: #d97706; --run-3: #f1f5f9; --run-4: #6fbbcd; --run-5: #b43d83; }
+@theme inline { --color-chart-practice: var(--chart-practice); }
+
+body { margin: 0; min-width: 320px; }

@@ -1,0 +1,119 @@
+[
+ {
+  "id": "0",
+  "fields": {
+   "text": "Where is my parcel?"
+  },
+  "metadata": {
+   "source": "made up"
+  },
+  "suggestions": {
+   "team": {
+    "value": "SALES",
+    "score": null,
+    "agent": "model"
+   }
+  },
+  "responses": {
+   "team": [
+    {
+     "value": "SHIPPING",
+     "user_id": "00000000-0000-4000-8000-000000000001"
+    }
+   ]
+  },
+  "vectors": {},
+  "status": "pending",
+  "_server_id": null
+ },
+ {
+  "id": "1",
+  "fields": {
+   "text": "Please refund the mug."
+  },
+  "metadata": {
+   "source": "made up"
+  },
+  "suggestions": {
+   "team": {
+    "value": "SALES",
+    "score": null,
+    "agent": "model"
+   }
+  },
+  "responses": {
+   "team": [
+    {
+     "value": "BILLING",
+     "user_id": "00000000-0000-4000-8000-000000000001"
+    }
+   ]
+  },
+  "vectors": {},
+  "status": "pending",
+  "_server_id": null
+ },
+ {
+  "id": "2",
+  "fields": {
+   "text": "Nobody has labelled this."
+  },
+  "metadata": {},
+  "suggestions": {
+   "team": {
+    "value": "SALES",
+    "score": null,
+    "agent": "model"
+   }
+  },
+  "responses": {},
+  "vectors": {},
+  "status": "pending",
+  "_server_id": null
+ },
+ {
+  "id": "3",
+  "fields": {
+   "chat": [
+    {
+     "role": "user",
+     "content": "Hello, who are you?"
+    }
+   ]
+  },
+  "metadata": {},
+  "suggestions": {},
+  "responses": {
+   "answer": [
+    {
+     "value": "A test.",
+     "user_id": "00000000-0000-4000-8000-000000000001"
+    }
+   ]
+  },
+  "vectors": {},
+  "status": "pending",
+  "_server_id": null
+ },
+ {
+  "id": "4",
+  "fields": {
+   "prompt": "Say hi",
+   "chosen": "Hi!",
+   "rejected": "No."
+  },
+  "metadata": {},
+  "suggestions": {},
+  "responses": {
+   "quality": [
+    {
+     "value": 4,
+     "user_id": "00000000-0000-4000-8000-000000000001"
+    }
+   ]
+  },
+  "vectors": {},
+  "status": "pending",
+  "_server_id": null
+ }
+]

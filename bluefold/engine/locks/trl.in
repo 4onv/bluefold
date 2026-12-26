@@ -1,0 +1,6 @@
+trl[peft]==1.20.0
+transformers==5.27.0
+peft==0.22.0
+accelerate==1.16.0
+datasets==5.2.0
+trackio==0.45.1

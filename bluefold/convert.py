@@ -1,0 +1,201 @@
+"""One file of examples, in any of the common formats, made into the three files a run needs.
+
+Training rows, practice questions and test questions are drawn at random, always the same way for the same file. A question
+that comes twice is kept once, so nothing the model has trained on is asked again as a test.
+"""
+
+import csv
+import json
+import random
+import uuid
+from pathlib import Path
+
+from .engine import Problem, data
+from .engine.evidence import ENOUGH
+from .engine.files import lines, write
+from .engine.project import Project
+
+ROLES = {"human": "user", "user": "user", "gpt": "assistant", "assistant": "assistant", "bot": "assistant", "model": "assistant", "chatgpt": "assistant", "system": "system"}
+QUESTION = ("prompt", "instruction", "question", "query", "input", "text")
+ANSWER = ("response", "completion", "output", "answer", "generation", "target", "label")
+MOST = data.LIMIT
+
+
+def turns(value):
+    """Messages as [{role, content}]: OpenAI's `role` and `content`, or ShareGPT's `from` and `value`."""
+    result = []
+    for m in value:
+        role, said = ROLES.get(str(m.get("role", m.get("from"))).lower()), m.get("content", m.get("value"))
+        if m.get("tool_calls") or role is None:
+            raise ValueError("tool calls and other roles than system, user and assistant are not supported")
+        if isinstance(said, list):  # OpenAI's list of parts
+            if any(p.get("type") != "text" for p in said):
+                raise ValueError("images and sound are not supported")
+            said = "".join(p["text"] for p in said)
+        result.append(dict(role=role, content=said))
+    return result
+
+
+def answered(messages):
+    """(everything before the last answer, that answer)"""
+    while messages and messages[-1]["role"] != "assistant":
+        messages = messages[:-1]
+    if not messages:
+        raise ValueError("no answer in these messages")
+    return messages[:-1], messages[-1]["content"]
+
+
+def said(value):
+    """An answer as text: a text, one message, or messages of which the last is the answer."""
+    if isinstance(value, dict):
+        value = [value]
+    return answered(turns(value))[1] if isinstance(value, list) else None if value is None else str(value)
+
+
+def first(r, names):
+    return next((k for k in names if r.get(k) not in (None, "")), None)
+
+
+def argilla(r):
+    """A record from Argilla, as `Record.to_dict` or its flat table writes it. Only what people answered counts, not what a model suggested.
+    https://github.com/argilla-io/argilla/blob/v2.8.0/argilla/src/argilla/records/_resource.py"""
+    if "fields" not in r:
+        named = {k.removesuffix(".responses"): v for k, v in r.items() if k.endswith(".responses")}
+        r = dict(fields={k: v for k, v in r.items() if "." not in k and k not in ("id", "status", "_server_id") and v is not None}, responses={k: [dict(value=x) for x in v or []] for k, v in named.items()}, status=r.get("status"))
+    if r.get("status") == "discarded":
+        raise ValueError("it was discarded in Argilla")
+    fields, told = r["fields"], None
+    for a in (a for answers in r["responses"].values() for a in answers):
+        value = a.get("value")
+        if told is None and value and (isinstance(value, str) or isinstance(value, list) and all(isinstance(x, str) for x in value)):
+            told = value if isinstance(value, str) else ", ".join(value)
+    if told is None or fields.get("chosen") and fields.get("rejected"):  # the record brings its own answers, and people rated them
+        try:
+            return row_of(fields)[1]
+        except ValueError:
+            raise ValueError("nobody has answered this record in Argilla") from None
+    if talk := next((v for v in fields.values() if isinstance(v, list)), None):
+        return dict(messages=turns(talk), response=told)
+    asked = fields.get(first(fields, QUESTION)) or next((v for v in fields.values() if isinstance(v, str) and v.strip()), None)
+    if asked is None:
+        raise ValueError("no text in this Argilla record")
+    return dict(prompt=asked, response=told)
+
+
+def row_of(r):
+    """(name of the format, {"messages" or "prompt", "response" or "chosen" and "rejected"})"""
+    pair = None
+    if "preferred_output" in r and "non_preferred_output" in r:  # https://developers.openai.com/api/docs/guides/direct-preference-optimization
+        return "OpenAI preferences", dict(messages=turns(r["input"]["messages"]), chosen=said(r["preferred_output"]), rejected=said(r["non_preferred_output"]))
+    if r.get("chosen") and r.get("rejected"):
+        pair = dict(chosen=said(r["chosen"]), rejected=said(r["rejected"]))
+    if isinstance(r.get("annotations"), list) and isinstance(r.get("data"), dict):  # https://labelstud.io/guide/export
+        asked = next((v for v in r["data"].values() if isinstance(v, str) and v.strip()), None)
+        found = [x["value"] for a in r["annotations"] if not a.get("was_cancelled") for x in a.get("result", []) if isinstance(x.get("value"), dict)]
+        told = next((v[k] for v in found for k in ("choices", "text") if v.get(k)), None)
+        if asked is None or not told:
+            raise ValueError("no text and answer in this Label Studio task")
+        return "Label Studio", dict(prompt=asked, response=told if isinstance(told, str) else ", ".join(told))
+    if isinstance(r.get("fields"), dict) and isinstance(r.get("responses"), dict) or any(str(k).endswith(".responses") for k in r):
+        return "Argilla", argilla(r)
+    # https://github.com/hiyouga/LlamaFactory/blob/v0.9.5/data/README.md (sharegpt, openai, alpaca)
+    if talk := first(r, ("messages", "conversations", "conversation")):
+        name = "ShareGPT" if any("from" in m for m in r[talk]) else "Chat messages"
+        before = [dict(role="system", content=r["system"])] if r.get("system") else []
+        if pair:
+            asked = turns(r[talk])
+            return name, dict(messages=before + (asked[:-1] if asked[-1]["role"] == "assistant" else asked), **pair)
+        asked, answer = answered(turns(r[talk]))
+        return name, dict(messages=before + asked, response=answer)
+    if pair and isinstance(r.get("chosen"), list) and not first(r, QUESTION):  # TRL: the question is the start of both
+        return "Preferences", dict(messages=answered(turns(r["chosen"]))[0], **pair)
+    ask = first(r, QUESTION)
+    answer = None if pair else first(r, [k for k in ANSWER if k != ask])
+    if not ask or not pair and not answer:
+        raise ValueError(f"no question and answer found. Its columns are: {', '.join(map(str, r)) or 'none'}")
+    asked = r[ask]
+    name = "Preferences" if pair else "Alpaca" if ask == "instruction" and answer == "output" else f"{ask} and {answer}"
+    if isinstance(asked, list):  # TRL's conversational prompt and completion
+        messages = turns(asked)
+    else:
+        text = str(asked)
+        if ask == "instruction" and r.get("input"):
+            text += "\n\n" + str(r["input"])
+        past = [dict(role=role, content=x) for old in r.get("history") or [] for role, x in zip(("user", "assistant"), old, strict=True)]
+        messages = past + [dict(role="user", content=text)]
+    if r.get("system"):
+        messages = [dict(role="system", content=str(r["system"]))] + messages
+    result = dict(messages=messages) if len(messages) > 1 else dict(prompt=messages[0]["content"])
+    return name, {**result, **(pair or dict(response=said(r[answer])))}
+
+
+def records(path):
+    if not path.is_file():
+        raise Problem(f"File not found: {path}", "not_found")
+    try:
+        if path.suffix.lower() in (".csv", ".tsv"):
+            with path.open(encoding="utf-8-sig", newline="") as f:
+                return list(csv.DictReader(f, delimiter="\t" if path.suffix.lower() == ".tsv" else ","))
+        text = path.read_text(encoding="utf-8-sig")
+        if text.lstrip().startswith("["):
+            return json.loads(text)
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
+    except (ValueError, csv.Error, OSError) as e:
+        raise Problem(f"{path.name} is not JSON, JSON Lines, CSV or TSV: {e}") from None
+
+
+def sizes(n):
+    """(practice, test): about a seventh each, at least 30 where a quarter allows it, and never more than 500."""
+    each = min(max(ENOUGH, round(0.15 * n)), n // 4, 500)
+    return each, each
+
+
+def split(project, file, method="sft"):
+    """{files: {train, practice, test}, rows, format, notes, example}"""
+    path, notes, names = Path(file).expanduser(), [], {}
+    found = records(path)
+    rows, seen, bad = [], set(), []
+    for n, r in enumerate(found, 1):
+        try:
+            if not isinstance(r, dict):
+                raise ValueError("not an object with columns")
+            name, made = row_of(r)
+            if method == "dpo" and "chosen" not in made:
+                raise ValueError("DPO needs a chosen and a rejected answer")
+            if method != "dpo" and "chosen" in made:
+                made["response"] = made.pop("chosen")
+                made.pop("rejected")
+            key = data.parse(made).key
+        except (ValueError, TypeError, AttributeError, KeyError, IndexError) as e:
+            bad.append((n, str(e).splitlines()[0] if not hasattr(e, "errors") else e.errors()[0]["msg"]))
+            continue
+        names[name] = names.get(name, 0) + 1
+        if key not in seen:
+            seen.add(key)
+            rows.append(made)
+    if len(rows) < 8:
+        why = f". Row {bad[0][0]}: {bad[0][1]}" if bad else ""
+        raise Problem(f"{path.name} has {len(rows)} usable examples, and at least 8 are needed{why}")
+    if bad:
+        notes.append(f"{len(bad):,} of {len(found):,} rows were left out. The first is row {bad[0][0]}: {bad[0][1]}")
+    if (twice := len(found) - len(bad) - len(rows)) > 0:
+        notes.append(f"{twice:,} {'question comes' if twice == 1 else 'questions come'} more than once and {'was' if twice == 1 else 'were'} kept once")
+    random.Random(len(rows)).shuffle(rows)
+    practice, test = sizes(len(rows))
+    parts = dict(test=rows[:test], practice=rows[test : test + practice], train=rows[test + practice :])
+    if len(parts["train"]) > MOST:
+        notes.append(f"{len(parts['train']) - MOST:,} training rows were left out, because Bluefold reads at most {MOST:,}")
+        parts["train"] = parts["train"][:MOST]
+    if test < ENOUGH:
+        notes.append(f"With {test} test questions the last check can never be sure. It needs at least {ENOUGH}, so bring {4 * ENOUGH} examples or more")
+    if method == "dpo":
+        parts["test"] = [dict({k: v for k, v in r.items() if k not in ("chosen", "rejected")}, response=r["chosen"]) for r in parts["test"]]
+    folder = Project(project).root / "uploads" / f"split-{uuid.uuid4().hex[:8]}"
+    files = {}
+    for part in ("train", "practice", "test"):
+        write(folder / f"{part}.jsonl", lines(parts[part]))
+        (folder / f"{part}.jsonl").chmod(0o600)
+        files[part] = str(folder / f"{part}.jsonl")
+    example = parts["train"][0]
+    asked = example.get("prompt") or example["messages"][-1]["content"]
+    return dict(files=files, rows={k: len(v) for k, v in parts.items()}, format=max(names, key=names.get), notes=notes, example=dict(question=asked[:600], right=(example.get("response") or example["chosen"])[:600]))

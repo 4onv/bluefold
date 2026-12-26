@@ -1,0 +1,117 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from bluefold import api, convert
+from bluefold.engine import Problem
+
+ASK, SAY = "What is it?", "A lamp."
+CHAT = [dict(role="user", content=ASK), dict(role="assistant", content=SAY)]
+
+
+@pytest.mark.parametrize("row, name, asked, answer", [
+    (dict(messages=CHAT), "Chat messages", ASK, SAY),
+    (dict(messages=[*CHAT, dict(role="user", content="Thanks")]), "Chat messages", ASK, SAY),
+    (dict(messages=[dict(role="user", content=[dict(type="text", text=ASK)]), CHAT[1]]), "Chat messages", ASK, SAY),
+    ({"conversations": [{"from": "human", "value": ASK}, {"from": "gpt", "value": SAY}]}, "ShareGPT", ASK, SAY),
+    (dict(instruction="Name it.", input="Lamp", output=SAY), "Alpaca", "Name it.\n\nLamp", SAY),
+    (dict(instruction=ASK, input="", output=SAY, history=[["Hi", "Hello"]]), "Alpaca", ASK, SAY),
+    (dict(instruction=ASK, generation=SAY), "instruction and generation", ASK, SAY),
+    (dict(question=ASK, answer=SAY), "question and answer", ASK, SAY),
+    (dict(text=ASK, label="LAMP"), "text and label", ASK, "LAMP"),
+    (dict(prompt=[CHAT[0]], completion=[CHAT[1]]), "prompt and completion", ASK, SAY),
+    (dict(data=dict(text=ASK), annotations=[dict(result=[dict(value=dict(choices=["Lamp"]))])]), "Label Studio", ASK, "Lamp"),
+    (dict(data=dict(text=ASK), annotations=[dict(result=[dict(value=dict(text=[SAY]))])]), "Label Studio", ASK, SAY),
+])  # fmt: skip
+def test_formats(row, name, asked, answer):
+    from bluefold.engine import data
+
+    found, made = convert.row_of(row)
+    parsed = data.parse(made)
+    assert (found, parsed.turns[-1].content, parsed.response) == (name, asked, answer)
+
+
+@pytest.mark.parametrize("row", [
+    dict(prompt=ASK, chosen=SAY, rejected="A dog."),
+    dict(chosen=CHAT, rejected=[CHAT[0], dict(role="assistant", content="A dog.")]),
+    dict(prompt=[CHAT[0]], chosen=[CHAT[1]], rejected=[dict(role="assistant", content="A dog.")]),
+    dict(input=dict(messages=[CHAT[0]]), preferred_output=[CHAT[1]], non_preferred_output=[dict(role="assistant", content="A dog.")]),
+    {"conversations": [{"from": "human", "value": ASK}], "chosen": {"from": "gpt", "value": SAY}, "rejected": {"from": "gpt", "value": "A dog."}},
+])  # fmt: skip
+def test_preferences(row):
+    from bluefold.engine import data
+
+    parsed = data.parse(convert.row_of(row)[1])
+    assert (parsed.turns[-1].content, parsed.chosen, parsed.rejected) == (ASK, SAY, "A dog.")
+
+
+@pytest.mark.parametrize("row, why", [
+    (dict(a=1), "Its columns are: a"), (dict(messages=[dict(role="tool", content="x")]), "not supported"), (dict(messages=[dict(role="user", content="x")]), "no answer"),
+    (dict(messages=[dict(role="user", content=[dict(type="image_url")]), CHAT[1]]), "images"), (dict(prompt="x"), "no question and answer"),
+])  # fmt: skip
+def test_what_it_cannot_read(row, why):
+    with pytest.raises(ValueError, match=why):
+        convert.row_of(row)
+
+
+def test_argilla():
+    """tests/files/argilla.json was written by Argilla 2.8.0. Its models suggested SALES everywhere, and that must not count."""
+    found = []
+    for r in json.loads((Path(__file__).parent / "files/argilla.json").read_text()):
+        try:
+            found.append(convert.row_of(r)[1])
+        except ValueError as e:
+            found.append(str(e))
+    assert found == [
+        dict(prompt="Where is my parcel?", response="SHIPPING"), dict(prompt="Please refund the mug.", response="BILLING"), "nobody has answered this record in Argilla",
+        dict(messages=[dict(role="user", content="Hello, who are you?")], response="A test."), dict(prompt="Say hi", chosen="Hi!", rejected="No."),
+    ]  # fmt: skip
+    table = {"id": "7", "status": "completed", "_server_id": None, "text": ASK, "team.responses": ["LAMP"], "team.responses.users": ["u"], "team.suggestion": "SALES"}
+    assert convert.row_of(table) == ("Argilla", dict(prompt=ASK, response="LAMP"))
+    with pytest.raises(ValueError, match="discarded in Argilla"):
+        convert.row_of(dict(table, status="discarded"))
+
+
+def test_one_file_becomes_three(place):
+    rows = [dict(instruction=f"Question {i % 200}", output=f"Answer {i % 200}") for i in range(210)] + [dict(instruction="no answer")]
+    (place / "all.json").write_text(json.dumps(rows))
+    made = api.split(str(place), str(place / "all.json"))
+    assert made["rows"] == dict(train=140, practice=30, test=30) and made["format"] == "Alpaca"
+    assert any("1 of 211 rows were left out" in n for n in made["notes"]) and any("10 questions come more than once" in n for n in made["notes"])
+    assert api.check_files(**made["files"])["rows"] == made["rows"]
+    assert made["example"]["question"].startswith("Question") and made["example"]["right"].startswith("Answer")
+    again = api.split(str(place), str(place / "all.json"))
+    assert [open(again["files"][k]).read() == open(made["files"][k]).read() for k in made["files"]] == [True] * 3
+
+
+def test_other_files(place):
+    (place / "a.csv").write_text("question,answer\n" + "".join(f"q{i},a{i}\n" for i in range(20)))
+    made = api.split(str(place), str(place / "a.csv"))
+    assert made["rows"] == dict(train=10, practice=5, test=5) and "can never be sure" in made["notes"][-1]
+    (place / "a.tsv").write_text("question\tanswer\n" + "".join(f"q{i}\ta{i}\n" for i in range(20)))
+    assert api.split(str(place), str(place / "a.tsv"))["rows"]["train"] == 10
+    (place / "p.jsonl").write_text("".join(json.dumps(dict(prompt=f"q{i}", chosen="good", rejected="bad")) + "\n" for i in range(20)))
+    made = api.split(str(place), str(place / "p.jsonl"), method="dpo")
+    assert api.check_files(**made["files"], method="dpo")["rows"] == made["rows"]
+    assert json.loads(open(made["files"]["test"]).readline())["response"] == "good"
+    assert api.split(str(place), str(place / "p.jsonl"))["rows"]["train"] == 10  # the chosen answer is the right one
+    for name, text, why in (("few.csv", "question,answer\nq,a\n", "at least 8"), ("bad.json", "[{", "is not JSON"), ("nothing.jsonl", "", "0 usable")):
+        (place / name).write_text(text)
+        with pytest.raises(Problem, match=why):
+            api.split(str(place), str(place / name))
+    with pytest.raises(Problem, match="DPO needs a chosen"):
+        api.split(str(place), str(place / "a.csv"), method="dpo")
+
+
+def test_a_path_typed_by_hand(place, monkeypatch):
+    monkeypatch.setenv("HOME", str(place))
+    (place / "x.csv").write_text("a")
+    assert api.find_file("~/x.csv") == dict(path=str(place / "x.csv"), name="x.csv")
+    with pytest.raises(Problem, match="File not found"):
+        api.find_file("~/y.csv")
+
+
+def test_sizes():
+    for n, each in ((8, 2), (120, 30), (200, 30), (1000, 150), (100_000, 500)):
+        assert convert.sizes(n) == (each, each)

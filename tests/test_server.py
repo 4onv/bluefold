@@ -1,0 +1,115 @@
+"""The window's server: who may ask, what is served, and files that are dropped into it."""
+
+import json
+import threading
+import urllib.error
+import urllib.request
+from http.client import HTTPConnection
+
+import pytest
+
+from bluefold import api, server
+from bluefold.engine import Problem
+
+
+@pytest.fixture
+def window(place, monkeypatch):
+    web = place / "web"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("<title>Bluefold</title>")
+    (web / "assets/app-1.js").write_text("1")
+    (place / "secret.txt").write_text("secret")
+    monkeypatch.setattr(server, "WEB", web)
+    w = server.Window(0)
+    threading.Thread(target=w.serve_forever, daemon=True).start()
+    yield w
+    w.shutdown()
+    w.server_close()
+
+
+def ask(window, method, path, body=None, key=True, **headers):
+    c = HTTPConnection("127.0.0.1", window.server_port, timeout=10)
+    given = {"Host": f"127.0.0.1:{window.server_port}", **({"Cookie": f"bluefold_{window.server_port}={window.key}"} if key else {}), **{k.replace("_", "-"): v for k, v in headers.items()}}
+    c.request(method, path, body, given)
+    r = c.getresponse()
+    return r.status, r.read().decode(), r.headers
+
+
+def call(window, name, key=True, body="{}", **headers):
+    code, text, _ = ask(window, "POST", f"/api/{name}", body, key, **{"Content_Type": "application/json", **headers})
+    return code, json.loads(text)
+
+
+def test_the_key_in_the_address_becomes_a_cookie(window):
+    code, _, headers = ask(window, "GET", f"/?key={window.key}", key=False)
+    assert code == 303 and headers["Location"] == "/" and "HttpOnly" in headers["Set-Cookie"] and "SameSite=Strict" in headers["Set-Cookie"]
+    code, text, headers = ask(window, "GET", "/")
+    assert code == 200 and "<title>Bluefold" in text
+    assert "script-src 'self'" in headers["Content-Security-Policy"] and headers["Cache-Control"] == "no-store" and headers["Referrer-Policy"] == "no-referrer"
+    assert ask(window, "GET", "/assets/app-1.js")[2]["Content-Type"].startswith("text/javascript")
+    assert ask(window, "GET", "/", key=False)[0] == ask(window, "GET", "/?key=wrong", key=False)[0] == 403
+
+
+def test_nothing_outside_of_its_folder(window):
+    for path in ("/../secret.txt", "/%2e%2e/secret.txt", "/assets/../../secret.txt", "//etc/passwd", "/assets"):
+        code, text, _ = ask(window, "GET", path)
+        assert code == 404 and "secret" not in text
+
+
+def test_other_pages_and_other_names_are_refused(window):
+    assert call(window, "version") == (200, api.version())
+    assert call(window, "version", key=False)[0] == 403
+    for headers in (dict(Origin="https://example.com"), dict(Sec_Fetch_Site="cross-site"), dict(Sec_Fetch_Site="same-site"), dict(Host="example.com"), dict(Origin="null")):
+        assert call(window, "version", **headers)[0] == 403, headers
+    assert ask(window, "GET", "/", Host="example.com:80")[0] == 403
+    # A plain form of another page can only send these kinds, and gets nowhere.
+    assert call(window, "version", Content_Type="text/plain")[0] == 404
+    assert call(window, "version", Origin=f"http://127.0.0.1:{window.server_port}")[0] == 200
+
+
+def test_calls_and_what_goes_wrong(window, place):
+    assert call(window, "runs", body=json.dumps(dict(project=str(place)))) == (200, [])
+    for name in ("Problem", "tempfile", "_agents", "practice_text", "nothing", ""):
+        assert call(window, name)[0] == 404
+    code, said = call(window, "run", body=json.dumps(dict(project=str(place), run="run-0009")))
+    assert code == 400 and said["code"] == "not_found" and "run-0009" in said["error"]
+    assert call(window, "run", body="{}")[1]["code"] == "bad_input" and call(window, "run", body="no json")[1]["code"] == "bad_input"
+
+
+def test_a_file_is_copied_into_the_project(window, place):
+    project = place / "p"
+    api.open_project(str(project))
+    where = f"/upload?project={urllib.request.quote(str(project))}&name="
+    code, text, _ = ask(window, "POST", where + urllib.request.quote("../My data.jsonl"), b'{"a": 1}\n')
+    said = json.loads(text)
+    assert code == 200 and said["path"].startswith(str(project / "uploads")) and said["path"].endswith("/My-data.jsonl") and open(said["path"]).read() == '{"a": 1}\n'
+    assert ask(window, "POST", where + "x", b"x", key=False)[0] == 403
+    code, text, _ = ask(window, "POST", "/upload?project=/tmp&name=x", b"x")
+    assert code == 400 and "Open the project first" in text
+    code, text, _ = ask(window, "POST", where + "x", b"", Content_Length=str(server.LARGEST + 1))
+    assert code == 400 and "too large" in text
+    assert len(list((project / "uploads").iterdir())) == 1
+
+
+def test_a_second_start_finds_the_first(window, place, monkeypatch, capsys):
+    mark = place / "home/window.json"
+    mark.parent.mkdir(exist_ok=True)
+    mark.write_text(json.dumps(dict(port=window.server_port, key=window.key, pid=1)))
+    assert server.running() == f"http://127.0.0.1:{window.server_port}/?key={window.key}"
+    server.serve(browser=False)
+    assert "already open" in capsys.readouterr().out
+    mark.write_text(json.dumps(dict(port=window.server_port, key="other", pid=1)))
+    assert server.running() is None
+    with pytest.raises(Problem, match="already in use"):
+        server.serve(port=window.server_port, browser=False)
+    monkeypatch.setattr(server, "WEB", place / "nothing")
+    with pytest.raises(Problem, match="files are missing"):
+        server.serve(browser=False)
+
+
+def test_the_opened_window_asks_nobody_else(window):
+    """No address of anybody else in what the server itself sends."""
+    text = ask(window, "GET", "/")[1] + server.RULES
+    assert "http://" not in text and "https://" not in text
+    with pytest.raises(urllib.error.HTTPError):
+        urllib.request.urlopen(f"http://127.0.0.1:{window.server_port}/")

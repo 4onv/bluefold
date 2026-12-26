@@ -1,0 +1,119 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Checked: training and answering show the model the same text. {'sameText': True, 'rows': 297, 'longestTokens': 47}
+Generating train split: 0 examples [00:00, ? examples/s]Generating train split: 264 examples [00:00, 50863.40 examples/s]
+Generating validation split: 0 examples [00:00, ? examples/s]Generating validation split: 33 examples [00:00, 7975.80 examples/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/272 [00:00<?, ?it/s]Loading weights: 100%|██████████| 272/272 [00:00<00:00, 3396.21it/s]
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Fetching 7 files:  29%|██▊       | 2/7 [00:00<00:00, 18.96it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 11.03it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 11.43it/s]
+Fetching 8 files:   0%|          | 0/8 [00:00<?, ?it/s]Fetching 8 files:  25%|██▌       | 2/8 [00:00<00:00, 18.42it/s]Fetching 8 files: 100%|██████████| 8/8 [00:00<00:00, 12.79it/s]Fetching 8 files: 100%|██████████| 8/8 [00:00<00:00, 13.07it/s]
+Fetching 21 files:   0%|          | 0/21 [00:00<?, ?it/s]Fetching 21 files:   5%|▍         | 1/21 [00:00<00:02,  8.57it/s]Fetching 21 files:  48%|████▊     | 10/21 [00:00<00:00, 49.54it/s]Fetching 21 files:  86%|████████▌ | 18/21 [00:00<00:00, 62.05it/s]Fetching 21 files: 100%|██████████| 21/21 [00:00<00:00, 60.77it/s]
+Tokenizing train dataset:   0%|          | 0/264 [00:00<?, ? examples/s]Tokenizing train dataset:  74%|███████▍  | 195/264 [00:00<00:00, 1920.22 examples/s]Tokenizing train dataset: 100%|██████████| 264/264 [00:00<00:00, 1770.65 examples/s]
+Building labels for train dataset:   0%|          | 0/264 [00:00<?, ? examples/s]Building labels for train dataset: 100%|██████████| 264/264 [00:00<00:00, 9738.84 examples/s]
+Truncating train dataset:   0%|          | 0/264 [00:00<?, ? examples/s]Truncating train dataset: 100%|██████████| 264/264 [00:00<00:00, 13433.66 examples/s]
+Dropping fully masked examples from train dataset:   0%|          | 0/264 [00:00<?, ? examples/s]Dropping fully masked examples from train dataset: 100%|██████████| 264/264 [00:00<00:00, 51140.60 examples/s]
+Tokenizing eval dataset:   0%|          | 0/33 [00:00<?, ? examples/s]Tokenizing eval dataset: 100%|██████████| 33/33 [00:00<00:00, 1373.43 examples/s]
+Building labels for eval dataset:   0%|          | 0/33 [00:00<?, ? examples/s]Building labels for eval dataset: 100%|██████████| 33/33 [00:00<00:00, 4170.04 examples/s]
+Truncating eval dataset:   0%|          | 0/33 [00:00<?, ? examples/s]Truncating eval dataset: 100%|██████████| 33/33 [00:00<00:00, 4955.85 examples/s]
+Dropping fully masked examples from eval dataset:   0%|          | 0/33 [00:00<?, ? examples/s]Dropping fully masked examples from eval dataset: 100%|██████████| 33/33 [00:00<00:00, 10510.44 examples/s]
+WARNING:accelerate.utils.other:[RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
+* Trackio project initialized: bluefold
+* Trackio metrics logged to: /root/other computer/run-0001/out/trackio
+* View dashboard by running in your terminal:
+[1m[38;5;208mtrackio show --project "bluefold"[0m
+* or by running in Python: trackio.show(project="bluefold")
+* psutil detected, enabling automatic CPU/system metrics logging
+* Created new run: run
+  0%|          | 0/264 [00:00<?, ?it/s]/root/other computer/run-0001/env/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+
+  0%|          | 0/9 [00:00<?, ?it/s][A
+ 33%|███▎      | 3/9 [00:00<00:00, 16.78it/s][A
+ 56%|█████▌    | 5/9 [00:00<00:00, 13.62it/s][A
+ 78%|███████▊  | 7/9 [00:00<00:00, 12.63it/s][A
+100%|██████████| 9/9 [00:00<00:00, 11.83it/s][A                                       
+                                             [A{'eval_loss': '6.349', 'eval_runtime': '3.688', 'eval_samples_per_second': '8.948', 'eval_steps_per_second': '2.44', 'eval_entropy': '2.911', 'eval_mean_token_accuracy': '0.3596', 'eval_num_tokens': '0', 'epoch': 0, 'num_input_tokens_seen': 0}
+  0%|          | 0/264 [00:03<?, ?it/s]
+100%|██████████| 9/9 [00:00<00:00, 11.83it/s][A
+                                             [ATraceback (most recent call last):
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/trl/scripts/sft.py", line 106, in <module>
+    main(script_args, training_args, model_args, dataset_args)
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/trl/scripts/sft.py", line 74, in main
+    trainer.train(resume_from_checkpoint=training_args.resume_from_checkpoint)
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/transformers/trainer.py", line 1591, in train
+    return inner_training_loop(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/transformers/trainer.py", line 1675, in _inner_training_loop
+    self._run_epoch(
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/transformers/trainer.py", line 1954, in _run_epoch
+    tr_loss_step = self.training_step(model, inputs, num_items_in_batch)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/trl/trainer/sft_trainer.py", line 1813, in training_step
+    return super().training_step(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/transformers/trainer.py", line 2163, in training_step
+    self.accelerator.backward(loss, **kwargs)
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/accelerate/accelerator.py", line 2767, in backward
+    loss.backward(**kwargs)
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/torch/_tensor.py", line 647, in backward
+    torch.autograd.backward(
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/torch/autograd/__init__.py", line 406, in backward
+    _engine_run_backward(
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/torch/autograd/graph.py", line 1113, in _engine_run_backward
+    return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/torch/autograd/function.py", line 452, in apply
+    return user_fn(self, *args)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/trl/kernels/chunked_logprob.py", line 734, in backward
+    _addmm_fp32(grad_hidden[token_start:token_end], tile, w_chunk)
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/trl/kernels/chunked_logprob.py", line 62, in _addmm_fp32
+    torch.addmm(acc, a, b, out_dtype=torch.float32, out=acc)
+RuntimeError: gemm input type at::BFloat16 and output type float is only supported for CUDA devices with compute capability 8.0 or higher
+* Run finished. Uploading logs to Trackio (please wait...)
+  0%|          | 0/264 [00:04<?, ?it/s]
+Traceback (most recent call last):
+  File "/root/other computer/run-0001/env/bin/trl", line 12, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/trl/cli/main.py", line 47, in main
+    return command.run(args, context)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/other computer/run-0001/env/lib/python3.12/site-packages/trl/cli/commands/training.py", line 103, in run
+    subprocess.run([sys.executable, training_script, *training_script_args], check=True)
+  File "/usr/local/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['/root/other computer/run-0001/env/bin/python', '/root/other computer/run-0001/env/lib/python3.12/site-packages/trl/scripts/sft.py', '--config', 'config.yaml']' returned non-zero exit status 1.
+Loading weights:   0%|          | 0/272 [00:00<?, ?it/s]Loading weights: 100%|██████████| 272/272 [00:00<00:00, 5778.54it/s]
+answered 1 / 33
+answered 2 / 33
+answered 3 / 33
+answered 4 / 33
+answered 5 / 33
+answered 6 / 33
+answered 7 / 33
+answered 8 / 33
+answered 9 / 33
+answered 10 / 33
+answered 11 / 33
+answered 12 / 33
+answered 13 / 33
+answered 14 / 33
+answered 15 / 33
+answered 16 / 33
+answered 17 / 33
+answered 18 / 33
+answered 19 / 33
+answered 20 / 33
+answered 21 / 33
+answered 22 / 33
+answered 23 / 33
+answered 24 / 33
+answered 25 / 33
+answered 26 / 33
+answered 27 / 33
+answered 28 / 33
+answered 29 / 33
+answered 30 / 33
+answered 31 / 33
+answered 32 / 33
+answered 33 / 33
