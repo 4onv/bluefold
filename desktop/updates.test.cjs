@@ -8,7 +8,7 @@ const feed = require("./update-feed.cjs")
 const { chooseFile, UpdateController, UpdateStore } = require("./updates.cjs")
 const { runtime } = require("./update-runtime.json")
 
-function fixture(t, { version = "1.1.0", generation = runtime, response = 0, broken = false } = {}) {
+function fixture(t, { version = "1.1.0", bundled = "1.0.0", generation = runtime, response = 0, broken = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bluefold updates "))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519")
@@ -28,9 +28,9 @@ function fixture(t, { version = "1.1.0", generation = runtime, response = 0, bro
     if (url.endsWith("Bluefold-update.json")) return new Response(raw)
     return new Response(broken ? "invalid" : bytes)
   })
-  const open = () => new UpdateStore(root, "1.0.0", publicKey)
+  const open = () => new UpdateStore(root, bundled, publicKey)
   const store = open()
-  const controller = new UpdateController(store, "1.0.0", {
+  const controller = new UpdateController(store, bundled, {
     message: async (...args) => { messages.push(args); return { response } },
     status: (name, value) => progress.push(value),
     error: detail => errors.push(detail),
@@ -38,8 +38,30 @@ function fixture(t, { version = "1.1.0", generation = runtime, response = 0, bro
     install: file => installs.push(path.basename(file))
   })
   t.after(() => controller.close())
-  return { store, controller, open, requests, messages, errors, progress, installs, manifest, root }
+  return { store, controller, open, requests, messages, errors, progress, installs, manifest, root, raw, bytes }
 }
+
+test("0.0.1 ignores both active and pending packages signed for the previous release series", t => {
+  const f = fixture(t, { version: "0.6.0", generation: 1, bundled: "0.0.1" })
+  const dir = fs.mkdtempSync(path.join(f.root, "package-"))
+  fs.writeFileSync(path.join(dir, "Bluefold-update.json"), f.raw)
+  fs.writeFileSync(path.join(dir, "bluefold-0.6.0-py3-none-any.whl"), f.bytes)
+  const id = path.basename(dir)
+  f.store.save({ active: id, pending: id, automatic: true })
+  const boot = f.open().boot()
+  assert.ok(!boot.update && !boot.rejected)
+  assert.equal(f.open().state.pending, null)
+  assert.equal(f.open().state.automatic, true)
+  assert.throws(() => chooseFile(f.manifest), /older desktop runtime/)
+  assert.deepEqual(f.requests, [])
+})
+
+test("0.0.1 can install the next signed patch in its release series", async t => {
+  const f = fixture(t, { version: "0.0.2", bundled: "0.0.1" })
+  await f.controller.check()
+  assert.deepEqual(f.installs, ["restart"])
+  assert.equal(f.open().boot().update.version, "0.0.2")
+})
 
 test("manual approval installs the small package and promotes it only after startup", async t => {
   const f = fixture(t)

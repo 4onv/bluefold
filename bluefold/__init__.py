@@ -1,3 +1,3 @@
 """One client for agent evaluation and model post-training."""
 
-__version__ = "0.6.0"
+__version__ = "0.0.1"

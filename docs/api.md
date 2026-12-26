@@ -141,14 +141,14 @@ A run has the same fields for every tool: `run, folder, tool, toolVersion, toolI
 
 ### Several questions at once
 
-Since version 0.1.1, `answer` and `bash run.sh answer` ask up to `answersAtOnce` questions together: 32 by default, 1 to 256. With 1 everything is as in 0.1.0. `ask` still asks one at a time, and so does MLX-LM, where the setting is always 1.
+`answer` and `bash run.sh answer` ask up to `answersAtOnce` questions together. The default is 32 and the allowed range is 1 to 256. Set it to 1 to ask one question at a time. `ask` still asks one at a time, and so does MLX-LM, where the setting is always 1.
 
 - **One plan for both sides.** Before the first answer, the questions are sorted by length and put into groups. The plan is in the run's folder, in `answers/practice-groups.json` or `answers/test-groups.json`. The trained model and the model before training follow the same plan. After an interruption, only the groups that are missing are asked again.
 - **Long questions** start in smaller groups: questions and longest answers of one group have at most 16,384 tokens together on an NVIDIA card, and 8,192 elsewhere.
 - **When memory runs out**, all groups that are still open are cut in half, and it goes on. Finished answers stay. If a single question does not fit, the task fails with `out_of_memory`.
 - **`ms`:** first, up to 8 questions from the shortest to the longest are asked alone, after one that does not count. Those answers only give the time and are thrown away. Both sides use the same 8. All other questions have `ms` null.
 - **Do the answers stay the same?** In a group, rounding can decide between two words that are almost equally likely. Short answers of a well trained model stay the same. Long answers, and short ones the model is unsure about, can differ from the answers one at a time. With both sides in the same groups the comparison stays fair.
-- **`atOnce`** says how both sides were asked: `{sameWay, trained, before, text}`. `trained` and `before` count the questions by the size of their group, for example `{"32": 64, "16": 16}`, and are null while that side has no answers. `sameWay` is null until both sides have answers, and false when memory ran out only on the second side. Then `text` is a sentence to show, otherwise it is null. `atOnce` itself is null for answers that came in before version 0.1.1, and for files that do not say.
+- **`atOnce`** says how both sides were asked: `{sameWay, trained, before, text}`. `trained` and `before` count the questions by the size of their group, for example `{"32": 64, "16": 16}`, and are null while that side has no answers. `sameWay` is null until both sides have answers, and false when memory ran out only on the second side. Then `text` is a sentence to show, otherwise it is null. `atOnce` itself is null for older answers and files without batching information.
 - **Progress** in `log.txt` comes after each group: `answered 64 / 1,000`. Numbers from 1,000 on have a comma.
 
 ### Where a run trains

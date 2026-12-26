@@ -12,7 +12,8 @@ test("local service supplies its version, random port and secret", () => {
   for (const bad of [url.replace("127.0.0.1", "example.org"), url + "#leak", "file:///tmp/index.html", "http://127.0.0.1:1/", ""]) {
     assert.throws(() => read({ url: bad }))
   }
-  assert.throws(() => read({ version: "0.0.1" }))
+  const otherVersion = version.replace(/\d+$/, patch => String(Number(patch) + 1))
+  assert.throws(() => read({ version: otherVersion }))
 })
 test("launch the bundled interpreter with a path containing spaces", () => {
   const root = path.resolve("Bluefold App")
