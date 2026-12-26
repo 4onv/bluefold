@@ -20,7 +20,8 @@ from urllib.parse import unquote, urlsplit
 
 
 class StandIn:
-    def __init__(self, folder, name="some/model", port=0, slow=None, cut=None, wrong=None, gated=False, ranges=True, silent=None):
+    def __init__(self, folder, name="some/model", port=0, slow=None, cut=None, wrong=None, gated=False, ranges=True, silent=None, login="good"):
+        self.login = login
         self.folder, self.name, self.slow, self.cut, self.wrong, self.gated, self.ranges, self.silent = Path(folder), name, slow, cut, wrong, gated, ranges, silent
         self.revision, self.log, self.leaked = self.folder.resolve().name if re.fullmatch(r"[0-9a-f]{40}", self.folder.resolve().name) else "b" * 40, [], False
         self.files = ThreadingHTTPServer(("127.0.0.1", 0), self.handler(self.file))
@@ -56,7 +57,7 @@ class StandIn:
 
     def page(self, h):
         path = unquote(urlsplit(h.path).path)
-        if self.gated and h.headers.get("Authorization") != "Bearer good":
+        if self.gated and h.headers.get("Authorization") != f"Bearer {self.login}":
             return self.send(h, 401, X_Error_Code="GatedRepo")
         if re.fullmatch(rf"/api/models/{re.escape(self.name)}/revision/(main|{self.revision})", path):
             files = []

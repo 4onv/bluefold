@@ -202,14 +202,20 @@ def test_a_wrong_file_is_refused(shop, place):
 
 
 def test_permission_and_login(shop, place):
-    server = shop(gated=True)
+    # A four-byte marker can occur in the random mock weights, including in
+    # the extensionless cache blob. Check every file against a distinct login.
+    login = "bluefold-test-download-" + os.urandom(16).hex()
+    server = shop(gated=True, login=login)
+    with (server.folder / "model.safetensors").open("r+b") as weights:
+        weights.write(b"good")  # Reproduce the old false positive.
     with pytest.raises(Problem, match="permission") as e:
         api.model_info("some/model")
     assert e.value.code == "needs_permission" and e.value.link == "https://huggingface.co/some/model"
-    (place / "token").write_text("good\n")
+    (place / "token").write_text(login + "\n")
     done = api.task(api.download("some/model")["id"], 30)
     assert done["state"] == "done" and not server.leaked  # the login never reaches the host with the files
-    assert not [f for f in (place / "home").rglob("*") if f.is_file() and b"good" in f.read_bytes() and f.suffix != ".safetensors"]
+    marker = login.encode()
+    assert not [f for f in (place / "home").rglob("*") if f.is_file() and marker in f.read_bytes()]
     with pytest.raises(Problem) as e:
         api.model_info("other/model")
     assert e.value.code == "not_found"
