@@ -3,9 +3,11 @@ import { Paperclip } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { ProblemNote } from "@/parts/state"
+import { reductionMeasures } from "@/parts/suite-goal"
 import { changeKinds, changeMetrics, type Trace } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
 
@@ -65,9 +67,9 @@ const starters: Record<Kind, { experiment: string; check: string }> = {
 }
 
 const checks: Record<Exclude<Metric, "correctness">, string> = {
-  latency: "Reduce median latency by 20% on the same 20 tasks without losing a pass.",
-  cost: "Cut reported cost per successful task by 15% on the same suite with no drop in passes.",
-  tokens: "Use 20% fewer input and output tokens in total on the same tasks with no drop in passes.",
+  latency: "Reduce P95 duration by 20% on the same 20 tasks without losing a pass.",
+  cost: "Reduce cost per pass by 15% on the same suite without losing a pass.",
+  tokens: "Reduce tokens per pass by 20% on the same suite without losing a pass.",
   reliability: "Repeat each case 5 times. Require 5 passes on every case."
 }
 
@@ -108,12 +110,16 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
   const [start] = useState({
     kind: trace.changeKind ?? proposed?.kind ?? fallback,
     metric: proposed?.metric ?? trace.changeMetric ?? "correctness",
+    threshold: trace.changeThreshold?.toString() ?? null,
     note: proposed?.note ?? trace.changeNote ?? "",
     target: proposed?.target ?? trace.changeTarget ?? "",
     paper: proposed?.paper ?? trace.changePaper ?? null
   })
   const [kind, setKind] = useState<Kind>(start.kind)
   const [metric, setMetric] = useState<Metric>(start.metric)
+  // null means no automated check. An empty string is a goal awaiting a percentage.
+  const [threshold, setThreshold] = useState(start.threshold)
+  const validGoal = threshold === null || (threshold !== "" && Number(threshold) >= 0 && Number(threshold) <= 100)
   // A starter follows the selected experiment until the user types their own text.
   const [draftNote, setNote] = useState<string | undefined>(start.note)
   const [draftTarget, setTarget] = useState<string | undefined>(start.target)
@@ -125,7 +131,7 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
   const [confirm, setConfirm] = useState<"remove" | "discard" | null>(null)
   const action = useAction()
   const dirty = kind !== start.kind || metric !== start.metric || note !== start.note
-    || target !== start.target || paper?.id !== start.paper?.id
+    || threshold !== start.threshold || target !== start.target || paper?.id !== start.paper?.id
   useEffect(() => {
     if (!dirty) return
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true }
@@ -141,7 +147,8 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
   const save = (remove: boolean) => void action.run(async () => {
     await call("plan_trace_change", {
       project, id: trace.id, revision: trace.revision, kind: remove ? "" : kind, note: remove ? "" : note,
-      metric: remove ? "correctness" : metric, target: remove ? "" : target, paper_id: remove ? "" : paper?.id ?? ""
+      metric: remove ? "correctness" : metric, target: remove ? "" : target, paper_id: remove ? "" : paper?.id ?? "",
+      threshold: remove || threshold === null ? undefined : Number(threshold)
     })
     reload()
     close()
@@ -163,7 +170,7 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
         </DialogFooter>
       </> : <form className="grid min-w-0 gap-4" onSubmit={event => {
         event.preventDefault()
-        if (!action.going && note.trim()) save(false)
+        if (!action.going && note.trim() && validGoal) save(false)
       }}>
         <DialogHeader>
           <DialogTitle>{trace.changeKind ? "Edit change" : "Plan a change"}</DialogTitle>
@@ -180,7 +187,10 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
             </div>
             <div className="grid gap-1.5">
               <label className="font-medium" htmlFor="change-metric">Metric</label>
-              <Select value={metric} onValueChange={v => setMetric(v as Metric)}>
+              <Select value={metric} onValueChange={v => {
+                if (v !== metric) setThreshold(null)
+                setMetric(v as Metric)
+              }}>
                 <SelectTrigger id="change-metric"><SelectValue /></SelectTrigger>
                 <SelectContent>{Object.entries(changeMetrics).map(([key, name]) => <SelectItem key={key} value={key}>{name}</SelectItem>)}</SelectContent>
               </Select>
@@ -205,13 +215,31 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
             <label htmlFor="change-target" className="font-medium">Target</label>
             <Textarea id="change-target" className="max-h-32 min-h-16" placeholder={validation} maxLength={500} value={target} onChange={e => setTarget(e.target.value)} />
           </div>
+          {metric !== "reliability" && <div className="grid min-w-0 gap-1.5 text-xm">
+            <label className="flex w-fit items-center gap-2">
+              <input type="checkbox" checked={threshold !== null} onChange={e => setThreshold(e.target.checked ? "" : null)} />
+              Set a suite goal
+            </label>
+            {threshold !== null && <>
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="change-threshold">{metric === "correctness" ? "Minimum pass rate (%)" : `Minimum reduction in ${reductionMeasures[metric]} (%)`}</label>
+                <Input id="change-threshold" type="number" size="sm" className="w-24 shrink-0" min="0" max="100" step="any"
+                  required placeholder="0–100" value={threshold} onChange={e => setThreshold(e.target.value)}
+                  aria-invalid={threshold !== "" && !validGoal} aria-describedby="goal-hint" />
+              </div>
+              <p id="goal-hint" className="text-xs text-muted-foreground">
+                {threshold !== "" && !validGoal && <span className="text-destructive">Enter a number from 0 to 100. </span>}
+                Verify checks the full suite. All cases must match and every previous pass must still pass.
+              </p>
+            </>}
+          </div>}
           <PaperField paper={paper} select={setPaper} />
         </fieldset>
         <ProblemNote problem={action.problem} />
         <DialogFooter>
           {trace.changeKind && <Button className="mr-auto" type="button" variant="ghost" onClick={() => setConfirm("remove")} disabled={action.going}>Remove change…</Button>}
           <Button type="button" variant="outline" onClick={dismiss} disabled={action.going}>Cancel</Button>
-          <Button type="submit" loading={action.going} disabled={!note.trim()}>Save change</Button>
+          <Button type="submit" loading={action.going} disabled={!note.trim() || !validGoal}>Save change</Button>
         </DialogFooter>
       </form>}
     </DialogContent>

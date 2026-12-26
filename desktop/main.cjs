@@ -140,7 +140,13 @@ async function open() {
     fs.readFileSync(path.join(__dirname, "update-public.pem"), "utf8"))
   boot = store.boot()
   current = boot.update?.version || app.getVersion()
-  app.setAboutPanelOptions({ applicationVersion: current, version: current })
+  const about = { applicationVersion: current, version: current }
+  if (mac) {
+    // The running copy may be outside Applications, even after installing a newer one.
+    const location = app.isPackaged ? path.resolve(resources, "../..") : app.getAppPath()
+    about.credits = "Running from\n" + location
+  }
+  app.setAboutPanelOptions(about)
   backend = start(resources, wsl, current, failure, boot.update)
   const url = await backend.ready
   progress("Local service ready")

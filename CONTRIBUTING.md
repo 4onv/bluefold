@@ -49,6 +49,8 @@ Run these checks in `ui/` with the same Playwright setup. They use isolated proj
 
 | Command | Coverage |
 | --- | --- |
+| `node cycle.mjs` | Suite goals, scoring limits, saved decisions and follow-up diagnosis |
+| `node assistant.mjs` | Agent consent, editable proposals, prompt trials and research handoff |
 | `node eval.mjs` | Trace redaction, regression scoring, DPO handoff, and responsive layouts |
 | `node switch-agent.mjs` | Agent selection across Eval, Train, and Research, saved preferences, and consent |
 | `node research.mjs` | Research search, review, and reading workflows |

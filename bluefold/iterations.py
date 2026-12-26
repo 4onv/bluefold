@@ -3,7 +3,7 @@
 import json
 import uuid
 
-from . import traces
+from . import agent_metrics, traces
 from .engine import Problem
 from .engine.files import now
 from .repeats import judge
@@ -36,7 +36,27 @@ def _side(trace, metric):
     return side
 
 
-def record(project, id, revision, candidate_id, candidate_revision, decision, note):
+def _snapshot(db, source, candidate, stamp, deadline_ms, budget_usd, require_checks):
+    pairs, plan = traces.comparison(db, source["version"], candidate["version"], source["id"])
+    report = agent_metrics.scorecard(pairs, plan, deadline_ms, budget_usd, require_checks)
+    if stamp != report["stamp"]:
+        raise Problem("The suite or scoring rules changed. Reload the comparison before deciding.", "not_ready")
+    focus = next(row for row in pairs if row["name"] == source["name"])
+    if focus["change"] == "unknown":
+        raise Problem("Verify both task results under the selected scoring rules before recording a decision")
+    # Save aggregates and a few links, never other case names, answers or task text.
+    snapshot = {k: report[k] for k in ("cases", "excluded", "fixed", "regressed", "unknown", "limits", "goal") if k in report}
+    for side in ("before", "after"):
+        snapshot[side] = {k: report[side][k] for k in (
+            "pass", "withinBudget", "budgetUnknown", "tokensPerPass", "costPerPass", "p95Ms", "elapsedCount",
+        )}
+    snapshot["regressions"] = [dict(id=p["after"]["id"], revision=p["after"]["revision"])
+                               for p in pairs if p["change"] == "regressed"][:5]
+    return snapshot
+
+
+def record(project, id, revision, candidate_id, candidate_revision, decision, note,
+           stamp=None, deadline_ms=None, budget_usd=None, require_checks=False):
     if decision not in ("keep", "revise", "revert"):
         raise Problem("Choose whether to keep, revise or revert the change")
     note = traces.field(note, 2000, "a reason for the decision", multiline=True)
@@ -64,6 +84,10 @@ def record(project, id, revision, candidate_id, candidate_revision, decision, no
         entry = dict(id=uuid.uuid4().hex, createdAt=now(), source=_side(source, metric), candidate=_side(candidate, metric),
                      kind=source["changeKind"], proposal=source["changeNote"], metric=metric,
                      target=source.get("changeTarget", ""), paper=source.get("changePaper"), decision=decision, note=note)
+        if stamp is not None:
+            entry["suite"] = _snapshot(db, source, candidate, stamp, deadline_ms, budget_usd, require_checks)
+        elif "changeThreshold" in source or deadline_ms is not None or budget_usd is not None or require_checks is not False:
+            raise Problem("Review the suite goal and scoring rules first. Save with the current scorecard stamp.")
         db.execute("INSERT INTO iterations(id,source,candidate,record) VALUES(?,?,?,?)",
                    (entry["id"], id, candidate_id, json.dumps(entry)))
         traces.clear_change(source)

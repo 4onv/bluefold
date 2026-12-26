@@ -4,6 +4,7 @@ import math
 from collections import Counter
 
 from .engine import Problem
+from .engine.files import digest
 from .repeats import judge
 
 
@@ -78,4 +79,64 @@ def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False):
                   unchanged=changes["same"], unknown=changes["unknown"])
     for side in ("before", "after"):
         result[side] = _side([r[side] for r in pairs], [r[side] for r in assessed])
+    return result
+
+
+def _goal(report, plan):
+    """Evaluate only the explicit numerical goal. Task checks and resource caps stay separate."""
+    metric, threshold = plan["changeMetric"], plan["changeThreshold"]
+    before, after, n = report["before"], report["after"], report["cases"]
+    goal = dict(metric=metric, threshold=threshold, value=None)
+    stale = any(t and t.get("trialSource") and (t["trialSource"], t.get("trialRevision")) != (plan["id"], plan["revision"])
+                for t in (pair["after"] for pair in report["rows"]))
+    if stale:
+        reason = "stale"
+    elif not n or report["excluded"] or report["unknown"]:
+        reason = "coverage"
+    elif any(side and side.get("trialEdited") for pair in report["rows"] for side in (pair["before"], pair["after"])):
+        reason = "edited"
+    elif metric == "correctness":
+        goal["value"] = 100 * after["pass"] / n
+        reason = "met" if goal["value"] >= threshold else "threshold"
+    else:
+        key = {"latency": "p95Ms", "tokens": "tokensPerPass", "cost": "costPerPass"}[metric]
+        a, b = before[key], after[key]
+        if a is None or b is None or (metric == "latency" and min(before["elapsedCount"], after["elapsedCount"]) < n):
+            reason = "measurements"
+        elif a == 0:
+            reason = "zero"
+        else:
+            # Compare directly so e.g. $0.10 to $0.09 meets a 10% reduction.
+            limit = a * ((100 - threshold) / 100)
+            reason = "met" if b <= limit or math.isclose(b, limit, rel_tol=1e-14) else "threshold"
+            reduction = 100 * (a - b) / a
+            if math.isfinite(reduction):
+                goal["value"] = reduction
+    # A confirmed new failure is decisive even when another row is incomplete.
+    if report["regressed"] and not stale:
+        reason = "regression"
+    status = "met" if reason == "met" else "missed" if reason in ("regression", "threshold") else "incomplete"
+    return dict(**goal, status=status, reason=reason)
+
+
+def scorecard(pairs, plan, deadline_ms, budget_usd, require_checks):
+    """Use the same scoring path for an interactive preview and the final decision."""
+    if type(require_checks) is not bool:
+        raise Problem("Choose whether to require external checks")
+    result = summarize(pairs, deadline_ms, budget_usd, require_checks=require_checks)
+    checks = {row["name"]: row for row in result["rows"]}
+    for pair in pairs:
+        if row := checks.get(pair["name"]):
+            pair["change"] = row["change"]
+            for side in ("before", "after"):
+                pair[side].update(checked=row[side]["outcome"], budget=row[side]["budget"])
+    result["rows"] = pairs
+    if plan and "changeThreshold" in plan:
+        result["goal"] = _goal(result, plan)
+    # Include excluded and unverified rows too. Any edit can change the comparison.
+    revisions = [[t and (t["id"], t["revision"]) for t in (p["before"], p["after"])] for p in pairs]
+    limits = dict(deadline_ms=None if deadline_ms is None else float(deadline_ms),
+                  budget_usd=None if budget_usd is None else float(budget_usd), require_checks=require_checks)
+    result["limits"] = limits
+    result["stamp"] = digest([revisions, limits, result.get("goal")])
     return result

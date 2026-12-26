@@ -9,6 +9,7 @@ import { shortModel } from "@/lib/words"
 import { Assistant, PromptTrial, type ResearchAction } from "@/parts/assistance"
 import { cycleLink, nextCase, stageFor, stages } from "@/parts/cycle"
 import { ProblemNote } from "@/parts/state"
+import { suiteGoalLabel } from "@/parts/suite-goal"
 import { changeKinds, changeMetrics, elapsed, StatusBadge, taskOutcome, tokens, type Trace, type TraceSummary } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
 import { at, go } from "@/route"
@@ -126,6 +127,7 @@ function PlanSummary({ trace }: { trace: Trace }) {
     <SectionHeader title={changeKinds[trace.changeKind] + " change"} description={changeMetrics[trace.changeMetric ?? "correctness"]} />
     <p className="whitespace-pre-wrap">{trace.changeNote}</p>
     {trace.changeTarget && <p className="text-muted-foreground">Target · {trace.changeTarget}</p>}
+    {trace.changeThreshold != null && <p>Suite goal · {suiteGoalLabel(trace.changeMetric ?? "correctness", trace.changeThreshold)}</p>}
     {trace.changePaper && <p>arXiv {trace.changePaper.id} · {trace.changePaper.title}</p>}
     <Actions><Link href={at("eval", trace.id, "plan")}>Edit change</Link>
       {trace.use === "regression" ? <>

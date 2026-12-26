@@ -55,12 +55,29 @@ The answer contains an observation, a hypothesis, a next check and step referenc
 ## Plan and verify a change
 
 1. Open a trace and select **Plan a change**. Under **What to change**, choose **Prompt**, **Tools**, **Context**, **Memory**, **Workflow**, **Model**, **Model routing**, **Data**, **Fine-tuning**, **Reinforcement learning**, or **Other**.
-2. Pick **Correctness**, **Latency**, **Cost**, **Tokens**, or **Reliability** as the metric. Choose **Use starter** for an editable experiment and target, use the review’s next check, or write your own. A good target specifies a threshold and what must keep working. For example, “Reduce median latency by 20% on the same 20 tasks without losing a pass.”
+2. Pick **Correctness**, **Latency**, **Cost**, **Tokens**, or **Reliability** as the metric. Choose **Use starter** for an editable experiment and target, use the review’s next check, or write your own. A good target names what must improve and what must keep working. You can also [set a measurable suite goal](#check-a-suite-goal).
 3. Optionally choose **Attach a saved paper**. Bluefold copies the title and ID from the local library. Your notes and article text stay in the library. Choose **Save change**. Use **Edit change** to revise or remove the plan.
 4. For an investigation-only trace, choose **Label for regression** and save the input and expected answer. For a training example, verify on a separate case.
 5. Apply the change in your own agent or [train a model](#send-corrections-to-train) on separate examples. Run reinforcement learning externally. Choose **Verify change** on the original regression case and select a candidate or [score a new version](#keep-a-regression-suite).
 
 Saving the plan leaves your agent, labels, reviews, and scores unchanged. Plans stay out of trace reviews and training exports. You choose whether to share a proposed instruction in a prompt test.
+
+### Check a suite goal
+
+In a manual plan or a proposal from your agent, choose **Set a suite goal**. The percentage applies to the whole comparison. Bluefold leaves the text in **Target** for you to interpret.
+
+| Metric | What the percentage means |
+| --- | --- |
+| Correctness | Minimum percentage of cases the candidate must pass |
+| Latency | Minimum reduction in P95 duration |
+| Tokens | Minimum reduction in total tokens divided by passed cases |
+| Cost | Minimum reduction in total reported cost divided by passed cases |
+
+All four goals require every previous pass to stay a pass. In the refund sample, set **Minimum pass rate (%)** to **85**. The candidate gets 7/8 right (87.5%) but loses RF-012. **Suite goal missed** flags the regression. Choose **Investigate RF-012** to open that case in **Diagnose**.
+
+Missing, edited or unverified results can leave the goal undecided. A known regression still counts against the goal. A reduction needs a positive baseline and complete measurements for both versions. Tokens and cost include unsuccessful attempts. For reliability, use **Check repeatability** with independent trials.
+
+Deadlines and cost caps give a separate count of passes within the selected limits. **Require external checks** affects task outcomes. Apply or reset any pending rule changes before saving. The decision stays yours even when the goal is missed.
 
 ### Test a prompt
 
@@ -74,7 +91,9 @@ Compare the same case, input, and expected answer across two versions with known
 
 In **Verify change**, confirm **Candidate includes this change** only if you know the candidate used it. Choose **Keep**, **Revise**, or **Revert**, enter a **Reason for decision**, and select **Save decision**. This closes the plan and records the choice locally. You handle any deployment or rollback yourself.
 
-Open **Repeat** for the history and choose **Plan next change**. A revert starts from the original version. Keep and revise start from the candidate.
+Open **Repeat** to see the result as it stood when you saved. New entries include the applied rules, suite totals and **Saved measurements**. If a case changed while you were reviewing the comparison, reload it and confirm the updated results before saving.
+
+Choose **Investigate** to diagnose a new failure. History links up to five regressed cases whose records are still current. **Plan next change** continues on the original task. A revert starts from the original version. Keep and revise start from the candidate.
 
 ## Keep a regression suite
 

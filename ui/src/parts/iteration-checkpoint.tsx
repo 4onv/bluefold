@@ -3,7 +3,6 @@ import { call, useAction } from "@/api"
 import { Button } from "@/components/ui/button"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Textarea } from "@/components/ui/textarea"
-import { count } from "@/lib/words"
 import type { Pair, Report } from "@/parts/agent-scorecard"
 import { decisionLabels, formatIterationValue, type Iteration, type IterationDecision } from "@/parts/iteration"
 import { ProblemNote } from "@/parts/state"
@@ -41,12 +40,12 @@ export function IterationSaved({ entry }: { entry: Iteration }) {
   </section>
 }
 
-export function IterationCheckpoint({ project, plan, before, after, report, saved }: {
+export function IterationCheckpoint({ project, plan, before, after, report, saved, note, setNote, pendingRules, refresh }: {
   project: string; plan: Trace; before: Side; after: Side; report: Report; saved: (entry: Iteration) => void
+  note: string; setNote: (note: string) => void; pendingRules: boolean; refresh?: () => void
 }) {
   const [confirmed, setConfirmed] = useState(false)
   const [decision, setDecision] = useState<IterationDecision | "">("")
-  const [note, setNote] = useState("")
   const action = useAction()
   const goal = plan.changeMetric ?? "correctness"
   if (before.example !== after.example) return <p className="text-muted-foreground">Choose two sample results or two real results to record a decision.</p>
@@ -60,20 +59,19 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
   if ((before.checked ?? taskOutcome(before)) === "unknown" || (after.checked ?? taskOutcome(after)) === "unknown") {
     return <p className="text-muted-foreground">Verify both outcomes before recording a decision. Check any missing answers or external checks.</p>
   }
-  const ready = confirmed && !!decision && !!note.trim() && !action.going
+  const stale = action.problem?.code === "not_ready"
+  const ready = confirmed && !!decision && !!note.trim() && !action.going && !pendingRules && !stale
   return <form className="mt-1 grid min-w-0 gap-2.5" onSubmit={e => {
     e.preventDefault()
     if (!ready) return
     void action.run(async () => {
       saved(await call<Iteration>("record_iteration", {
         project, id: before.id, revision: before.revision, candidate_id: after.id,
-        candidate_revision: after.revision, decision, note: note.trim()
+        candidate_revision: after.revision, decision, note: note.trim(), stamp: report.stamp, ...report.limits
       }))
     })
   }}>
     <div className="grid gap-1.5 text-xs text-muted-foreground">
-      <p><span className="font-medium text-foreground">Goal · {changeMetrics[goal]}</span>
-        {plan.changeTarget && <> · {plan.changeTarget}</>}</p>
       {goal === "reliability" && <p>One attempt per version cannot establish reliability. Use Check repeatability for repeated trials.</p>}
       <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
         {(Object.keys(resources) as Resource[]).sort((a, b) => Number(b === goal) - Number(a === goal)).map(metric =>
@@ -81,8 +79,6 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
       </div>
       {after.budget === "fail" && after.checked === "pass" && <p className="text-destructive">The candidate passed but exceeded a selected limit.</p>}
       {after.budget === "unknown" && <p>A missing measurement prevents checking the selected limits.</p>}
-      <p>Across {count(report.cases, "matched case")} · {report.fixed} fixed · <span className={report.regressed ? "text-destructive" : undefined}>{count(report.regressed, "regression")}</span>
-        {!!report.unknown && <> · {report.unknown} unverified</>}{!!report.excluded && <> · {report.excluded} excluded</>}</p>
     </div>
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
       <label className="flex items-center gap-2"><input type="checkbox" checked={confirmed} disabled={action.going}
@@ -95,9 +91,12 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
     <Textarea aria-label="Reason for decision" required maxLength={2000} value={note} disabled={action.going}
       onChange={e => setNote(e.target.value)} rows={2} className="max-h-36 min-h-12 text-xm" placeholder="Reason for decision (required)" />
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="text-xs text-muted-foreground">Saves the decision locally and closes this plan. Your agent stays unchanged.</span>
+      {pendingRules ? <span className="text-xs text-warning">Apply or reset the scoring rules before saving.</span> :
+        <span className="text-xs text-muted-foreground">Saves the comparison locally and closes this plan. Your agent stays unchanged.</span>}
       <Button type="submit" size="sm" disabled={!ready} loading={action.going}>Save decision</Button>
     </div>
-    <ProblemNote problem={action.problem} />
+    <ProblemNote problem={action.problem}>
+      {stale && refresh && <Button type="button" size="sm" variant="outline" onClick={refresh}>Reload comparison</Button>}
+    </ProblemNote>
   </form>
 }

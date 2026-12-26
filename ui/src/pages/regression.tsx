@@ -18,6 +18,7 @@ import { readAnswers } from "@/parts/eval-files"
 import type { Iteration } from "@/parts/iteration"
 import { IterationCheckpoint, IterationSaved } from "@/parts/iteration-checkpoint"
 import { Panel, ProblemNote, TaskLine } from "@/parts/state"
+import { SuiteSummary } from "@/parts/suite-result"
 import { changeKinds, taskOutcome, type Trace, type TraceSummary } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
 import { at, useRoute } from "@/route"
@@ -50,13 +51,16 @@ function Change({ change }: { change: Pair["change"] }) {
   return <span className={cn("text-xm text-muted-foreground", change === "regressed" && "text-destructive", change === "fixed" && "text-success")}>{changes[change]}</span>
 }
 
-function Verification({ project, source, report, baseline, restore, saved }: {
+function Verification({ project, source, report, baseline, restore, saved, pendingRules = false, refresh }: {
   project: string; source: TraceSummary; report?: Report; baseline: string; restore?: () => void
-  saved: (entry: Iteration) => void
+  saved: (entry: Iteration) => void; pendingRules?: boolean; refresh?: () => void
 }) {
   const { data, problem } = useCall<Trace>("trace", { project, id: source.id })
+  // Preserve the draft on a rule change, but require a new confirmation for the new report.
+  const [note, setNote] = useState("")
   const windows = useNativeWindows()
   const pair = report?.rows.find(p => p.name === source.name)
+  const reviewing = source.changeKind && data?.changeKind && !problem && baseline === source.version
   const result = (t: NonNullable<Pair["before"]>) => outcomes[t.checked ?? taskOutcome(t)]
   return <section aria-label="Verify change" className="grid min-w-0 gap-1.5 border-y border-border py-3 text-xm [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -66,24 +70,33 @@ function Verification({ project, source, report, baseline, restore, saved }: {
         {!windows && source.changeKind === "prompt" && <Button asChild variant="outline" size="sm"><a href={at("cycle", "test", source.id)}>Test prompt</a></Button>}
       </div>
     </div>
-    {data?.changeNote && <p className="max-h-32 overflow-auto whitespace-pre-wrap">{data.changeNote}</p>}
     <ProblemNote problem={problem} />
-    {restore && baseline !== source.version ? <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
-      This change was planned for {source.version}.
-      <Button size="sm" variant="link" onClick={restore}>Restore baseline</Button>
-    </div> : !pair?.after ? <p className="text-muted-foreground">
-      {pair ? "This candidate has no result for this case. Choose another candidate or score a new version."
-        : "Score a new version to check this case against the baseline."}
-    </p> : pair.before?.id === source.id && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground" role="status">
-      <span>{baseline} · {result(pair.before)}</span><span aria-hidden="true">→</span>
-      <a className="rounded-sm underline underline-offset-2 focus-ring" href={at("eval", pair.after.id)}>{pair.after.version} · {result(pair.after)}</a>
-      {pair.after.promptTrial && <span>{pair.after.trialEdited ? "Edited trial" : "Text-only trial"}</span>}
-      {pair.before.example === pair.after.example && <Change change={pair.change} />}
-      {pair.change === "changed" && <span>Input, expected answer or sample origin differs. Excluded from scoring.</span>}
-    </div>}
-    {source.changeKind && data?.changeKind && !problem && report && baseline === source.version &&
+    <div className="grid min-w-0 gap-3 py-1.5 lg:grid-cols-2 lg:gap-6">
+      <div className="grid min-w-0 content-start gap-1.5">
+        {data?.changeNote && <p className="max-h-32 overflow-auto whitespace-pre-wrap">{data.changeNote}</p>}
+        {data?.changeTarget && <p className="text-xs whitespace-pre-wrap text-muted-foreground">Target · {data.changeTarget}</p>}
+        {restore && baseline !== source.version ? <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+          This change was planned for {source.version}.
+          <Button size="sm" variant="link" onClick={restore}>Restore baseline</Button>
+        </div> : restore && !report ? null : !pair?.after ? <p className="text-muted-foreground">
+          {pair ? "This candidate has no result for this case. Choose another candidate or score a new version."
+            : "Score a new version to check this case against the baseline."}
+        </p> : pair.before?.id === source.id && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground" role="status">
+          <span>{baseline} · {result(pair.before)}</span><span aria-hidden="true">→</span>
+          <a className="rounded-sm underline underline-offset-2 focus-ring" href={at("eval", pair.after.id)}>{pair.after.version} · {result(pair.after)}</a>
+          {pair.after.promptTrial && <span>{pair.after.trialEdited ? "Edited trial" : "Text-only trial"}</span>}
+          {pair.before.example === pair.after.example && <Change change={pair.change} />}
+          {pair.change === "changed" && <span>Input, expected answer or sample origin differs. Excluded from scoring.</span>}
+        </div>}
+      </div>
+      {reviewing && report && <div className="min-w-0 border-t border-border pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+        <SuiteSummary result={report} regressions={report.rows.flatMap(row => row.change === "regressed" && row.after ? [row.after] : []).slice(0, 5)} />
+      </div>}
+    </div>
+    {reviewing && report &&
       pair?.before?.id === source.id && pair.after && pair.change !== "changed" && pair.change !== "missing" &&
-      <IterationCheckpoint key={pair.after.id + "-" + pair.after.revision} project={project} plan={data}
+      <IterationCheckpoint key={report.stamp} project={project} plan={data}
+        note={note} setNote={setNote} pendingRules={pendingRules} refresh={refresh}
         before={pair.before} after={pair.after} report={report} saved={saved} />}
   </section>
 }
@@ -257,8 +270,10 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
   const after = versions.includes(selection[1]) && selection[1] !== before ? selection[1] :
     (before === source?.version ? matching?.version : undefined) ?? versions.find(v => v !== before)
   const [limits, setLimits] = useState<Limits>(noLimits)
+  const [pendingRules, setPendingRules] = useState(false)
   const [repeating, setRepeating] = useState(false)
-  const comparison = useCall<Report>(after ? "agent_scorecard" : null, { project, before, after, ...limits })
+  const plan_id = source?.changeKind && before === source.version ? source.id : undefined
+  const comparison = useCall<Report>(after ? "agent_scorecard" : null, { project, before, after, ...limits, plan_id })
   const revision = cases.filter(t => t.version === before || t.version === after).map(t => t.id + "-" + t.revision).join()
   const refresh = comparison.reload
   const last = useRef({ before, after, revision })
@@ -294,11 +309,12 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
             <Button size="icon" variant="ghost" className="h-field" aria-label="Swap versions" onClick={() => select(after, before)}><ArrowLeftRight aria-hidden="true" /></Button>
             <Version label="Candidate" version={after} versions={versions} onChange={v => select(v === before ? after : before, v)} />
           </div>
+          <ScoringRules limits={limits} onApply={setLimits} changed={pendingRules} setChanged={setPendingRules} />
           {recorded && recorded.source.id === source?.id && recorded.source.version === before && recorded.candidate.version === after ?
             <IterationSaved entry={recorded} /> :
-            source && comparison.data && !comparison.problem && <Verification key={source.revision} project={project} source={source} baseline={before}
+            source && !comparison.problem && <Verification key={JSON.stringify([source.id, source.revision, before, after])}
+              project={project} source={source} baseline={before} pendingRules={pendingRules} refresh={() => { reload(); refresh() }}
               report={comparison.data} saved={saved} restore={() => select(source.version, matching?.version ?? "")} />}
-          <ScoringRules limits={limits} onApply={setLimits} />
           <ProblemNote problem={comparison.problem} />
           {comparison.data && !comparison.problem ? <>
             <Scorecard report={comparison.data} limits={limits} />

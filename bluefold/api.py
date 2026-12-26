@@ -471,15 +471,17 @@ def label_trace(project, id, revision, prompt, expected, actual, use):
 
 
 @call
-def plan_trace_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness"):
+def plan_trace_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None):
     """Save one proposed change on a trace. Pass two empty strings to clear it."""
-    return _traces.plan_change(project, id, revision, kind, note, target, paper_id, metric)
+    return _traces.plan_change(project, id, revision, kind, note, target, paper_id, metric, threshold)
 
 
 @call
-def record_iteration(project, id, revision, candidate_id, candidate_revision, decision, note):
+def record_iteration(project, id, revision, candidate_id, candidate_revision, decision, note,
+                     stamp=None, deadline_ms=None, budget_usd=None, require_checks=False):
     """Save a decision and close its active plan in the same transaction."""
-    return _iterations.record(project, id, revision, candidate_id, candidate_revision, decision, note)
+    return _iterations.record(project, id, revision, candidate_id, candidate_revision, decision, note,
+                              stamp, deadline_ms, budget_usd, require_checks)
 
 
 @call
@@ -510,22 +512,13 @@ def compare_traces(project, before, after):
 
 
 @call
-def agent_scorecard(project, before, after, deadline_ms=None, budget_usd=None, require_checks=False):
+def agent_scorecard(project, before, after, deadline_ms=None, budget_usd=None, require_checks=False, plan_id=None):
     """Use one snapshot for both the rates and their linked cases. Never replay an agent."""
     from . import agent_metrics
 
-    if type(require_checks) is not bool:
-        raise Problem("Choose whether to require external checks")
-    pairs = _traces.compare(project, before, after)
-    result = agent_metrics.summarize(pairs, deadline_ms, budget_usd, require_checks=require_checks)
-    checks = {row["name"]: row for row in result["rows"]}
-    for pair in pairs:
-        if row := checks.get(pair["name"]):
-            pair["change"] = row["change"]
-            for side in ("before", "after"):
-                pair[side].update(checked=row[side]["outcome"], budget=row[side]["budget"])
-    result["rows"] = pairs
-    return result
+    with _traces.store(project) as db:
+        pairs, plan = _traces.comparison(db, before, after, plan_id)
+    return agent_metrics.scorecard(pairs, plan, deadline_ms, budget_usd, require_checks)
 
 
 @call

@@ -1,6 +1,6 @@
-import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import type { SuiteGoal } from "@/parts/suite-goal"
 import { elapsed, type TraceSummary } from "@/parts/trace"
 
 type Checked = TraceSummary & { checked?: TraceSummary["outcome"]; budget?: TraceSummary["outcome"] }
@@ -14,12 +14,18 @@ type Metrics = {
 export type Report = {
   before: Metrics; after: Metrics; cases: number; excluded: number; unknown: number
   fixed: number; regressed: number; unchanged: number; rows: Pair[]
+  stamp: string; limits: Limits; goal?: SuiteGoal
+}
+type SavedMetrics = Pick<Metrics, "pass" | "withinBudget" | "budgetUnknown" | "tokensPerPass" | "costPerPass" | "p95Ms" | "elapsedCount">
+export type SuiteResult = Pick<Report, "cases" | "excluded" | "unknown" | "fixed" | "regressed" | "limits" | "goal"> & {
+  before: SavedMetrics; after: SavedMetrics
 }
 export type Limits = { deadline_ms: number | null; budget_usd: number | null; require_checks: boolean }
 export const noLimits: Limits = { deadline_ms: null, budget_usd: null, require_checks: false }
 
-export function ScoringRules({ limits, onApply }: { limits: Limits; onApply: (limits: Limits) => void }) {
-  const [changed, setChanged] = useState(false)
+export function ScoringRules({ limits, onApply, changed, setChanged }: {
+  limits: Limits; onApply: (limits: Limits) => void; changed: boolean; setChanged: (value: boolean) => void
+}) {
   return <form className="flex flex-wrap items-end gap-x-5 gap-y-3 text-xm" onChange={() => setChanged(true)}
     onReset={() => { onApply(noLimits); setChanged(false) }} onSubmit={e => {
     e.preventDefault()

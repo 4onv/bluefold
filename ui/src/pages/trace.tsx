@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
 import { ChangePlan } from "@/parts/change-plan"
 import { ProblemNote } from "@/parts/state"
+import { suiteGoalLabel } from "@/parts/suite-goal"
 import { changeKinds, changeMetrics, Overview, sourceName, StatusBadge, taskOutcome, type Trace } from "@/parts/trace"
 import { Timeline } from "@/parts/trace-timeline"
 import { useNativeWindows } from "@/platform"
@@ -155,6 +156,7 @@ export function TracePage({ project, id, onChange }: { project: string; id: stri
       </>} />
       <p className="max-h-44 overflow-auto text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{trace.changeNote}</p>
       <p className="text-xm whitespace-pre-wrap [overflow-wrap:anywhere]"><span className="font-medium">{changeMetrics[trace.changeMetric ?? "correctness"]}</span>{trace.changeTarget && <> · <span>{trace.changeTarget}</span></>}</p>
+      {trace.changeThreshold != null && <p className="text-xm">Suite goal · {suiteGoalLabel(trace.changeMetric ?? "correctness", trace.changeThreshold)}</p>}
       {trace.changePaper && <p className="text-xm text-muted-foreground [overflow-wrap:anywhere]">arXiv {trace.changePaper.id} · <span>{trace.changePaper.title}</span></p>}
       {trace.changeKind === "rl" && <p className="text-xm text-muted-foreground">Run reinforcement learning outside Bluefold and import the results.</p>}
       {training && windows && <p className="text-xm text-muted-foreground">Use WSL 2 for training.</p>}

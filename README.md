@@ -6,17 +6,19 @@ Find a failure in a trace, test one change, and decide what to keep. Work locall
 
 [Try the interactive demo](https://bluefold-ai.github.io/bluefold/#example) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Contribute](CONTRIBUTING.md)
 
-## Download Bluefold 0.0.1
+## Download Bluefold 0.0.2
 
-**Already using Bluefold 0.2.0–0.6.0?** [Install 0.0.1 manually once](docs/desktop.md#updating-bluefold). We reset the version number, so older apps won’t offer this release through **Check for Updates…**.
+**On 0.0.1?** Choose **Bluefold → Check for Updates… → Update** to get suite goals and decision history with saved measurements.
+
+**On 0.2.0–0.6.0?** We reset the version number. [Install 0.0.2 manually once](docs/desktop.md#updating-bluefold) to resume in-app updates.
 
 | Platform | Installer |
 | --- | --- |
-| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.1/Bluefold-0.0.1-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.1/Bluefold-0.0.1-mac-x64.dmg) |
-| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.1/Bluefold-0.0.1-win-x64.exe) |
-| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.1/Bluefold-0.0.1-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.1/Bluefold-0.0.1-linux-x64.deb) |
+| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-mac-x64.dmg) |
+| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-win-x64.exe) |
+| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-linux-x64.deb) |
 
-[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.1/bluefold-0.0.1-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.1/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.0.1)
+[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/bluefold-0.0.2-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.0.2)
 
 Each installer includes Python and uv. Download training tools and model weights when you need them. The Mac app is ad hoc signed without Apple notarization. The Windows installer is unsigned. If your system blocks installation, keep its protections in place and use the [command line](#command-line) where permitted.
 
@@ -27,13 +29,14 @@ Windows supports local evaluation in native mode. For agent calls and training o
 **Did the new agent actually improve?** Inspect eight simulated refund cases from two versions of an agent. You can do this offline without a GPU, model download, or agent account.
 
 1. On a fresh **Home** screen, choose **Open sample project**. Bluefold opens **RF-018** from version **1.7** in a separate project. Both lookups failed, yet the agent reported the refund as settled.
-2. Select **Plan a change** and choose **Prompt**. Enter “Report unknown when neither lookup returns a receipt.” Set a **Correctness** target of “Fix RF-018 without losing any previous passes.” Choose **Save change**.
-3. Choose **Verify change** to see the recorded **1.8** result alongside the plan. Correct answers rise from **6/8 to 7/8**. Open **RF-012** to inspect a new failure. The agent says `unknown` even though the receipt confirms settlement.
+2. Select **Plan a change** and choose **Prompt**. Enter “Report unknown when neither lookup returns a receipt.” With **Correctness** selected, choose **Set a suite goal**, enter **85** for **Minimum pass rate (%)**, then choose **Save change**.
+3. Choose **Verify change**. Version **1.8** improves from **6/8 to 7/8** (87.5%). Why does Bluefold show **Suite goal missed**? A suite goal also requires every previous pass to stay a pass.
 4. Set **Deadline (s)** to **2** and choose **Apply**. Both versions get **4/8** right in time. The corrected answer for **RF-018** arrived after 2.75 seconds.
+5. Choose **Investigate RF-012** to see what broke. The new version says `unknown` even though the receipt confirms settlement.
 
 The sample results were recorded in advance. For your own experiments, [test a prompt or run the full agent](docs/eval.md#plan-and-verify-a-change), then record **Keep**, **Revise**, or **Revert** with your reasoning.
 
-![Bluefold compares the same refund cases across two versions and highlights fixes and regressions](docs/pictures/regression.png)
+![Bluefold flags a regression on RF-012 even though the new agent passes seven of eight cases](site/assets/verify.png)
 
 [Inspect the traces](docs/eval.md#try-an-investigation) · [Test cost and repeatability](examples/agent-eval/README.md) · [Follow a live trace](docs/trace-watch.md)
 
@@ -47,8 +50,8 @@ Open **Improvement** in the sidebar. Choose any stage to pick up where you left 
 | **Evaluate** | Compare answers on matched tasks. Check [latency, cost, and repeatability](docs/eval.md#evaluate-an-agent-under-limits). |
 | **Diagnose** | Inspect the failed step or [ask your own agent](docs/eval.md#ask-your-own-agent) to identify patterns across recent traces. |
 | **Improve** | [Plan a change](docs/eval.md#plan-and-verify-a-change) to a prompt, tool, memory, workflow, or model. Pick a metric and target. Attach a [saved paper](docs/research.md) or [fine-tune on separate examples](docs/eval.md#send-corrections-to-train). |
-| **Verify** | Try a prompt on up to 12 inputs or bring back results from your own test environment. Check the rest of the suite for regressions. |
-| **Repeat** | Review your decisions and start the next experiment from the result you chose. |
+| **Verify** | Try a prompt on up to 12 inputs or bring back results from your own test environment. [Check a suite goal](docs/eval.md#check-a-suite-goal) for pass rate, P95 duration, tokens per pass, or cost per pass. |
+| **Repeat** | Review the saved scores, limits, and decision. Open a new failure in **Diagnose** or plan your next change. |
 
 ### Work manually or with your own agent
 
@@ -68,10 +71,10 @@ All sample messages follow the same 20 patterns. In one trial the model got all 
 
 ### Command line
 
-For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.1/bluefold-0.0.1-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step. If you already installed Bluefold with uv, use `uv tool install --reinstall` in the command below.
+For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/bluefold-0.0.2-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step. If you already installed Bluefold with uv, use `uv tool install --reinstall` in the command below.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.0.1
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.0.2
 bluefold
 ```
 

@@ -32,6 +32,7 @@ export type Trace = Snapshot & TraceSummary & {
   changeNote?: string
   changeTarget?: string
   changeMetric?: keyof typeof changeMetrics
+  changeThreshold?: number
   changePaper?: { id: string; title: string } | null
   prompt: string; expected: string; actual: string
   review: null | { agent: string; finding: string; hypothesis: string; nextCheck: string; evidence: number[]; at: string }

@@ -16,7 +16,7 @@ from .engine.project import Project
 
 CHANGE_KINDS = ("prompt", "tools", "context", "memory", "workflow", "routing", "data", "finetune", "rl", "model", "other")
 CHANGE_METRICS = ("correctness", "cost", "tokens", "latency", "reliability")
-_CHANGE_DETAILS = ("changeNote", "changeMetric", "changeTarget", "changePaper")
+_CHANGE_DETAILS = ("changeNote", "changeMetric", "changeTarget", "changePaper", "changeThreshold")
 
 
 def field(value, size, label, *, multiline=False, optional=False):
@@ -203,26 +203,33 @@ def _citation(paper_id, previous):
     raise Problem("Choose a paper saved in your local library", "not_found")
 
 
-def plan_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness"):
+def plan_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None):
     """Keep the plan with the original trace, separate from labels and agent input."""
     clear = kind == "" and note == ""
     if clear:
-        if target != "" or paper_id != "" or metric != "correctness":
-            raise Problem("Clear the target, paper and metric when removing a plan")
+        if target != "" or paper_id != "" or metric != "correctness" or threshold is not None:
+            raise Problem("Clear the target, paper, metric and suite goal when removing a plan")
     else:
         if kind not in CHANGE_KINDS:
             raise Problem("Choose what to change")
         if metric not in CHANGE_METRICS:
             raise Problem("Choose what to measure")
+        if threshold is not None:
+            if metric == "reliability":
+                raise Problem("Use repeated trials to measure reliability")
+            if type(threshold) not in (int, float) or not 0 <= threshold <= 100:
+                raise Problem("Give the suite goal as a percentage from 0 to 100")
         note = field(note, 2000, "a proposed change", multiline=True)
         target = field(target, 500, "a target", multiline=True, optional=True)
     with store(project, writing=True) as db:
         t = read(db, id, revision)
-        if clear:
-            clear_change(t)
-        else:
-            paper = _citation(paper_id, t.get("changePaper"))
+        previous = t.get("changePaper")
+        clear_change(t)
+        if not clear:
+            paper = _citation(paper_id, previous)
             t.update(changeKind=kind, changeNote=note, changeMetric=metric, changeTarget=target, changePaper=paper)
+            if threshold is not None:
+                t["changeThreshold"] = threshold
         return persist(db, t)
 
 
@@ -246,11 +253,21 @@ def regression(db, version):
 
 
 def compare(project, before, after):
+    with store(project) as db:
+        return comparison(db, before, after)[0]
+
+
+def comparison(db, before, after, plan_id=None):
+    """Read both versions and the optional private plan in the caller's transaction."""
     before, after = field(before, 40, "a baseline"), field(after, 40, "a candidate")
     if before == after:
         raise Problem("Choose two different versions")
-    with store(project) as db:
-        a, b = regression(db, before), regression(db, after)
+    a, b = regression(db, before), regression(db, after)
+    plan = None
+    if plan_id is not None:
+        plan = next((t for t in a.values() if t["id"] == plan_id and t.get("changeKind")), None)
+        if not plan:
+            raise Problem("The plan changed. Reopen the baseline case to review it.", "not_ready")
     rows = []
     for name in sorted(a.keys() | b.keys()):
         x, y = a.get(name), b.get(name)
@@ -265,7 +282,7 @@ def compare(project, before, after):
         else:
             change = "fixed" if y["outcome"] == "pass" else "regressed"
         rows.append(dict(name=name, before=x and summary(x), after=y and summary(y), change=change))
-    return rows
+    return rows, plan
 
 
 def suite_stamp(cases):
