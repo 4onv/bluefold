@@ -1,16 +1,20 @@
 """Local reading library. Only records retrieved from a supported source can enter an agent prompt."""
 
 import contextlib
+import http.client
 import json
+import os
 import re
 import secrets
 import sqlite3
+import tempfile
 import threading
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 
-from . import paper_agent, paper_reader, paper_sources
+from . import blogs, paper_agent, paper_reader, paper_sources, topics
 from .engine import Problem
-from .engine.files import digest, home, now
+from .engine.files import digest, home, locked, now, read_json, write_json
 
 # Unsaved search results are short-lived. A reference binds a selection to the exact abstract shown.
 _recent = OrderedDict()
@@ -55,6 +59,7 @@ def _store(*, writing=False):
                 db.execute("""CREATE TABLE IF NOT EXISTS papers (
                     id TEXT PRIMARY KEY, ref TEXT UNIQUE, metadata TEXT NOT NULL, saved TEXT NOT NULL,
                     notes TEXT DEFAULT '', finished INTEGER DEFAULT 0, revision INTEGER NOT NULL, body TEXT)""")
+                db.execute("CREATE TABLE IF NOT EXISTS places (id TEXT PRIMARY KEY, page INTEGER NOT NULL)")
             else:
                 db.execute("BEGIN")
             yield db
@@ -94,12 +99,16 @@ def library():
     with _store() as db:
         if db is None:
             return []
-        return [
-            dict(json.loads(meta), savedAt=saved, notes=notes, read=bool(read), revision=rev, hasText=bool(body))
-            for meta, saved, notes, read, rev, body in db.execute(
-                "SELECT metadata,saved,notes,finished,revision,body IS NOT NULL FROM papers ORDER BY rowid DESC"
-            )
-        ]
+        # A library from an earlier version has no places until something is saved again.
+        known = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='places'").fetchone()
+        places = dict(db.execute("SELECT id,page FROM places")) if known else {}
+        rows = db.execute("SELECT id,metadata,saved,notes,finished,revision,body IS NOT NULL FROM papers ORDER BY rowid DESC").fetchall()
+    saved = []
+    for id, meta, at, notes, read, rev, body in rows:
+        paper = json.loads(meta)
+        saved.append(dict(paper, savedAt=at, notes=notes, read=bool(read), revision=rev, hasText=bool(body), hasPdf=pdf(id).is_file(),
+                          page=places.get(id, 1), topics=topics.of(paper["title"], paper["abstract"])))
+    return saved
 
 
 def save(refs):
@@ -148,6 +157,8 @@ def remove(id, revision):
         raise Problem("Select a saved paper")
     with _store(writing=True) as db:
         _check(db, id, revision)
+        pdf(id).unlink(missing_ok=True)
+        db.execute("DELETE FROM places WHERE id=?", (id,))
         db.execute("DELETE FROM papers WHERE id=?", (id,))
 
 
@@ -165,3 +176,89 @@ def read_text(id, *, download=False):
         _check(db, id, revision)
         db.execute("UPDATE papers SET body=?, revision=revision+1 WHERE id=?", (json.dumps(sections, ensure_ascii=False), id))
     return sections
+
+
+def pdf(id):
+    """Where the PDF of a saved paper lies. The name comes from the checked identifier only."""
+    return home() / "papers" / f"{paper_sources.normalize_id(id)}.pdf"
+
+
+def download_pdf(id):
+    with _store() as db:
+        _check(db, id)
+    path = pdf(id)
+    if path.is_file():
+        return
+    data = paper_reader.fetch_pdf(id)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Notes may change during the download. Only a paper removed in the meantime stays without its file.
+    with _store(writing=True) as db:
+        _check(db, id)
+        part = tempfile.NamedTemporaryFile(dir=path.parent, suffix=".part", delete=False)  # readable for this user only
+        try:
+            with part:
+                part.write(data)
+            os.replace(part.name, path)
+        except BaseException:
+            os.unlink(part.name)
+            raise
+
+
+def keep_place(id, page):
+    """Remember the page where reading stopped. This is no edit, so open notes stay valid."""
+    if type(page) is not int or not 1 <= page <= 100_000:
+        raise Problem("Give the page of the paper as a whole number")
+    with _store(writing=True) as db:
+        _check(db, id)
+        db.execute("INSERT INTO places(id,page) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET page=excluded.page", (id, page))
+
+
+def _list():
+    return home() / "reading-list.json"
+
+
+def _kept():
+    """The last list. It is only a copy of public pages, so a damaged one is read as none."""
+    try:
+        kept = read_json(_list(), {})
+    except ValueError:
+        kept = {}
+    return kept if isinstance(kept, dict) else {}
+
+
+def reading_list():
+    """What the last refresh found. No network."""
+    kept = _kept()
+    # The reference of a paper covers its own record only, so votes and topics never change it.
+    papers = [dict(_preview(row["paper"]), votes=row["votes"], topics=row["topics"]) for row in kept.get("papers", [])]
+    return dict(topics=topics.NAMES, blogs=len(blogs.SOURCES), updatedAt=kept.get("updatedAt"), failed=kept.get("failed", []), papers=papers, posts=kept.get("posts", []))
+
+
+def _daily():
+    try:
+        found = paper_sources.daily()
+    except (OSError, http.client.HTTPException, ValueError):
+        return None
+    rows = [dict(paper=paper, votes=votes, topics=topics.of(paper["title"], paper["abstract"])) for paper, votes in found]
+    return [row for row in rows if row["topics"]]
+
+
+def refresh_reading_list():
+    """Read the public feeds of every blog and the daily papers once. A source that fails keeps what it had."""
+    with locked(home() / ".reading-list.lock", wait=0) as mine:
+        if mine is None:
+            raise Problem("The list is already being refreshed", "busy")
+        with ThreadPoolExecutor(1) as pool:
+            daily = pool.submit(_daily)
+            posts, failed = blogs.fetch()
+            papers = daily.result()
+        old = _kept()
+        posts += [post for post in old.get("posts", []) if post["source"] in failed]
+        if papers is None:
+            papers, failed = old.get("papers", []), [*failed, "Hugging Face Papers"]
+        if not posts and not papers:
+            raise Problem("No source could be reached. Check your connection and try again.", "paper_source")
+        posts.sort(key=lambda post: post["published"], reverse=True)
+        papers.sort(key=lambda row: row["paper"]["published"], reverse=True)
+        write_json(_list(), dict(updatedAt=now(), failed=failed, papers=papers, posts=posts))
+    return reading_list()

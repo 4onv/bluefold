@@ -22,14 +22,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import api, endpoint
+from . import api, endpoint, papers
 from .engine import Problem
 from .engine.files import home, read_json
 
 WEB = Path(__file__).parent / "web"
 PORT = 4680
 LARGEST = 500_000_000  # one file, in bytes
-KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json", ".txt": "text/plain; charset=utf-8"}
+KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json", ".txt": "text/plain; charset=utf-8"}
 RULES = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 CALLS = set(api.__all__) - {"Problem", "practice_text"}
 
@@ -112,12 +112,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(303, Location="/", Set_Cookie=f"bluefold_{self.server.server_port}={self.server.key}; Path=/; HttpOnly; SameSite=Strict")
         if not self.known():
             return self.reply(403, b"Open the window from a terminal with: bluefold", "text/plain")
+        if at.path.startswith("/papers/"):
+            return self.paper(at.path.removeprefix("/papers/").removesuffix(".pdf"))
         name = at.path.lstrip("/") or "index.html"
         file = (WEB / name).resolve()
         if not file.is_relative_to(WEB.resolve()) or not file.is_file():
             return self.reply(404, b"Not found", "text/plain")
         lasting = {"Cache-Control": "private, max-age=31536000, immutable"} if name.startswith("assets/") else {}
         self.reply(200, file.read_bytes(), KINDS.get(file.suffix, "application/octet-stream"), **lasting)
+
+    def paper(self, id):
+        """The PDF of a saved paper, for the reader in the window."""
+        try:
+            self.reply(200, papers.pdf(id).read_bytes(), "application/pdf")
+        except (Problem, OSError):
+            self.reply(404, b"Not found", "text/plain")
 
     do_HEAD = do_GET
 

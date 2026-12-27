@@ -10,6 +10,7 @@ import { Progress } from "@/components/ui/progress"
 import { Sidebar, SidebarFooter, SidebarGroup, SidebarItem, SidebarNav, SidebarProvider, SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
 import { AgentsPage } from "@/pages/agents"
 import { CyclePage } from "@/pages/cycle"
@@ -270,7 +271,8 @@ export function App() {
             {!windows && <SidebarFooter><Activity runs={runs ?? []} /></SidebarFooter>}
           </Sidebar>
           <div className="workspace-pane min-w-0 flex-1 bg-background">
-            <main className="mx-auto w-full max-w-5xl px-4 py-5 sm:px-7">
+            {/* A PDF takes the whole pane. Research stays in the page when it is hidden, so only its own page may ask for that. */}
+            <main className={cn("mx-auto w-full max-w-5xl px-4 py-5 sm:px-7", page === "research" && "has-data-[pane=full]:max-w-none has-data-[pane=full]:p-0")}>
               {(visitedResearch || page === "research") && <RetainedView mode={page === "research" ? "visible" : "hidden"}>
                 <ResearchPage project={project} intent={researchIntent?.project === project ? researchIntent.intent : undefined} />
               </RetainedView>}

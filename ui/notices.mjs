@@ -12,11 +12,19 @@ const add = (licence, name, text) => {
   groups.get(key).names.push(name)
 }
 for (const [path, p] of Object.entries(lock)) {
-  if (!path || (p.dev && !styles.includes(path))) continue
+  // Optional packages, such as the drawing library that PDF.js uses under Node, are not installed everywhere and never built in.
+  if (!path || p.optional || (p.dev && !styles.includes(path))) continue
   const file = readdirSync(here(path)).find(f => /^licen[cs]e(\.|$)/i.test(f))
   if (!file) throw new Error(`${path} has no licence file`)
   add(p.license, `${path.split("node_modules/").pop()} ${p.version}`, readFileSync(here(`${path}/${file}`), "utf8"))
 }
+// The files of vite.config.ts that PDF.js has from other projects.
+for (const [file, licence, name] of [
+  ["wasm/LICENSE_OPENJPEG", "BSD-2-Clause", "OpenJPEG, which reads JPEG 2000 images for PDF.js"],
+  ["wasm/LICENSE_PDFJS_OPENJPEG", "BSD-2-Clause", "Mozilla’s build of OpenJPEG"],
+  ["wasm/LICENSE_JBIG2", "BSD-3-Clause and Apache-2.0", "PDFium, which reads JBIG2 and fax images for PDF.js"],
+  ["standard_fonts/LICENSE_FOXIT", "BSD-3-Clause", "Foxit fonts, for symbols that a PDF leaves out"],
+]) add(licence, name, readFileSync(here(`node_modules/pdfjs-dist/${file}`), "utf8"))
 add("MIT", "shadcn/ui, from which the basic controls in ui/src/components/ui are adapted (https://github.com/shadcn-ui/ui)", readFileSync(here("licenses/shadcn.txt"), "utf8"))
 
 const parts = [...groups].map(([text, g]) => ({ ...g, text, names: g.names.sort() })).sort((a, b) => b.names.length - a.names.length || a.names[0].localeCompare(b.names[0]))

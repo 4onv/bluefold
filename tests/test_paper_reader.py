@@ -119,3 +119,27 @@ def test_total_read_timeout(monkeypatch):
     monkeypatch.setattr(reader, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
     with pytest.raises(Problem, match="connection"):
         reader.fetch_text("2402.03300")
+
+
+PDF = b"%PDF-1.7\n1 0 obj<<>>endobj\n%%EOF\n"
+
+
+def test_the_pdf_is_kept_as_it_came(monkeypatch):
+    calls = respond(monkeypatch, PDF, "application/pdf")
+    assert reader.fetch_pdf("2402.03300v2") == PDF
+    ((request, _),) = calls
+    assert request.full_url == "https://arxiv.org/pdf/2402.03300v2" and not request.has_header("Cookie")
+
+
+@pytest.mark.parametrize("data, mime, said", [(PDF[:-9], "application/pdf", "incomplete"), (b"<p>Wait", "application/pdf", "incomplete"), (PDF, "text/html", "no PDF")])
+def test_only_a_whole_pdf_is_accepted(monkeypatch, data, mime, said):
+    respond(monkeypatch, data, mime)
+    with pytest.raises(Problem, match=said):
+        reader.fetch_pdf("2402.03300")
+
+
+def test_a_pdf_has_a_limit(monkeypatch):
+    respond(monkeypatch, PDF, "application/pdf")
+    monkeypatch.setattr(reader, "_MAX_PDF", 8)
+    with pytest.raises(Problem, match="larger than"):
+        reader.fetch_pdf("2402.03300")

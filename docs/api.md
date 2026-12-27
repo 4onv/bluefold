@@ -408,10 +408,14 @@ These calls work offline in the project's Eval database, including on native Win
 - `lookup_paper(identifier)` looks up one modern numeric arXiv ID or an arxiv.org abstract, HTML or PDF URL. The returned ID can include a version. A specific version must match exactly.
 - `recommend_papers(topic, refs, agent, model=None, effort=None)` sends a topic of up to 500 characters and the selected titles, identifiers, dates and abstracts to the chosen agent. Returns up to four papers in suggested order with a `guide` containing agent and model identifiers, generation time, relevance, experiment, limitation and an excerpt checked against the abstract. It may return no matches. Both agent calls require macOS, Linux or WSL 2.
 - `save_papers(refs)` saves the selection in one transaction and returns the IDs. A new guide for an identical abstract replaces the saved guide. Existing notes and text stay intact. Distinct versions have distinct entries.
-- `paper_library()` returns local papers, newest save first, with `savedAt`, `read`, `notes`, `hasText` and `revision`. No network or agent call is made.
+- `paper_library()` returns local papers, newest save first, with `savedAt`, `read`, `notes`, `hasText`, `hasPdf`, `page`, `topics` and `revision`. No network or agent call is made.
 - `update_paper(id, revision, notes, read)` saves up to 20,000 characters of private notes and a Boolean reading status. Returns the new revision.
+- `download_pdf(id)` downloads the PDF of a saved paper from arXiv, up to 100 MB, to `papers/<id>.pdf` in the Bluefold home. Repeat calls keep the existing file. `keep_place(id, page)` remembers the page where reading stopped. Neither changes the revision.
 - `download_paper(id)` fetches an available arXiv HTML article for a saved paper, stores the plain text locally and returns a list of `{heading, paragraphs}`. Repeat calls use the existing copy. `read_paper(id)` returns only a cached copy, or raises `not_ready`.
-- `remove_paper(id, revision)` deletes the local record, annotations and downloaded text. Mutations can change revisions. Reload the library before another edit. Stale writes raise `changed`.
+- `remove_paper(id, revision)` deletes the local record, annotations, downloaded text and PDF. Mutations can change revisions. Reload the library before another edit. Stale writes raise `changed`.
+
+- `reading_list()` returns the last list of papers and blog posts without a network request: `{topics, blogs, updatedAt, failed, papers, posts}`. `topics` names the six topics and `blogs` counts the sources. Each paper also has `votes` and `topics`. Each post has `url`, `title`, `source`, `published`, `summary` and `topics`.
+- `refresh_reading_list()` reads the public feeds and the daily list of Hugging Face Papers once and returns the new list. Sources that do not answer are named in `failed` and keep their earlier entries. Raises `busy` during another refresh and `paper_source` when no source answers.
 
 Each paper has `id`, `title`, `authors`, `published`, `abstract`, `source`, `url`, `pdf` and `ref`. Pass one to twelve different paper references as `refs`. Use the returned references from a recommendation to save its guides. Unsaved results are held in the current service process only, up to 256 records. Re-run the search after a restart or eviction.
 

@@ -1,4 +1,4 @@
-"""Extract plain text from an arXiv article. Never load embedded resources or return markup."""
+"""Fetch one paper from arXiv: its PDF, or the plain text of its HTML version. Never load embedded resources or return markup."""
 
 import re
 import time
@@ -12,12 +12,15 @@ from .engine import Problem
 from .paper_sources import normalize_id
 
 _MAX_BYTES = 8 * 1024 * 1024
+_MAX_PDF = 100 * 1024 * 1024
 _MAX_TEXT = 500_000
 _MAX_DEPTH = 128
 _MAX_SECTIONS = 512
 _MAX_PARAGRAPHS = 10_000
 _TOO_BIG = "This paper is too large for the text reader. Open the original PDF."
 _UNAVAILABLE = "No readable arXiv HTML was found for this paper. Open the original PDF."
+_NO_PDF = "arXiv has no PDF at this address. Check the paper on arXiv."
+_PDF_TOO_BIG = "This PDF is larger than 100 MB. Open it on arXiv."
 _VOID = set("area base br col embed hr img input link meta param source track wbr".split())
 _IGNORE = set(
     "head script style template noscript nav aside form footer dialog button iframe object audio video canvas svg annotation annotation-xml".split()
@@ -128,32 +131,43 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def fetch_text(id: str) -> list[dict]:
-    """Fetch a single, explicitly requested arXiv HTML version, with no cookies or agent calls."""
+def _download(id, kind, mime, limit, seconds, missing, too_big):
+    """One explicitly requested file of one paper, with no cookies or agent calls."""
     identifier = normalize_id(id)
     if not re.fullmatch(r"[0-9]{4}\.[0-9]{4,5}(v[1-9][0-9]{0,3})?", identifier):
         raise Problem("The reader needs a numeric arXiv ID.")
     request = urllib.request.Request(
-        "https://arxiv.org/html/" + identifier,
-        headers={"User-Agent": f"Bluefold/{__version__} (https://github.com/bluefold-ai/bluefold)", "Accept": "text/html"},
+        f"https://arxiv.org/{kind}/{identifier}",
+        headers={"User-Agent": f"Bluefold/{__version__} (https://github.com/bluefold-ai/bluefold)", "Accept": mime},
     )
-    deadline = time.monotonic() + 25
+    deadline = time.monotonic() + seconds
     body = bytearray()
     try:
         with urllib.request.build_opener(_NoRedirect).open(request, timeout=12) as response:
-            if response.headers.get_content_type() != "text/html":
-                raise Problem(_UNAVAILABLE, "not_found")
-            while chunk := response.read1(min(64 * 1024, _MAX_BYTES + 1 - len(body))):
+            if response.headers.get_content_type() != mime:
+                raise Problem(missing, "not_found")
+            while chunk := response.read1(min(64 * 1024, limit + 1 - len(body))):
                 if time.monotonic() > deadline:
                     raise TimeoutError
-                if len(body) + len(chunk) > _MAX_BYTES:
-                    raise Problem(_TOO_BIG)
+                if len(body) + len(chunk) > limit:
+                    raise Problem(too_big)
                 body.extend(chunk)
     except urllib.error.HTTPError as exc:
         exc.close()
         if exc.code in (404, 410) or 300 <= exc.code < 400:
-            raise Problem(_UNAVAILABLE, "not_found") from None
+            raise Problem(missing, "not_found") from None
         raise Problem(f"arXiv returned HTTP {exc.code}. Try again later or open the PDF.", "paper_unavailable") from None
     except (OSError, HTTPException) as exc:
         raise Problem("Could not download the paper from arXiv. Check your connection or try again later.", "paper_unavailable") from exc
-    return _parse(body)
+    return body
+
+
+def fetch_text(id: str) -> list[dict]:
+    return _parse(_download(id, "html", "text/html", _MAX_BYTES, 25, _UNAVAILABLE, _TOO_BIG))
+
+
+def fetch_pdf(id: str) -> bytes:
+    body = _download(id, "pdf", "application/pdf", _MAX_PDF, 240, _NO_PDF, _PDF_TOO_BIG)
+    if b"%PDF-" not in body[:1024] or b"%%EOF" not in body[-2048:]:
+        raise Problem("The PDF from arXiv arrived incomplete. Try again.", "paper_unavailable")
+    return bytes(body)

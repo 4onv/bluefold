@@ -1,5 +1,11 @@
 # Changes
 
+## Next version
+
+- **Read papers in the window.** Choose **Read PDF** in [Research](docs/research.md#read-a-paper) to see the original pages with their figures and formulas. Follow a citation and return with one click, find words, jump to a section and write notes beside the page. Downloaded papers open offline on the page where you stopped.
+- **Follow blogs as well as papers.** [Load the latest](docs/research.md#follow-papers-and-blogs) popular papers and posts from 23 AI lab and engineering blogs. Filter them by agents, pre-training, post-training, evaluation, inference or infrastructure. The same topics filter your library.
+- A list stays where it was when you close a paper.
+
 ## 0.1.3
 
 **Run inference on a remote GPU.** Keep Bluefold on your laptop and use a model hosted by your team or provider. Open **Agents → Remote GPU → Add model server** and enter the API base URL and model ID. [Connect over HTTPS or an SSH tunnel](docs/remote-gpu.md).

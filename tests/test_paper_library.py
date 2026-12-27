@@ -1,6 +1,8 @@
 """End-to-end JSON calls using temporary libraries, synthetic metadata and a stand-in CLI."""
 
+import contextlib
 import json
+import sqlite3
 import sys
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -182,3 +184,78 @@ def test_remove_and_reimport_invalidates_old_window_and_in_flight_download(monke
     with pytest.raises(Problem) as offline:
         api.read_paper(FIRST)
     assert offline.value.code == "not_ready"
+
+
+PDF = b"%PDF-1.7\n1 0 obj<<>>endobj\n%%EOF\n"
+
+
+def test_read_the_pdf_offline(place, monkeypatch):
+    with pytest.raises(Problem) as unknown:
+        api.download_pdf(FIRST)
+    assert unknown.value.code == "not_found"
+    old = imported()
+    assert not old["hasPdf"] and old["page"] == 1
+    asked = []
+
+    def fetch(id):
+        asked.append(id)
+        assert api.update_paper(FIRST, old["revision"], "Written during the download", False) == old["revision"] + 1
+        return PDF
+
+    monkeypatch.setattr(paper_reader, "fetch_pdf", fetch)
+    assert api.download_pdf(FIRST) is None and api.download_pdf(FIRST) is None
+    assert asked == [FIRST]
+    file = place / "home" / "papers" / f"{FIRST}.pdf"
+    assert file.read_bytes() == PDF and [f.name for f in file.parent.iterdir()] == [file.name]
+
+    # A place is no edit, so the notes that are open stay valid.
+    api.keep_place(FIRST, 7)
+    (row,) = api.paper_library()
+    assert row["hasPdf"] and row["page"] == 7 and row["notes"] == "Written during the download" and row["revision"] == old["revision"] + 1
+    for page in (0, -1, 1.5, True, "3", None, 100_001):
+        with pytest.raises(Problem):
+            api.keep_place(FIRST, page)
+    with pytest.raises(Problem) as unknown:
+        api.keep_place(SECOND, 2)
+    assert unknown.value.code == "not_found"
+
+    api.remove_paper(FIRST, row["revision"])
+    assert not file.exists()
+    again = imported()
+    assert not again["hasPdf"] and again["page"] == 1
+
+
+def test_a_pdf_that_cannot_be_kept_leaves_nothing_behind(place, monkeypatch):
+    imported()
+    monkeypatch.setattr(paper_reader, "fetch_pdf", lambda id: PDF)
+
+    def full(*_):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr("bluefold.papers.os.replace", full)
+    with pytest.raises(Problem, match="No space left"):
+        api.download_pdf(FIRST)
+    assert not list((place / "home" / "papers").iterdir())
+    assert not api.paper_library()[0]["hasPdf"]
+
+
+def test_a_paper_removed_during_its_download_leaves_no_file(place, monkeypatch):
+    old = imported()
+
+    def fetch(id):
+        api.remove_paper(FIRST, old["revision"])
+        return PDF
+
+    monkeypatch.setattr(paper_reader, "fetch_pdf", fetch)
+    with pytest.raises(Problem) as gone:
+        api.download_pdf(FIRST)
+    assert gone.value.code == "not_found" and not list((place / "home" / "papers").iterdir())
+
+
+def test_a_library_of_an_earlier_version(place, monkeypatch):
+    row = imported()
+    with contextlib.closing(sqlite3.connect(place / "home" / "research.sqlite3")) as db, db:
+        db.execute("DROP TABLE places")
+    assert api.paper_library() == [row]
+    api.keep_place(FIRST, 3)
+    assert api.paper_library()[0]["page"] == 3

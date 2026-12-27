@@ -56,6 +56,21 @@ def test_nothing_outside_of_its_folder(window):
         assert code == 404 and "secret" not in text
 
 
+def test_the_pdf_of_a_paper_is_for_this_window_only(window, place):
+    folder = place / "home" / "papers"
+    folder.mkdir(parents=True)
+    (folder / "2601.00001v1.pdf").write_text("%PDF-1.7")
+    (folder / "notes.pdf").write_text("secret")
+    code, text, headers = ask(window, "GET", "/papers/2601.00001v1.pdf")
+    assert (code, text, headers["Content-Type"], headers["Cache-Control"]) == (200, "%PDF-1.7", "application/pdf", "no-store")
+    assert ask(window, "GET", "/papers/2601.00001v1.pdf", key=False)[0] == 403
+    for path in ("/papers/2601.00002v1.pdf", "/papers/notes.pdf", "/papers/", "/papers/../../secret.txt", "/papers/%2e%2e/secret.txt"):
+        code, text, _ = ask(window, "GET", path)
+        assert code == 404 and "secret" not in text
+    (window_file := server.WEB / "assets/worker-1.mjs").write_text("1")
+    assert ask(window, "GET", "/assets/" + window_file.name)[2]["Content-Type"].startswith("text/javascript")
+
+
 def test_other_pages_and_other_names_are_refused(window):
     assert call(window, "version") == (200, api.version())
     assert call(window, "version", key=False)[0] == 403

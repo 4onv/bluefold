@@ -16,6 +16,7 @@ from .engine import Problem
 
 ARXIV = "https://export.arxiv.org/api/query"
 HF = "https://huggingface.co/api/papers"
+DAILY = "https://huggingface.co/api/daily_papers?limit=100"
 CATEGORIES = "(cat:cs.AI OR cat:cs.CL OR cat:cs.LG OR cat:cs.MA OR cat:cs.SE OR cat:stat.ML)"
 ATOM = "{http://www.w3.org/2005/Atom}"
 LIMIT = 12
@@ -174,6 +175,21 @@ def search(query: str) -> list[dict]:
     expression = " AND ".join(f'all:"{word}"' for word in words) + " AND " + CATEGORIES
     params = dict(search_query=expression, sortBy="submittedDate", sortOrder="descending", max_results=LIMIT)
     return _fetch(params, HF + "/search?" + urlencode(dict(q=query, limit=LIMIT)))
+
+
+def daily() -> list[tuple[dict, int]]:
+    """The papers that readers of Hugging Face Papers picked in the last days, each with its votes."""
+    found = []
+    for row in json.loads(_read(DAILY)):
+        try:
+            paper = _record(row["paper"], "Hugging Face Papers")
+            votes = row["paper"].get("upvotes")
+        except (Problem, ValueError, TypeError, KeyError, AttributeError):
+            continue
+        found.append((paper, votes if type(votes) is int and votes > 0 else 0))
+    if not found:
+        raise ValueError("No usable metadata")
+    return found
 
 
 def lookup(identifier: str) -> dict:

@@ -51,6 +51,7 @@ __all__ = [
     "client_preferences", "set_client_preferences",
     "agent_preference", "set_agent_preference", "add_model_server", "forget_model_server", "model_servers",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
+    "download_pdf", "keep_place", "reading_list", "refresh_reading_list",
     "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
     "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
     "draft_preview", "draft_prompt", "experiment_preview", "run_experiment", "prompt_experiments", "experiment_result",
@@ -701,3 +702,25 @@ def download_paper(id):
 @call
 def read_paper(id):
     return _papers.read_text(id)
+
+
+@call
+def download_pdf(id):
+    """Keep the PDF of a saved paper on this computer. The window shows it from there."""
+    return _papers.download_pdf(id)
+
+
+@call
+def keep_place(id, page):
+    return _papers.keep_place(id, page)
+
+
+@call
+def reading_list():
+    return _papers.reading_list()
+
+
+@call
+def refresh_reading_list():
+    """Ask the public feeds and Hugging Face Papers for what is new. Nothing about you or your projects is sent."""
+    return _papers.refresh_reading_list()
