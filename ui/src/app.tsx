@@ -15,6 +15,7 @@ import { AgentsPage } from "@/pages/agents"
 import { CyclePage } from "@/pages/cycle"
 import { cycleLink, stageFor, stages } from "@/parts/cycle"
 import type { ResearchAction, ResearchLaunch } from "@/parts/assistance"
+import { ConnectPage } from "@/pages/connect"
 import { EvalPage } from "@/pages/eval"
 import type { Handoff } from "@/pages/examples"
 import { HomePage } from "@/pages/home"
@@ -178,8 +179,8 @@ function Activity({ runs }: { runs: Run[] }) {
   return training ? <a href={at("runs", training.run)} className={look + " focus-ring hover:text-foreground"}>{inner}</a> : <div className={look}>{inner}</div>
 }
 
-const evalPages = ["eval", "live", "import", "regression", "examples"]
-const pages: Record<string, string> = { home: "Home", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
+const evalPages = ["connect", "eval", "live", "import", "regression", "examples"]
+const pages: Record<string, string> = { home: "Home", connect: "Connect an agent", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
 
 export function App() {
   const route = useRoute()
@@ -192,7 +193,7 @@ export function App() {
   const [researchIntent, setResearchIntent] = useState<{ project: string | null; intent: ResearchLaunch }>()
   const [visitedResearch, setVisitedResearch] = useState(false)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
-  const [sample, setSample] = useState<{ folder: string; id?: string } | null>(null)
+  const [pending, setPending] = useState<{ folder: string; id?: string; from: string } | null>(null)
   const requested = route[0] ?? "home"
   const page = windows && ![...evalPages, "cycle", "home", "research", "runs", "watch", "compare", "tools", "prepare"].includes(requested) ? "runs" : requested
   const detail = page === requested ? route[1] : undefined
@@ -210,11 +211,17 @@ export function App() {
   useEffect(() => { if (page === "research") setVisitedResearch(true) }, [page])
   useEffect(() => { if (!fromEval) setHandoff(null) }, [fromEval])
   useEffect(() => {
-    if (sample && project === sample.folder) {
-      setSample(null)
-      if (page === "home") go("eval", ...(sample.id ? [sample.id] : []))
+    if (!pending) return
+    if (page !== pending.from) setPending(null)
+    else if (project === pending.folder) {
+      setPending(null)
+      go("eval", ...(pending.id ? [pending.id] : []))
     }
-  }, [sample, project, page])
+  }, [pending, project, page])
+  const openTraces = (folder: string, id?: string) => {
+    setPending({ folder, id, from: page })
+    reload()
+  }
   const breadcrumb = page === "cycle" ? (detail === "test" ? "Test prompt" : stageFor(detail).title) : page === "regression" && detail?.startsWith("case-") ? "Verify change" : page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : detail
   useEffect(() => { document.title = `${breadcrumb ?? pages[page] ?? "Bluefold"} · Bluefold` }, [page, route])
   useEffect(() => { window.scrollTo(0, 0) }, [page, route[1], route[2]])
@@ -222,7 +229,7 @@ export function App() {
   if (platformProblem || (problem && !projects)) return <main className="mx-auto grid min-h-dvh max-w-lg place-items-center p-6"><ProblemNote problem={platformProblem ?? problem} className="w-full" /></main>
   if (!projects || !platform) return null
 
-  const item = (id: string, label: string, icon: React.ReactNode, badge?: number) => <SidebarItem label={label} icon={icon} href={at(id)} active={page === id || id === "runs" && page === "new" || id === "eval" && page === "import"} badge={badge || undefined} />
+  const item = (id: string, label: string, icon: React.ReactNode, badge?: number) => <SidebarItem label={label} icon={icon} href={at(id)} active={page === id || id === "runs" && page === "new" || id === "eval" && (page === "import" || page === "connect")} badge={badge || undefined} />
   const shared = project ? { project, runs: runs ?? [] } : null
 
   return (
@@ -284,7 +291,8 @@ export function App() {
               </RetainedView>}
               {page === "research" ? null
                 : page === "cycle" ? <CyclePage key={JSON.stringify([project, detail, route[2]])} stage={detail === "test" ? detail : stageFor(detail).id} focus={route[2]} project={project} runs={runs ?? []} research={research} />
-                : page === "home" ? <HomePage research={research} key={project} project={project} runs={runs ?? []} onProject={setDialog} onSample={(folder, id) => { setSample({ folder, id }); reload() }} desktop={desktop} mac={macWindow} />
+                : page === "home" ? <HomePage research={research} key={project} project={project} runs={runs ?? []} onProject={setDialog} onSample={openTraces} desktop={desktop} mac={macWindow} />
+                : page === "connect" ? <ConnectPage key={project} project={projects[0]} onSaved={openTraces} />
                 : evalPages.includes(page) ? <EvalPage key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
                 : page === "tools" ? <ToolsPage />
                 : page === "models" ? <ModelsPage />

@@ -107,11 +107,12 @@ function Monitor({ traces, sample }: { traces: TraceSummary[]; sample: () => Pro
     <PageHeader title="Agent monitor" className="items-center" description={examplesOnly ? "Sample data from a simulated refund agent" : undefined} actions={<>
       {traces.length > 0 && <Button variant="ghost" asChild><a href={at("regression")}>Compare versions</a></Button>}
       <Button variant="ghost" asChild><a href={at("live")}>Live trace</a></Button>
-      <Button asChild><a href={at("import")}>Import trace</a></Button>
+      <Button variant="ghost" asChild><a href={at("import")}>Import trace</a></Button>
+      <Button asChild><a href={at("connect")}>Connect an agent</a></Button>
     </>} />
     {!traces.length ? <section className="grid justify-items-start gap-2 border-t border-border pt-5">
       <h2 className="text-sm font-medium">No traces yet</h2>
-      <p className="max-w-prose text-sm text-pretty text-muted-foreground">Import a Codex, Claude Code or OpenTelemetry log to inspect each step and check the result. You can preview it without creating a project.</p>
+      <p className="max-w-prose text-sm text-pretty text-muted-foreground">Connect to local Codex or Claude Code sessions, or import a trace file. You can preview the steps before creating a project.</p>
       <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xm">
         <Button variant="link" loading={action.going} onClick={() => void action.run(sample)}>Open sample project</Button>
         <span className="text-muted-foreground">Creates a separate project with eight simulated refund cases.</span>

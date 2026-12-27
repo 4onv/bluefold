@@ -8,25 +8,27 @@ Find a failure in a trace, test one change, and decide what to keep. Work locall
 
 **Would you ship the new refund agent?** [Review the demo in five minutes](https://github.com/bluefold-ai/bluefold/issues/1) or [pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22). No GPU or agent account needed.
 
-## Download Bluefold 0.0.2
+## Download Bluefold 0.0.3
 
-**On 0.0.1?** Choose **Bluefold → Check for Updates… → Update** to get suite goals and decision history with saved measurements.
+**On 0.0.1 or 0.0.2?** Choose **Bluefold → Check for Updates… → Update** to [connect local sessions](docs/eval.md#connect-an-agent) without reinstalling.
 
-**On 0.2.0–0.6.0?** We reset the version number. [Install 0.0.2 manually once](docs/desktop.md#updating-bluefold) to resume in-app updates.
+**On 0.2.0–0.6.0?** We reset the version number. [Install 0.0.3 manually once](docs/desktop.md#updating-bluefold) to resume in-app updates.
 
 | Platform | Installer |
 | --- | --- |
-| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-mac-x64.dmg) |
-| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-win-x64.exe) |
-| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-linux-x64.deb) |
+| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-mac-x64.dmg) |
+| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-win-x64.exe) |
+| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-linux-x64.deb) |
 
-[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/bluefold-0.0.2-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.0.2)
+[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/bluefold-0.0.3-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.0.3)
 
 Each installer includes Python and uv. Download training tools and model weights when you need them. The Mac app is ad hoc signed without Apple notarization. The Windows installer is unsigned. If your system blocks installation, keep its protections in place and use the [command line](#command-line) where permitted.
 
 Windows supports local evaluation in native mode. For agent calls and training on Windows, use [WSL 2](docs/desktop.md#train-with-wsl-2). Local training on macOS requires Apple silicon. See [tested configurations and limitations](#tested-and-not-tested).
 
 ## Start
+
+**Have a Codex or Claude Code session on this computer?** Choose **Home → Connect an agent**, select the source and click **Find sessions**. Pick a project and preview a session. Import the steps to inspect a failed tool call or label the task. This works offline and leaves the original conversation in place. [See the supported locations and limits](docs/eval.md#connect-an-agent).
 
 **Did the new agent actually improve?** Inspect eight simulated refund cases from two versions of an agent. You can do this offline without a GPU, model download, or agent account.
 
@@ -48,7 +50,7 @@ Open **Improvement** in the sidebar. Choose any stage to pick up where you left 
 
 | Stage | What to do |
 | --- | --- |
-| **Observe** | [Import a trace](docs/eval.md#bring-a-real-trace) from Codex, Claude Code, or OpenTelemetry, or [follow a live log](docs/trace-watch.md). |
+| **Observe** | [Find local sessions](docs/eval.md#connect-an-agent), [import an exported trace](docs/eval.md#bring-a-real-trace), or [follow a live log](docs/trace-watch.md). |
 | **Evaluate** | Compare answers on matched tasks. Check [latency, cost, and repeatability](docs/eval.md#evaluate-an-agent-under-limits). |
 | **Diagnose** | Inspect the failed step or [ask your own agent](docs/eval.md#ask-your-own-agent) to identify patterns across recent traces. |
 | **Improve** | [Plan a change](docs/eval.md#plan-and-verify-a-change) to a prompt, tool, memory, workflow, or model. Pick a metric and target. Attach a [saved paper](docs/research.md) or [fine-tune on separate examples](docs/eval.md#send-corrections-to-train). |
@@ -73,10 +75,10 @@ All sample messages follow the same 20 patterns. In one trial the model got all 
 
 ### Command line
 
-For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/bluefold-0.0.2-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step. If you already installed Bluefold with uv, use `uv tool install --reinstall` in the command below.
+For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/bluefold-0.0.3-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step. If you already installed Bluefold with uv, use `uv tool install --reinstall` in the command below.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.0.2
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.0.3
 bluefold
 ```
 
@@ -98,6 +100,8 @@ bluefold split examples.jsonl          # makes the three files and prints the ne
 Every command after it prints the next one, too, up to the last check.
 
 ## Your agent, your own sign-in
+
+**Connect an agent** reads local session files for evaluation. The toolbar selects the assistant you ask for help. You can inspect a Codex session yourself or ask Claude Code to review a summary.
 
 Sign in through the agent’s own program. Open **Agent** in the toolbar and choose the program or model server you want to use. Open the same menu under its new name to switch agents or choose **No agent** to clear the preference. Bluefold saves the agent ID and optional model name locally. The choice applies to future requests. Running jobs keep their original settings.
 
@@ -146,7 +150,7 @@ Training, planning with the fixed plan or a model on your computer, the last che
 | You start an agent that runs in the cloud | its maker, through its own program | training summaries, approved trace reviews or analyses, prompt tests with task inputs, or research questions and [public paper metadata](docs/research.md) |
 | You search or look up a paper | arXiv, with Hugging Face Papers as a fallback | the search keywords or arXiv ID |
 | You download article text or follow an original paper link | arXiv | the arXiv ID, through Bluefold for text or your browser for a link |
-| You open agent discovery | your programs and configured model servers | sign-in and model availability requests |
+| You check available assistants in the agent menu | your programs and configured model servers | sign-in and model availability requests |
 | You train on a computer of your own | that computer, with SSH | the run's folder with your training and practice rows, and the test questions for the last check. That computer then gets the tool and the model itself |
 
 The training and evaluation tools that Bluefold starts are told to stay offline and to report nothing home. Commands for services such as Weights & Biases are only shown. Nothing happens until you run them yourself.

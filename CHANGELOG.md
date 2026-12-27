@@ -1,5 +1,13 @@
 # Changes
 
+## 0.0.3
+
+- **Connect a local agent.** On Home, choose [Connect an agent](docs/eval.md#connect-an-agent), select Codex or Claude Code, then choose Find sessions. Browse recent sessions by project without exporting a log.
+- **Preview before importing.** Inspect recorded steps, tool outcomes and available token counts. Import up to 12 sessions from one project at a time. A completed session still needs a task label to score correctness.
+- **Keep conversations private.** Bluefold reads session files locally on request. Raw chat, commands, tool names and file paths stay out of the saved trace. You can ask a separate assistant to review a summary after you approve it.
+
+On 0.0.1 or 0.0.2, choose **Bluefold → Check for Updates… → Update**. From the previous 0.2.0–0.6.0 series, [install 0.0.3 manually once](docs/desktop.md#updating-bluefold).
+
 ## 0.0.2
 
 - **Set a suite goal.** In a manual or agent-assisted plan, set a minimum pass rate or a required reduction in P95 duration, tokens per pass or cost per pass. A new failure prevents the suite from meeting its goal.

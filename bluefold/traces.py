@@ -52,6 +52,8 @@ def store(project, *, writing=False):
                 file.chmod(0o600)
                 db.execute("BEGIN IMMEDIATE")
                 db.execute("CREATE TABLE IF NOT EXISTS traces (id TEXT PRIMARY KEY, summary TEXT, record TEXT)")
+                db.execute("""CREATE TABLE IF NOT EXISTS session_imports (
+                    provider TEXT, snapshot TEXT, trace TEXT UNIQUE, PRIMARY KEY (provider, snapshot))""")
                 db.execute("CREATE TABLE IF NOT EXISTS exported (question TEXT PRIMARY KEY)")
                 db.execute("""CREATE TABLE IF NOT EXISTS iterations (
                     id TEXT PRIMARY KEY, source TEXT NOT NULL, candidate TEXT NOT NULL, record TEXT NOT NULL)""")
@@ -111,6 +113,7 @@ def remove(project, id, revision):
     with store(project, writing=True) as db:
         read(db, id, revision)
         db.execute("DELETE FROM iterations WHERE source=? OR candidate=?", (id, id))
+        db.execute("DELETE FROM session_imports WHERE trace=?", (id,))
         db.execute("DELETE FROM traces WHERE id=?", (id,))
     return {"removed": True}
 

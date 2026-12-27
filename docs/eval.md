@@ -14,6 +14,34 @@ Select **Plan a change** and choose **Prompt**. Enter “Report unknown when nei
 
 ![Paired scores show a regression alongside two fixes](pictures/regression.png)
 
+## Connect an agent
+
+Use a saved Codex or Claude Code session to investigate a failed tool call or a retry. Bluefold reads files on this computer. You can do this offline without signing in to an assistant.
+
+1. Choose **Home → Connect an agent**. Select **Codex** or **Claude Code** and click **Find sessions**. Bluefold looks for recent sessions only when you ask.
+2. Choose a project and preview a session. Check the recorded steps, tool outcomes and available token counts. A successful retry can follow an earlier failure.
+3. Import one session or select up to 12 from the same project. For one session, you can give the case a name and set the agent version. The default version is `Local`. Use the current Bluefold project or create a new one.
+4. Open the trace and choose **Label task** to supply the task input, expected answer and observed answer. Until you add evidence, the task stays unverified even if the process completed successfully.
+
+To compare two runs of the same task, import each separately using the same case name and different versions. Use the same input and expected answer, then save both for [Regression](#keep-a-regression-suite). For example, a coding agent can report success while its test suite still fails. Use the actual test result as evidence.
+
+The source files stay unchanged. Bluefold uses the working directory recorded in a session to group results. Saved traces exclude raw chat, commands, tool names and file paths. Any text you add yourself becomes part of your local project. The [assistant in the toolbar](#ask-your-own-agent) receives nothing during discovery, preview or import.
+
+### Where Bluefold looks
+
+| Source | Default location | Custom configuration |
+| --- | --- | --- |
+| Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | `sessions` under `CODEX_HOME` |
+| Claude Code | `~/.claude/projects/<project>/<session-id>.jsonl` | `projects` under `CLAUDE_CONFIG_DIR` |
+
+Use an absolute path for a custom configuration directory. The setting must be visible to the process running Bluefold. On Windows, use the environment where the agent wrote its logs. Native Windows and WSL have separate home directories.
+
+Bluefold lists up to 100 recent sessions per source by file modification time. It skips symbolic links and nested subagent logs. Keep each import within 64 MiB. A session can have up to 100,000 lines, 4 MiB per line and 5,000 recorded events.
+
+If a session changes while you review it, refresh the list after it finishes. Importing an unchanged session again into the same Bluefold project preserves the original trace and labels. A growing log can produce a new trace that overlaps an earlier import.
+
+For command-line exports or OpenTelemetry, use **Import trace** below. To watch a file as it grows, use **Live trace**.
+
 ## Bring a real trace
 
 Choose **Import trace** and select a local UTF-8 file. Use **Live trace** to follow a path while the window is open. Either works before you create a project. Saving a first trace without a project creates one in the Bluefold folder in your home directory.
@@ -24,7 +52,7 @@ Choose **Import trace** and select a local UTF-8 file. Use **Live trace** to fol
 | [Claude Code](https://code.claude.com/docs/en/headless) | Standard output from `claude -p --verbose --output-format stream-json` |
 | [OpenTelemetry](https://opentelemetry.io/docs/specs/otlp/) | One JSON trace with resourceSpans, scopeSpans and spans. Use the hexadecimal OTLP trace and span IDs |
 
-Each file can have at most 2 MiB and 5,000 JSONL lines or spans. Export one session or trace per file. Rotate long logs between runs. See the [Python API](api.md#agent-eval) for scripted imports. Third-party agents need to expose one of these formats. Signing into a review agent grants no access to the agents under test.
+For **Import trace** and **Live trace**, each file can have at most 2 MiB and 5,000 JSONL lines or spans. Export one session or trace per file. Rotate long logs between runs. See the [Python API](api.md#agent-eval) for scripted imports. Third-party agents need to expose one of these formats. Signing into a review agent grants no access to the agents under test.
 
 A trace has three different signals.
 

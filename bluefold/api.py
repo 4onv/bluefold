@@ -43,6 +43,7 @@ __all__ = [
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
     "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
     "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
+    "discover_sessions", "preview_session", "import_sessions",
     "preview_trace", "import_trace", "poll_trace", "save_trace_snapshot", "traces", "trace", "example_traces", "remove_trace", "label_trace", "trace_message", "review_trace", "compare_traces", "regression_suite", "score_traces", "trace_training_data",
     *engine.__all__, "add_computer", "agents", "begin", "carry_on", "computers", "endpoint", "find_file", "forget_computer", "forget_project", "improve", "improvements", "keep_log", "look_at_computer", "make_project", "merge", "merged", "message_to_agent",
     "open_project", "pack", "platform", "projects", "read_log", "sample", "sent_to_agent", "split", "test_agent", "unpack", "verdict", "verdicts", "write_log",
@@ -416,6 +417,30 @@ def verdicts(project):
 
 
 # Agent evaluation. Raw files are parsed before any project write.
+
+
+@call
+def discover_sessions(provider, project=None):
+    """List local session metadata, marking snapshots saved in this project."""
+    from .connect import discover
+
+    return discover(provider, project)
+
+
+@call
+def preview_session(provider, session):
+    """Read the selected local snapshot without creating a trace."""
+    from .session_discovery import load_session
+
+    return load_session(provider, session)
+
+
+@call
+def import_sessions(provider, sessions, version="Local", project=None, new_project=None, name=None):
+    """Import structural traces from one source project into one local destination."""
+    from .connect import import_selected
+
+    return import_selected(provider, sessions, version, project, new_project, name)
 
 
 @call

@@ -1,10 +1,12 @@
 # Bluefold desktop
 
-[Bluefold](https://bluefold-ai.github.io/bluefold/) is an open-source desktop app for improving AI agents and language models. [Download Bluefold 0.0.2](https://github.com/bluefold-ai/bluefold/releases/tag/v0.0.2) for your operating system. The app includes Python, uv, and the interface.
+[Bluefold](https://bluefold-ai.github.io/bluefold/) is an open-source desktop app for improving AI agents and language models. [Download Bluefold 0.0.3](https://github.com/bluefold-ai/bluefold/releases/tag/v0.0.3) for your operating system. The app includes Python, uv, and the interface.
 
 [macOS](#macos) · [Windows](#windows) · [Linux](#linux) · [Updates](#updating-bluefold) · [Local files](#local-files)
 
 ## Your first investigation
+
+To inspect a recent session on this computer, choose **Home → Connect an agent**, select **Codex** or **Claude Code**, then choose **Find sessions**. Pick a project, preview a session, and import it to inspect the recorded steps. This works offline. [See where Bluefold looks and what it saves](eval.md#connect-an-agent).
 
 On **Home**, select **Manual**, then **Open sample project**. Bluefold creates a separate local project with two versions of a simulated refund agent. The sample works offline without a model download, GPU, or agent account. You can also [try the comparison online](https://bluefold-ai.github.io/bluefold/#example).
 
@@ -14,7 +16,7 @@ On **Home**, select **Manual**, then **Open sample project**. Bluefold creates a
 
 ### Test a change
 
-Start a new project for your own data. [Import a trace](eval.md#bring-a-real-trace), select **Label task**, and keep the case for **Regression**. Investigate the recorded steps yourself or [connect your own agent](#switch-agents) and review the summary before sending it for a second opinion.
+Start a new project for your own data. [Choose a local session](eval.md#connect-an-agent) or [import a trace](eval.md#bring-a-real-trace), select **Label task**, and keep the case for **Regression**. Investigate the recorded steps yourself or [choose an assistant](#switch-agents) and review the summary before sending it for a second opinion.
 
 - **To try a prompt**, save a **Prompt** plan and choose [**Verify change → Test prompt**](eval.md#test-a-prompt). Check the instruction and task inputs before sending them to your selected agent. Bluefold scores the replies locally.
 - **To test an agent change**, [record a plan](eval.md#plan-and-verify-a-change) and apply it in your own agent. Choose **Verify change → Score a new version**, run the cases in your test environment, and [import the answers](eval.md#keep-a-regression-suite).
@@ -26,11 +28,11 @@ Training packages, model weights, and third-party agents are separate. **Train o
 
 ## Updating Bluefold
 
-**Using 0.0.1?** Choose **Bluefold → Check for Updates…** and select **Update**. The new suite checks work with your existing desktop installation.
+**Using 0.0.1 or 0.0.2?** Choose **Bluefold → Check for Updates…** and select **Update**. You can connect local sessions with your existing desktop installation.
 
 ### Moving from 0.2.0–0.6.0
 
-**Install 0.0.2 manually once.** Bluefold’s version numbering has restarted. Older apps can’t offer a lower version through **Check for Updates…**.
+**Install 0.0.3 manually once.** Bluefold’s version numbering has restarted. Older apps can’t offer a lower version through **Check for Updates…**.
 
 1. Save your work, stop local training and quit Bluefold. Back up your [project and data folders](#local-files) and keep them in place.
 2. Replace the app using the instructions for [macOS](#macos), [Windows](#windows) or [Linux](#linux). If you installed the CLI separately, [reinstall it with uv](#command-line).
@@ -56,7 +58,7 @@ For maintainers, see [Publishing a desktop update](publishing-updates.md).
 
 ### Check which copy is running on macOS
 
-If an old window keeps returning, save your work and press **⌘Q** to quit Bluefold completely. Open the intended copy from Finder. Bluefold allows one window per application profile, so starting a second copy can bring the first one to the front. The full 0.0.2 Mac installer adds the running app’s location to **Bluefold → About Bluefold**. A hot update from 0.0.1 keeps the earlier native panel and shows the active version.
+If an old window keeps returning, save your work and press **⌘Q** to quit Bluefold completely. Open the intended copy from Finder. Bluefold allows one window per application profile, so starting a second copy can bring the first one to the front. Full Mac installers from 0.0.2 onward show the running app’s location in **Bluefold → About Bluefold**. A hot update from 0.0.1 keeps the earlier native panel and shows the active version.
 
 ## Workspace
 
@@ -92,13 +94,13 @@ On macOS, the **View** menu also contains these actions. The sidebar button swit
 
 ## Check your download
 
-Download [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/SHA256SUMS) from the same release. Run the command for your platform in the download folder, substituting the exact filename you downloaded.
+Download [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/SHA256SUMS) from the same release. Run the command for your platform in the download folder, substituting the exact filename you downloaded.
 
 | System | Command |
 | --- | --- |
-| macOS | `shasum -a 256 Bluefold-0.0.2-mac-arm64.dmg` |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Bluefold-0.0.2-win-x64.exe` |
-| Linux | `sha256sum Bluefold-0.0.2-linux-x64.AppImage` |
+| macOS | `shasum -a 256 Bluefold-0.0.3-mac-arm64.dmg` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Bluefold-0.0.3-win-x64.exe` |
+| Linux | `sha256sum Bluefold-0.0.3-linux-x64.AppImage` |
 
 Compare the full hash with the line for your filename. Letter case is immaterial. If the values differ, stop and download the file again from the release page.
 
@@ -106,13 +108,13 @@ The macOS app is ad hoc signed and has no Apple notarization. The Windows instal
 
 ## macOS
 
-The app requires macOS 13 or newer. Choose the [Apple silicon DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-mac-arm64.dmg) for an M-series Mac or the [Intel DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-mac-x64.dmg) for an Intel Mac. Open the disk image, drag Bluefold to Applications and launch it from there.
+The app requires macOS 13 or newer. Choose the [Apple silicon DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-mac-arm64.dmg) for an M-series Mac or the [Intel DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-mac-x64.dmg) for an Intel Mac. Open the disk image, drag Bluefold to Applications and launch it from there.
 
 Local training requires Apple silicon. TRL requires macOS 14 or later and MLX-LM requires macOS 15 or later. On Intel, you can compare evaluation files and monitor logs. Use the Apple silicon build on an M-series Mac so the trainers see its native architecture.
 
 ## Windows
 
-Run the [Windows x64 installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-win-x64.exe) and open Bluefold. It starts in native Windows mode. WSL is optional for working with existing data and results.
+Run the [Windows x64 installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-win-x64.exe) and open Bluefold. It starts in native Windows mode. WSL is optional for working with existing data and results.
 
 | Task | Where to start |
 | --- | --- |
@@ -143,13 +145,13 @@ If the app cannot connect, reopen Bluefold in Windows mode. Check that your defa
 
 Choose one package for x86-64 Linux.
 
-- **[AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-linux-x64.AppImage)**. After checking the file, run `chmod +x Bluefold-0.0.2-linux-x64.AppImage`, then `./Bluefold-0.0.2-linux-x64.AppImage` from the same folder.
-- **[Debian or Ubuntu package](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/Bluefold-0.0.2-linux-x64.deb)**. Open the file in your package manager, install it and launch Bluefold from the applications menu.
+- **[AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-linux-x64.AppImage)**. After checking the file, run `chmod +x Bluefold-0.0.3-linux-x64.AppImage`, then `./Bluefold-0.0.3-linux-x64.AppImage` from the same folder.
+- **[Debian or Ubuntu package](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-linux-x64.deb)**. Open the file in your package manager, install it and launch Bluefold from the applications menu.
 
-If you already installed the Debian package from the previous series, the package manager treats 0.0.2 as a downgrade. From the folder containing the [verified download](#check-your-download), run the following command and review the proposed changes before confirming.
+If you already installed the Debian package from the previous series, the package manager treats 0.0.3 as a downgrade. From the folder containing the [verified download](#check-your-download), run the following command and review the proposed changes before confirming.
 
 ```sh
-sudo apt install --allow-downgrades ./Bluefold-0.0.2-linux-x64.deb
+sudo apt install --allow-downgrades ./Bluefold-0.0.3-linux-x64.deb
 ```
 
 The AppImage keeps a copy of its Python runtime under `$XDG_DATA_HOME/bluefold` (normally `~/.local/share/bluefold`) so training environments still work after the image unmounts.
@@ -158,15 +160,15 @@ For a machine without a graphical desktop, use the CLI or [connect to it over SS
 
 ## Command line
 
-To install the standalone CLI, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.2/bluefold-0.0.2-py3-none-any.whl) or install the tagged source with Git as shown below. For training on Windows, run these commands inside WSL 2.
+To install the standalone CLI, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/bluefold-0.0.3-py3-none-any.whl) or install the tagged source with Git as shown below. For training on Windows, run these commands inside WSL 2.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.0.2
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.0.3
 bluefold --version
 bluefold
 ```
 
-To replace an existing uv installation, use `uv tool install --reinstall git+https://github.com/bluefold-ai/bluefold.git@v0.0.2`. Check that `bluefold --version` prints `0.0.2`.
+To replace an existing uv installation, use `uv tool install --reinstall git+https://github.com/bluefold-ai/bluefold.git@v0.0.3`. Check that `bluefold --version` prints `0.0.3`.
 
 Running `bluefold` opens the interface in your default browser. See the [terminal walkthrough](../README.md#command-line) for a complete sample run. You can use the desktop app without installing this separate CLI.
 
@@ -177,6 +179,6 @@ Running `bluefold` opens the interface in your default browser. See the [termina
 - The local preference in `agent-preference.json` contains only the agent ID and model name. The shared reading library in `research.sqlite3` holds private notes and downloaded article text. Both live in the Bluefold data folder.
 - WSL 2 stores the bundled Linux runtime under `~/.local/share/bluefold` inside the distribution.
 
-The desktop window connects to a local service on `127.0.0.2`. The app keeps its session cookie in memory. Closing the window ends the service it started. A service already running from the terminal remains under the terminal’s control. Detached training jobs can continue after the window closes. To stop training, use **Stop** on the run page.
+The desktop window connects to a local service on `127.0.0.1`. The app keeps its session cookie in memory. Closing the window ends the service it started. A service already running from the terminal remains under the terminal’s control. Detached training jobs can continue after the window closes. To stop training, use **Stop** on the run page.
 
 Back up your project folders before removing a runtime or moving to another computer. Keep the local service address and any URLs containing a session key private.
