@@ -10,6 +10,8 @@ Keep the integer in [update-runtime.json](../desktop/update-runtime.json) for Py
 
 **Increase the integer before packaging** when a release requires changes to the Electron shell, native libraries, Python interpreter, bundled dependencies, WSL launcher, updater or other files outside the wheel. An older runtime then needs a full installer. Keep the number increasing across incompatible versions.
 
+The published packages come from `npm run build:release`. A plain `npm run build` makes [Bluefold Dev](../CONTRIBUTING.md#desktop-builds), which has another application ID and other filenames, so the staging steps reject it. Never change the published ID or profile name. Installed copies depend on them.
+
 Use the same stable `X.Y.Z` for the Python package, desktop package and lockfile. The release tag must be `vX.Y.Z`. Never replace a published release with a different build at the same version.
 
 ## Release from the signing Mac

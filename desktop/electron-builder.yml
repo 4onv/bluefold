@@ -1,10 +1,15 @@
-appId: org.bluefold.desktop
-productName: Bluefold
+# Bluefold Dev, which can be installed and open next to the published app.
+# `npm run build:release` uses electron-builder.release.yml on top of this file.
+appId: org.bluefold.desktop.dev
+productName: Bluefold Dev
+extraMetadata:
+  name: bluefold-desktop-dev
 directories:
   output: out
   buildResources: build
 files:
   - main.cjs
+  - channel.cjs
   - backend.cjs
   - updates.cjs
   - update-feed.cjs
@@ -26,7 +31,7 @@ afterPack: ./include-runtime.cjs
 npmRebuild: false
 asar: true
 icon: build/icon.png
-artifactName: Bluefold-${version}-${os}-${arch}.${ext}
+artifactName: Bluefold-Dev-${version}-${os}-${arch}.${ext}
 publish: null
 mac:
   category: public.app-category.developer-tools
@@ -44,7 +49,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
 linux:
-  executableName: bluefold-desktop
+  executableName: bluefold-desktop-dev
   category: Development
   maintainer: "panlinying <5563073+panlinying@users.noreply.github.com>"
   target:

@@ -85,7 +85,7 @@ jobs:
       - name: Build Windows or Linux packages
         if: runner.os != 'macOS'
         working-directory: desktop
-        run: npm run build
+        run: npm run build:release
       - name: Build macOS disk image
         if: runner.os == 'macOS'
         working-directory: desktop
@@ -93,19 +93,19 @@ jobs:
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/bluefold-dmg.log"
-          if ! npm run build 2>&1 | tee "$log"; then
+          if ! npm run build:release 2>&1 | tee "$log"; then
             # Hosted runners can briefly hold the temporary DMG open after packaging.
             grep -Eq 'DMGError: Unable to detach device cleanly: hdiutil: .*Resource busy' "$log" || exit 1
             echo "::warning::Temporary DMG in use. Retrying packaging once in 15 seconds."
             sleep 15
-            npm run build
+            npm run build:release
           fi
       - name: Test macOS disk image or Windows installation
         if: runner.os != 'Linux'
-        run: python desktop/smoke.py
+        run: python desktop/smoke.py --release
       - name: Test Linux AppImage and Debian package
         if: runner.os == 'Linux'
-        run: xvfb-run -a python desktop/smoke.py
+        run: xvfb-run -a python desktop/smoke.py --release
       - uses: actions/upload-artifact@v7
         with:
           name: client-${{ matrix.os }}

@@ -60,7 +60,7 @@ npm run build                  # writes ../bluefold/web
 npm run notices                # after a change of packages: writes ../THIRD_PARTY_NOTICES.md
 ```
 
-`bluefold open --no-browser` prints the address. The page is read from disk each time, so a build and a reload are enough.
+`bluefold open --no-browser` prints the address. The page is read from disk each time, so a build and a reload are enough. If you also use the published app, start it with `BLUEFOLD_HOME=~/.bluefold-dev bluefold open`. Otherwise a window that is already open with the same version is used again.
 
 `ui/clicks.mjs` uses the built window with clicks only and the real tools, from a new project to one whole model. It takes a few minutes and finds what the tests cannot see. It says at the top what it needs.
 
@@ -89,7 +89,21 @@ npm run build
 python smoke.py
 ```
 
-The last command opens a hidden window with an isolated profile. It checks the renderer, the local API and shutdown. Run it under `xvfb-run -a` on a headless Linux builder. On Windows it tests the unpacked app locally. The disposable GitHub runner installs the EXE first.
+This builds **Bluefold Dev**, a separate app that can be installed and open next to the published one.
+
+| | Bluefold | Bluefold Dev |
+| --- | --- | --- |
+| Command | `npm run build:release` | `npm run build`, or `npx electron .` from the source |
+| Application ID | `org.bluefold.desktop` | `org.bluefold.desktop.dev` |
+| Window profile and lock | `bluefold-desktop` | `bluefold-desktop-dev` |
+| Data folder | `~/.bluefold` | `~/.bluefold-dev` |
+| Updates | From the published releases | None. Build it again |
+
+Both use `~/Bluefold` for new projects. Each app queues only its own training, so avoid training in both at once. `BLUEFOLD_HOME` still chooses another data folder for either app.
+
+Only the release workflow needs `build:release`. To test that package here, run `python smoke.py --release`, then delete `desktop/out`. A copy left there has the published app's ID, and the system may open it instead of the installed app.
+
+`smoke.py` opens a hidden window with an isolated profile. It checks the renderer, the local API and shutdown. Run it under `xvfb-run -a` on a headless Linux builder. On Windows it tests the unpacked app locally. The disposable GitHub runner installs the EXE first.
 
 To prepare the WSL component, run the following commands from the repository root on Linux x86-64, after building the runtime from the same revision.
 
