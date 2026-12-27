@@ -159,3 +159,75 @@ def test_size_and_event_limits_are_inclusive():
         parse_trace(otlp(spans))
     with pytest.raises(Problem, match="5000"):
         parse_trace(stream(dict(type="assistant", parent_tool_use_id=None, message=dict(content=[dict(type="text")] * 5001))))
+
+def test_claude_retry_preserves_failed_tool_attempt():
+    result = parse_trace(stream(
+        dict(type="system", subtype="init"),
+
+        dict(
+            type="assistant",
+            message=dict(content=[
+                dict(
+                    type="tool_use",
+                    name="search",
+                    id="first_attempt",
+                    input=SECRET,
+                )
+            ]),
+        ),
+
+        dict(
+            type="user",
+            message=dict(content=[
+                dict(
+                    type="tool_result",
+                    tool_use_id="first_attempt",
+                    content=SECRET,
+                    is_error=True,
+                )
+            ]),
+        ),
+
+        dict(
+            type="assistant",
+            message=dict(content=[
+                dict(
+                    type="tool_use",
+                    name="search",
+                    id="retry_attempt",
+                    input=SECRET,
+                )
+            ]),
+        ),
+
+        dict(
+            type="user",
+            message=dict(content=[
+                dict(
+                    type="tool_result",
+                    tool_use_id="retry_attempt",
+                    content=SECRET,
+                    is_error=False,
+                )
+            ]),
+        ),
+
+        dict(
+            type="result",
+            subtype="success",
+            is_error=False,
+            duration_ms=100,
+            usage=dict(input_tokens=10, output_tokens=5),
+            result=SECRET,
+        ),
+    ))
+
+    tool_statuses = [
+        event["status"]
+        for event in result["events"]
+        if event["kind"] == "tool"
+    ]
+
+    assert tool_statuses == ["error", "ok"]
+    assert result["status"] == "ok"
+    assert SECRET not in json.dumps(result)
