@@ -1,6 +1,6 @@
 # Changes
 
-## 0.1.4 (unreleased)
+## 0.1.4
 
 - **Evaluate your own agent.** [Import labelled results](docs/eval.md#start-with-your-own-results) from a JSONL file or connect a local session. Diagnose a failed case beside one that passed and turn it into a regression test.
 - **Inspect how the agent worked.** [Harness diagnostics](docs/eval.md#harness-diagnostics) separates retries from repeated successful calls, highlights growing inputs and shows work delegated to subagents. Follow the evidence back to individual steps.
@@ -14,6 +14,8 @@
 - **Keep your place.** When you close a paper or post, Bluefold returns to the same spot in the list.
 - **Choose a color theme.** Preview Bluefold, GitHub, VS Code and Solarized in [Settings → Appearance](docs/desktop.md#appearance-and-shortcuts). Each theme supports light, dark and system modes. The default light sidebar is now paler.
 - **Build better agents and models.** This message now appears on Home and in the command-line help.
+
+On 0.0.1–0.1.3, choose **Bluefold → Check for Updates… → Update**. From the previous 0.2.0–0.6.0 series, [install 0.1.4 manually once](docs/desktop.md#updating-bluefold).
 
 ## 0.1.3
 
