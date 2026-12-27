@@ -45,6 +45,29 @@ def test_site_refund_sample(place):
         }
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="The website demo runs in JavaScript")
+@pytest.mark.parametrize("policy", ["retry", "unknown"])
+def test_site_stability(place, policy):
+    script = """
+        globalThis.window = {}
+        require("./stability.js")
+        console.log(JSON.stringify(window.bluefoldStability))
+    """
+    site = Path(__file__).resolve().parents[1] / "site"
+    demo = json.loads(subprocess.check_output(["node", "-e", script], cwd=site, timeout=10))
+
+    api.example_traces(place)
+    source = next(t for t in api.traces(place) if t["version"] == "1.7" and t["name"] == "RF-018")
+    job = api.try_refund_fix(place, source["id"], source["revision"], policy)
+    rows = api.workflow_stability(place, job["version"])["rows"]
+    report = api.decision_report(place, "1.7", job["version"], plan_id=source["id"])
+    assert demo[policy] == {
+        "status": report["status"],
+        "rows": [{"name": r["name"], "outcomes": r["outcomes"]} for r in sorted(rows, key=lambda r: r["name"])],
+        "markdown": report["markdown"],
+    }
+
+
 def test_site_release_links():
     """Keep the static downloads in sync with the desktop version and the README."""
     import re
@@ -84,7 +107,7 @@ def test_community_links():
     root = Path(__file__).resolve().parents[1]
     page = Page()
     page.feed((root / "site/index.html").read_text(encoding="utf-8"))
-    assert {"#community", "#example", "#download"} <= page.links
+    assert {"#community", "#stability", "#example", "#download"} <= page.links
     repo = "https://github.com/bluefold-ai/bluefold/"
     assert {repo + "blob/main/ROADMAP.md", repo + "issues/1", repo + "issues/4"} <= page.links
     assert any('label:"good first issue"' in query

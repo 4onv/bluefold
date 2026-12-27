@@ -1,14 +1,14 @@
 # Bluefold community roadmap
 
-Our first priority is to catch regressions that a higher score can hide. [Try the refund example](https://bluefold-ai.github.io/bluefold/#example) or pick an [open task](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22).
+Our first priority is to catch failures that a single successful run can hide. [Try the three-run refund demo](https://bluefold-ai.github.io/bluefold/#stability) or pick an [open task](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22).
 
 ## Now
 
-[Review the demo in five minutes](https://github.com/bluefold-ai/bluefold/issues/1). Tell us what you would ship and where you got stuck finding your first task.
+We’re looking for three independent reviews. Compare **Retry once** with **Return unknown** in your browser, then [tell us what you would test next](https://github.com/bluefold-ai/bluefold/issues/1). One sentence is enough.
 
 | Question | Next step | How to verify it |
 | --- | --- | --- |
-| [Does an answer at the deadline count?](https://github.com/bluefold-ai/bluefold/issues/2) | Compare the [web demo](site/sample.js) with the desktop scorecard just before and at 2,750 ms. | [Test both scores](tests/test_site.py). The two versions should go from 4/8 each to 6/8 and 7/8 at the boundary. |
+| [Does an answer at the deadline count?](https://github.com/bluefold-ai/bluefold/issues/2) | Check the [version comparison](https://bluefold-ai.github.io/bluefold/#example) against the desktop scorecard just before and at 2,750 ms. | [Test both scores](tests/test_site.py). The two versions should go from 4/8 each to 6/8 and 7/8 at the boundary. |
 | [Can we see an earlier failure after a successful retry?](https://github.com/bluefold-ai/bluefold/issues/3) | Add a synthetic Claude Code stream to the [trace reader tests](tests/test_trace_readers.py). | Check that both attempts remain visible, the final runtime succeeds and private content stays out of the result. |
 | [What else can a passing answer hide?](https://github.com/bluefold-ai/bluefold/issues/new?template=case.yml) | Propose a [small example](examples/agent-eval/README.md) where the text matches but a separate check fails or lacks evidence. | Another contributor can reproduce the result offline and explain which check changed the decision. |
 
