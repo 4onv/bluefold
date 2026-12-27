@@ -90,7 +90,7 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
   return <div className="mx-auto grid min-h-[calc(100dvh-var(--bar-height)-5rem)] max-w-[46rem] content-center gap-5 pb-[5vh]">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="grid gap-1"><h1 className="text-[19px] font-semibold tracking-tight">{windows ? "Bluefold for Windows" : "Bluefold"}</h1>
-      <p className="text-sm text-muted-foreground">An agent for AI engineers and researchers.</p></div>
+      <p className="text-sm text-muted-foreground">Build better agents and models.</p></div>
       {!windows && <SegmentedControl aria-label="Work mode" value={mode} onValueChange={setMode}>
         <SegmentedControlItem value="manual">Manual</SegmentedControlItem>
         <SegmentedControlItem value="agent">Agent</SegmentedControlItem>
