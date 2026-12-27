@@ -91,7 +91,10 @@ def mark_reviewed(rows, decisions):
         if not candidate or not before:
             continue
         cohort = workflows.get(candidate.get("workflowId"), []) if suite["evidence"].get("repeats") else []
-        if review_stamp([*before.values(), *after.values(), *cohort]) != suite.get("reviewStamp"):
+        baseline = []
+        if suite.get("efficiency", {}).get("beforeAttempts", 1) > 1:
+            baseline = workflows.get(next(iter(before.values())).get("workflowId"), [])
+        if review_stamp([*before.values(), *after.values(), *baseline, *cohort]) != suite.get("reviewStamp"):
             continue
         for name, t in before.items():
             if name in after and not t.get("changeKind") and judge(t["outcome"], t.get("verdict")) == "fail":

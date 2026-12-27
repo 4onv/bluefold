@@ -24,7 +24,11 @@ writeFileSync(join(env.BLUEFOLD_HOME, "agent-preference.json"), JSON.stringify({
 writeFileSync(mock, `import json, sys
 text = sys.stdin.read()
 data = json.loads(text.split("\\n\\n")[-2])
-if "Draft one replacement instruction" in text:
+if "Suggest a single value" in text:
+    assert data["op"] == "append_instruction" and data["finding"] == "retry"
+    assert all(s not in text for s in ("RF-018", "Classify refund", "PRIVATE_SETTING"))
+    print(json.dumps(dict(value="Preserve the fallback after a failed lookup.", rationale="A retry also failed.")))
+elif "Draft one replacement instruction" in text:
     assert "RF-018" not in text and "Classify refund" not in text
     assert data["goal"] == "Avoid confirming a refund without a receipt."
     assert [e["step"] for e in data["events"]] == [4, 6]
@@ -89,7 +93,7 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + " at " + width)
     }
     await page.evaluate(() => window.scrollTo(0, 0))
-    if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: !["report", "sample-policy", "stability"].includes(name) })
+    if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: !["report", "sample-policy", "stability", "harness-draft"].includes(name) })
   }
   const requested = name => calls.filter(path => path === "/api/" + name).length
   const field = name => role(["Evidence", "Test inputs"].includes(name) ? "combobox" : "textbox", name)
@@ -248,6 +252,36 @@ try {
     history.replaceState(null, "", "#/eval/" + t.id)
   })
   await page.reload()
+  const exampleUrl = page.url()
+  await link("Harness diagnostics").click()
+  await button("Optimize").click()
+  const optimizer = role("dialog", "Harness optimization")
+  await optimizer.getByRole("combobox", { name: "Change", exact: true }).selectOption("append_instruction")
+  const instruction = optimizer.getByRole("textbox", { name: "Instruction to append", exact: true })
+  await instruction.fill("PRIVATE_SETTING")
+  await button("Preview agent request").click()
+  await optimizer.getByText(/Send this request once to Demo agent/).waitFor()
+  assert.doesNotMatch(await optimizer.locator("pre").innerText(), /RF-018|Classify refund|PRIVATE_SETTING/)
+  assert.equal(requested("draft_harness"), 0)
+  assert.ok(await button("Suggest a value").isDisabled())
+  await optimizer.getByRole("checkbox").check()
+  await button("Suggest a value").click()
+  await optimizer.getByText("A retry also failed.").waitFor()
+  await shot("harness-draft")
+  await button("Use suggestion").click()
+  assert.equal(await instruction.inputValue(), "Preserve the fallback after a failed lookup.")
+  assert.equal(requested("save_harness_optimization"), 0)
+  await button("Preview change").click()
+  await button("Save optimization").click()
+  await link("Run workflow").waitFor()
+  assert.equal(await link("Test prompt").count(), 0)
+  await link("Edit change").click()
+  assert.equal(await instruction.inputValue(), "Preserve the fallback after a failed lookup.")
+  await button("Remove optimization").click()
+  await button("Confirm removal").click()
+  await optimizer.waitFor({ state: "hidden" })
+  assert.equal(requested("draft_harness"), 1)
+  await page.goto(exampleUrl)
   await button("Try a fix").click()
   await shot("sample-policy")
   await button("Run sample").click()

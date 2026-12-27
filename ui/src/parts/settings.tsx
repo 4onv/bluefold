@@ -1,14 +1,15 @@
 import { useEffect, useId, useState, type ReactNode } from "react"
-import { ArrowUpRight, Bot, ChevronDown, ChevronRight, CircleArrowDown, Monitor, RotateCcw, Settings, ShieldCheck, SlidersHorizontal, Workflow, X } from "lucide-react"
+import { ArrowUpRight, Bot, Check, ChevronDown, ChevronRight, CircleArrowDown, Monitor, Moon, RotateCcw, Settings, ShieldCheck, SlidersHorizontal, Sun, Workflow, X } from "lucide-react"
 import { RadioGroup, Tabs } from "radix-ui"
 import { useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Switch } from "@/components/ui/switch"
 import { useMediaQuery } from "@/lib/use-media-query"
 import { useNativeWindows } from "@/platform"
 import { at } from "@/route"
-import { defaults, usePreferences, type Preferences } from "@/parts/preferences"
+import { colorThemes, defaults, usePreferences, type Preferences } from "@/parts/preferences"
 import { AgentSettings } from "@/parts/settings-agents"
 
 const sections = [
@@ -72,16 +73,29 @@ function Reset({ keys }: { keys: (keyof Preferences)[] }) {
 function Appearance() {
   const { prefs, update } = usePreferences()
   return <>
-    <RadioGroup.Root aria-label="Theme" value={prefs.theme} className="grid grid-cols-3 gap-3 pt-2 pb-4"
-      onValueChange={theme => update({ theme: theme as Preferences["theme"] })}>
-      {(["system", "light", "dark"] as const).map(value =>
-        <RadioGroup.Item key={value} value={value} className="theme-option focus-ring">
-          <span className="theme-swatch" data-scheme={value} aria-hidden="true">
-            <span className="theme-window" />
-          </span>
-          {value[0].toUpperCase() + value.slice(1)}
-        </RadioGroup.Item>)}
-    </RadioGroup.Root>
+    <Row label="Mode">
+      <SegmentedControl aria-label="Mode" value={prefs.theme} className="appearance-mode"
+        onValueChange={theme => update({ theme: theme as Preferences["theme"] })}>
+        <SegmentedControlItem value="system"><Monitor aria-hidden="true" />System</SegmentedControlItem>
+        <SegmentedControlItem value="light"><Sun aria-hidden="true" />Light</SegmentedControlItem>
+        <SegmentedControlItem value="dark"><Moon aria-hidden="true" />Dark</SegmentedControlItem>
+      </SegmentedControl>
+    </Row>
+    <div className="@container py-3">
+      <h3 className="text-xm font-medium">Color theme</h3>
+      <RadioGroup.Root aria-label="Color theme" value={prefs.colorTheme} className="grid grid-cols-2 gap-3 pt-2.5 @[430px]:grid-cols-4"
+        onValueChange={colorTheme => update({ colorTheme: colorTheme as Preferences["colorTheme"] })}>
+        {colorThemes.map(([value, label]) =>
+          <RadioGroup.Item key={value} value={value} className="theme-option focus-ring">
+            <span className="theme-swatch" data-color-theme={value} aria-hidden="true">
+              <span className="theme-rail" /><span className="theme-page" />
+            </span>
+            <span className="inline-flex items-center justify-center gap-1">
+              {prefs.colorTheme === value && <Check aria-hidden="true" className="size-3.5" />}{label}
+            </span>
+          </RadioGroup.Item>)}
+      </RadioGroup.Root>
+    </div>
     <Choice name="font" label="Interface font" options={[["system", "System default"], ["inter", "Inter"], ["serif", "Serif"], ["mono", "Monospace"]]} />
     <Choice name="fontSize" label="Text size" options={[12, 13, 14, 15, 16].map(size => [size, size + " px" + (size === 13 ? " (default)" : "")])} />
     <Choice name="codeFont" label="Code font" description="Missing fonts use a local fallback." options={[["system", "System mono"], ["menlo", "Menlo"], ["consolas", "Consolas"], ["courier", "Courier New"]]} />
@@ -89,7 +103,7 @@ function Appearance() {
       <span>Aa Bb Cc · 0123456789</span><code className="font-mono text-xs text-muted-foreground">run_018 · 1,024 tokens</code>
     </div>
     <Toggle name="reduceMotion" label="Reduce motion" />
-    <Reset keys={["theme", "font", "fontSize", "codeFont", "reduceMotion"]} />
+    <Reset keys={["theme", "colorTheme", "font", "fontSize", "codeFont", "reduceMotion"]} />
   </>
 }
 

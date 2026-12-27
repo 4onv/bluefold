@@ -214,7 +214,7 @@ export function ConnectPage(props: Props) {
     </div>
     <div className="flex items-start gap-2 text-xm leading-5 text-muted-foreground">
       <LockKeyhole aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-      <p>Only steps, timing, status and token counts are imported. Messages, commands and paths stay out. Nothing is sent to an assistant.</p>
+      <p>Bluefold imports steps, timing, status, token counts and links between matching calls. Messages, commands, arguments and paths stay out. Nothing is sent to an assistant.</p>
     </div>
     {data && <p role="status" className="text-xs text-muted-foreground">
       {data.sessions.length ? count(data.sessions.length, "session") + " found." : "No sessions found."}

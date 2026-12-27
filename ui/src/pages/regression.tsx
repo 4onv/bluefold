@@ -19,7 +19,7 @@ import { readAnswers } from "@/parts/eval-files"
 import type { Iteration } from "@/parts/iteration"
 import { IterationCheckpoint, IterationSaved } from "@/parts/iteration-checkpoint"
 import { Panel, ProblemNote, TaskLine } from "@/parts/state"
-import { EvidenceSummary, SuiteSummary } from "@/parts/suite-result"
+import { EfficiencySummary, EvidenceSummary, SuiteSummary } from "@/parts/suite-result"
 import { changeKinds, taskOutcome, type Trace, type TraceSummary } from "@/parts/trace"
 import { WorkflowStability } from "@/parts/workflow-stability"
 import { useNativeWindows } from "@/platform"
@@ -33,6 +33,23 @@ type Props = { changeId?: string; selectedRun?: string; project: string; runs: R
 const changes = { regressed: "Regressed", fixed: "Fixed", changed: "Case changed", missing: "Missing", unknown: "Unverified", same: "Unchanged" }
 const order = Object.keys(changes) as Pair["change"][]
 const outcomes = { pass: "Pass", fail: "Fail", unknown: "Unverified" }
+const harnessFields = {
+  afterSuccess: "Repeated after success", retries: "Retries", failedRetries: "Failed retries",
+  peakInput: "Peak recorded input", childTokens: "Linked subagent tokens"
+}
+
+function HarnessComparison({ values }: { values: NonNullable<Pair["harnessComparison"]> }) {
+  return <section aria-label="Harness comparison" className="mt-2 grid gap-1 text-xs text-muted-foreground">
+    <h3 className="font-medium text-foreground">Recorded behavior · This case</h3>
+    <dl className="grid w-fit grid-cols-[auto_1fr] gap-x-4 gap-y-1 tabular-nums">
+      {(Object.keys(values) as (keyof typeof harnessFields)[]).map(key => <div key={key} className="contents">
+        <dt>{harnessFields[key]}</dt>
+        <dd className="text-foreground">{values[key]?.map(n => n.toLocaleString("en")).join(" → ")}</dd>
+      </div>)}
+    </dl>
+    <p>Check the suite goal separately. A change in behavior alone cannot establish an improvement.</p>
+  </section>
+}
 
 function ResultLink({ trace }: { trace: Pair["before"] }) {
   if (!trace) return <span className="text-muted-foreground">Missing</span>
@@ -75,7 +92,7 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
       <div className="flex flex-wrap items-center gap-3">
         <Button asChild variant="link" size="sm"><a href={at("eval", source.id)}>View original trace</a></Button>
         {!windows && reviewing && <Button asChild variant="outline" size="sm"><a href={at("cycle", "workflow", source.id)}>Run workflow</a></Button>}
-        {!windows && source.changeKind === "prompt" && <Button asChild variant="outline" size="sm"><a href={at("cycle", "test", source.id)}>Test prompt</a></Button>}
+        {!windows && source.changeKind === "prompt" && data && !data.changeHarness && <Button asChild variant="outline" size="sm"><a href={at("cycle", "test", source.id)}>Test prompt</a></Button>}
       </div>
     </div>
     <ProblemNote problem={problem} />
@@ -87,6 +104,10 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
           {linked ? <span>{trial.promptTrial ? "Prompt simulation" : trial.samplePolicy ? "Sample workflow" : "Workflow"} · Plan revision {source.revision}</span>
             : <><strong className="font-medium text-foreground">Recorded comparison · Plan unverified</strong>
               <span>These results have no verified link to this plan. Score a new version or confirm which change the candidate used.</span></>}
+          {linked && data?.changeHarness && trial.harnessApplied && <>
+            <p>The workflow reported applying the approved patch. Check the outcomes before keeping it.</p>
+            <p className="tabular-nums">This case · Tool calls {data.toolCalls} → {trial.toolCallsReported ? trial.toolCalls : "unknown"} · Errors {data.toolErrors} → {trial.toolErrorsReported ? trial.toolErrors : "unknown"}</p>
+          </>}
         </div>}
         {restore && baseline !== source.version ? <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
           This change was planned for {source.version}.
@@ -102,6 +123,7 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
             ? <span>{linked ? "Passed this attempt" : "Recorded improvement"}</span> : <Change change={pair.change} />)}
           {pair.change === "changed" && <span>Input, expected answer or sample origin differs. Excluded from scoring.</span>}
         </div>}
+        {reviewing && pair?.harnessComparison && <HarnessComparison values={pair.harnessComparison} />}
       </div>
       {reviewing && report && <div className="min-w-0 border-t border-border pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
         <SuiteSummary result={report} regressions={report.rows.flatMap(row => row.change === "regressed" && row.after ? [row.after] : []).slice(0, 5)} />
@@ -301,7 +323,11 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
   const [repeating, setRepeating] = useState(false)
   const plan_id = source?.changeKind && before === source.version ? source.id : undefined
   const comparison = useCall<Report>(after ? "agent_scorecard" : null, { project, before, after, ...limits, plan_id })
-  const revision = cases.filter(t => t.version === before || t.version === after).map(t => t.id + "-" + t.revision).join()
+  // An edit to an unselected attempt can change the goal and invalidate a decision.
+  const selected = (t: TraceSummary) => t.version === before || t.version === after
+  const workflows = new Set(cases.filter(selected).map(t => t.workflowId))
+  const revision = cases.filter(t => selected(t) || t.workflowId && workflows.has(t.workflowId))
+    .map(t => t.id + "-" + t.revision).join()
   const refresh = comparison.reload
   const last = useRef({ before, after, revision })
   useEffect(() => {
@@ -349,7 +375,10 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
               report={comparison.data} saved={saved} restore={() => select(source.version, matching?.version ?? "")} />}
           <ProblemNote problem={comparison.problem} />
           {comparison.data && !comparison.problem ? <>
-            {!plan_id && <div className="text-xm text-muted-foreground"><EvidenceSummary evidence={comparison.data.evidence} saved={false} /></div>}
+            {!plan_id && <div className="grid gap-2 text-xm text-muted-foreground">
+              <EvidenceSummary evidence={comparison.data.evidence} saved={false} />
+              <EfficiencySummary result={comparison.data} />
+            </div>}
             <Scorecard report={comparison.data} limits={limits} />
             <Comparison key={JSON.stringify([before, after])} rows={comparison.data.rows} />
           </> : !comparison.problem && <p role="status" className="text-sm text-muted-foreground">Comparing cases…</p>}

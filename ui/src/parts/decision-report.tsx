@@ -4,11 +4,13 @@ import { useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/ui/copy-button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import type { Limits } from "@/parts/agent-scorecard"
+import type { Limits, SuiteResult } from "@/parts/agent-scorecard"
 import { ProblemNote } from "@/parts/state"
+import { EfficiencySummary } from "@/parts/suite-result"
 
 const states = { incomplete: "Incomplete evidence", review: "Ready for human review", blocked: "Blocked" }
-type Report = { status: keyof typeof states; markdown: string; reasons: string[]; cases: number; fixed: number; regressed: number; excluded: number }
+type Report = Pick<SuiteResult, "efficiency" | "goal" | "cases" | "fixed" | "regressed" | "excluded"> &
+  { status: keyof typeof states; markdown: string; reasons: string[] }
 type Props = { project: string; before: string; after: string; plan_id?: string; stamp: string } & Limits
 
 function download(markdown: string) {
@@ -36,6 +38,10 @@ export function DecisionReport({ args, disabled }: { args: Props; disabled: bool
         {data && <>
           <section className="grid min-w-0 gap-3 text-xm">
             <h3 className={data.status === "blocked" ? "font-medium text-destructive" : "font-medium"}>{states[data.status]}</h3>
+            {data.efficiency && <>
+              <EfficiencySummary result={data} />
+              <p className="text-xs font-medium">Selected attempt</p>
+            </>}
             <dl className="grid grid-cols-4 gap-2 border-y border-border py-3 tabular-nums">
               {[["Matched", data.cases], ["Fixed", data.fixed], ["Regressed", data.regressed], ["Excluded", data.excluded]].map(([k, v]) =>
                 <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="mt-1 text-base font-medium">{v}</dd></div>)}

@@ -57,6 +57,15 @@ def test_reordered_cases_and_same_denominator_for_all_rates():
     assert not any(t["id"] in encoded for attempt in attempts for t in attempt)
 
 
+def test_missing_harness_counts_are_unknown_across_attempts():
+    attempts = run(A=["pass", "pass"])
+    attempts[0][0].update(toolErrorsReported=False)
+    metrics = summarize(attempts)["metrics"]
+    assert metrics["toolCalls"] == 2 and metrics["toolErrors"] is None
+    attempts[0][0].update(toolCallsReported=False, toolCalls=0)
+    assert summarize(attempts)["metrics"]["toolCalls"] is None
+
+
 def test_external_checks_override_success_but_cannot_erase_a_known_failure():
     attempts = run(A=["pass", "pass"], B=["fail", "fail"], C=["pass", "pass"])
     attempts[0][0]["verdict"] = "fail"

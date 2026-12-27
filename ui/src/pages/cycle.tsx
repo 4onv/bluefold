@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { lazy, Suspense, useState, type ReactNode } from "react"
 import { ArrowRight, BookOpen, ChevronRight, FlaskConical } from "lucide-react"
 import { useCall, type Run } from "@/api"
 import { CopyButton } from "@/components/ui/copy-button"
@@ -10,17 +10,21 @@ import { shortModel } from "@/lib/words"
 import { Assistant, PromptTrial, type ResearchAction } from "@/parts/assistance"
 import { ChangePlan } from "@/parts/change-plan"
 import { cycleLink, nextCase, primaryStages, stageFor } from "@/parts/cycle"
+import { Efficiency, type EfficiencyReport } from "@/parts/efficiency"
+import { HarnessDiagnostics } from "@/parts/harness-diagnostics"
+import { PatchDetails } from "@/parts/harness-patch"
 import { LocalChecks } from "@/parts/local-checks"
 import { ProblemNote } from "@/parts/state"
 import { suiteGoalLabel } from "@/parts/suite-goal"
-import { changeKinds, changeMetrics, elapsed, StatusBadge, taskOutcome, tokens, type Trace, type TraceSummary } from "@/parts/trace"
+import { changeKinds, changeMetrics, elapsed, StatusBadge, taskOutcome, type Trace, type TraceSummary } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
 import { at, go, useRoute } from "@/route"
 import { ExperimentResults } from "./experiment-results"
 import { Experiments, PromptExperiment } from "./prompt-experiment"
-import { Workflow } from "./workflow"
 import { History, ModelHistory } from "./history"
 import { RepeatTrials } from "./repeat-trials"
+
+const Workflow = lazy(() => import("./workflow"))
 
 const paths = [
   ["prompt", "Prompt", "Change one instruction or output constraint."],
@@ -67,27 +71,33 @@ function Evaluate({ project, rows, trace }: { project: string; rows: TraceSummar
   const [repeat, setRepeat] = useState(false)
   const passing = rows.filter(t => taskOutcome(t) === "pass").length
   const failed = rows.filter(t => taskOutcome(t) === "fail")
-  const unknown = rows.length - passing - failed.length
   const pending = rows.filter(t => taskOutcome(t) === "unknown")
   const checks = rows.filter(t => t.verdict === "fail")
   const mismatches = failed.filter(t => t.outcome === "fail" && t.verdict !== "fail" && !t.capped)
   const cutShort = failed.filter(t => t.capped && t.verdict !== "fail")
-  const measured = rows.flatMap(t => t.durationMs == null ? [] : [t.durationMs]).sort((a, b) => a - b)
-  const costs = rows.flatMap(t => t.costUsd == null ? [] : [t.costUsd])
-  const tokenCounts = rows.flatMap(t => tokens(t) ?? [])
-  const perPass = (values: number[]) => passing && values.length === rows.length ? values.reduce((a, b) => a + b, 0) / passing : null
-  const total = perPass(costs)
-  const t = perPass(tokenCounts)
+  const { data, problem } = useCall<EfficiencyReport>("agent_efficiency", { project, version: trace.version, example: trace.example })
+  const stats = data?.metrics
+  const measured = stats && (stats.elapsedCount || stats.costCount || stats.tokenCount)
   return <>
-    <Stats items={measured.length || costs.length || tokenCounts.length ? [
-      ["Tasks passed", passing + " / " + rows.length], ["Tokens per pass", t?.toLocaleString("en", { maximumFractionDigits: 1 }) ?? "—"],
-      ["Cost per pass", total == null ? "—" : total.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 6 })],
-      ["P95 duration", elapsed(measured[Math.ceil(.95 * measured.length) - 1] ?? null)]
-    ] : [["Tasks passed", passing + " / " + rows.length], ["Failed", failed.length], ["Unverified", unknown],
-      ["External checks", rows.filter(t => t.verdict === "pass" || t.verdict === "fail").length + " / " + rows.length]]} />
-    {measured.length || costs.length || tokenCounts.length ? <p className="text-xm text-muted-foreground">{failed.length} failed · {unknown} unverified · {measured.length} timed · {costs.length} with cost · {tokenCounts.length} with tokens.
-      {" "}Totals include unsuccessful attempts. Per-pass figures require complete usage data and at least one pass.</p>
-      : <p className="text-xm text-muted-foreground">No timing, cost or token data reported. Include measurements with your run to compare efficiency.</p>}
+    {(trace.workflowAttempts ?? 1) > 1 && <p className="text-xm text-muted-foreground">
+      Attempt {trace.workflowAttempt} of {trace.workflowAttempts}. Verify checks efficiency across all attempts.
+    </p>}
+    <ProblemNote problem={problem} />
+    {stats && (measured ? <>
+      <Stats items={[
+        ["Tasks passed", stats.pass + " / " + data.cases],
+        ["Tokens per pass", stats.tokensPerPass?.toLocaleString("en", { maximumFractionDigits: 1 }) ?? "—"],
+        ["Cost per pass", stats.costPerPass == null ? "—" : stats.costPerPass.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 6 })],
+        ["P95 duration", elapsed(stats.elapsedCount === data.cases ? stats.p95Ms : null)]
+      ]} />
+      <p className="text-xm text-muted-foreground">{stats.fail} failed · {stats.unverified} unverified · {stats.elapsedCount} timed · {stats.costCount} with cost · {stats.tokenCount} with tokens.
+        {" "}Totals include unsuccessful attempts. Per-pass figures require complete usage data and at least one pass.</p>
+    </> : <>
+      <Stats items={[["Tasks passed", stats.pass + " / " + data.cases], ["Failed", stats.fail], ["Unverified", stats.unverified],
+        ["External checks", stats.externalChecks + " / " + data.cases]]} />
+      <p className="text-xm text-muted-foreground">No timing, cost or token data reported. Include measurements with your run to compare efficiency.</p>
+    </>)}
+    {data && <Efficiency key={trace.version + trace.example} project={project} rows={rows} report={data} />}
     {failed.length > 0 && <section className="grid min-w-0 gap-2 text-xm">
       <SectionHeader title="Where tasks failed" description="Inspect the first case in each group. Failed external checks take priority." />
       <div className="divide-y divide-border border-y border-border">
@@ -155,6 +165,7 @@ function Diagnose({ project, trace, rows, research }: { project: string; trace: 
         {!windows && !trace.answerOnly && <Link href={at("eval", trace.id, "review")}>Preview agent review</Link>}
         <Link primary href={cycleLink("improve", trace.id)}>Improve this case</Link></Actions>
     </section>
+    <HarnessDiagnostics key={trace.id} project={project} trace={trace} />
     {!windows && rows.some(t => !t.answerOnly) && <div className="grid min-w-0 gap-4 border-t border-border pt-4">
       <SectionHeader title="Look for a pattern" description="Ask your agent to review a set of execution traces together."
         actions={<Button variant="outline" size="sm" aria-expanded={assisted} onClick={() => toggle(!assisted)}>{assisted ? "Close analysis" : "Analyze traces"}</Button>} />
@@ -170,14 +181,15 @@ function PlanSummary({ trace }: { trace: Trace }) {
     <SectionHeader title={changeKinds[trace.changeKind] + " change"} description={changeMetrics[trace.changeMetric ?? "correctness"]}
       actions={trace.changeNote && <CopyButton value={trace.changeNote} label="Copy proposed change" />} />
     <p className="whitespace-pre-wrap">{trace.changeNote}</p>
+    {trace.changeHarness && <PatchDetails patch={trace.changeHarness.patch} />}
     {trace.changeTarget && <p className="text-muted-foreground">Target · {trace.changeTarget}</p>}
     {trace.changeThreshold != null && <p>Suite goal · {suiteGoalLabel(trace.changeMetric ?? "correctness", trace.changeThreshold)}</p>}
     {trace.changePaper && <p>arXiv {trace.changePaper.id} · {trace.changePaper.title}</p>}
     <Actions><Link href={at("eval", trace.id, "plan")}>Edit change</Link>
       {trace.use === "regression" ? <>
-        {trace.changeKind === "prompt" && !windows && <Link href={cycleLink("test", trace.id)}>Test prompt</Link>}
-        {!windows && <Link href={cycleLink("workflow", trace.id)}>Run workflow</Link>}
-        <Link primary href={at("regression", "case-" + trace.id)}>Verify change</Link>
+        {trace.changeKind === "prompt" && !trace.changeHarness && !windows && <Link href={cycleLink("test", trace.id)}>Test prompt</Link>}
+        {!windows && <Link primary={!!trace.changeHarness} href={cycleLink("workflow", trace.id)}>Run workflow</Link>}
+        <Link primary={!trace.changeHarness || windows} href={at("regression", "case-" + trace.id)}>Verify change</Link>
       </> : <Link href={at("eval", trace.id)}>{trace.use === "train" ? "Review training label" : "Label for regression"}</Link>}
     </Actions>
   </section>
@@ -186,7 +198,7 @@ function PlanSummary({ trace }: { trace: Trace }) {
 function CaseStage({ stage, project, trace, rows, research }: { stage: string; project: string; trace: Trace; rows: TraceSummary[]; research: ResearchAction }) {
   const windows = useNativeWindows()
   const pending = rows.filter(t => t.id !== trace.id && t.changeKind)
-  if (stage === "test") return !windows && trace.changeKind === "prompt" && trace.use === "regression"
+  if (stage === "test") return !windows && !trace.changeHarness && trace.changeKind === "prompt" && trace.use === "regression"
     ? <PromptTrial trace={trace} project={project} versions={rows.filter(t => t.use === "regression").map(t => t.version)} />
     : <p className="text-sm">This trial needs a prompt plan on a regression case. On Windows, open Bluefold in WSL 2.</p>
   if (stage === "diagnose") return <Diagnose trace={trace} project={project} rows={rows} research={research} />
@@ -200,7 +212,7 @@ function CaseStage({ stage, project, trace, rows, research }: { stage: string; p
   </>
   return <>
     <PlanSummary trace={trace} />
-    {!windows && trace.use === "regression" && (!trace.changeKind || trace.changeKind === "prompt") &&
+    {!windows && !trace.changeHarness && trace.use === "regression" && (!trace.changeKind || trace.changeKind === "prompt") &&
       <SectionHeader className="items-center" title="Compare two prompts"
         description="Write a candidate or draft one with your agent. Test both instructions on the same cases."
         actions={<Link primary={!trace.changeKind} href={cycleLink("experiment", trace.id)}>Prompt experiment</Link>} />}
@@ -219,7 +231,8 @@ function CaseStage({ stage, project, trace, rows, research }: { stage: string; p
           </a></li>)}
       </ul>
     </section>}
-    {trace.changeKind && ["finetune", "data", "rl", "model"].includes(trace.changeKind)
+    {trace.changeHarness ? <p className="text-xs leading-5 text-muted-foreground">Run a compatible test workflow or copy the patch into your own test adapter and import the new results. Your live agent stays unchanged.</p>
+      : trace.changeKind && ["finetune", "data", "rl", "model"].includes(trace.changeKind)
       ? <Actions><Link href={at("examples")}>Review training data</Link><Link href={at("runs")}>Model runs</Link>
         <Link href={at("watch")}>Watch a training log</Link></Actions>
       : <p className="text-xs leading-5 text-muted-foreground">Apply the change in your agent, then score a new version on the original inputs. Prompt trials only test text responses.</p>}
@@ -275,7 +288,10 @@ export function CyclePage({ project, runs, stage, focus, research }: Props) {
   if (project && (stage === "experiment" || stage === "workflow")) {
     if (problem || trace.problem) return <ProblemNote problem={problem ?? trace.problem} />
     if (data && !picked) return <p className="text-xm">Choose a saved regression case in Improve.</p>
-    if (stage === "workflow") return trace.data ? <Workflow project={project} trace={trace.data} /> : <p role="status">Loading workflow…</p>
+    if (stage === "workflow") {
+      const loading = <p role="status">Loading workflow…</p>
+      return trace.data ? <Suspense fallback={loading}><Workflow project={project} trace={trace.data} /></Suspense> : loading
+    }
     return trace.data ? <PromptExperiment project={project} trace={trace.data} rows={rows} finding={extra} />
       : <p role="status" className="text-xm">Loading experiment…</p>
   }

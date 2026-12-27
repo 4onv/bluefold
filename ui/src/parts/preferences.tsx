@@ -2,8 +2,13 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { call } from "@/api"
 import { toast } from "@/components/ui/toast"
 
+export const colorThemes = [
+  ["bluefold", "Bluefold"], ["github", "GitHub"], ["vscode", "VS Code"], ["solarized", "Solarized"],
+] as const
+
 export type Preferences = {
   theme: "system" | "light" | "dark"
+  colorTheme: typeof colorThemes[number][0]
   font: "system" | "inter" | "serif" | "mono"
   fontSize: number
   codeFont: "system" | "menlo" | "consolas" | "courier"
@@ -21,7 +26,7 @@ export type Preferences = {
 }
 
 export const defaults: Preferences = {
-  theme: "system", font: "system", fontSize: 13, codeFont: "system", reduceMotion: false,
+  theme: "system", colorTheme: "bluefold", font: "system", fontSize: 13, codeFont: "system", reduceMotion: false,
   sidebarCollapsed: false, startPage: "home", homeMode: "manual", researchTab: "discover",
   showRecent: true, rememberLogs: true, liveRefresh: 2, logRefresh: 5, workflowAttempts: 1, trainingMethod: "sft",
 }
@@ -54,19 +59,20 @@ function legacy(saved: Changes) {
   return found
 }
 
-function useAppearance({ theme, font, fontSize, codeFont, reduceMotion }: Preferences) {
+function useAppearance({ theme, colorTheme, font, fontSize, codeFont, reduceMotion }: Preferences) {
   useLayoutEffect(() => {
     const root = document.documentElement
     const system = matchMedia("(prefers-color-scheme: dark)")
     const apply = () => root.classList.toggle("dark", theme === "system" ? system.matches : theme === "dark")
     apply()
     system.addEventListener("change", apply)
+    root.dataset.colorTheme = colorTheme
     root.dataset.font = font
     root.dataset.codeFont = codeFont
     root.dataset.fontSize = String(fontSize)
     root.toggleAttribute("data-reduce-motion", reduceMotion)
     return () => system.removeEventListener("change", apply)
-  }, [theme, font, fontSize, codeFont, reduceMotion])
+  }, [theme, colorTheme, font, fontSize, codeFont, reduceMotion])
 }
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {

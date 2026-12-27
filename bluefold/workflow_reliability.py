@@ -96,7 +96,8 @@ def summarize(attempts, *, baseline_checks=()):
     eligible = len(passes)
     records = [trace for attempt in attempts for trace in attempt]
     metrics = agent_metrics.measurements(records, checked_cases=checked)
-    metrics.update(toolCalls=sum(t["toolCalls"] for t in records), toolErrors=sum(t["toolErrors"] for t in records))
+    for key in ("toolCalls", "toolErrors"):
+        metrics[key] = sum(t[key] for t in records) if all(t.get(key + "Reported", True) for t in records) else None
     return dict(
         cases=len(rows), attempts=k, eligible=eligible, unscored=len(rows) - eligible,
         unstable=sum(row["unstable"] for row in rows), rows=rows, metrics=metrics,

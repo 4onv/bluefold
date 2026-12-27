@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
 import { ChangePlan } from "@/parts/change-plan"
+import { HarnessOptimization } from "@/parts/harness-patch"
 import type { Comparison } from "@/parts/insights"
 import { LocalChecks } from "@/parts/local-checks"
 import { RefundDemo } from "@/parts/refund-demo"
@@ -106,8 +107,9 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
   const [, , intent, target, step] = useRoute()
   const code = intent === "finding" ? target : undefined
   const linked = trace?.findings.find(f => f.code === code)
-  const requested = Number(step) - 1
-  const evidence = linked?.steps.includes(requested) ? requested : linked?.steps[0]
+  const requested = Number(intent === "harness" ? target : step) - 1
+  const matched = intent === "harness" ? trace?.harnessDiagnostics?.findings.filter(f => f.steps.includes(requested)) : null
+  const evidence = matched?.length || linked?.steps.includes(requested) ? requested : linked?.steps[0]
   useEffect(() => {
     if (!trace) return
     if (intent === "plan") setDialog(current => current ?? "plan")
@@ -152,13 +154,21 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
     <div className={trace.answerOnly ? "grid" : "grid items-start gap-6 @min-[52rem]:grid-cols-[minmax(0,1fr)_15rem]"}>
       {!trace.answerOnly && <div ref={timeline} className="min-w-0"><Timeline trace={trace} focus={focus} /></div>}
       <div className="grid min-w-0 content-start justify-items-start gap-3">
-        <Findings trace={trace} selected={selected} jump={index => {
+        {matched?.length ? <div className="grid gap-1.5 text-xm">
+          {matched.map(item => <div key={item.code}>
+            <h3 className="font-medium">{item.title}</h3>
+            <p className="text-muted-foreground">{item.detail}</p>
+          </div>)}
+          <a className="w-fit underline underline-offset-2 focus-ring" href={at("cycle", "diagnose", id)}>Back to diagnostics</a>
+        </div> : <Findings trace={trace} selected={selected} jump={index => {
           setFocus({ index })
           timeline.current?.scrollIntoView({ block: "nearest" })
-        }} />
+        }} />}
         {trace.example && trace.name === "RF-018" && trace.version === "1.7" && trace.use === "regression" && !trace.changeKind &&
           <RefundDemo project={project} trace={trace} />}
-        {!windows && trace.use === "regression" && (!trace.changeKind || trace.changeKind === "prompt") &&
+        {!matched?.length && !!trace.harnessDiagnostics?.findings.length &&
+          <Button variant="outline" size="sm" asChild><a href={at("cycle", "diagnose", id)}>Harness diagnostics<ArrowRight /></a></Button>}
+        {!windows && !trace.changeHarness && trace.use === "regression" && (!trace.changeKind || trace.changeKind === "prompt") &&
           <Button variant="outline" size="sm" asChild><a href={at("cycle", "experiment", trace.id, selected?.code ?? "")}>Prompt experiment</a></Button>}
         {!trace.changeKind && <Button variant="outline" size="sm" onClick={() => setDialog("plan")}>Plan a change</Button>}
       </div>
@@ -195,7 +205,9 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
       </dl>
       {windows && <p className="text-xm text-muted-foreground">Use WSL 2 for agent review. Local checks work on Windows.</p>}
     </section>
-    {dialog === "plan" && <ChangePlan {...editor} initialKind={intent === "plan" ? target : selected?.kind} />}
+    {dialog === "plan" && (trace.changeHarness
+      ? <HarnessOptimization {...editor} finding={trace.changeHarness.finding} />
+      : <ChangePlan {...editor} initialKind={intent === "plan" ? target : selected?.kind} />)}
     <Dialog open={!!dialog && dialog !== "plan"} onOpenChange={open => { if (!open) close() }}>
       <DialogContent>
         {dialog === "agent" && <Review {...editor} />}

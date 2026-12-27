@@ -9,6 +9,7 @@ export type Event = {
   status: Status; label: string; parent: number | null; startMs: number | null; durationMs: number | null
 }
 type Runtime = {
+  harnessApplied?: boolean; toolCallsReported?: boolean; toolErrorsReported?: boolean
   samplePolicy?: string; workflowId?: string; workflowAttempt?: number; workflowAttempts?: number; toolCalls?: number; toolErrors?: number
   source: "codex" | "claude" | "otlp" | "bluefold"; status: Status
   costUsd?: number; durationMs: number | null; inputTokens: number | null; outputTokens: number | null
@@ -20,6 +21,22 @@ export const changeKinds = {
 }
 export type Finding = {
   code: string; title: string; detail: string; nextCheck: string; steps: number[]; kind: keyof typeof changeKinds
+}
+export type HarnessFinding = Pick<Finding, "code" | "title" | "detail" | "steps"> & {
+  proposal: { kind: keyof typeof changeKinds; metric: keyof typeof changeMetrics; note: string; target: string } | null
+}
+export type HarnessPatch = { schema: 1 } & (
+  | { op: "reuse_read_only"; value: true }
+  | { op: "limit_retries" | "limit_history" | "limit_delegations"; value: number }
+  | { op: "append_instruction"; value: string }
+)
+type HarnessDiagnostics = {
+  metrics: {
+    toolCalls: number; comparable: number; afterSuccess: number; retries: number; failedRetries: number; uncertain: number
+    requests: number; measuredInputs: number; peakInput: number | null; cachedTokens: number | null
+    agents: number; childRequests: number; childMeasured: number; childTokens: number | null; childTimeMs: number | null
+  }
+  findings: HarnessFinding[]
 }
 export const changeMetrics = { correctness: "Correctness", latency: "Latency", cost: "Cost", tokens: "Tokens", reliability: "Reliability" }
 export type TraceSummary = Runtime & {
@@ -36,6 +53,8 @@ export function taskOutcome(t: TraceSummary): Outcome {
 }
 export type Trace = Snapshot & TraceSummary & {
   findings: Finding[]
+  harnessDiagnostics?: HarnessDiagnostics
+  changeHarness?: { finding: string; patch: HarnessPatch }
   changeNote?: string
   changeTarget?: string
   changeMetric?: keyof typeof changeMetrics
@@ -63,7 +82,7 @@ export function Overview({ trace, highlight }: { trace: Snapshot; highlight?: st
   const failures = tools.filter(e => e.status === "error")
   return <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xm text-muted-foreground">
     <span className="flex items-center gap-2">Runtime <StatusBadge value={trace.status} /></span>
-    <span>{count(trace.toolCalls ?? tools.length, "tool call")} · <span className={(trace.toolErrors ?? failures.length) ? "text-destructive" : ""}>{count(trace.toolErrors ?? failures.length, "error")}</span></span>
+    <span>{trace.toolCallsReported === false ? "Tool calls unknown" : count(trace.toolCalls ?? tools.length, "tool call")} · <span className={(trace.toolErrors ?? failures.length) ? "text-destructive" : ""}>{trace.toolErrorsReported === false ? "Errors unknown" : count(trace.toolErrors ?? failures.length, "error")}</span></span>
     {trace.durationMs !== null && <span className={highlight === "duration_outlier" ? focused : undefined}>{elapsed(trace.durationMs)}</span>}
     <span className={highlight === "token_outlier" ? focused : undefined}>{trace.inputTokens?.toLocaleString("en") ?? "—"} in / {trace.outputTokens?.toLocaleString("en") ?? "—"} out</span>
     {trace.costUsd != null && <span>Reported cost · ${trace.costUsd}</span>}

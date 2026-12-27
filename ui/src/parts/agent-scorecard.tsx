@@ -4,17 +4,22 @@ import type { SuiteGoal } from "@/parts/suite-goal"
 import { elapsed, type TraceSummary } from "@/parts/trace"
 
 type Checked = TraceSummary & { checked?: TraceSummary["outcome"]; budget?: TraceSummary["outcome"] }
-export type Pair = { name: string; before: Checked | null; after: Checked | null; change: "regressed" | "fixed" | "same" | "changed" | "missing" | "unknown" }
+export type Pair = {
+  name: string; before: Checked | null; after: Checked | null; change: "regressed" | "fixed" | "same" | "changed" | "missing" | "unknown"
+  harnessComparison?: Partial<Record<"afterSuccess" | "retries" | "failedRetries" | "peakInput" | "childTokens", [number, number]>>
+}
 type Metrics = {
   pass: number; fail: number; unverified: number; externalChecks: number
   elapsedCount: number; tokenCount: number; costCount: number
   p95Ms: number | null; totalTokens: number | null; tokensPerPass: number | null
   totalCostUsd: number | null; costPerPass: number | null; withinBudget: number; budgetUnknown: number
 }
+type Efficiency = { before: Metrics; after: Metrics; beforeAttempts: number; afterAttempts: number; regressed: number }
 export type Report = {
   before: Metrics; after: Metrics; cases: number; excluded: number; unknown: number
   fixed: number; regressed: number; unchanged: number; rows: Pair[]
   stamp: string; limits: Limits; goal?: SuiteGoal
+  efficiency?: Efficiency
   checkGaps?: number
   evidence?: {
     status: "blocked" | "incomplete" | "review"
@@ -23,7 +28,7 @@ export type Report = {
   }
 }
 type SavedMetrics = Pick<Metrics, "pass" | "withinBudget" | "budgetUnknown" | "tokensPerPass" | "costPerPass" | "p95Ms" | "elapsedCount">
-export type SuiteResult = Pick<Report, "cases" | "excluded" | "unknown" | "fixed" | "regressed" | "limits" | "goal" | "checkGaps" | "evidence"> & {
+export type SuiteResult = Pick<Report, "cases" | "excluded" | "unknown" | "fixed" | "regressed" | "limits" | "goal" | "checkGaps" | "evidence" | "efficiency"> & {
   before: SavedMetrics; after: SavedMetrics
 }
 export type Limits = { deadline_ms: number | null; budget_usd: number | null; require_checks: boolean }
@@ -60,8 +65,24 @@ const usd = (n: number | null) => n == null ? "—" : n > 0 && n < .000001 ? "<$
   n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 6 })
 const amount = (n: number | null) => n == null ? "—" : n.toLocaleString("en", { maximumFractionDigits: 1 })
 
+export function repeatedWorkflow(report: Pick<SuiteResult, "efficiency" | "evidence"> & { rows?: Pair[] }) {
+  return !!(report.efficiency || report.evidence?.repeats ||
+    report.rows?.some(p => (p.before?.workflowAttempts ?? 1) > 1 || (p.after?.workflowAttempts ?? 1) > 1))
+}
+
+export function efficiencyValues(s: Metrics) {
+  const total = s.pass + s.fail + s.unverified
+  const complete = total > 0 && !s.unverified
+  return {
+    tokens: amount(complete && s.pass && s.tokenCount === total ? s.tokensPerPass : null),
+    cost: usd(complete && s.pass && s.costCount === total ? s.costPerPass : null),
+    latency: elapsed(complete && s.elapsedCount === total ? s.p95Ms : null),
+  }
+}
+
 export function Scorecard({ report, limits }: { report: Report; limits: Limits }) {
   const { cases: n, excluded, fixed, regressed, before, after } = report
+  const repeated = repeatedWorkflow(report)
   const caps = [limits.deadline_ms != null && elapsed(limits.deadline_ms), limits.budget_usd != null && usd(limits.budget_usd)].filter(Boolean)
   const fraction = (x: number) => n ? `${x} / ${n}` : "—"
   const stat = (name: string, value: (s: Metrics) => string) => (
@@ -72,7 +93,7 @@ export function Scorecard({ report, limits }: { report: Report; limits: Limits }
   )
   return <section aria-label="Comparable cases" className="grid min-w-0 gap-3">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 className="text-lg font-medium tracking-tight">Agent scorecard</h2>
+      <h2 className="text-lg font-medium tracking-tight">Agent scorecard{repeated && " · Selected attempt"}</h2>
       <p className="text-xm text-muted-foreground" role="status">{n} matched · {fixed} fixed · <span className={regressed ? "text-destructive" : ""}>{regressed} regressed</span>
         {report.unknown > 0 && ` · ${report.unknown} unresolved`}</p>
     </div>
@@ -89,9 +110,9 @@ export function Scorecard({ report, limits }: { report: Report; limits: Limits }
           {stat("Unverified", s => amount(s.unverified))}
           {caps.length > 0 && stat(`Passed within ${caps.join(" and ")}`, s => fraction(s.withinBudget))}
           {caps.length > 0 && !!(before.budgetUnknown || after.budgetUnknown) && stat("Limit result unknown", s => amount(s.budgetUnknown))}
-          {stat("Tokens per pass", s => amount(s.tokensPerPass))}
-          {stat("Cost per pass", s => usd(s.costPerPass))}
-          {stat("P95 duration", s => elapsed(s.p95Ms))}
+          {stat("Tokens per pass", s => repeated ? efficiencyValues(s).tokens : amount(s.tokensPerPass))}
+          {stat("Cost per pass", s => repeated ? efficiencyValues(s).cost : usd(s.costPerPass))}
+          {stat("P95 duration", s => repeated ? efficiencyValues(s).latency : elapsed(s.p95Ms))}
         </tbody>
       </table>
       <p className="text-xs leading-relaxed text-muted-foreground">
@@ -113,7 +134,7 @@ export function Scorecard({ report, limits }: { report: Report; limits: Limits }
             {stat("Total cost", s => usd(s.totalCostUsd))}
           </tbody>
         </table>
-        <p className="mt-2 text-xs text-muted-foreground">P95 uses timed cases. Costs and tokens include failed attempts. Missing totals or zero passes show a dash. External checks and prices come from imported results. Subscription charges are never estimated.</p>
+        <p className="mt-2 text-xs text-muted-foreground">{repeated ? "This table covers the selected attempt. Missing measurements or unverified outcomes show a dash." : "P95 uses timed cases."} Costs and tokens include failed attempts. Missing totals or zero passes show a dash. External checks and prices come from imported results. Subscription charges are never estimated.</p>
       </details>
     </>}
   </section>

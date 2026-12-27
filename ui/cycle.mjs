@@ -33,7 +33,7 @@ try {
   page.on("pageerror", e => errors.push(e.message))
   const local = new Set([
     "platform", "projects", "tasks", "runs", "agent_preference", "client_preferences", "make_project", "example_traces",
-    "traces", "case_contrast", "monitor_insights", "prompt_experiments", "trace", "agent_scorecard", "plan_trace_change", "record_iteration", "iterations", "delete_iteration"
+    "traces", "agent_efficiency", "case_contrast", "monitor_insights", "prompt_experiments", "trace", "agent_scorecard", "plan_trace_change", "record_iteration", "iterations", "delete_iteration"
   ])
   await page.route("**/*", route => {
     const url = new URL(route.request().url())
@@ -84,6 +84,20 @@ try {
   await button("Open sample project").click()
   await page.getByRole("heading", { name: "RF-018", exact: true }).waitFor()
   const original = new URL(page.url()).hash.split("/").pop()
+  await nav("Evaluate").click()
+  const usage = page.getByRole("region", { name: "Efficiency", exact: true })
+  await usage.getByText("1,484 of 5,828 tokens (25.5%)", { exact: true }).waitFor()
+  await usage.getByText("Highest usage by tokens").click()
+  assert.match(await usage.innerText(), /11 recorded tool calls · 5 errors across 3 tasks/)
+  assert.match(await usage.getByRole("link").first().innerText(), /RF-018/)
+  await shot("efficiency")
+  await button("Review experiment").click()
+  assert.equal(await field("What to change").innerText(), "Tools")
+  assert.match(await field("Proposed change").inputValue(), /fallback rule/)
+  assert.match(await field("Target").inputValue(), /retain every previous pass/)
+  await button("Cancel").click()
+  await page.goBack()
+  await page.getByRole("heading", { name: "RF-018", exact: true }).waitFor()
   await button("Plan a change").click()
   await choose("What to change", "Prompt")
   await field("Proposed change").fill(idea)

@@ -3,7 +3,7 @@ import { call, useAction } from "@/api"
 import { Button } from "@/components/ui/button"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Textarea } from "@/components/ui/textarea"
-import type { Pair, Report } from "@/parts/agent-scorecard"
+import { repeatedWorkflow, type Pair, type Report } from "@/parts/agent-scorecard"
 import { decisionLabels, formatIterationValue, type Iteration, type IterationDecision } from "@/parts/iteration"
 import { ProblemNote } from "@/parts/state"
 import { changeMetrics, taskOutcome, tokens, type Trace } from "@/parts/trace"
@@ -18,7 +18,7 @@ const resources = {
   tokens: { read: tokens, less: "Fewer tokens", more: "More tokens" },
 }
 
-function ResourceChange({ metric, before, after, goal }: { metric: Resource; before: Side; after: Side; goal: boolean }) {
+function ResourceChange({ metric, before, after, goal, repeated }: { metric: Resource; before: Side; after: Side; goal: boolean; repeated: boolean }) {
   const { read, less, more } = resources[metric]
   const a = read(before)
   const b = read(after)
@@ -26,7 +26,7 @@ function ResourceChange({ metric, before, after, goal }: { metric: Resource; bef
   const label = a === null || b === null ? "Missing evidence" : b < a ? less : b > a ? more : "No change"
   return <span>
     {changeMetrics[metric]} {formatIterationValue(metric, a)} → {formatIterationValue(metric, b)}
-    {" · "}<span className={a !== null && b !== null && b > a ? "text-destructive" : undefined}>{label}</span>
+    {!repeated && <>{" · "}<span className={a !== null && b !== null && b > a ? "text-destructive" : undefined}>{label}</span></>}
   </span>
 }
 
@@ -48,6 +48,7 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
   const [decision, setDecision] = useState<IterationDecision | "">("")
   const action = useAction()
   const goal = plan.changeMetric ?? "correctness"
+  const repeated = repeatedWorkflow(report)
   if (before.example !== after.example) return <p className="text-muted-foreground">Choose two sample results or two real results to record a decision.</p>
   if (before.revision !== plan.revision) return <p className="text-muted-foreground">The plan changed. Reload this comparison before deciding.</p>
   if (after.experimentArm === "control") return <p className="text-muted-foreground">The control did not use the proposed instruction. Choose the experiment candidate to review this change.</p>
@@ -79,8 +80,9 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
         <p className="text-warning">Keep records your judgment. Unresolved checks stay in the decision history.</p>}
       {goal === "reliability" && !after.workflowAttempts && <p>One attempt per version cannot establish reliability. Use Check repeatability for repeated trials.</p>}
       <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
+        {repeated && <span className="font-medium">This case · Selected attempt</span>}
         {(Object.keys(resources) as Resource[]).sort((a, b) => Number(b === goal) - Number(a === goal)).map(metric =>
-          <ResourceChange key={metric} metric={metric} before={before} after={after} goal={metric === goal} />)}
+          <ResourceChange key={metric} metric={metric} before={before} after={after} goal={metric === goal} repeated={repeated} />)}
       </div>
       {after.budget === "fail" && after.checked === "pass" && <p className="text-destructive">The candidate passed but exceeded a selected limit.</p>}
       {after.budget === "unknown" && <p>A missing measurement prevents checking the selected limits.</p>}

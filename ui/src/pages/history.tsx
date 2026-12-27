@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { SectionHeader } from "@/components/ui/page-header"
 import { ago } from "@/lib/words"
+import { repeatedWorkflow } from "@/parts/agent-scorecard"
 import { cycleLink } from "@/parts/cycle"
 import { decisionLabels, formatIterationValue, type Iteration } from "@/parts/iteration"
 import { ProblemNote } from "@/parts/state"
@@ -12,6 +13,7 @@ import { EvidenceSummary, SuiteSummary } from "@/parts/suite-result"
 import { changeKinds, changeMetrics, type TraceSummary } from "@/parts/trace"
 import type { ResearchAction } from "@/parts/assistance"
 import { at } from "@/route"
+import { PatchDetails } from "@/parts/harness-patch"
 
 export function History({ project, research, traces }: { project: string; research: ResearchAction; traces: TraceSummary[] }) {
   const { data, problem, reload } = useCall<Iteration[]>("iterations", { project })
@@ -39,13 +41,14 @@ export function History({ project, research, traces }: { project: string; resear
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
           <span>{source.version} → {candidate.version}</span>
-          <span>{changeMetrics[metric]} · {metric === "reliability" ? compare[0] : compare.join(" → ")}</span>
+          <span>{row.suite && repeatedWorkflow(row.suite) && "This case · Selected attempt · "}{changeMetrics[metric]} · {metric === "reliability" ? compare[0] : compare.join(" → ")}</span>
           {metric !== "correctness" && <span>Task · {source.outcome} → {candidate.outcome}</span>}
           {source.example && <span>Sample</span>}{candidate.promptTrial && <span>{candidate.trialEdited ? "Edited trial" : "Text-only trial"}</span>}
         </div>
         {row.suite ? <SuiteSummary result={row.suite} regressions={regressions} saved /> : <EvidenceSummary evidence={undefined} saved />}
         <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[8rem_minmax(0,1fr)]">
           <dt className="text-muted-foreground">{changeKinds[row.kind]}</dt><dd className="whitespace-pre-wrap">{row.proposal}</dd>
+          {row.harness && <><dt className="text-muted-foreground">Harness</dt><dd className="min-w-0"><PatchDetails patch={row.harness.patch} /></dd></>}
           {row.target && <><dt className="text-muted-foreground">Target</dt><dd>{row.target}</dd></>}
           <dt className="text-muted-foreground">Decision notes</dt><dd className="whitespace-pre-wrap">{row.note}</dd>
           {paper && <><dt className="text-muted-foreground">Reference</dt><dd><button className="text-left underline underline-offset-2 focus-ring"

@@ -34,7 +34,7 @@ import { WindowsStart } from "@/pages/windows"
 import { NativeWindows, type Platform, useNativeWindows } from "@/platform"
 import { AgentProvider, AgentSwitcher } from "@/parts/agent-switcher"
 import { amount, ProblemNote } from "@/parts/state"
-import { usePreferences, type Preferences } from "@/parts/preferences"
+import { colorThemes, usePreferences, type Preferences } from "@/parts/preferences"
 import { SettingsButton } from "@/parts/settings"
 import { at, go, useRoute } from "@/route"
 
@@ -47,12 +47,17 @@ function Theme() {
     <DropdownMenuTrigger asChild>
       <Button variant="ghost" size="icon" aria-label="Appearance" title="Appearance" className="text-muted-foreground"><SunMoon aria-hidden="true" /></Button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end">
-      <DropdownMenuLabel>Appearance</DropdownMenuLabel>
+    <DropdownMenuContent align="end" className="min-w-40">
+      <DropdownMenuLabel>Mode</DropdownMenuLabel>
       <DropdownMenuRadioGroup value={prefs.theme} onValueChange={theme => update({ theme: theme as Preferences["theme"] })}>
         <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
+      </DropdownMenuRadioGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel>Color theme</DropdownMenuLabel>
+      <DropdownMenuRadioGroup value={prefs.colorTheme} onValueChange={colorTheme => update({ colorTheme: colorTheme as Preferences["colorTheme"] })}>
+        {colorThemes.map(([value, label]) => <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>)}
       </DropdownMenuRadioGroup>
     </DropdownMenuContent>
   </DropdownMenu>

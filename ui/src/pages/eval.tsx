@@ -33,7 +33,7 @@ function ImportPage({ project, ensureProject, onSaved }: Connection) {
     })
   }
   return <div className="mx-auto grid min-w-0 w-full max-w-3xl gap-5">
-    <PageHeader title="Import a trace" description="Preview one run locally. Bluefold saves event types, timing, status, token counts and reported costs. It leaves out messages, commands and original IDs." />
+    <PageHeader title="Import a trace" description="Bluefold saves steps, timing, status, usage and links between matching calls. Messages, tool names, arguments and original IDs stay out." />
     <Dropzone inputLabel="Runtime log" disabled={action.going} onFiles={([file]) => open(file)}
       className="min-h-0 items-start gap-3 rounded-lg border border-border bg-transparent p-4 text-left sm:flex-row sm:items-center sm:justify-between">
       <DropzoneHeader className="items-start">

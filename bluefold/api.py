@@ -41,17 +41,24 @@ from .engine.api import call
 from .engine.models import find_model
 from .engine.project import Project
 from .experiments import experiment_preview, run_experiment
+from .optimization import (
+    harness_optimization_options,
+    harness_optimization_preview,
+    save_harness_optimization,
+)
+from .optimization_agent import draft_harness, harness_draft_preview
 from .preferences import client_preferences, set_client_preferences
 from .prompt_draft import draft_preview, draft_prompt
 from .refund_demo import try_refund_fix
 from .workflows import run_workflow, workflow_preview, workflow_stability, workflows
 
 __all__ = [
+    "harness_optimization_options", "harness_optimization_preview", "save_harness_optimization", "harness_draft_preview", "draft_harness",
     "try_refund_fix", "workflows", "workflow_preview", "run_workflow", "workflow_stability",
     "client_preferences", "set_client_preferences",
     "agent_preference", "set_agent_preference", "add_model_server", "forget_model_server", "model_servers",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
-    "import_agent_run", "case_contrast", "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
+    "import_agent_run", "agent_efficiency", "case_contrast", "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
     "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
     "draft_preview", "draft_prompt", "experiment_preview", "run_experiment", "prompt_experiments", "experiment_result",
     "discover_sessions", "preview_session", "import_sessions", "link_trace",
@@ -476,7 +483,7 @@ def preview_session(provider, session):
     """Read the selected local snapshot without creating a trace."""
     from .session_discovery import load_session
 
-    return load_session(provider, session)
+    return _preview_steps(load_session(provider, session))
 
 
 @call
@@ -495,28 +502,40 @@ def link_trace(project, id, revision, baseline, observed="", version=None):
     return link_saved(project, id, revision, baseline, observed, version)
 
 
+def _preview_steps(parsed):
+    # Matching links and request counters stay in the reader until the user imports.
+    return {key: value for key, value in parsed.items() if key != "harness"}
+
+
 @call
 def preview_trace(text):
     from .trace_readers import parse_trace
 
-    return parse_trace(text)
+    return _preview_steps(parse_trace(text))
 
 
 @call
 def import_trace(project, text, name, version):
-    return _traces.save(project, preview_trace(text), name, version)
+    from .trace_readers import parse_trace
+
+    return _traces.save(project, parse_trace(text), name, version)
 
 
 @call
 def poll_trace(path, previous=None, project=None):
     from .trace_watch import poll
 
-    return poll(project, path, previous)
+    result = poll(project, path, previous)
+    if result["trace"]:
+        result["trace"] = _preview_steps(result["trace"])
+    return result
 
 
 @call
 def save_trace_snapshot(project, path, cursor, name, version):
-    snapshot = poll_trace(path)
+    from .trace_watch import poll
+
+    snapshot = poll(project, path)
     if not snapshot["trace"] or snapshot["cursor"] != cursor:
         raise Problem("This log changed. Review the current snapshot and try again.", "not_ready")
     return _traces.save(project, snapshot["trace"], name, version)
@@ -651,6 +670,19 @@ def import_agent_run(project, version, answers):
     from .agent_run import import_run
 
     return import_run(project, version, answers)
+
+
+@call
+def agent_efficiency(project, version, example=False):
+    """Inspect one local version and propose a change without reading task text or running an agent."""
+    from . import efficiency
+
+    version = _traces.field(version, 40, "a version")
+    if type(example) is not bool:
+        raise Problem("Choose whether to inspect sample data")
+    with _traces.store(project) as db:
+        records = _traces.records(db, version=version, summaries=True)
+        return efficiency.analyze(t for t in records if t["example"] == example)
 
 
 @call

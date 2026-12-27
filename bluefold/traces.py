@@ -10,13 +10,14 @@ import sqlite3
 import uuid
 from pathlib import Path
 
+from . import harness
 from .engine import Problem, data
 from .engine.files import digest, lines, now, write
 from .engine.project import Project
 
 CHANGE_KINDS = ("prompt", "tools", "context", "memory", "workflow", "routing", "data", "finetune", "rl", "model", "other")
 CHANGE_METRICS = ("correctness", "cost", "tokens", "latency", "reliability")
-_CHANGE_DETAILS = ("changeNote", "changeMetric", "changeTarget", "changePaper", "changeThreshold")
+_CHANGE_DETAILS = ("changeNote", "changeMetric", "changeTarget", "changePaper", "changeThreshold", "changeHarness")
 
 
 def field(value, size, label, *, multiline=False, optional=False):
@@ -67,7 +68,7 @@ def store(project, *, writing=False):
 
 
 def summary(t):
-    return {k: v for k, v in t.items() if k not in ("events", "notes", "prompt", "expected", "actual", "review", *_CHANGE_DETAILS)}
+    return {k: v for k, v in t.items() if k not in ("events", "notes", "harness", "harnessDiagnostics", "prompt", "expected", "actual", "review", *_CHANGE_DETAILS)}
 
 
 def persist(db, t):
@@ -111,7 +112,11 @@ def _with_findings(trace):
     from .local_checks import findings
     if trace.get("generationMs") is not None:
         trace = {**trace, "notes": [*trace["notes"], f"Model generation only · {trace['generationMs']} ms. This excludes other request work."]}
-    return {**trace, "findings": findings(trace)}
+    result = {**trace, "findings": findings(trace)}
+    result.pop("harness", None)
+    if not trace.get("answerOnly"):
+        result["harnessDiagnostics"] = harness.diagnose(trace)
+    return result
 
 
 def get(project, id):
@@ -187,6 +192,8 @@ def label(project, id, revision, prompt, expected, actual, use):
         t = read(db, id, revision)
         if t.get("workflowId"):
             raise Problem("Workflow results are read-only. Edit the original case and run it again.")
+        if t.get("changeHarness") and (use, prompt, expected, actual) != (t["use"], t["prompt"], t["expected"], t["actual"]):
+            raise Problem("Remove the harness optimization before changing its case or labels.")
         check_label(db, t, prompt, use)
         if t.get("answerOnly"):
             changed_run = (prompt, actual) != (t["prompt"], t["actual"])
@@ -248,6 +255,8 @@ def plan_change(project, id, revision, kind, note, target="", paper_id="", metri
     with store(project, writing=True) as db:
         t = read(db, id, revision)
         previous = t.get("changePaper")
+        if not clear and t.get("changeHarness"):
+            raise Problem("Edit the harness optimization or remove it before planning another change.")
         clear_change(t)
         if not clear:
             paper = _citation(paper_id, previous)
@@ -305,7 +314,11 @@ def comparison(db, before, after, plan_id=None):
             change = "same"
         else:
             change = "fixed" if y["outcome"] == "pass" else "regressed"
-        rows.append(dict(name=name, before=x and summary(x), after=y and summary(y), change=change))
+        row = dict(name=name, before=x and summary(x), after=y and summary(y), change=change)
+        if plan and x is plan and change not in ("missing", "changed"):
+            if observed := harness.compare(x, y):
+                row["harnessComparison"] = observed
+        rows.append(row)
     if plan:
         # An untouched candidate row alone cannot establish the integrity of a paired run.
         from .experiment_results import require_candidate
@@ -466,6 +479,8 @@ def training(project, method, ids):
 
 def examples(project):
     """A synthetic two-release investigation. Never mix this with real observations."""
+    from .harness_capture import Capture
+
     with store(project, writing=True) as db:
         if db.execute("SELECT 1 FROM traces LIMIT 1").fetchone() or db.execute("SELECT 1 FROM exported LIMIT 1").fetchone():
             raise Problem("Use an empty project for the example")
@@ -489,6 +504,12 @@ def examples(project):
                 step("message", "Reply · " + actual, 2480 if retry else 1560, 100)
                 parsed = dict(source="bluefold", status="ok", inputTokens=550 + 8*i, outputTokens=48 + i,
                               durationMs=events[0]["durationMs"], events=events, notes=["Synthetic example. The expected status comes from the receipt or the fallback rule."])
+                capture = Capture()
+                capture.tool(2, "lookup", {"refund": i})
+                capture.complete(2)
+                if retry:
+                    capture.tool(3, "lookup", {"refund": i})
+                capture.finish(parsed)
                 t = make(parsed, f"RF-{i:03}", version, True)
                 t.update(use="regression", prompt=f"Classify refund RF-{i:03}. Lookup result: {'unavailable' if unavailable else expected}. Reply settled, pending or unknown.",
                          expected=expected, actual=actual, outcome=outcome(expected, actual))

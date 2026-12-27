@@ -22,7 +22,8 @@ type Issue = Pick<Finding, "code" | "title"> & {
 }
 export type Comparison = { id: string; revision: number; code: string; detail: string; nextCheck: string }
 type Open = (code: string, comparison?: Comparison) => void
-type Report = { count: number; metrics: Metrics; findings: Issue[] }
+type Pattern = { code: string; title: string; cases: { id: string; detail: string }[] }
+type Report = { count: number; metrics: Metrics; findings: Issue[]; harness?: Pattern[] }
 
 const usd = (v: number) => v > 0 && v < .0001 ? "<$0.0001" : v.toLocaleString("en", {
   style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4
@@ -117,6 +118,23 @@ export function Insights({ project, traces, open, onOpen }: {
   if (!data) return <p role="status" className="text-xm text-muted-foreground">Checking traces locally…</p>
   return <>
     <Efficiency report={data} />
+    {!!data.harness?.length && <details className="min-w-0 text-xm">
+      <summary className="w-fit cursor-pointer rounded-sm font-medium focus-ring">Harness diagnostics · {count(data.harness.length, "pattern")}</summary>
+      <p className="mt-1 text-xs text-muted-foreground">Across the selected traces. Inspect each run before deciding whether the work was necessary.</p>
+      {data.harness.map(group => <details key={group.code} className="mt-2 min-w-0">
+        <summary className="w-fit cursor-pointer rounded-sm focus-ring">{group.title} · {count(group.cases.length, "trace")}</summary>
+        <div className="mt-1 grid max-h-60 min-w-0 gap-1 overflow-auto">
+          {group.cases.map(row => {
+            const trace = selection.findIndex(item => item.id === row.id)
+            if (trace < 0) return null
+            return <a key={row.id} href={at("cycle", "diagnose", row.id)} className="grid min-w-0 gap-1 rounded-sm px-2 py-1.5 focus-ring hover:bg-muted">
+              <span className="truncate font-medium">{traces[trace].name} · {traces[trace].version}</span>
+              <span className="text-muted-foreground">{row.detail}</span>
+            </a>
+          })}
+        </div>
+      </details>)}
+    </details>}
     <Issues report={data} traces={traces.slice(0, 100)} open={open} onOpen={onOpen} />
   </>
 }

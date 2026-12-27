@@ -39,7 +39,7 @@ def _side(trace, metric, require_check=False):
 def _snapshot(db, source, candidate, stamp, deadline_ms, budget_usd, require_checks):
     pairs, plan = traces.comparison(db, source["version"], candidate["version"], source["id"])
     context = decision_report.workflow_context(db, pairs, plan)
-    _, _, cohort = context
+    _, _, cohorts = context
     report = decision_report.assessed_scorecard(pairs, plan, context, deadline_ms, budget_usd, require_checks)
     if stamp != report["stamp"]:
         raise Problem("The suite or scoring rules changed. Reload the comparison before deciding.", "not_ready")
@@ -47,7 +47,7 @@ def _snapshot(db, source, candidate, stamp, deadline_ms, budget_usd, require_che
     if focus["change"] == "unknown":
         raise Problem("Verify both task results under the selected scoring rules before recording a decision")
     # Save aggregates and a few links, never other case names, answers or task text.
-    keys = ("cases", "excluded", "fixed", "regressed", "unknown", "limits", "goal", "checkGaps", "evidence")
+    keys = ("cases", "excluded", "fixed", "regressed", "unknown", "limits", "goal", "checkGaps", "evidence", "efficiency")
     snapshot = {k: report[k] for k in keys if k in report}
     for side in ("before", "after"):
         snapshot[side] = {k: report[side][k] for k in (
@@ -55,7 +55,8 @@ def _snapshot(db, source, candidate, stamp, deadline_ms, budget_usd, require_che
         )}
     if report["evidence"]["status"] == "review":
         matched = [p[side] for p in pairs for side in ("before", "after") if p[side]]
-        snapshot["reviewStamp"] = review_stamp([*matched, *cohort], closing=source["id"])
+        matched.extend(t for group in cohorts.values() for t in group)
+        snapshot["reviewStamp"] = review_stamp(matched, closing=source["id"])
     snapshot["regressions"] = [dict(id=p["after"]["id"], revision=p["after"]["revision"])
                                for p in pairs if p["change"] == "regressed"][:5]
     return snapshot
@@ -94,6 +95,8 @@ def record(project, id, revision, candidate_id, candidate_revision, decision, no
                      candidate=_side(candidate, metric, require_check=source.get("verdict") is not None),
                      kind=source["changeKind"], proposal=source["changeNote"], metric=metric,
                      target=source.get("changeTarget", ""), paper=source.get("changePaper"), decision=decision, note=note)
+        if source.get("changeHarness"):
+            entry["harness"] = source["changeHarness"]
         if stamp is not None:
             entry["suite"] = _snapshot(db, source, candidate, stamp, deadline_ms, budget_usd, require_checks)
         elif "changeThreshold" in source or deadline_ms is not None or budget_usd is not None or require_checks is not False:

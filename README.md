@@ -7,7 +7,7 @@ Bluefold is an open-source desktop app for finding failures in your agent and ch
 | Start with your agent | First step |
 | --- | --- |
 | You already have test results | [Import a labelled JSONL run](docs/eval.md#start-with-your-own-results) to find failing cases. Save the inputs and rerun them with your own agent. |
-| You have a trace or a local session | [Inspect tool errors and retries](docs/eval.md#connect-an-agent). Compare the result with the task requirement. |
+| You have a trace or a local session | [Connect an agent](docs/eval.md#connect-an-agent) and [inspect retries, growing inputs and subagent work](docs/eval.md#harness-diagnostics). Check one change on the same tasks. |
 | You have a change to test | [Compare two prompts](docs/eval.md#compare-two-prompts) or [run your test workflow](docs/eval.md#run-a-workflow) repeatedly. Check whether each fix holds and previous passes survive. |
 
 Work locally in **Manual** mode. For help diagnosing a trace or drafting a change, choose [Codex, Claude Code or your own model](#your-agent-your-own-sign-in) and review the request before sending it.
@@ -41,6 +41,8 @@ Windows supports local evaluation in native mode. For agent calls and training o
 **Have results from your own test harness?** In this source build, choose **Home → Import agent results**. Start with [these three tasks](examples/agent-eval/baseline.jsonl), open the first failure and compare it with a passing task. [Follow the walkthrough](docs/eval.md#start-with-your-own-results) to catch a regression even when the score goes up.
 
 [Configure a test workflow](docs/eval.md#run-a-workflow). Approve the inputs and repeat count before anything runs. Use a test environment where calls can safely be repeated. On Windows, use WSL 2 for external workflows.
+
+**Can you remove a retry without losing a correct answer?** In this source build, open **Diagnose → Harness diagnostics → Optimize** on a regression case. [Review one setting](docs/eval.md#harness-optimization) yourself or draft it with your agent. The [offline workflow example](docs/harness-workflows.md) shows how a higher overall score can hide a broken case.
 
 **Have a Codex or Claude Code session on this computer?** Choose **Home → Connect an agent**, select the source and click **Find sessions**. Pick a project, preview the steps and import up to 12 sessions. [See the supported locations and limits](docs/eval.md#connect-an-agent).
 

@@ -94,6 +94,37 @@ In the [sample project](#try-an-investigation), open **RF-018** from **1.7**. Th
 
 If a task is unverified, add evidence with **Label task**. A successful runtime alone cannot establish correctness. You can [ask an agent for a second opinion](#ask-your-own-agent) after reviewing the summary.
 
+### Harness diagnostics
+
+Open **Diagnose** on a saved run to see how the software around the model handled tools, context and delegation. **Monitor → Harness diagnostics** groups these observations across the latest 100 matching records. Select a run, then follow **Step** links to inspect the original sequence. These checks work offline and leave the task score unchanged.
+
+Try **RF-018** from version **1.7** in a new sample project. Both lookups failed. **Retry after failure** links steps 3 and 4. In **RF-016** the second call succeeded. Removing every retry would risk losing that recovery.
+
+| Observation | What to inspect |
+| --- | --- |
+| Repeated after success | The same tool received the same recorded arguments again after a successful result. Check whether the data was still valid. Only consider reuse for safe, read-only operations. |
+| Retry after failure | A matching call followed an error. Check how often it failed again. A later success may be necessary for the task. |
+| Matching calls with uncertain order or result | Calls overlap, completion order is missing or the prior result is unknown. Bluefold offers no automatic retry experiment for these pairs. |
+| Input growth | Within a branch, the peak recorded input reached at least twice the first measured input and grew by at least 1,024 tokens. This is a screening rule. Check cache reads and what the task required before trimming context. |
+| Subagent work | Bluefold shows explicit delegations, tokens in linked child requests when available, and time covered by timed child spans. Parallel and nested intervals count once. Child usage may already be included in run totals. |
+
+The input rule needs a positive first measurement. A turn total or a cumulative token counter alone cannot establish growth. Missing cache counts stay unknown. A child invocation without linked usage does not imply zero cost. Separate child logs are never opened automatically.
+
+Tool names and arguments are compared during import and discarded. The project keeps matching step links, their order, delegation steps and numeric usage observations. Labels or generic tool names alone cannot establish a match. Earlier imports without these links remain usable. To inspect them again, import the original trace into a fresh project. Answer-only files have no call sequence.
+
+With a labelled regression case, choose **Review experiment** on a finding. Edit the proposed change and target. Set a measurable goal before saving if you want automatic verification. Keep all other settings fixed, run the candidate in your test environment, and link the new trace to the baseline. **Verify → Recorded behavior** compares available observations for that case. A decrease in retries alone cannot establish that the task improved. Review the suite goal, regressions and limits together.
+
+### Harness optimization
+
+Open **Diagnose → Harness diagnostics** on a labelled regression case and choose **Optimize**. The trace shows what happened. You may need to check your program for its current settings. Test one proposed change at a time.
+
+1. Choose the suggested setting or **Append an instruction**. You can reuse valid read-only results, limit retries, trim optional history or limit optional delegations. Keep mandatory checks and permissions intact.
+2. Edit the value locally. Optionally choose **Preview agent request** to review the evidence and approve one request to your selected agent. Review its rationale before accepting a suggestion. No agent account is required for manual edits.
+3. Set a pass rate or a reduction in tokens per pass, cost per pass or P95 duration. The editable starting targets are 100% correct or a 10% reduction. Every goal also requires preserving previous passes.
+4. Choose **Preview change**. Check the exact patch and any successful retries in the baseline. **Save optimization** stores a local plan. The running agent stays unchanged.
+5. Follow [Test a harness patch](harness-workflows.md) to apply the setting in an approved test workflow. Review the inputs, destination, patch and attempt count before starting. For larger suites or external runs, copy the patch and import the results separately.
+6. Choose **Compare with baseline**. A workflow reports the setting it applied. Verify the outcome on every matched task and inspect any regressions. Keep the model, checks, environment and other settings fixed when attributing a difference to the patch. An imported result has no automatic link to the plan.
+
 ### Read the measurements
 
 Filter the sample to **1.7** with all results selected. The eight runs used 5,828 tokens and six passed, or about 971 tokens per pass. Cost is unknown because the sample includes no prices.
@@ -186,6 +217,8 @@ On a fresh **Home** screen, open the sample project. On **RF-018** choose **Try 
 
 Use **Verify → Run workflow** on a regression case with a saved plan. This tests your own program on up to 12 labelled cases in one version. The program receives each task and the proposed change. It must implement the change for the comparison to be meaningful. Bluefold does not replay commands from a log or modify production code.
 
+For structured optimizations use the [harness workflow protocol](harness-workflows.md). The following instructions cover regular text plans.
+
 Add a trusted test program to `~/.bluefold/workflows.json` (or `$BLUEFOLD_HOME/workflows.json`). Use absolute paths on the computer running Bluefold. On Windows, run this in WSL 2. For example, try the [offline refund program](../examples/agent-eval/refund_workflow.py) with sample version **1.7** and the instruction “Return unknown when the lookup is unavailable.”
 
 ```json
@@ -203,9 +236,19 @@ The program runs without a shell in a temporary working directory with a tempora
 
 Review all inputs before approving. Bluefold saves the answers together only after every call succeeds and the settings and baseline still match. Choose **Compare with baseline** to review correctness, time and available measurements. Workflow labels are read-only. Edit the original case and run again to correct a label.
 
+### Inspect resource use
+
+In **Evaluate**, select a case and open **Highest usage**. Bluefold shows up to five tasks with the highest recorded cost, token usage, duration or tool calls for the selected version. It keeps sample and real runs separate. Failed tasks can consume resources even when the final runtime status is OK. A failure’s share of total tokens requires complete token counts and a positive total.
+
+Open a task to inspect its trace. A tool error alone cannot establish why the answer was wrong. When **Review experiment** is available, inspect the suggested change and target, edit them, and optionally set a numerical suite goal. Only **Save change** writes a plan. Keep the other settings fixed and use **Verify** to compare the results on the same cases.
+
 ### Repeat a workflow
 
 Choose **Attempts** from 1 to 5 before approving. Eight tasks and three attempts launch 24 processes. Each attempt has its own version. Open **Regression** and choose any of those versions as the candidate to see **Workflow stability**. The table under **Outcomes by attempt** lists inconsistent cases first. Select a column heading to compare that attempt with the baseline.
+
+**All attempts** pools baseline and candidate executions separately. Switching the selected attempt changes the detail rows. The token and cost goals divide total usage, including unsuccessful executions, by the number of passes. P95 uses the nearest rank across individual durations. Every execution must report the chosen measurement. Per-request limits still apply to each execution. The pass-rate target describes the selected attempt, and a known failure in another candidate attempt still blocks the review.
+
+For example, if the baseline passes once at 100 tokens and three candidate passes use 60, 140 and 160 tokens, the candidate uses 360 ÷ 3 = 120 tokens per pass. This is a 20% increase whichever attempt you inspect. For a real comparison, run both sides on the same tasks under comparable conditions and use the same number of attempts when possible.
 
 The average pass rate, fraction passing at least once and fraction passing every time use only cases scored on every attempt. Unknown outcomes reduce coverage. Usage totals include failures and unknown outcomes. Attempts may be correlated. The observations do not guarantee future reliability. Deleting a result invalidates the full group.
 

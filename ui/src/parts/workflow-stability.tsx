@@ -1,12 +1,12 @@
 import { useCall } from "@/api"
 import { SectionHeader } from "@/components/ui/page-header"
 import { ProblemNote } from "@/parts/state"
-import { elapsed, StatusBadge, type TraceSummary } from "@/parts/trace"
+import { StatusBadge, type TraceSummary } from "@/parts/trace"
 
 type Stability = {
   attempts: number; eligible: number; cases: number; unstable: number; versions: string[]
   passAt1: number | null; passAtK: number | null; passAllK: number | null
-  metrics: { toolCalls: number; toolErrors: number; p95Ms: number | null; tokensPerPass: number | null; costPerPass: number | null }
+  metrics: { toolCalls: number | null; toolErrors: number | null }
   rows: { name: string; outcomes: TraceSummary["outcome"][]; unstable: boolean }[]
 }
 
@@ -17,20 +17,14 @@ export function WorkflowStability({ project, version, select, sample }: { projec
   if (!report) return <ProblemNote problem={problem} />
   const { metrics } = report
   return <section className="grid min-w-0 grid-cols-1 gap-3 border-y border-border py-4 text-xm" aria-label="Workflow stability">
-    <SectionHeader title="Workflow stability" description={report.attempts + " attempts · " + report.eligible + " of " + report.cases + " cases fully scored"} />
+    <SectionHeader title="Workflow stability" description={report.attempts + " attempts · " + report.eligible + " of " + report.cases + " cases fully scored · Tool errors " + (metrics.toolErrors ?? "—") + " / " + (metrics.toolCalls ?? "—")} />
     <dl className="grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4">
       {[["Average pass rate", percent(report.passAt1)], ["Passed at least once", percent(report.passAtK)],
         ["Passed every time", percent(report.passAllK)], ["Inconsistent cases", report.unstable]].map(([label, value]) =>
         <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="mt-1 text-base font-medium">{value}</dd></div>)}
     </dl>
     <p className="text-muted-foreground">{sample ? "Offline simulation. Round two adds a second timeout. Look for inconsistent cases, then choose Review report to check all three rounds." :
-      "Rates include only fully scored cases. These observations may be correlated. Switch attempts to compare one run with the baseline."}</p>
-    <div className="flex flex-wrap gap-x-5 gap-y-1 tabular-nums">
-      <span>P95 · {elapsed(metrics.p95Ms)}</span>
-      <span>Tokens / pass · {metrics.tokensPerPass === null ? "—" : +metrics.tokensPerPass.toFixed(1)}</span>
-      <span>USD / pass · {metrics.costPerPass === null ? "—" : +metrics.costPerPass.toPrecision(5)}</span>
-      <span>Tool errors · {metrics.toolErrors} / {metrics.toolCalls}</span>
-    </div>
+      "Rates include only fully scored cases. Attempts may be correlated. Switching attempts changes case details. Efficiency goals use all attempts."}</p>
     <details className="min-w-0" open={report.unstable > 0}>
       <summary className="w-fit cursor-pointer font-medium">Outcomes by attempt</summary>
       <div className="mt-2 min-w-0 overflow-auto">

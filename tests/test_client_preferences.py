@@ -35,9 +35,21 @@ def test_merge_reset_and_home_isolation(settings, monkeypatch):
     assert api.agent_preference()["agent"] == "codex"
 
 
+@pytest.mark.parametrize("palette", ["bluefold", "github", "vscode", "solarized"])
+def test_color_theme_is_independent_of_light_and_dark_mode(settings, palette):
+    api.set_client_preferences({"theme": "dark"})
+    api.set_client_preferences({"colorTheme": palette})
+    assert api.client_preferences() == {"theme": "dark", "colorTheme": palette}
+    api.set_client_preferences({"theme": "system"})
+    assert api.client_preferences() == {"theme": "system", "colorTheme": palette}
+    api.set_client_preferences({"colorTheme": None})
+    assert api.client_preferences() == {"theme": "system"}
+
+
 @pytest.mark.parametrize("bad", [
     None, [], "dark", {1: True}, {"agent": None}, {"token": "private"}, {"automatic": True},
     {"theme": "blue"}, {"font": "private"}, {"fontSize": "14"}, {"fontSize": 14.0},
+    {"colorTheme": "dark"}, {"colorTheme": False},
     {"reduceMotion": 1}, {"rememberLogs": "false"}, {"workflowAttempts": True},
     {"workflowAttempts": 6}, {"startPage": []}, {"codeFont": {}}, {"logRefresh": 1}, {"liveRefresh": 0},
 ])
@@ -55,7 +67,7 @@ def test_damaged_preferences_recover_and_filter_unknown_fields(settings):
     for broken in [b"{", b"[]", b"true", b"\xff"]:
         settings.write_bytes(broken)
         assert api.client_preferences() == {}
-    settings.write_text('{"logRefresh": 10, "fontSize": false, "token": "private", "showRecent":null}')
+    settings.write_text('{"logRefresh": 10, "fontSize": false, "token": "private", "showRecent":null, "colorTheme":"unknown"}')
     assert api.client_preferences() == {"logRefresh": 10}
     api.set_client_preferences({"font": "system"})
     assert json.loads(settings.read_text()) == {"logRefresh": 10, "font": "system"}

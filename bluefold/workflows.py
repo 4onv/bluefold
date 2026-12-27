@@ -34,6 +34,11 @@ def _packet(db, id, revision, workflow, version, attempts=1):
     runner = workflow_runner.configured(workflow)
     public = dict(name=runner.name, version=version, instruction=t["changeNote"],
                   inputs=[row["prompt"] for row in cases.values()], count=len(cases), attempts=attempts, versions=versions)
+    if "changeHarness" in t:
+        plan = t["changeHarness"]
+        if not isinstance(plan, dict):
+            raise Problem("Review the harness patch again before running.", "not_ready")
+        public["patch"] = runner.review_patch(plan.get("patch"))
     stamp = digest([public, workflow, runner.stamp, id, revision, traces.suite_stamp(cases)])
     return dict(public, stamp=stamp), runner, cases
 
@@ -68,6 +73,9 @@ def _save(db, old, answer, version, metadata, *, sibling_check=False):
     if metadata.get("samplePolicy"):
         events[0]["label"] = "Offline refund simulation"
         data.update(durationMs=None, notes=["Simulated lookup counts. No provider, real tool, timing or cost measurements."])
+    if metadata.get("harnessApplied"):
+        data.update(toolCallsReported=answer["toolCallsReported"], toolErrorsReported=answer["toolErrorsReported"])
+        data["notes"].append("The workflow reported applying the approved harness patch. Bluefold cannot inspect how it was applied.")
     data.update(traces._answer_evidence(answer))
     row = traces.make(data, old["name"], version, old["example"])
     if "verdict" not in row and (old.get("verdict") is not None or sibling_check):
@@ -97,7 +105,7 @@ def work(task, project, id, revision, workflow, version, stamp, attempts=1):
             task.tell(f"Attempt {i + 1} of {attempts}", done=i * len(cases) + j, at_once=True)
             with traces.store(project) as db:
                 _, runner, _ = verified(db)
-            answers.append(runner.run(prompt, packet["instruction"], check=task.check))
+            answers.append(runner.run(prompt, packet["instruction"], check=task.check, patch=packet.get("patch")))
         batches.append(answers)
     run = uuid.uuid4().hex
     checked = {index for batch in batches for index, answer in enumerate(batch) if answer.get("verdict") is not None}
@@ -106,6 +114,8 @@ def work(task, project, id, revision, workflow, version, stamp, attempts=1):
         for i, (name, answers) in enumerate(zip(packet["versions"], batches, strict=True), 1):
             meta = dict(workflowId=run, workflowAttempt=i, workflowAttempts=attempts, workflowCases=len(cases),
                         workflowBaseline=traces.suite_stamp(cases), trialSource=id, trialRevision=revision)
+            if "patch" in packet:
+                meta["harnessApplied"] = True
             for index, (old, answer) in enumerate(zip(cases.values(), answers, strict=True)):
                 _save(db, old, answer, name, meta, sibling_check=index in checked)
         task.check()
