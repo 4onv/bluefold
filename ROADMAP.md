@@ -1,28 +1,37 @@
 # Bluefold community roadmap
 
-Help AI engineers and researchers turn a question into an experiment someone else can repeat. [Propose an experiment](https://github.com/bluefold-ai/bluefold/issues/new?template=experiment.yml) or pick an [open task](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22).
+Did an agent or model really improve? Check whether a scoring rule, a trace import or a truncated reply could hide a regression. Each question below has a first step you can take without an agent account, a GPU or production data.
+
+[Choose a smaller task](CONTRIBUTING.md#pick-a-first-contribution) or [offer to review an area](MAINTAINERS.md#areas).
 
 ## Now
 
-We’re looking for three independent reviews of the [three-run refund demo](https://bluefold-ai.github.io/bluefold/#stability). Compare **Retry once** with **Return unknown** in your browser, then [tell us what you would test next](https://github.com/bluefold-ai/bluefold/issues/1). One sentence is enough.
+### Which ties matter in an evaluation?
 
-| Question | Next step | How to verify it |
-| --- | --- | --- |
-| [Does the excerpt match the cited paper?](https://github.com/bluefold-ai/bluefold/issues/6) | Give the [reading guide validator](tests/test_paper_agent.py) two synthetic abstracts. | Preserve the order of valid recommendations and reject an excerpt taken from the other paper. |
-| Can a saved paper guide a test? | [Save a public paper](docs/research.md) and attach it to [a change plan](docs/eval.md#plan-and-verify-a-change). | Reopen the plan. Check that the paper ID and title match and that private notes stay in the library. |
-| [Can a perfect first run hide a late second one?](https://github.com/bluefold-ai/bluefold/issues/5) | Keep both answers correct and change only the second duration in the [report tests](tests/test_decision_report.py). | With a 100 ms deadline, check the results for 100 ms, 101 ms, and missing timing evidence. |
-| [Does an answer at the deadline count?](https://github.com/bluefold-ai/bluefold/issues/2) | Check the [version comparison](https://bluefold-ai.github.io/bluefold/#example) against the desktop scorecard just before and at 2,750 ms. | [Test both scores](tests/test_site.py). The two versions should go from 4/8 each to 6/8 and 7/8 at the boundary. |
-| [Can we see an earlier failure after a successful retry?](https://github.com/bluefold-ai/bluefold/issues/3) | Add a synthetic Claude Code stream to the [trace reader tests](tests/test_trace_readers.py). | Check that both attempts remain visible, the final runtime succeeds and private content stays out of the result. |
-| [What else can a passing answer hide?](https://github.com/bluefold-ai/bluefold/issues/new?template=case.yml) | Propose a [small example](examples/agent-eval/README.md) where the text matches but a separate check fails or lacks evidence. | Another contributor can reproduce the result offline and explain which check changed the decision. |
+[Try the order comparison](https://bluefold-ai.github.io/bluefold/paper/?k=3&q=Q08#order). With three samples per question, reversing the same answers changes the score from **8/16 to 5/16**. Both orders use 10,273 recorded tokens. When several answers tie for the most votes, the first of those answers wins.
+
+Compare Q08, where the winner affects correctness, with Q05, where both winners are wrong. Should a report flag both? Check the [browser scorer](site/paper/experiment.js) against [Python replay](examples/paper-to-experiment/replay.py) on this recording. [Review the tie cases](https://github.com/bluefold-ai/bluefold/issues/7).
+
+### Can a batch preview keep two traces separate?
+
+The [OTLP reader](bluefold/trace_readers.py) accepts one trace per import. How could we preview a batch without changing this rule? Sketch a synthetic OpenTelemetry export with two different trace IDs that reuse a span ID. Give the two traces different durations and token counts.
+
+What if a span’s parent exists only in the other trace? Describe what the user should see and one private field that must stay hidden. [Review the design](https://github.com/bluefold-ai/bluefold/issues/8) alongside the [existing privacy tests](tests/test_trace_readers.py).
+
+### Should a truncated answer get a vote?
+
+A model server can return a valid integer but say the reply hit its token limit. The [recorder](examples/paper-to-experiment/record.py) currently stores the answer and token counts without the finish reason. A later replay can’t distinguish a truncated answer from one that finished normally.
+
+[Try three synthetic responses](https://github.com/bluefold-ai/bluefold/issues/9) and propose a scoring rule that accounts for every token. How should it handle older recordings? Test the agreed behavior with the [local stand-in server](tests/test_remote_recording.py). Keep credentials, server addresses and raw completions out of the recording.
 
 ## Next
 
-These are ideas for contributors to test and discuss.
+Help choose what follows by adding one reproducible observation.
 
-- **Reproducible experiments.** Pick a public paper and propose a small comparison using public or synthetic inputs. Name the baseline, the one variable to change, and a metric that could disprove the hypothesis. Include enough detail for another contributor to repeat the comparison.
-- **Trace imports.** Compare imports from Codex, Claude Code or OpenTelemetry with the [supported formats](docs/eval.md#bring-a-real-trace). Report any missing or misclassified steps. For a new reader, include a minimal, sanitized export from the actual tool and a test that checks what the reader retains.
-- **[Hardware verification](https://github.com/bluefold-ai/bluefold/issues/new?template=compatibility.yml).** Try a sample run started by Bluefold on Linux with an NVIDIA GPU or [inside WSL 2](docs/desktop.md#train-with-wsl-2). Record the versions, hardware and result, including any failed step. Use confirmed runs to update the [tested configurations](README.md#tested-and-not-tested).
+- **Research.** [Propose an experiment](https://github.com/bluefold-ai/bluefold/issues/new?template=experiment.yml) based on a public paper. Give a baseline, one change and a result that would challenge your prediction.
+- **Post-training.** [Verify a training setup](https://github.com/bluefold-ai/bluefold/issues/new?template=compatibility.yml) using public or synthetic data. Was the job started by Bluefold on [an SSH host](docs/remote-gpu.md#train-over-ssh) or run directly on that machine? Include the hardware, tool versions and the first failing step, if any.
+- **Desktop.** Try [Settings](docs/desktop.md#settings) with a draft in progress. Can you change the text size by keyboard and return to the draft? [Report a problem](https://github.com/bluefold-ai/bluefold/issues/new?template=bug.yml) with the platform, window size and steps.
 
 ## Help choose what comes next
 
-Add evidence to an [open request](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) or [propose a task](https://github.com/bluefold-ai/bluefold/issues/new?template=proposal.md). Describe who runs into the problem, how to reproduce it safely and what a fix should change. Keep private data out of reports. The [contribution guide](CONTRIBUTING.md) covers setup, reviews and how to help maintain an area.
+[Propose a task](https://github.com/bluefold-ai/bluefold/issues/new?template=proposal.md) with one failure case and a way to check the fix. Check [open issues](https://github.com/bluefold-ai/bluefold/issues) for related work first. The [contribution guide](CONTRIBUTING.md) covers setup and pull requests.

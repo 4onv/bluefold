@@ -8,4 +8,6 @@
 
 <!-- Give a command or steps, the result and anything still untested. For an example, include the expected outcome. -->
 
+<!-- If you compared two versions, include one case that improved or regressed and what stayed fixed. -->
+
 <!-- See https://github.com/bluefold-ai/bluefold/blob/main/CONTRIBUTING.md for tests and rules on data, network access and trace readers. -->

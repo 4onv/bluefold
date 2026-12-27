@@ -101,26 +101,38 @@ def test_community_links():
             fields = dict(attrs)
             if "id" in fields:
                 self.ids.add(fields["id"])
-            if tag == "a":
+            if tag == "a" and "href" in fields:
                 self.links.add(fields["href"])
 
     root = Path(__file__).resolve().parents[1]
-    page = Page()
-    page.feed((root / "site/index.html").read_text(encoding="utf-8"))
+    def read_page(path):
+        page = Page()
+        page.feed((root / "site" / path).read_text(encoding="utf-8"))
+        assert all(link[1:] in page.ids for link in page.links if link.startswith("#"))
+        return page
+
+    page = read_page("index.html")
+    projects = read_page("community/index.html")
+    paper = read_page("paper/index.html")
+    replay = "paper/?k=3&q=Q08#order"
+    assert {"community/", replay} <= page.links
+    assert {"../" + replay, "../#stability"} <= projects.links
+    assert {"areas", "review"} <= projects.ids and "order" in paper.ids
     assert {"#community", "#stability", "#example", "#download", "#research", "#experiment", "#train"} <= page.links
     repo = "https://github.com/bluefold-ai/bluefold/"
     assert {repo + "blob/main/ROADMAP.md", repo + "issues/1", repo + "issues/4"} <= page.links
     assert any('label:"good first issue"' in query
                for link in page.links if link.startswith(repo + "issues?")
                for query in parse_qs(urlsplit(link).query).get("q", []))
+    assert repo + "issues/7" in paper.links
+    assert {repo + "issues/" + n for n in ("7", "8", "9")} <= projects.links
+    assert repo + "blob/main/MAINTAINERS.md" in projects.links
     templates = set()
-    for link in page.links:
-        if link.startswith("#"):
-            assert link[1:] in page.ids
+    for link in page.links | projects.links:
         if link.startswith(repo + "blob/main/"):
             assert (root / link.removeprefix(repo + "blob/main/").split("#")[0]).is_file()
         if link.startswith(repo + "issues/new?"):
             name, = parse_qs(urlsplit(link).query)["template"]
             assert (root / ".github/ISSUE_TEMPLATE" / name).is_file()
             templates.add(name)
-    assert {"case.yml", "compatibility.yml", "experiment.yml"} <= templates
+    assert {"case.yml", "compatibility.yml", "experiment.yml", "review.yml"} <= templates

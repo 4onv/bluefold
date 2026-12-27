@@ -1,0 +1,47 @@
+name: Offer a review
+description: Check one change, reproduce a result, or help maintain a specific part of Bluefold.
+title: "[Review] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If you already have a specific issue or PR in mind, you can comment there instead.
+        [Browse the six areas](https://github.com/bluefold-ai/bluefold/blob/main/MAINTAINERS.md#areas) and pick a scope that works for you.
+        This form is public. Leave out contact information, raw traces, account details, private prompts and credentials.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which area would you like to review?
+      options:
+        - Agent evaluation
+        - Observability
+        - Research
+        - Post-training
+        - Inference & GPU
+        - Desktop
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: What could you check?
+      description: Describe one case you can reproduce or one decision you could help with. A link to a public example is optional.
+      placeholder: I can check whether importing two OTLP traces with a shared span ID mixes up the token totals. I can run the Python tests on Linux.
+    validations:
+      required: true
+  - type: dropdown
+    id: involvement
+    attributes:
+      label: How would you like to contribute?
+      options:
+        - Review one change or reproduce one result
+        - Review a series of related changes
+        - Discuss looking after this area over time
+        - Decide after trying one review
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        We agree on a first review in this thread. You can change the scope or step back at any time.
+        We ask before featuring your contribution on the website or in release notes.

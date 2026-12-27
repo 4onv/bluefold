@@ -2,7 +2,7 @@
 
 **An agent for AI engineers and researchers.**
 
-Research ideas, run experiments, evaluate agents, and fine-tune models in one open-source workspace.
+Find where your agent fails, try a change, and check whether it holds up on the same tasks. Compare prompts, trace tool calls, or fine-tune a model. Turn a paper into a test you can repeat.
 
 Choose **Manual** to work without an assistant. In **Agent** mode, use [Codex, Claude Code or a local model](#your-agent-your-own-sign-in) or [connect a remote GPU](docs/remote-gpu.md). You review proposed changes and approve the inputs for prompt tests and repeated workflows.
 
@@ -12,7 +12,9 @@ Choose **Manual** to work without an assistant. In **Agent** mode, use [Codex, C
 | Did a prompt change fix the failure? | [Inspect a session](docs/eval.md#connect-an-agent), [compare two prompts](docs/eval.md#compare-two-prompts) on the same tasks, then [repeat a test workflow](docs/eval.md#repeat-a-workflow) to check tool use. |
 | Does fine-tuning help on new examples? | [Train a small model](#try-fine-tuning) and compare its answers on held-out questions and reworded examples. |
 
-[Website](https://bluefold-ai.github.io/bluefold/) · [Paper to experiment](https://bluefold-ai.github.io/bluefold/paper/) · [Agent evaluation demo](https://bluefold-ai.github.io/bluefold/#stability) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Community](#community) · [Pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Contribute](CONTRIBUTING.md)
+[Website](https://bluefold-ai.github.io/bluefold/) · [Paper to experiment](https://bluefold-ai.github.io/bluefold/paper/) · [Agent evaluation demo](https://bluefold-ai.github.io/bluefold/#stability) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Community](https://bluefold-ai.github.io/bluefold/community/) · [Pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Contribute](CONTRIBUTING.md)
+
+**Open review** · [Same answers, same tokens, different score.](https://bluefold-ai.github.io/bluefold/paper/?k=3&q=Q08#order) Replay it in your browser and [help decide which ties to flag](https://github.com/bluefold-ai/bluefold/issues/7).
 
 ## Download Bluefold 0.1.3
 
@@ -303,14 +305,19 @@ Uninstall the desktop app with your operating system, or use `uv tool uninstall 
 
 ## Community
 
-[Start here](https://github.com/bluefold-ai/bluefold/issues/4) or [read the community roadmap](ROADMAP.md) to find work in research, evaluation, and training.
+[Find a project](https://bluefold-ai.github.io/bluefold/community/) · [Start on GitHub](https://github.com/bluefold-ai/bluefold/issues/4) · [Community roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
-- **Propose an experiment.** [Share a public paper and a testable idea](https://github.com/bluefold-ai/bluefold/issues/new?template=experiment.yml). Describe the baseline, one change, and how to measure the result.
+Help us catch changes that look good on a scorecard but fail in practice. These questions use recorded or synthetic data. You can contribute a counterexample before writing any code.
 
-- **Review the demo.** We’re looking for three developers to [compare the two refund rules](https://bluefold-ai.github.io/bluefold/#stability) independently. [Tell us what you would test next](https://github.com/bluefold-ai/bluefold/issues/1) in one sentence.
-- **Bring a case.** [Describe a failure](https://github.com/bluefold-ai/bluefold/issues/new?template=case.yml) with invented data and one check that would catch it. Keep private prompts and raw logs out of public issues.
-- **Contribute code.** [Choose a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22), comment before you start and follow the [setup and review guide](CONTRIBUTING.md).
-- **Test a setup.** [Report what worked or failed](https://github.com/bluefold-ai/bluefold/issues/new?template=compatibility.yml) on your hardware.
+| Open review | What you can try |
+| --- | --- |
+| [Which ties affect a release decision?](https://github.com/bluefold-ai/bluefold/issues/7) | [Replay Q08](https://bluefold-ai.github.io/bluefold/paper/?k=3&q=Q08#order). Reverse the same three answers and compare with Q05, where both winners are wrong. |
+| [Can traces share a span ID safely?](https://github.com/bluefold-ai/bluefold/issues/8) | Sketch two OTLP traces. Show how you would keep their token counts and parent links separate in a batch preview. |
+| [Should a truncated answer get a vote?](https://github.com/bluefold-ai/bluefold/issues/9) | Use three simulated server responses to decide what evidence a replay needs to preserve. |
+
+Prefer a smaller task? [Review a refund decision](https://github.com/bluefold-ai/bluefold/issues/1), [share a synthetic failure](https://github.com/bluefold-ai/bluefold/issues/new?template=case.yml), [propose an experiment](https://github.com/bluefold-ai/bluefold/issues/new?template=experiment.yml) or [report a hardware test](https://github.com/bluefold-ai/bluefold/issues/new?template=compatibility.yml).
+
+**Interested in reviewing changes?** Choose [one of six areas](MAINTAINERS.md#areas) and [offer a review](https://github.com/bluefold-ai/bluefold/issues/new?template=review.yml). Start with one case. If you want to stay involved, help choose the next regression test or look after a specific integration.
 
 ## Work on it
 

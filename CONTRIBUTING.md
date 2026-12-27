@@ -1,29 +1,25 @@
 # Working on Bluefold
 
-Help AI engineers and researchers check an idea, reproduce an experiment, or catch a regression. [Propose an experiment](https://github.com/bluefold-ai/bluefold/issues/new?template=experiment.yml) using a public paper and a measurable result.
+Help developers tell whether a change improved their agent or model. Look for one case where a higher score hides a new failure, then show how to catch it next time.
 
-Your first contribution can be one sentence. [Open the refund demo in your browser](https://bluefold-ai.github.io/bluefold/#stability), look at the second run under **Retry once** and switch to **Return unknown**. [What would you test next?](https://github.com/bluefold-ai/bluefold/issues/1) The demo uses simulated data and needs no installation.
-
-[Good first issues](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Help wanted](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) · [Roadmap](ROADMAP.md) · [Development setup](#set-up)
+[Choose an open question](ROADMAP.md#now) · [Find a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Set up locally](#set-up) · [Offer a review](MAINTAINERS.md#offer-a-review)
 
 ## Pick a first contribution
 
-- **[Check a citation](https://github.com/bluefold-ai/bluefold/issues/6).** Use two invented abstracts to show that an excerpt belongs to its cited paper. The test runs locally with Python.
-- **Check a research workflow.** Follow [the research guide](docs/research.md) with a public arXiv ID. Confirm that you can save the paper, reopen its abstract offline, and [attach its citation to a plan](docs/eval.md#plan-and-verify-a-change). Report the first step that failed. For a code contribution, see the [paper library tests](tests/test_paper_library.py).
-- **[Share a case](https://github.com/bluefold-ai/bluefold/issues/new?template=case.yml).** Give one invented input and the result you expect. For example, if the first lookup times out and the retry returns a valid receipt, the agent should report the receipt’s status. See the [sample results](examples/agent-eval/README.md).
-- **Add a test.** Check that [a successful retry preserves the failed attempt](https://github.com/bluefold-ai/bluefold/issues/3) in the [trace reader tests](tests/test_trace_readers.py), or [test the exact deadline](https://github.com/bluefold-ai/bluefold/issues/2) in the [web and desktop comparison](tests/test_site.py). See the [trace reader](bluefold/trace_readers.py) and [supported formats](docs/eval.md#bring-a-real-trace).
-- **[Check a training setup](https://github.com/bluefold-ai/bluefold/issues/new?template=compatibility.yml).** Pick a combination from [testing and limitations](README.md#tested-and-not-tested). Report the hardware, software versions, settings, and results on public or synthetic examples. A failed run is useful too.
+- **Try an experiment in your browser.** [Inspect question Q08](https://bluefold-ai.github.io/bluefold/paper/?k=3&q=Q08#order). Compare the same three answers in both orders. Which ties should the report call out? [Join the discussion](https://github.com/bluefold-ai/bluefold/issues/7) or [propose another experiment](https://github.com/bluefold-ai/bluefold/issues/new?template=experiment.yml) with a public paper and a measurable result.
+- **Share a failure case.** In the [refund demo](https://bluefold-ai.github.io/bluefold/#stability), compare **Retry once** and **Return unknown** on the second run. [What would you test next?](https://github.com/bluefold-ai/bluefold/issues/1) You can also [share an invented input and expected result](https://github.com/bluefold-ai/bluefold/issues/new?template=case.yml).
+- **Write a focused test.** Check that [an excerpt belongs to its cited paper](https://github.com/bluefold-ai/bluefold/issues/6), [a retry preserves the failed attempt](https://github.com/bluefold-ai/bluefold/issues/3), or [the browser and desktop agree at a deadline](https://github.com/bluefold-ai/bluefold/issues/2).
+- **Verify a setup.** Pick a gap in [tested configurations](README.md#tested-and-not-tested) and [report the result](https://github.com/bluefold-ai/bluefold/issues/new?template=compatibility.yml). Include the versions, settings and the first step that failed, if any.
 
-Look for an [existing issue](https://github.com/bluefold-ai/bluefold/issues) to comment on or [open a new one](https://github.com/bluefold-ai/bluefold/issues/new/choose). Keep raw logs, account details, tokens, private prompts, local paths and customer data out of public reports. Use [private vulnerability reporting](#security-problems) for security issues.
+Keep raw logs, credentials, private prompts, local paths and customer data out of public reports. Use [private vulnerability reporting](#security-problems) for security issues.
 
 ## From a first pull request to reviewing changes
 
-1. **Choose one task.** Check the issue for work in progress. Comment with the case you plan to cover. For a new integration or a scoring change, describe the expected behavior and a small example before writing the full patch.
+1. **Check the latest comments.** If someone is working on a task, offer to verify it independently. Otherwise, leave a note with the case you plan to cover. For a new integration or scoring change, agree on a small example and the expected behavior in an [issue](https://github.com/bluefold-ai/bluefold/issues/new/choose) first.
 2. **Open a draft pull request.** Fork the repository and work on a branch. Link the issue, show what happens before and after, and list the checks you ran. If you get stuck, share the smallest example and the question blocking you.
-3. **Review another case.** Reproduce it independently. Leave a comment describing the result, the environment and anything you could not verify. Anyone can help with this.
-4. **Offer to maintain an area.** If you keep coming back to the same examples, trace format or platform, propose a scope in an issue. Agree with the maintainers on which reports to triage, tests to look after and changes to review. Maintainers handle merges and releases.
+3. **Review a related change.** Reproduce it independently. Report the environment, what you observed and anything you couldn’t verify. To keep helping, [choose an area and offer a review](MAINTAINERS.md#areas).
 
-When reviewing a change, explain which behavior you checked and how to reproduce it. Distinguish a required fix from a suggestion. Credit people who supplied examples or verified results, with their permission. See our [code of conduct](CODE_OF_CONDUCT.md).
+See the [code of conduct](CODE_OF_CONDUCT.md) and [how decisions and credit work](MAINTAINERS.md#who-decides).
 
 ## Set up
 
@@ -33,7 +29,8 @@ From the root of your fork, use [uv](https://docs.astral.sh/uv/) with Python 3.1
 uv venv
 uv pip install -e ".[dev]"
 .venv/bin/pytest -q tests/test_trace_readers.py
-.venv/bin/pytest -q -rs tests/test_site.py    # the demo comparison skips if Node is missing
+.venv/bin/pytest -q tests/test_remote_recording.py
+.venv/bin/pytest -q -rs tests/test_paper_replay.py tests/test_site.py  # browser comparisons need Node
 ```
 
 On Windows, use `.venv\Scripts\pytest.exe` and `.venv\Scripts\ruff.exe` for pytest and Ruff. For the full Python suite and style checks, run the following from the repository root.
@@ -43,7 +40,7 @@ On Windows, use `.venv\Scripts\pytest.exe` and `.venv\Scripts\ruff.exe` for pyte
 .venv/bin/ruff check .
 ```
 
-The tests use stand-ins for the training tools and the agents. These use the real ones, and take longer:
+The tests above use stand-ins for training tools and agents. The following checks use the real tools and take longer.
 
 ```sh
 .venv/bin/python checks/real.py --model-dir FOLDER --tool trl    # trains the sample: trl, llamafactory, ms-swift or mlx-lm
@@ -78,6 +75,8 @@ Run these checks in `ui/` with the same Playwright setup. They use isolated proj
 | `node eval.mjs` | Trace redaction, regression scoring, DPO handoff, and responsive layouts |
 | `node switch-agent.mjs` | Agent, model and effort selection across Eval, Train, and Research, plan usage, saved preferences, and consent |
 | `node research.mjs` | Research search, review, and reading workflows |
+| `node remote-gpu.mjs` | Add, test and remove a model server using a local stand-in |
+| `node settings.mjs` | Keyboard access, appearance, privacy and saved settings |
 | `node windows.mjs` | Windows navigation with a simulated platform response |
 
 ## Desktop builds
