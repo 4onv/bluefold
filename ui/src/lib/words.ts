@@ -22,6 +22,30 @@ export function ago(at: string, now = Date.now()) {
   return new Date(at).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" })
 }
 
+/** How long until then: 40 min, 4 h 20 min, 3 days. */
+export function until(at: string, now = Date.now()) {
+  const minutes = Math.max(1, Math.round((Date.parse(at) - now) / 60_000))
+  if (minutes < 60) return `${minutes} min`
+  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`
+  return count(Math.round(minutes / 1440), "day")
+}
+
+/** The day and the hour here: Tue 29 Dec, 04:00. */
+export function moment(at: string) {
+  return new Date(at).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+}
+
+/** What an agent counted, or that it did not. */
+export function tokens(s: { questions: number; uncounted: number; inputTokens: number; outputTokens: number }) {
+  if (s.questions === s.uncounted) return "tokens not counted by the agent"
+  return `${s.inputTokens.toLocaleString("en")} tokens in, ${s.outputTokens.toLocaleString("en")} out${s.uncounted ? `, ${count(s.uncounted, "request")} not counted` : ""}`
+}
+
+/** What a request to an agent was for. */
+export const uses = { improve: "Training plans", analysis: "Trace analyses", review: "Trace reviews", trial: "Prompt tests", research: "Research", test: "Connection tests", other: "Other" }
+
+export const effortNames: Record<string, string> = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" }
+
 export function time(seconds: number) {
   if (seconds < 90) return `${Math.round(seconds)} s`
   if (seconds < 5400) return `${Math.round(seconds / 60)} min`

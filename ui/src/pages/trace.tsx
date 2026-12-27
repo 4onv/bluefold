@@ -21,7 +21,7 @@ type Editor = Props & { close: () => void }
 
 function Review({ project, trace, reload, close }: Editor) {
   const { data: preview, problem } = useCall<string>("trace_message", { project, id: trace.id })
-  const { active: agent } = useAgentChoice()
+  const { active: agent, ask } = useAgentChoice()
   const action = useAction()
   return <>
     <DialogHeader>
@@ -38,7 +38,7 @@ function Review({ project, trace, reload, close }: Editor) {
     <DialogFooter>
       <Button variant="outline" onClick={close} disabled={action.going}>Cancel</Button>
       <Button disabled={!agent || !preview || action.going} loading={action.going} onClick={() => void action.run(async () => {
-        await call("review_trace", { project, id: trace.id, revision: trace.revision, agent: agent!.agent, model: agent!.model, preview })
+        await ask("review_trace", { project, id: trace.id, revision: trace.revision, preview })
         reload(); close()
       })}>Send for review</Button>
     </DialogFooter>
@@ -99,7 +99,7 @@ function Findings({ trace, jump }: { trace: Trace; jump: (index: number) => void
       {evidence.length > 0 && <div className="flex flex-wrap gap-1.5">{evidence.map(i => <Button variant="secondary" size="xs" key={i} onClick={() => jump(i)}>Step {i + 1}</Button>)}</div>}
     </div>
     {review && <div className="grid gap-2.5 border-t border-border pt-4 [overflow-wrap:anywhere]">
-      <h3 className="flex items-center gap-2 text-sm font-medium"><Bot className="size-4" />Review · {review.agent}</h3>
+      <h3 className="flex items-center gap-2 text-sm font-medium"><Bot className="size-4" />Review · {review.agent}{review.model && " · " + review.model}</h3>
       {Object.entries({ Finding: review.finding, Hypothesis: review.hypothesis, "Next check": review.nextCheck }).map(([name, text]) => <div key={name}><div className="text-xs text-muted-foreground">{name}</div><span>{text}</span></div>)}
       <div className="flex flex-wrap gap-1.5">{review.evidence.map(i => <Button key={i} variant="secondary" size="xs" onClick={() => jump(i - 1)}>Step {i}</Button>)}</div>
     </div>}

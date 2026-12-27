@@ -13,6 +13,7 @@ from . import __version__
 from . import agents as _agents
 from . import begin as _begin
 from . import catalog as _catalog
+from . import choices as _choices
 from . import computers as _computers
 from . import endpoint as _endpoint
 from . import evals as _evals  # noqa: F401 - adds its readers to the engine's
@@ -22,6 +23,7 @@ from . import paper_agent as _paper_agent
 from . import papers as _papers
 from . import platforms as _platforms
 from . import projects as _projects
+from . import spent as _spent
 from . import traces as _traces
 from .diagnosis import (
     diagnose_traces,
@@ -44,7 +46,7 @@ __all__ = [
     "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
     "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
     "preview_trace", "import_trace", "poll_trace", "save_trace_snapshot", "traces", "trace", "example_traces", "remove_trace", "label_trace", "trace_message", "review_trace", "compare_traces", "regression_suite", "score_traces", "trace_training_data",
-    *engine.__all__, "add_computer", "agents", "begin", "carry_on", "computers", "endpoint", "find_file", "forget_computer", "forget_project", "improve", "improvements", "keep_log", "look_at_computer", "make_project", "merge", "merged", "message_to_agent",
+    *engine.__all__, "add_computer", "agent_choices", "agent_questions", "agents", "begin", "carry_on", "computers", "endpoint", "find_file", "forget_computer", "forget_project", "improve", "improvements", "keep_log", "look_at_computer", "make_project", "merge", "merged", "message_to_agent",
     "open_project", "pack", "platform", "projects", "read_log", "sample", "sent_to_agent", "split", "test_agent", "unpack", "verdict", "verdicts", "write_log",
 ]  # fmt: skip
 
@@ -339,8 +341,8 @@ def agent_preference():
 
 
 @call
-def set_agent_preference(agent, model=None):
-    return _agents.set_preference(agent, model)
+def set_agent_preference(agent, model=None, effort=None):
+    return _agents.set_preference(agent, model, effort)
 
 
 @call
@@ -350,19 +352,34 @@ def agents():
 
 
 @call
-def test_agent(agent, model=None):
-    _platforms.require_training()
-    return _agents.test(agent, model)
+def agent_choices(agent, refresh=None):
+    """Its models, how hard each can think, and how much of your plan is used. What it said last, or null, and nothing is started.
+    `refresh` asks its program, which takes some seconds: "old" for what is no longer new, "usage" for the usage, "all" for the models as well."""
+    if refresh:
+        _platforms.require_training()
+    return _choices.look(agent, refresh)
 
 
 @call
-def improve(project, run, agent="fixed", runs=3, minutes=60, goal="", examples=0, model=None, on=None):
+def agent_questions(days=30):
+    """What Bluefold itself asked every agent in these days, with the tokens: together, for each model, and for what it was."""
+    return _spent.totals(days)
+
+
+@call
+def test_agent(agent, model=None, effort=None):
+    _platforms.require_training()
+    return _agents.test(agent, model, effort)
+
+
+@call
+def improve(project, run, agent="fixed", runs=3, minutes=60, goal="", examples=0, model=None, on=None, effort=None):
     """Task. Up to `runs` new runs like `run`, planned by an agent, or by the fixed plan, which has no AI and needs no internet.
     `examples` also sends an agent that many practice questions."""
     _platforms.require_training()
     from . import improve as i
 
-    return i.start(project, run, agent, runs, minutes, goal, examples, model, on)
+    return i.start(project, run, agent, runs, minutes, goal, examples, model, on, effort)
 
 
 @call
@@ -502,8 +519,8 @@ def trace_message(project, id):
 
 
 @call
-def review_trace(project, id, revision, agent, preview, model=None):
-    return _traces.review(project, id, revision, agent, model, preview)
+def review_trace(project, id, revision, agent, preview, model=None, effort=None):
+    return _traces.review(project, id, revision, agent, model, preview, effort)
 
 
 @call
@@ -552,9 +569,9 @@ def trace_training_data(project, method, ids):
 
 
 @call
-def paper_query(topic, agent, model=None):
+def paper_query(topic, agent, model=None, effort=None):
     """Suggest keywords. Only a later, separate search sends them to a public index."""
-    return _paper_agent.plan(topic, agent, model)
+    return _paper_agent.plan(topic, agent, model, effort)
 
 
 @call
@@ -568,8 +585,8 @@ def lookup_paper(identifier):
 
 
 @call
-def recommend_papers(topic, refs, agent, model=None):
-    return _papers.recommend(topic, refs, agent, model)
+def recommend_papers(topic, refs, agent, model=None, effort=None):
+    return _papers.recommend(topic, refs, agent, model, effort)
 
 
 @call

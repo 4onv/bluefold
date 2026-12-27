@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import programs
+from . import programs, spent
 from .engine import Problem, models
 from .engine.files import home, locked, read_json, write_json
 
@@ -33,6 +33,8 @@ from .engine.files import home, locked, read_json, write_json
 # Settings such as CLAUDE_CONFIG_DIR, CODEX_HOME or an API key are the user's own and stay.
 SESSION = re.compile(r"CLAUDECODE|CLAUDE_CODE_(ENTRYPOINT|EXECPATH|SESSION|CHILD|MESSAGING|SSE|EMIT|ARTIFACT|STARTER|ENABLE_BG)\w*|CLAUDE_AGENT_SDK_VERSION|CLAUDE_(PID|EFFORT)|CODEX_(THREAD_ID|SANDBOX\w*)|CURSOR_AGENT")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+# How hard a model thinks before it answers. Agents have more words, such as Codex's ultra, which hands work to other agents. Those are left out.
+LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 ROLE = "You plan training runs for a language model. You only see what is in the message, and you answer only with the requested JSON."
 
 
@@ -93,15 +95,16 @@ def unknown_account(path):
     return None, None
 
 
-# How to ask: a function that gets (program, folder, schema, model) and gives (command, what to write to it, how to read the answer).
+# How to ask: a function that gets (program, folder, question, schema, model, effort) and gives (command, what to write to it, how to read the answer).
+# Reading gives (answer, tokens in, tokens out, the model that answered if the program names it).
 # The question itself always goes in through standard input, because other users of a computer can see a command line.
 
 
-def claude_ask(path, folder, prompt, schema, model, *, role=ROLE):
+def claude_ask(path, folder, prompt, schema, model, effort=None, *, role=ROLE):
     """https://code.claude.com/docs/en/headless. Not --bare, which would ignore the user's plan."""
     command = [
         path, "-p", "--output-format", "json", "--json-schema", json.dumps(schema), "--system-prompt", role,
-        "--tools", "", "--restricted", "--strict-mcp-config", "--no-session-persistence", *(["--model", model] if model else []),
+        "--tools", "", "--restricted", "--strict-mcp-config", "--no-session-persistence", *(["--model", model] if model else []), *(["--effort", effort] if effort else []),
     ]  # fmt: skip
 
     def read(out):
@@ -110,7 +113,9 @@ def claude_ask(path, folder, prompt, schema, model, *, role=ROLE):
             raise Problem(str(said.get("result") or said.get("subtype")), "agent_failed")
         used = said.get("usage") or {}
         tokens = sum(used.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
-        return said.get("structured_output") or found_json(said.get("result")), tokens, used.get("output_tokens")
+        models = said.get("modelUsage") or {}  # a small model may have helped, so the one that wrote most is the one that answered
+        by = max(models, key=lambda name: models[name].get("outputTokens") or 0, default=None)
+        return said.get("structured_output") or found_json(said.get("result")), tokens, used.get("output_tokens"), by
 
     return command, prompt, read
 
@@ -119,14 +124,17 @@ CODEX_TOOLS = ("shell_tool", "unified_exec", "view_image", "apps", "plugins", "r
                "image_generation", "multi_agent", "multi_agent_v2", "goals", "hooks", "memories", "sleep_tool", "skill_mcp_dependency_install")  # fmt: skip
 
 
-def codex_ask(path, folder, prompt, schema, model, *, role=ROLE):
+def codex_ask(path, folder, prompt, schema, model, effort=None, *, role=ROLE):
     """https://learn.chatgpt.com/docs/non-interactive-mode. Only switches that this version knows are used."""
     known = {line.split()[0] for line in text_of(path, "features", "list")[1].splitlines() if line.strip()}
     (folder / "schema.json").write_text(json.dumps(schema))
+    harder = []
+    if effort:  # older versions only have the setting
+        harder = ["--effort", effort] if "--effort" in text_of(path, "exec", "--help")[1] else ["--config", f'model_reasoning_effort="{effort}"']
     command = [
         path, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--sandbox", "read-only", "--web-search", "disabled",
         *(x for name in CODEX_TOOLS if name in known for x in ("--disable", name)),
-        "--output-schema", str(folder / "schema.json"), "--output-last-message", str(folder / "answer.json"), *(["--model", model] if model else []), "-",
+        "--output-schema", str(folder / "schema.json"), "--output-last-message", str(folder / "answer.json"), *(["--model", model] if model else []), *harder, "-",
     ]  # fmt: skip
 
     def read(out):
@@ -135,28 +143,30 @@ def codex_ask(path, folder, prompt, schema, model, *, role=ROLE):
             if e.get("type") in ("turn.failed", "error"):
                 raise Problem(str((e.get("error") or e).get("message")), "agent_failed")
         used = next((e.get("usage") or {} for e in reversed(events) if e.get("type") == "turn.completed"), {})
-        return found_json((folder / "answer.json").read_text(encoding="utf-8")), used.get("input_tokens"), used.get("output_tokens")
+        return found_json((folder / "answer.json").read_text(encoding="utf-8")), used.get("input_tokens"), used.get("output_tokens"), None
 
     return command, f"{role}\n\n{prompt}", read
 
 
-def cursor_ask(path, folder, prompt, schema, model, *, role=ROLE):
+def cursor_ask(path, folder, prompt, schema, model, effort=None, *, role=ROLE):
     """`cursor-agent --help`. Its question mode can still read any file, so these rules forbid that as well."""
     (folder / ".cursor").mkdir()
     (folder / ".cursor/cli.json").write_text(json.dumps({"permissions": {"allow": [], "deny": ["Shell(**)", "Read(**)", "Read(/**)", "Write(**)", "WebFetch(*)", "Mcp(*:*)"]}}))
-    command = [path, "-p", "--mode", "ask", "--output-format", "json", "--trust", "--workspace", str(folder), *(["--model", model] if model else [])]
+    command = [path, "-p", "--mode", "ask", "--output-format", "json", "--trust", "--workspace", str(folder)]
+    if model:  # Cursor keeps a model it is asked for as the user's new default. With a settings folder for this question only, it cannot. The sign-in is elsewhere
+        command = ["/usr/bin/env", f"CURSOR_CONFIG_DIR={folder.parent / 'cursor'}", *command, "--model", model]
 
     def read(out):
         said = json.loads(out[out.index("{") : out.rindex("}") + 1])
         if said.get("is_error"):
             raise Problem(str(said.get("result")), "agent_failed")
         used = said.get("usage") or {}
-        return found_json(said.get("result")), used.get("inputTokens"), used.get("outputTokens")
+        return found_json(said.get("result")), used.get("inputTokens"), used.get("outputTokens"), None
 
     return command, with_schema(prompt, schema, role=role), read
 
 
-def antigravity_ask(path, folder, prompt, schema, model, *, role=ROLE):
+def antigravity_ask(path, folder, prompt, schema, model, effort=None, *, role=ROLE):
     """https://antigravity.google/docs/cli/headless and https://antigravity.google/docs/permissions. `--settings` holds for this run only."""
     deny = [f"{action}(*)" for action in ("read_file", "write_file", "command", "read_url", "execute_url", "download_url", "mcp")]
     command = [
@@ -169,12 +179,12 @@ def antigravity_ask(path, folder, prompt, schema, model, *, role=ROLE):
         if said is None or said.get("status") != "SUCCESS":
             raise Problem(str((said or {}).get("error") or "It ended without an answer"), "agent_failed")
         used = said.get("usage") or {}
-        return said.get("structured_output") or found_json(said.get("response")), used.get("input_tokens"), used.get("output_tokens")
+        return said.get("structured_output") or found_json(said.get("response")), used.get("input_tokens"), used.get("output_tokens"), None
 
     return command, json.dumps({"event": "user", "message": {"content": f"{role}\n\n{prompt}"}}) + "\n", read
 
 
-def gemini_ask(path, folder, prompt, schema, model, *, role=ROLE):
+def gemini_ask(path, folder, prompt, schema, model, effort=None, *, role=ROLE):
     """https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/headless.md and docs/reference/configuration.md (tools.core)"""
     (folder / ".gemini").mkdir()
     (folder / ".gemini/settings.json").write_text(json.dumps({"tools": {"core": []}}))
@@ -184,18 +194,18 @@ def gemini_ask(path, folder, prompt, schema, model, *, role=ROLE):
         said = json.loads(out[out.index("{") : out.rindex("}") + 1])
         if said.get("error"):
             raise Problem(str(said["error"].get("message") or said["error"]), "agent_failed")
-        return found_json(said.get("response")), None, None
+        return found_json(said.get("response")), None, None, None
 
     return command, with_schema(prompt, schema, role=role), read
 
 
 AGENTS = {
     "claude": dict(
-        name="Claude Code", maker="Anthropic", program="claude", account=claude_account, ask=claude_ask, tested="2.1.358",
+        name="Claude Code", maker="Anthropic", program="claude", effort=True, account=claude_account, ask=claude_ask, tested="2.1.358",
         plans="Claude Pro, Max or Team plan, or an API key", sign_in="claude auth login", link="https://code.claude.com/docs/en/setup",
     ),
     "codex": dict(
-        name="Codex", maker="OpenAI", program="codex", account=codex_account, ask=codex_ask, tested="0.180.0",
+        name="Codex", maker="OpenAI", program="codex", effort=True, account=codex_account, ask=codex_ask, tested="0.180.0",
         plans="ChatGPT plan, or an API key", sign_in="codex login", link="https://learn.chatgpt.com/docs/codex-cli",
     ),
     "cursor": dict(
@@ -278,7 +288,7 @@ def served(a, seconds=2):
 
 
 def ask_server(a, prompt, schema, model, check, seconds, *, role=ROLE):
-    """(answer, tokens in, tokens out)"""
+    """(answer, tokens in, tokens out, model)"""
     name, address = a["name"], a["address"]
     model = model or a.get("model")
     if local(address) or not model:
@@ -315,9 +325,9 @@ def ask_server(a, prompt, schema, model, check, seconds, *, role=ROLE):
         raise Problem(f"{name} could not answer", "agent_failed", detail=scrub(str(e))) from None
     try:
         if a["style"] == "ollama":
-            return found_json(found["message"]["content"]), found.get("prompt_eval_count"), found.get("eval_count")
+            return found_json(found["message"]["content"]), found.get("prompt_eval_count"), found.get("eval_count"), model
         used = found.get("usage") or {}
-        return found_json(found["choices"][0]["message"]["content"]), used.get("prompt_tokens"), used.get("completion_tokens")
+        return found_json(found["choices"][0]["message"]["content"]), used.get("prompt_tokens"), used.get("completion_tokens"), model
     except (KeyError, IndexError, TypeError):
         raise Problem(f"{name} gave an answer Bluefold does not understand", "agent_failed", detail=scrub(json.dumps(found)[:1500])) from None
 
@@ -341,8 +351,8 @@ def own():
         if id in AGENTS or id in SERVERS or id == FIXED or not isinstance(a, dict) or not a.get("command") or not all(isinstance(x, str) for x in a["command"]):
             raise Problem(f"{home() / 'agents.json'}: {id} needs a name of its own, and a command (a list of texts) or an address")
 
-        def ask(path, folder, prompt, schema, model, *, role=ROLE, rest=tuple(a["command"][1:])):
-            return [path, *rest], with_schema(prompt, schema, role=role), lambda out: (found_json(out), None, None)
+        def ask(path, folder, prompt, schema, model, effort=None, *, role=ROLE, rest=tuple(a["command"][1:])):
+            return [path, *rest], with_schema(prompt, schema, role=role), lambda out: (found_json(out), None, None, None)
 
         result[id] = dict(name=a.get("name") or id, maker=a.get("maker") or "its maker", program=a["command"][0], account=unknown_account, ask=ask, tested=None,
                           plans="set up by you", sign_in=None, link=None, own=True)
@@ -354,7 +364,7 @@ def every():
     return {FIXED: dict(name="Fixed plan", maker="Bluefold"), **AGENTS, **SERVERS, "ollama": ollama, **own()}
 
 
-def _preference(agent, model):
+def _preference(agent, model, effort):
     def valid(value, limit):
         return isinstance(value, str) and 0 < len(value) <= limit and value.isprintable() and value == value.strip() and not value.startswith("-")
 
@@ -362,11 +372,14 @@ def _preference(agent, model):
         raise Problem("Choose an agent or clear the selection")
     if model is not None and not valid(model, 256):
         raise Problem("Choose a model by name")
-    return {"agent": agent, "model": model}
+    if effort is not None and effort not in LEVELS:
+        raise Problem(f"The effort must be one of: {', '.join(LEVELS)}")
+    return {"agent": agent, "model": model, "effort": effort}
 
 
 def preference():
-    """Opening the window must never run a program or contact a provider."""
+    """`earlier` holds what was last chosen for each agent, so that switching back brings its model back.
+    Opening the window must never run a program or contact a provider."""
     path = home() / "agent-preference.json"
     if path.is_symlink():
         return None
@@ -374,25 +387,31 @@ def preference():
         saved = read_json(path)
         if isinstance(saved, dict):
             # Preserve an unavailable selection so the UI can display it without silently falling back.
-            return _preference(saved.get("agent"), saved.get("model"))
-    except (ValueError, Problem):
+            choice, earlier = _preference(saved.get("agent"), saved.get("model"), saved.get("effort")), {}
+            for id, x in saved["earlier"].items() if isinstance(saved.get("earlier"), dict) else ():
+                with contextlib.suppress(Problem, AttributeError, TypeError):
+                    old = _preference(id, x.get("model"), x.get("effort"))
+                    earlier[id] = {"model": old["model"], "effort": old["effort"]}
+            return {**choice, "earlier": earlier}
+    except (ValueError, TypeError, Problem):
         return None
     return None
 
 
-def set_preference(agent, model=None):
+def set_preference(agent, model=None, effort=None):
     """A suggestion for future interactions only. Running jobs keep their original settings."""
     choice = None
     if agent is not None:
-        choice = _preference(agent, model)
-        known(agent)
-    elif model is not None:
+        choice = _preference(agent, model, effort)
+        wanted(agent, model, effort)
+    elif model is not None or effort is not None:
         raise Problem("Choose an agent before choosing a model")
     path = home() / "agent-preference.json"
     with locked(home() / ".agent-preference.lock"):
         if choice is None:
             path.unlink(missing_ok=True)
         else:
+            choice["earlier"] = {**(preference() or {"earlier": {}})["earlier"], agent: {"model": model, "effort": effort}}
             write_json(path, choice)
             path.chmod(0o600)
     return choice
@@ -480,23 +499,51 @@ LIMITS = re.compile(r"usage limit|rate.?limit|hit your .*limit|quota|out of cred
 SIGNED_OUT = re.compile(r"not logged in|log ?in to|please (log|sign) ?in|unauthori[sz]ed|authentication|invalid api key|401", re.I)
 
 
-def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds=600, *, role=ROLE):
-    """{answer, inputTokens, outputTokens, seconds, fenced}. `check` is called while waiting and may raise to give up.
-    `fenced` says whether the system kept the agent out of the folders. It is None for a server, which only gets the text."""
+def wanted(id, model=None, effort=None):
+    """Whether this agent can be asked for this model and effort. Which ids there are only the agent knows."""
     a = known(id)
+    if id == FIXED and (model or effort):
+        raise Problem("The fixed plan has no model", "not_supported")
+    if model is not None and (not isinstance(model, str) or not model.strip() or model.startswith("-") or not model.isprintable()):
+        raise Problem("Choose a model by name")
+    if effort is not None and effort not in LEVELS:
+        raise Problem(f"The effort must be one of: {', '.join(LEVELS)}")
+    if effort and not a.get("effort"):
+        raise Problem(f"{a['name']} takes no effort" + (". Choose a model with the effort in its name" if id == "cursor" else ""), "not_supported")
+    return a
+
+
+def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds=600, *, effort=None, role=ROLE, use=None):
+    """One question, and one line about it in spent.py. `use` is what it was for, see spent.USES."""
+    a, began = wanted(id, model, effort), time.monotonic()
+    if a.get("own") and "address" not in a:
+        model = None  # a command of the user's own never hears of it, so nothing here may say that it was used
+    try:
+        said = question(id, a, prompt, schema, model, keep_out, check, seconds, effort, role)
+    except BaseException as e:
+        if getattr(e, "code", "agent_failed") in ("agent_reply", "agent_failed"):  # it may have cost something, also when it was stopped, and nobody said how much
+            spent.note(id, a["name"], model, effort, None, None, round(time.monotonic() - began, 1), use, answered=False)
+        raise
+    spent.note(id, a["name"], said["model"], effort, said["inputTokens"], said["outputTokens"], said["seconds"], use)
+    return said
+
+
+def question(id, a, prompt, schema, model, keep_out, check, seconds, effort, role):
+    """{answer, inputTokens, outputTokens, seconds, fenced, model}. `check` is called while waiting and may raise to give up.
+    `fenced` says whether the system kept the agent out of the folders. It is None for a server, which only gets the text."""
     if id == FIXED:
         raise Problem("The fixed plan answers no questions", "not_supported")
     began = time.monotonic()
     if "address" in a:
-        answer, tokens_in, tokens_out = ask_server(a, prompt, schema, model, check, seconds, role=role)
-        return dict(answer=answer, inputTokens=tokens_in, outputTokens=tokens_out, seconds=round(time.monotonic() - began, 1), fenced=None)
+        answer, tokens_in, tokens_out, by = ask_server(a, prompt, schema, model, check, seconds, role=role)
+        return dict(answer=answer, inputTokens=tokens_in, outputTokens=tokens_out, seconds=round(time.monotonic() - began, 1), fenced=None, model=by)
     path = shutil.which(a["program"])
     if not path:
         raise Problem(f"{a['name']} is not installed on this computer", "agent_missing", link=a["link"])
     with tempfile.TemporaryDirectory(prefix="bluefold-agent-") as place:
         folder = Path(place) / "empty"
         folder.mkdir()
-        command, text, read = a["ask"](path, folder, prompt, schema, model, role=role)
+        command, text, read = a["ask"](path, folder, prompt, schema, model, effort, role=role)
         wall, complete = fence(keep_out)
         given, out, err = (Path(place) / n for n in ("in.txt", "out.txt", "err.txt"))
         given.write_text(text, encoding="utf-8")
@@ -513,25 +560,28 @@ def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds
                 programs.end(child)
         said, complaint = (f.read_text(encoding="utf-8", errors="replace") for f in (out, err))
         try:
-            answer, tokens_in, tokens_out = read(said)
+            answer, tokens_in, tokens_out, by = read(said)
         except (ValueError, KeyError, TypeError, AttributeError, OSError, Problem) as e:
             text = f"{e} {complaint} {said if child.returncode else ''}"
             detail = scrub("\n".join((complaint or said).splitlines()[-8:]))
             if LIMITS.search(text):
-                raise Problem(f"Your {a['name']} plan has reached its limit for now", "agent_limit", detail=scrub(str(e))) from None
+                from . import choices
+
+                again = choices.resets(id, model)
+                raise Problem(f"Your {a['name']} plan has reached its limit for now" + (f". It resets at {choices.at(again)}" if again else ""), "agent_limit", detail=scrub(str(e))) from None
             if SIGNED_OUT.search(text):
                 raise Problem(f"{a['name']} is not signed in" + (f". Sign in with: {a['sign_in']}" if a["sign_in"] else ""), "agent_signed_out", detail=detail, link=a["link"]) from None
             if isinstance(e, Problem) and e.code == "agent_reply":
                 raise
             raise Problem(f"{a['name']} could not answer" + (f" (exit code {child.returncode})" if child.returncode else ""), "agent_failed", detail=scrub(str(e)) + "\n" + detail) from None
-    return dict(answer=answer, inputTokens=tokens_in, outputTokens=tokens_out, seconds=round(time.monotonic() - began, 1), fenced=complete)
+    return dict(answer=answer, inputTokens=tokens_in, outputTokens=tokens_out, seconds=round(time.monotonic() - began, 1), fenced=complete, model=by or model)
 
 
 HELLO = {"type": "object", "additionalProperties": False, "required": ["ready"], "properties": {"ready": {"type": "boolean"}}}
 
 
-def test(id, model=None):
+def test(id, model=None, effort=None):
     """One very small question, to see that the program, the sign-in and the plan work."""
     if id == FIXED:
-        return dict(answer=dict(ready=True), inputTokens=None, outputTokens=None, seconds=0.0, fenced=None)
-    return ask(id, "This is a connection test. Answer with ready set to true.", HELLO, model, keep_out=[home()], seconds=120)
+        return dict(answer=dict(ready=True), inputTokens=None, outputTokens=None, seconds=0.0, fenced=None, model=None)
+    return ask(id, "This is a connection test. Answer with ready set to true.", HELLO, model, keep_out=[home()], seconds=120, effort=effort, use="test")

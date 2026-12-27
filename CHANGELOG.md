@@ -1,5 +1,14 @@
 # Changes
 
+## Next version
+
+- **Choose a model for each agent.** The agent menu lists the models your agent offers and how much effort each one can spend. Search the list or type an ID. Bluefold remembers the last choice for each agent. The CLI has `bluefold agents models` and `--effort`.
+- **See your plan’s usage before you start.** The toolbar, the agent menu and **Agents** show how much of your Claude Code or Codex plan is used and when each limit resets. The numbers come from the agent’s own program. Bluefold never reads your sign-in, and no request goes to a model. Cursor’s CLI does not report usage, so Bluefold links to your account page. In the CLI, use `bluefold agents usage`. [What each agent reports](README.md#choose-a-model-and-check-your-usage)
+- **Count Bluefold’s own requests.** **Agents** lists requests and tokens for each agent, model and purpose. An improvement shows its tokens for each round, including proposals that were refused. Earlier versions left those out.
+- A message about a reached limit says when the limit resets.
+- Fixed: a model you typed for Cursor also became the default in Cursor’s CLI. If you did this in an earlier version, check which model the CLI uses.
+- Fixed: an agent such as Claude Code showed as unavailable when its model was saved through the Python API.
+
 ## 0.0.2
 
 - **Set a suite goal.** In a manual or agent-assisted plan, set a minimum pass rate or a required reduction in P95 duration, tokens per pass or cost per pass. A new failure prevents the suite from meeting its goal.

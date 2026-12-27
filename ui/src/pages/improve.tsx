@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Check, CircleDot, Eye, Flag, Play, Route, X } from "lucide-react"
 import { call, ended, over, useAction, useCall, type Run, type Session, type Task } from "@/api"
 import { Badge } from "@/components/ui/badge"
@@ -6,15 +6,15 @@ import { Button } from "@/components/ui/button"
 import { CodeBlock } from "@/components/ui/code-block"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
 import { NumberField } from "@/components/ui/number-field"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { Timeline, TimelineItem } from "@/components/ui/timeline"
-import { ago, count, loss, number, settingNames } from "@/lib/words"
+import { ago, count, loss, number, settingNames, tokens } from "@/lib/words"
 import { best, Share } from "@/pages/runs"
+import { named, PlanUsage, unread } from "@/parts/agent-choice"
 import { ProblemNote, RunBadge, TaskLine } from "@/parts/state"
 import { at, go } from "@/route"
 
@@ -62,12 +62,11 @@ function NewSession({ project, runs, onStart }: { project: string; runs: Run[]; 
   const [minutes, setMinutes] = useState<number | null>(60)
   const [goal, setGoal] = useState("")
   const [examples, setExamples] = useState<number | null>(0)
-  const [model, setModel] = useState("")
   const [reading, setReading] = useState(false)
   const [text, setText] = useState<string | null>(null)
   const act = useAction()
   // A change of agent or model never carries over permission to share examples.
-  useEffect(() => { setModel(""); setExamples(0) }, [guided, active?.agent, active?.model])
+  useEffect(() => { setExamples(0) }, [guided, active?.agent, active?.model])
   if (!start) return <p className="max-w-[72ch] text-sm text-pretty text-muted-foreground">Train one run first. The next ones are planned from its numbers. <a href={at("new")} className="underline underline-offset-2">New run</a></p>
 
   return (
@@ -75,7 +74,7 @@ function NewSession({ project, runs, onStart }: { project: string; runs: Run[]; 
       e.preventDefault()
       if (act.going || guided && !active) return
       const options = guided && active
-        ? { agent: active.agent, model: model.trim() || active.model, goal, examples: examples ?? 0 }
+        ? { agent: active.agent, model: active.model, effort: active.effort, goal, examples: examples ?? 0 }
         : { agent: "fixed" }
       void act.run(async () => onStart((await call<Task>("improve", { project, run: start.run, runs: many ?? 3, minutes: minutes ?? 60, ...options })).id))
     }}>
@@ -97,7 +96,6 @@ function NewSession({ project, runs, onStart }: { project: string; runs: Run[]; 
 
       {guided && agent && (
         <div className="grid gap-5">
-          {agent.kind === "program" && <Field><FieldLabel htmlFor="model">Model for this session</FieldLabel><Input id="model" className="sm:w-80" autoComplete="off" spellCheck={false} value={model} onChange={e => setModel(e.target.value)} placeholder={`What ${agent.name} uses by default`} /></Field>}
           <Field><FieldLabel htmlFor="goal">What matters to you</FieldLabel><Textarea id="goal" rows={2} value={goal} onChange={e => setGoal(e.target.value)} placeholder="It mixes up billing and account questions" /><FieldDescription>Optional. Sent as you write it.</FieldDescription></Field>
           <Field><FieldLabel htmlFor="examples">Practice questions it may read</FieldLabel><NumberField id="examples" className="w-40" min={0} max={30} value={examples} onValueChange={setExamples} /><FieldDescription className="max-w-[72ch] text-pretty">{agent.offline ? "With them it sees what goes wrong, and not only how often." : `With 0, ${agent.name} gets settings, numbers and what you typed above, and nothing from your files. With more, it also gets that many questions, the right answers, the model’s answers and your system prompt. All of it goes to ${agent.maker}.`} Test questions are never sent to anyone.</FieldDescription></Field>
           <div><Button type="button" variant="outline" size="sm" onClick={() => { setReading(true); setText(null); void act.run(async () => setText(await call<string>("message_to_agent", { project, run: start.run, runs: many ?? 3, minutes: minutes ?? 60, goal, examples: examples ?? 0 }))) }}><Eye aria-hidden="true" />Read what it will be sent</Button></div>
@@ -120,12 +118,28 @@ function SessionView({ project, session, runs, onChange }: { project: string; se
   const { data: sent, problem } = useCall<{ sent: string; answer: unknown }>(shown === null ? null : "sent_to_agent", { project, id: session.id, round: shown })
   useEffect(onChange, [session.rounds.length, session.state]) // eslint-disable-line react-hooks/exhaustive-deps
   const find = (name: string | null) => runs.find(r => r.run === name)
+  const { readings, peek, read } = useAgentChoice()
+  const who = session.agent === "fixed" ? null : session.agent, reading = who ? readings[who] ?? unread : unread
+  // How much of the plan is used is asked when a session is opened that goes on, and after each round. An ended one only shows what it cost.
+  const round = useRef(session.rounds.length)
+  useEffect(() => {
+    if (who && going) void read(who, session.rounds.length === round.current ? "old" : "usage")
+    else if (who) void peek(who)
+    round.current = session.rounds.length
+  }, [who, going, session.rounds.length, read, peek])
+  const using = named({ model: session.model ?? [...session.rounds].reverse().find(r => r.model)?.model ?? null, effort: session.effort ?? null }, reading.data?.models)
   const first = find(session.startingRun)
   const result = (r?: Run) => r && <span className="mt-1.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-foreground"><RunBadge state={r.state} />{r.answers?.practice && <Share count={r.answers.practice} />}{r.practiceLossAfter !== null && <span className="tabular-nums">Practice loss {loss(r.practiceLossAfter)}</span>}</span>
 
   return (
     <div className="grid gap-8">
       <PageHeader title={`${session.agentName}, from ${session.startingRun}`} description={`Up to ${count(session.runs, "run")} and ${count(session.minutes, "minute")}. ${session.agent === "fixed" ? "No AI, nothing is sent anywhere." : session.examples ? `It gets settings, numbers, your system prompt and up to ${count(session.examples, "practice question")} with answers.` : `It gets settings${session.goal ? ", numbers and your goal" : " and numbers"}, and nothing from your files.`}`} />
+      {session.agent !== "fixed" && (
+        <section aria-label="Model and plan" className="grid gap-4 rounded-(--radius-panel) border border-border p-panel">
+          <p className="flex flex-wrap gap-x-6 gap-y-1 text-sm"><span className="font-medium">{[using.model ?? "Default model", using.effort].filter(Boolean).join(", ")}</span>{session.spent && session.spent.questions > 0 && <span className="text-muted-foreground tabular-nums">{count(session.spent.questions, "request")}, {tokens(session.spent)}</span>}</p>
+          {going && who && <PlanUsage agent={session.agentName} reading={reading} model={session.model ?? null} onAgain={() => void read(who, "all")} columns />}
+        </section>
+      )}
       {going && task && <TaskLine task={task} onCancel={onChange} className="rounded-(--radius-panel) border border-border p-panel" />}
       {(session.state === "failed" || session.state === "cancelled") && !session.sentence && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-(--radius-panel) border border-border p-panel text-sm">
@@ -145,7 +159,7 @@ function SessionView({ project, session, runs, onChange }: { project: string; se
               <p className="max-w-[72ch] text-pretty">{r.reason}</p>
               {r.changed && Object.keys(r.changed).length > 0 && <ul className="mt-2 flex flex-wrap gap-1.5">{Object.entries(r.changed).map(([k, v]) => <li key={k}><Badge variant="outline" size="lg">{settingNames[k] ?? k} {number(v)}</Badge></li>)}</ul>}
               {result(run)}
-              {session.agent !== "fixed" && <button type="button" className="mt-2 rounded-sm text-xs underline underline-offset-2 focus-ring" onClick={() => setShown(r.n)}>What was sent, and the answer</button>}
+              {session.agent !== "fixed" && <p className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs"><button type="button" className="rounded-sm underline underline-offset-2 focus-ring" onClick={() => setShown(r.n)}>What was sent, and the answer</button>{r.inputTokens !== null && <span className="text-muted-foreground tabular-nums">{r.questions && r.questions > 1 ? `${count(r.questions, "request")}, ` : ""}{r.inputTokens.toLocaleString("en")} tokens in, {(r.outputTokens ?? 0).toLocaleString("en")} out</span>}</p>}
             </TimelineItem>
           )
         })}

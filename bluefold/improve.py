@@ -17,7 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import agents, api, plan
+from . import agents, api, plan, spent
 from .engine import Problem, job, models, tasks
 from .engine.files import awake, home, lines, now, read_json, write, write_json
 from .engine.project import ENDED, Project
@@ -251,15 +251,18 @@ def folder_of(project, id):
     return project.root / "improve" / id
 
 
-def start(project, run, agent=agents.FIXED, runs=3, minutes=60, goal="", examples=0, model=None, on=None):
+def start(project, run, agent=agents.FIXED, runs=3, minutes=60, goal="", examples=0, model=None, on=None, effort=None):
     project = Project(project)
     origin(project, run)
+    model = model.strip() or None if isinstance(model, str) else model
+    if agent != agents.FIXED:
+        agents.wanted(agent, model, effort)
     a = agents.look(agent)
     if not a["installed"]:
         raise Problem(a["note"] or f"{a['name']} is not {'running' if a['kind'] == 'server' else 'installed on this computer'}", "agent_missing", link=a["link"])
     if a["signedIn"] is False:
         raise Problem(f"{a['name']} is not signed in. Sign in with: {a['signIn']}", "agent_signed_out", link=a["link"])
-    if agent == agents.FIXED and (goal.strip() or examples or model):
+    if agent == agents.FIXED and (goal.strip() or examples or model or effort):
         raise Problem("The fixed plan reads no goal, no examples and has no model. Leave them out, or choose an agent")
     for name, value, low, high in (("runs", runs, 1, MOST_RUNS), ("minutes", minutes, 1, 100_000), ("examples", examples, 0, MOST_EXAMPLES)):
         if isinstance(value, bool) or not isinstance(value, int | float) or not low <= value <= high or name != "minutes" and value != int(value):
@@ -271,8 +274,8 @@ def start(project, run, agent=agents.FIXED, runs=3, minutes=60, goal="", example
         raise Problem(f"An improvement is already going on in this project ({busy['id']})", "busy")
     id = f"improve-{uuid.uuid4().hex[:8]}"
     write_json(folder_of(project, id) / "session.json", dict(
-        id=id, createdAt=now(), agent=agent, agentName=a["name"], agentVersion=a["version"], account=a["account"], maker=a["maker"], model=model, startingRun=run, runs=int(runs), minutes=minutes,
-        goal=goal, examples=int(examples), on=on, rounds=[], best=None, sentence=None, outcome=None))  # fmt: skip
+        id=id, createdAt=now(), agent=agent, agentName=a["name"], agentVersion=a["version"], account=a["account"], maker=a["maker"], model=model, effort=effort, startingRun=run, runs=int(runs), minutes=minutes,
+        goal=goal, examples=int(examples), on=on, rounds=[], spent=spent.nothing(), best=None, sentence=None, outcome=None))  # fmt: skip
     return tasks.begin("improve", dict(project=where, run=run, agent=agent), dict(root=str(project.root), id=id), id=id, total=int(runs), unit="runs")
 
 
@@ -323,6 +326,11 @@ def wait_for_run(task, root, run, ours=True):
     if row["state"] == "ready":  # it never began, such as when its tool could not be installed on the other computer
         raise Problem(row["reason"] or f"{run} did not start", "tool_failed")
     return row
+
+
+def known(cost, name):
+    """A sum of tokens, or None when the agent counted none of them."""
+    return cost[name] if cost["questions"] > cost["uncounted"] else None
 
 
 def practice(task, root, run, base=False):
@@ -383,21 +391,24 @@ def work(task, root, id):
 
     if s["rounds"] and s["rounds"][-1]["run"]:  # it was interrupted here
         train(s["rounds"][-1])
-    why = "The runs are used up"
+    why, whole_cost = "The runs are used up", s.get("spent") or spent.nothing()  # older sessions have none
     for n in range(len(s["rounds"]) + 1, s["runs"] + 1):
         if left() < 1:
             why = "The minutes are used up"
             break
-        here, refused, answer, given = place / f"round-{n}", None, None, None
+        here, refused, answer, given, cost = place / f"round-{n}", None, None, None, spent.nothing()
         for _ in range(3):
             task.tell(f"{name} is planning run {n} of {s['runs']}", at_once=True)
             if s["agent"] == agents.FIXED:
                 write(here / "sent.txt", "Nothing was sent. The fixed plan is part of Bluefold.")
-                said = dict(answer=fixed(project, run), inputTokens=None, outputTokens=None, seconds=0.0, fenced=None)
+                said = dict(answer=fixed(project, run), inputTokens=None, outputTokens=None, seconds=0.0, fenced=None, model=None)
             else:
                 text = message(project, run, s["runs"] - n + 1, left(), s["goal"], s["examples"], id, refused)
                 write(here / "sent.txt", text)
-                said = agents.ask(s["agent"], text, SCHEMA, s["model"], keep_out=[project.root, home()], check=task.check)
+                said = agents.ask(s["agent"], text, SCHEMA, s["model"], keep_out=[project.root, home()], check=task.check, effort=s.get("effort"), use="improve")
+                for total in (cost, whole_cost):  # a proposal that was refused has cost as much as one that was not
+                    spent.add(total, said["inputTokens"], said["outputTokens"])
+                save(spent=whole_cost)
             write_json(here / "answer.json", said)
             answer = said["answer"]
             if answer.get("stop") is True:
@@ -410,7 +421,8 @@ def work(task, root, id):
         else:
             raise Problem(f"{name} proposed three times what cannot be run. The last time: {refused}", "agent_reply")
         reason = str(answer.get("reason") or "").strip()[:2000]
-        row = dict(n=n, at=now(), reason=reason, changed=given, run=None, stopped=answer.get("stop") is True, inputTokens=said["inputTokens"], outputTokens=said["outputTokens"], agentSeconds=said["seconds"], fenced=said["fenced"])
+        row = dict(n=n, at=now(), reason=reason, changed=given, run=None, stopped=answer.get("stop") is True, inputTokens=known(cost, "inputTokens"), outputTokens=known(cost, "outputTokens"), questions=cost["questions"],
+                   agentSeconds=said["seconds"], fenced=said["fenced"], model=said["model"])
         s["rounds"].append(row)
         if row["stopped"]:
             save()

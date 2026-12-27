@@ -136,9 +136,21 @@ export type Agent = {
   id: string; name: string; maker: string; kind: "plan" | "program" | "server"; installed: boolean; version: string | null; signedIn: boolean | null; account: string | null; tested: string | null
   plans: string | null; signIn: string | null; link: string | null; note: string | null; offline: boolean; models: string[] | null
 }
-export type Round = { n: number; at: string; reason: string; changed: Record<string, number> | null; run: string | null; stopped: boolean; inputTokens: number | null; outputTokens: number | null }
+/** One model of an agent. `efforts` is how hard it can think, and `model` the id to ask for when a level has one of its own. */
+export type AgentModel = { id: string; name: string; note: string | null; default: boolean; older: boolean; efforts: { level: string; model: string | null }[]; effort: string | null }
+/** `models` are the ids of the only models this limit is for, or null when it is for all of them. */
+export type Window = { name: string; usedPercent: number; minutes: number | null; resetsAt: string | null; models: string[] | null }
+export type Choices = {
+  agent: string; takesModel: boolean; models: AgentModel[]; usual: string | null; modelsNote: string | null; modelsAt: string | null
+  usage: { plan: string | null; windows: Window[] } | null; usageNote: string | null; usageLink: string | null; usageAt: string | null
+}
+export type Spent = { questions: number; uncounted: number; inputTokens: number; outputTokens: number }
+export type Use = "improve" | "analysis" | "review" | "trial" | "research" | "test"
+export type Questions = { days: number; agents: (Spent & { agent: string; name: string; lastAt: string; models: (Spent & { model: string | null })[]; uses: (Spent & { use: Use | null })[] })[] }
+/** `questions`, `model` and a session's `model`, `effort` and `spent` are missing in older sessions. */
+export type Round = { n: number; at: string; reason: string; changed: Record<string, number> | null; run: string | null; stopped: boolean; inputTokens: number | null; outputTokens: number | null; questions?: number; model?: string | null }
 export type Session = {
-  id: string; createdAt: string; agent: string; agentName: string; startingRun: string; runs: number; minutes: number; goal: string; examples: number; rounds: Round[]; best: string | null; sentence: string | null; outcome: string | null
+  id: string; createdAt: string; agent: string; agentName: string; startingRun: string; runs: number; minutes: number; goal: string; examples: number; model?: string | null; effort?: string | null; spent?: Spent; rounds: Round[]; best: string | null; sentence: string | null; outcome: string | null
   state: Task["state"]; reason: string; code: string | null; detail: string | null
 }
 export type Tool = {

@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 
 from . import api, platforms
+from .agents import LEVELS
+from .choices import at
 from .engine import Problem, cli
 from .engine.cli import follow, print_answers, show_json, table
 from .engine.tools import RUNS, TOOLS
@@ -89,12 +91,57 @@ def cmd_sample(a):
           f"    --model {found['model']} --revision {found['revision']} \\\n    --system \"{found['system']}\" --epochs 1 --learning-rate 0.001 --max-new-tokens 8")  # fmt: skip
 
 
+def tokens(row):
+    """What requests cost, or that their agent did not count."""
+    if row["questions"] == row["uncounted"]:
+        return "not counted by the agent" if row["questions"] else "none"
+    return f"{row['inputTokens']:,} in, {row['outputTokens']:,} out" + (f", {row['uncounted']} not counted" if row["uncounted"] else "")
+
+
+def cmd_agent_models(a):
+    found = api.agent_choices(a.agent, refresh="all")
+    if a.json:
+        return show_json(found)
+    if not found["models"]:
+        return print(found["modelsNote"])
+    known = {m["id"]: m for m in found["models"]}
+    table(list(known.values()), [("Model", lambda m: m["id"]), ("Name", lambda m: m["name"] + (" (default)" if m["default"] else "")), ("Effort", lambda m: ", ".join(e["level"] for e in m["efforts"]) or None)])
+    own = any(e["model"] for m in found["models"] for e in m["efforts"])
+    print("\nChoose one with: bluefold improve RUN --agent " + a.agent + " --model ID" + ("\nEach effort has an id of its own, with its word in the place of the one above. All of them: bluefold agents models " + a.agent + " --json" if own else " --effort LEVEL" if any(m["efforts"] for m in found["models"]) else ""))
+
+
+def cmd_agent_usage(a):
+    """How much of the plan is used, as the agent reports it, and what Bluefold itself asked."""
+    found, own = api.agent_choices(a.agent, refresh="usage") if a.agent else None, api.agent_questions()
+    if a.json:
+        return show_json(dict(plan=found, bluefold=own))
+    if found:
+        usage = found["usage"] or dict(plan=None, windows=[])
+        print(" ".join(filter(None, (usage["plan"], "plan" if usage["plan"] else None))) or a.agent)
+        for w in usage["windows"]:
+            print(f"  {w['name']:20} {w['usedPercent']:3.0f}% used" + (f", resets at {at(w['resetsAt'])}" if w["resetsAt"] else ""))
+        if found["usageNote"]:
+            print(f"  {found['usageNote']}" + (f": {found['usageLink']}" if found["usageLink"] else ""))
+        print()
+    rows = [dict(m, agent=x["name"]) for x in own["agents"] if a.agent in (None, x["agent"]) for m in x["models"]]
+    if not rows:
+        return print(f"No requests from Bluefold in the last {own['days']} days")
+    print(f"Requests from Bluefold in the last {own['days']} days")
+    table(rows, [("Agent", lambda r: r["agent"]), ("Model", lambda r: r["model"] or "default"), ("Requests", lambda r: r["questions"]), ("Tokens", tokens)])
+
+
 def cmd_agents(a):
+    if a.action == "usage":
+        return cmd_agent_usage(a)
+    if a.action == "models":
+        if not a.agent:
+            raise Problem("Which agent? For example: bluefold agents models claude")
+        return cmd_agent_models(a)
     if a.action == "test":
         if not a.agent:
             raise Problem("Which agent? For example: bluefold agents test claude")
-        said = api.test_agent(a.agent, a.model)
-        return show_json(said) if a.json else print(f"{a.agent} answered in {said['seconds']:g} seconds" + (". This system cannot close folders to it" if said["fenced"] is False else ""))
+        said = api.test_agent(a.agent, a.model, a.effort)
+        return show_json(said) if a.json else print(f"{a.agent} answered in {said['seconds']:g} seconds" + (f" with {said['model']}" if said["model"] else "") + (". This system cannot close folders to it" if said["fenced"] is False else ""))
     rows = api.agents()
     if a.json:
         return show_json(rows)
@@ -171,7 +218,7 @@ def cmd_improve(a):
     if a.examples and not a.json:
         name = next((x["name"] for x in api.agents() if x["id"] == a.agent), a.agent)
         print(f"{name} will also get up to {a.examples} practice questions with their answers, and your system prompt.", file=sys.stderr)
-    return follow_improvement(a, api.improve(a.project, a.run, a.agent, a.runs, a.minutes, a.goal, a.examples, a.model, a.on))
+    return follow_improvement(a, api.improve(a.project, a.run, a.agent, a.runs, a.minutes, a.goal, a.examples, a.model, a.on, a.effort))
 
 
 def cmd_carry_on(a):
@@ -322,9 +369,10 @@ def parser():
     s.add_argument("--start", action="store_true", help="install a tool and download a small model if they are missing, then train")
     s.add_argument("--tool", choices=[k for k, t in TOOLS.items() if t["label"] == RUNS])
     s = add("agents", cmd_agents, "who can plan runs: a fixed plan, your own coding agent, or a model on this computer")
-    s.add_argument("action", nargs="?", choices=["list", "test"], default="list")
+    s.add_argument("action", nargs="?", choices=["list", "models", "usage", "test"], default="list", help="models: which ones it offers. usage: how much of your plan is used. Both ask the agent's own program")
     s.add_argument("agent", nargs="?")
     s.add_argument("--model", help="a model of that agent, by its own name")
+    s.add_argument("--effort", choices=LEVELS, help="how hard it thinks, if the model can choose")
     s = add("improve", cmd_improve, "plan the next runs from the numbers so far, and train them")
     s.add_argument("run", help="the run to start from")
     s.add_argument("--agent", default="fixed", help="who plans, see: bluefold agents (default: a fixed plan without AI, which works offline)")
@@ -332,7 +380,8 @@ def parser():
     s.add_argument("--minutes", type=float, default=60, help="for all of them together (default 60)")
     s.add_argument("--goal", default="", help="what matters to you, in your own words. It is sent to the agent")
     s.add_argument("--examples", type=int, default=0, help="also send up to this many practice questions with their answers, and your system prompt (default 0)")
-    s.add_argument("--model", help="a model of that agent, by its own name")
+    s.add_argument("--model", help="a model of that agent, see: bluefold agents models AGENT")
+    s.add_argument("--effort", choices=LEVELS, help="how hard it thinks, if the model can choose")
     s.add_argument("--on", metavar="COMPUTER", help="train on a computer of your own")
     s.add_argument("--detach", action="store_true", help="return at once")
     s = add("carry-on", cmd_carry_on, "go on with an improvement that was stopped or interrupted")

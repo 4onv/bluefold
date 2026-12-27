@@ -49,6 +49,8 @@ An agent gets a message and answers with numbers and a reason. It starts nothing
 
 Bluefold starts the unmodified program that you installed and signed in to yourself. It does not read the login, copy it, or offer one of its own. That is what the makers of these agents allow, and it is what we would want for our own accounts.
 
+The models an agent offers and how much of your plan is used come from that same program. Other apps read the login from the keychain and ask the maker's servers themselves, which would show more, such as Cursor's monthly usage. Bluefold does not, so there it says that it does not know, and links to your account page. What the programs answer also holds names and account numbers. Bluefold keeps the few fields it shows and nothing else (`bluefold/choices.py`), and asks only when you do something that needs the answer.
+
 A plan without AI is the default. It changes one setting at a time and follows rules you can read in `bluefold/plan.py`. It is the measure for the agents: one that does not beat it is not worth its tokens.
 
 ## The window is a page on this computer

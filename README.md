@@ -59,9 +59,9 @@ Open **Improvement** in the sidebar. Choose any stage to pick up where you left 
 
 On **Home**, choose **Manual** to work without an agent. In **Train → Plan runs**, **Fixed plan** tries training settings locally. Use **Watch** to follow logs, including jobs you started elsewhere.
 
-Choose **Agent** to **Analyze traces** or **Find research** in plain English. Try “How often did tasks fail even when the runtime reported success?” Preview the request and approve what goes to the selected agent. Review its evidence and edit the proposed change before saving. [See what your agent receives](#your-agent-your-own-sign-in).
+Choose **Agent** to **Analyze traces** or **Find research** in plain English. Try “How often did tasks fail even when the runtime reported success?” Preview the request and approve what goes to the selected agent. Review its evidence and edit the proposed change before saving. The **Agent** menu in the toolbar sets the model and shows [how much of your plan is used](#choose-a-model-and-check-your-usage). [See what your agent receives](#your-agent-your-own-sign-in).
 
-![The agent switcher in a sample Eval trace with example connections](docs/pictures/switch-agent.png)
+![The agent menu in a sample Eval trace with a model, an effort level and example plan limits](docs/pictures/switch-agent.png)
 
 Bluefold sends no telemetry. You can [work offline](#without-internet) once your tools and models are installed.
 
@@ -99,7 +99,7 @@ Every command after it prints the next one, too, up to the last check.
 
 ## Your agent, your own sign-in
 
-Sign in through the agent’s own program. Open **Agent** in the toolbar and choose the program or model server you want to use. Open the same menu under its new name to switch agents or choose **No agent** to clear the preference. Bluefold saves the agent ID and optional model name locally. The choice applies to future requests. Running jobs keep their original settings.
+Sign in through the agent’s own program. Open **Agent** in the toolbar and choose the program or model server you want to use. Open the same menu under its new name to switch agents or choose **No agent** to clear the preference. Bluefold saves the agent ID with your model and effort locally. The choice applies to future requests. Running jobs keep their original settings.
 
 **Train → Plan runs** starts with **Fixed plan**. Choose **Use agent** to have the selected agent propose the next run. In **Research**, choose **Use agent** to ask for keywords or a [reading guide](docs/research.md).
 
@@ -121,7 +121,10 @@ For [trace analysis](docs/eval.md#ask-your-own-agent), preview the redacted summ
 ```sh
 bluefold agents                        # which ones are here, and who pays
 bluefold agents test claude
+bluefold agents models claude          # its models, and the effort each one offers
+bluefold agents usage claude           # how much of your plan is used
 bluefold improve run-0001 --agent claude --goal "It mixes up billing and account questions"
+bluefold improve run-0001 --agent claude --model claude-haiku-5-5 --effort low
 ```
 
 [Training loss chart](docs/pictures/run.png) · [Fixed-plan results](docs/pictures/improve.png) from an earlier desktop build.
@@ -133,6 +136,22 @@ Bluefold starts the program you installed, exactly as its maker ships it, and th
 **For training plans, the agent gets** the settings, the losses, how many answers were right, how the runs ended, the names of the tool and the base model, and the goal you typed. Practice questions with their answers and your system prompt only when you allow a number of them. Test questions never. When a tool fails, the agent learns what kind of error it was, and the words of the error stay with you, because they can hold a path or a piece of a row. The window shows the first message before anything is sent, and the exact text of every message is kept in your project.
 
 **Agent access.** Bluefold starts each CLI session in an empty folder and disables tools where the program allows. On macOS it also tries to block access to your project. Use only programs you trust. For training, the agent proposes numbers within fixed limits and Bluefold starts the runs. You set how many runs and how many minutes at most.
+
+### Choose a model and check your usage
+
+The agent menu lists the models your agent offers and how much effort each can spend. It shows how much of your plan is used and when each limit resets. These numbers come from the agent’s own program:
+
+| Agent | Models | Effort | Plan usage |
+| --- | --- | --- | --- |
+| Claude Code, Codex | listed | yes | yes |
+| Cursor | listed | part of the model | not reported by its CLI. Bluefold links to your account page |
+| Antigravity | listed, not tested | part of the model | from version 1.5.22, not tested |
+| Gemini CLI | type the ID | no | not reported |
+| Ollama, LM Studio, llama.cpp | listed | no | no plan to use up |
+
+Bluefold never reads your sign-in to get these numbers, and no request goes to a model. It keeps the last answer on this computer and shows it at once. It asks again when you choose an agent, open the agent menu or open a form for a request, but only if the usage is older than five minutes or the models are older than a day. After each request it checks the usage. It does not ask when you start the app.
+
+Next to the plan, Bluefold counts its own requests and their tokens for each agent and model. That count stays on this computer.
 
 ## Without internet
 
@@ -147,6 +166,7 @@ Training, planning with the fixed plan or a model on your computer, the last che
 | You search or look up a paper | arXiv, with Hugging Face Papers as a fallback | the search keywords or arXiv ID |
 | You download article text or follow an original paper link | arXiv | the arXiv ID, through Bluefold for text or your browser for a link |
 | You open agent discovery | your programs and configured model servers | sign-in and model availability requests |
+| You choose an agent, open the agent menu or a form for a request, send the request, refresh the usage, or run `bluefold agents models` or `usage` | its maker, through its own program | a request for its list of models and the usage of your plan. Nothing from your project |
 | You train on a computer of your own | that computer, with SSH | the run's folder with your training and practice rows, and the test questions for the last check. That computer then gets the tool and the model itself |
 
 The training and evaluation tools that Bluefold starts are told to stay offline and to report nothing home. Commands for services such as Weights & Biases are only shown. Nothing happens until you run them yourself.
@@ -230,7 +250,7 @@ If something here does not work for you, please open an issue. The output of the
 ## Where things are
 
 - **Your project** is a normal folder. `history.jsonl` holds what happened and is only ever added to, `runs/` has a folder for each run, `improve/` every message to an agent, `models/` the whole models you made.
-- **`~/.bluefold`** holds the research library, your agent preference, the tools, the models you downloaded, and the key for other programs on this computer. Set `BLUEFOLD_HOME` to put it elsewhere.
+- **`~/.bluefold`** holds the research library, your agent preference, what each agent last reported about its models and your plan, the count of Bluefold’s requests, the tools, the models you downloaded, and the key for other programs on this computer. Set `BLUEFOLD_HOME` to put it elsewhere.
 - **The interface** connects to a service on this computer only. The desktop app requests a free local port. The browser interface started by the CLI defaults to port 4680. Each new service generates a fresh session key.
 
 Uninstall the desktop app with your operating system, or use `uv tool uninstall bluefold` for a CLI installation. Keep your projects and `~/.bluefold` if you plan to use them again. See [where the desktop app stores files](docs/desktop.md#local-files).

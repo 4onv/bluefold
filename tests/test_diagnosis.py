@@ -23,7 +23,7 @@ def offline(monkeypatch):
 
 
 def approval(packet):
-    return dict(stamp=packet["stamp"], preview=packet["message"], agent="test", model="small")
+    return dict(stamp=packet["stamp"], preview=packet["message"], agent="test", model="small", effort="low")
 
 
 def payload(packet):
@@ -64,8 +64,8 @@ def test_diagnosis_retains_links_locally_and_sends_only_approved_anonymous_metad
                    ("PRIVATE_", "Input A", "Input B", pending["id"], planned["id"], INSTRUCTION, str(place)))
     calls = []
 
-    def ask(agent, message, schema, *, role, model, keep_out):
-        assert agent == "test" and model == "small"
+    def ask(agent, message, schema, *, role, model, effort, keep_out, use):
+        assert agent == "test" and model == "small" and effort == "low" and use == "analysis"
         assert schema == diagnosis.REVIEW_SCHEMA and role == diagnosis.ROLE
         assert all(p in keep_out for p in (place, place / "home", other["folder"]))
         calls.append(message)
@@ -152,9 +152,9 @@ def test_prompt_trial_sends_only_selected_inputs_and_scores_by_row(place, planne
     assert not any(text in packet["message"] for text in ("PRIVATE_", planned["id"], "Input C", str(place)))
     calls = []
 
-    def ask(agent, message, schema, *, role, model, keep_out):
+    def ask(agent, message, schema, *, role, model, effort, keep_out, use):
         assert schema == diagnosis.TRIAL_SCHEMA and role == diagnosis.ROLE
-        assert place in keep_out and agent == "test" and model == "small"
+        assert place in keep_out and agent == "test" and model == "small" and effort == "low" and use == "trial"
         calls.append(message)
         return {"answer": {"answers": [dict(row=i, response="PRIVATE_GOLD_" + name)
                                        for i, name in reversed(list(enumerate(names, 1)))]}}

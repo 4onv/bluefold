@@ -27,6 +27,22 @@ if joined == "login --status":
     sys.exit(1 if mood == "out" else 0)
 if joined == "features list":
     print("shell_tool stable true\\nview_image stable true\\nnew_thing stable true"); sys.exit()
+if joined == "exec --help":
+    print("" if mood == "old" else "  --effort <LEVEL>"); sys.exit()
+said = json.loads((here / "said.json").read_text()) if (here / "said.json").exists() else {{}}
+if joined in ("models", "about --format json", "usage --output-format json"):
+    print(said.get(argv[0], "")); sys.exit()
+if name == "claude" and "--input-format" in argv or joined == "app-server":
+    # Both read one message a line, and codex is gone as soon as nobody can write to it any more.
+    (here / "talk.json").write_text(json.dumps(dict(argv=argv, env=dict(os.environ))))
+    for line in iter(sys.stdin.readline, ""):
+        m = json.loads(line); key = str(m.get("request_id", m.get("id")))
+        with (here / "asked.txt").open("a") as f: f.write(name + " " + (m.get("method") or m["request"]["subtype"]) + "\\n")
+        # The real ones answer everything, also what they do not know. Only a note without an id gets no answer.
+        unknown = dict(type="control_response", response=dict(subtype="error", request_id=key, error="Unsupported")) if name == "claude" else dict(id=m.get("id"), error=dict(message="Unsupported"))
+        if mood != "silent" and key != "None":
+            print(json.dumps(said.get(key, unknown)), flush=True)
+    sys.exit()
 text = sys.stdin.read()
 (here / f"{{name}}.json").write_text(json.dumps(dict(argv=argv, text=text, cwd=os.getcwd(), files=sorted(str(p.relative_to(".")) for p in pathlib.Path(".").rglob("*") if p.is_file()), env=dict(os.environ))))
 if mood == "slow": import time; time.sleep(60)
@@ -35,7 +51,7 @@ if mood == "expired": print("Error: 401 Unauthorized", file=sys.stderr); sys.exi
 if mood == "crash": print("Segmentation fault in " + os.path.expanduser("~") + "/x", file=sys.stderr); sys.exit(139)
 answer = {answer!r}
 if name == "claude":
-    print(json.dumps(dict(type="result", is_error=False, structured_output=answer, usage=dict(input_tokens=5, cache_read_input_tokens=7, output_tokens=3))))
+    print(json.dumps(dict(type="result", is_error=False, structured_output=answer, usage=dict(input_tokens=5, cache_read_input_tokens=7, output_tokens=3), modelUsage={{"claude-helper-1": dict(outputTokens=1), "claude-main-2": dict(outputTokens=3)}})))
 elif name == "codex":
     pathlib.Path(argv[argv.index("--output-last-message") + 1]).write_text(json.dumps(answer))
     print(json.dumps(dict(type="turn.completed", usage=dict(input_tokens=12, output_tokens=3))))
@@ -50,6 +66,7 @@ else:
 
 @pytest.fixture
 def programs(tmp_path, monkeypatch):
+    monkeypatch.setenv("BLUEFOLD_HOME", str(tmp_path / "home"))
     folder = tmp_path / "bin"
     folder.mkdir()
     for a in agents.AGENTS.values():
@@ -153,6 +170,7 @@ def test_agents_of_your_own(tmp_path, monkeypatch):
     monkeypatch.setenv("BLUEFOLD_HOME", str(home))
     (home / "agents.json").write_text(json.dumps({"mine": {"name": "Mine", "command": [sys.executable, "-c", "import sys; assert 'JSON Schema' in sys.stdin.read(); print('Sure! {\"ready\": true} Bye')"]}}))
     assert api.test_agent("mine")["answer"] == ANSWER and [a["name"] for a in api.agents()][-1] == "Mine"
+    assert api.test_agent("mine", "some-model")["model"] is None  # its command never hears of a model, so nobody may say that one answered
     (home / "agents.json").write_text(json.dumps({"claude": {"command": ["x"]}}))
     with pytest.raises(Problem, match="needs a name of its own"):
         api.agents()

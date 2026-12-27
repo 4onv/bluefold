@@ -38,7 +38,7 @@ REVIEW_SCHEMA = _object(finding=TEXT, hypothesis=TEXT, proposal=TEXT, target=TEX
 TRIAL_SCHEMA = _object(answers=dict(type="array", items=_object(row=dict(type="integer"), response=TEXT)))
 
 
-def _request(project, packet, stamp, preview, agent, model, schema):
+def _request(project, packet, stamp, preview, agent, model, effort, schema, use):
     platforms.require_training()
     if packet["message"] != preview or packet["stamp"] != stamp:
         raise Problem("The inputs changed. Preview the request again before sending.", "not_ready")
@@ -47,7 +47,7 @@ def _request(project, packet, stamp, preview, agent, model, schema):
         model = traces.field(model, 256, "a model")
         if model.startswith("-"):
             raise Problem("Choose a model by name")
-    answer = agents.ask(agent, preview, schema, model=model, role=ROLE,
+    answer = agents.ask(agent, preview, schema, model=model, effort=effort, role=ROLE, use=use,
                         keep_out=[home(), projects.place(), *projects.known(), project])["answer"]
     if not isinstance(answer, dict) or answer.keys() != schema["properties"].keys():
         raise Problem("The agent did not return the required fields", "agent_reply")
@@ -93,9 +93,9 @@ def diagnosis_preview(project, question, limit=100, version=None):
 
 
 @call
-def diagnose_traces(project, question, stamp, preview, agent, model=None, limit=100, version=None):
+def diagnose_traces(project, question, stamp, preview, agent, model=None, limit=100, version=None, effort=None):
     packet, selected = _observations(project, question, limit, version)
-    answer = _request(project, packet, stamp, preview, agent, model, REVIEW_SCHEMA)
+    answer = _request(project, packet, stamp, preview, agent, model, effort, REVIEW_SCHEMA, "analysis")
     refs = answer["evidence"]
     if (answer["kind"] not in KINDS or answer["metric"] not in METRICS or not isinstance(refs, list)
             or not 1 <= len(refs) <= 5 or any(type(n) is not int or not 1 <= n <= len(selected) for n in refs)
@@ -134,14 +134,14 @@ def prompt_preview(project, id, revision, scope="case"):
 
 
 @call
-def run_prompt_trial(project, id, revision, version, stamp, preview, agent, model=None, scope="case"):
+def run_prompt_trial(project, id, revision, version, stamp, preview, agent, model=None, scope="case", effort=None):
     """Run one text simulation, verify row coverage, then atomically save answer-only results."""
     version = traces.field(version, 40, "a new version")
     packet, inputs = _experiment(project, id, revision, scope)
     with traces.store(project) as db:
         if traces.regression(db, version):
             raise Problem("This version already has results. Choose a new version.")
-    answers = _request(project, packet, stamp, preview, agent, model, TRIAL_SCHEMA)["answers"]
+    answers = _request(project, packet, stamp, preview, agent, model, effort, TRIAL_SCHEMA, "trial")["answers"]
     if not isinstance(answers, list) or len(answers) != len(inputs):
         raise Problem("The response must contain one answer per case", "agent_reply")
     result = {}

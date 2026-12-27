@@ -233,17 +233,17 @@ def plan_change(project, id, revision, kind, note, target="", paper_id="", metri
         return persist(db, t)
 
 
-def review(project, id, revision, agent, model, preview):
+def review(project, id, revision, agent, model, preview, effort=None):
     from . import trace_review
 
     with store(project) as db:
         trace = read(db, id, revision)
     if preview != trace_review.preview(trace):
         raise Problem("Preview the current review request before sending it")
-    answer = trace_review.review(trace, agent, model, project=project)
+    answer = trace_review.review(trace, agent, model, effort, project=project)
     with store(project, writing=True) as db:
         t = read(db, id, revision)
-        t["review"] = dict(**answer, agent=agent, at=now())
+        t["review"] = dict(**answer, agent=agent, model=model, at=now())
         return persist(db, t)
 
 
