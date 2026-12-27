@@ -96,7 +96,7 @@ Choose the gear in the top right or press **⌘,** on macOS and **Ctrl+,** on Wi
 
 | Section | What you can change |
 | --- | --- |
-| Appearance | Follow the system theme or choose light or dark. Preview the interface font, text size and code font. Reduce motion across the app. A missing font uses a local fallback. |
+| Appearance | Choose a color theme and a light or dark mode. Preview the interface font, text size and code font. Reduce motion across the app. A missing font uses a local fallback. |
 | General | Pick the launch page, default Home mode and first Research tab. Collapse the docked sidebar or open the pages for tools, models and computers. Direct links still open the requested page. |
 | Agents | [Select an agent](#switch-agents), its model and its reasoning effort when available. Refresh the list or open **Manage agents** for setup. The toolbar always uses the same choice. |
 | Workflows | Set refresh intervals for Live trace and Watch. Set the number of attempts for new workflow verifications and the default method for new training runs. Data sent from Eval keeps its own method. Existing plans keep their approval requirements. |
@@ -107,7 +107,9 @@ Choose the gear in the top right or press **⌘,** on macOS and **Ctrl+,** on Wi
 
 ### Appearance and shortcuts
 
-Use the toolbar’s **Appearance** menu to change the theme without opening Settings. Both controls save the same preference.
+In **Settings → Appearance**, select **Bluefold** (default), **GitHub**, **VS Code**, or **Solarized** under **Color theme**. The previews show how each palette looks in the current mode. Choose **System** to follow your device, or select **Light** or **Dark** to keep a fixed mode.
+
+The toolbar’s **Appearance** menu offers the same choices. Changing the mode keeps the selected color theme.
 
 | Desktop action | macOS | Windows and Linux |
 | --- | --- | --- |

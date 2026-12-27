@@ -224,13 +224,14 @@ These calls are in `bluefold.api` only. They connect the engine to agents, other
 `set_client_preferences(changes)` merges a JSON object into the saved settings in one atomic operation and returns the resulting overrides. Omit a key to keep it or pass `null` (Python `None`) to restore its default. An unknown key or invalid value rejects the entire change with `bad_input`.
 
 ```python
-api.set_client_preferences({"theme": "dark", "fontSize": 14})
-api.set_client_preferences({"theme": None})  # Keep the new font size.
+api.set_client_preferences({"theme": "dark", "colorTheme": "github", "fontSize": 14})
+api.set_client_preferences({"theme": None})  # Follow the system while keeping GitHub colors and the font size.
 ```
 
 | Key | Allowed values |
 | --- | --- |
 | `theme` | `system`, `light`, `dark` |
+| `colorTheme` | `bluefold` (default), `github`, `vscode`, `solarized` |
 | `font` | `system`, `inter`, `serif`, `mono` |
 | `fontSize` | Integer from 12 to 16 |
 | `codeFont` | `system`, `menlo`, `consolas`, `courier` |

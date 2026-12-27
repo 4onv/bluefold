@@ -1,0 +1,115 @@
+/* Apply the same palette to the document and each preview. The mode comes
+   from the root's .dark class, including when it follows the system. */
+:root, .theme-swatch {
+  --background: #fff;
+  --border: var(--gray-alpha-150);
+  --foreground: #242426;
+  --muted-foreground: #67676d;
+  --sidebar: #f8f8fa;
+  --sidebar-foreground: #323237;
+  --sidebar-accent: #1415200a;
+  --sidebar-border: #16162017;
+  --selection-tint: #16172813;
+  --action: #0969d4;
+  --action-hover: #075abd;
+  --nav-icon: #536a82;
+}
+:root.dark, .dark .theme-swatch {
+  --background: #202022;
+  --foreground: #f1f1f3;
+  --muted-foreground: #adadb4;
+  --sidebar: #28282a;
+  --sidebar-foreground: #e1e1e4;
+  --sidebar-accent: #ffffff0d;
+  --sidebar-border: #00000036;
+  --selection-tint: #ffffff1c;
+  --action: #1063c8;
+  --action-hover: #1471df;
+  --nav-icon: #a5bad3;
+}
+
+[data-color-theme="github"] {
+  --background: #fff;
+  --foreground: #1f2328;
+  --muted-foreground: #59636e;
+  --sidebar: #f6f8fa;
+  --border: #d1d9e0;
+  --selection-tint: #ddecff;
+  --nav-icon: #57606a;
+  --ring: #0969da;
+  --action: #1f883d;
+  --action-hover: #1a7f37;
+}
+.dark[data-color-theme="github"], .dark [data-color-theme="github"] {
+  --background: #0d1117;
+  --foreground: #f0f6fc;
+  --muted-foreground: #9198a1;
+  --sidebar: #151b23;
+  --border: #3d444d;
+  --selection-tint: #1c3554;
+  --nav-icon: #a1aab5;
+  --ring: #58a6ff;
+  --action: #238636;
+  --action-hover: #207832;
+}
+
+[data-color-theme="vscode"] {
+  --background: #fff;
+  --foreground: #333;
+  --muted-foreground: #5f5f5f;
+  --sidebar: #f3f3f3;
+  --border: #dedede;
+  --selection-tint: #cce8ff;
+  --nav-icon: #424242;
+  --ring: #0066b8;
+  --action: #007acc;
+  --action-hover: #0069af;
+}
+.dark[data-color-theme="vscode"], .dark [data-color-theme="vscode"] {
+  --background: #1e1e1e;
+  --foreground: #d4d4d4;
+  --muted-foreground: #a6a6a6;
+  --sidebar: #252526;
+  --border: #414141;
+  --selection-tint: #094771;
+  --nav-icon: #c5c5c5;
+  --ring: #4daafc;
+  --action: #0078d4;
+  --action-hover: #106ebe;
+}
+
+[data-color-theme="solarized"] {
+  --background: #fdf6e3;
+  --foreground: #40565d;
+  --muted-foreground: #526870;
+  --sidebar: #eee8d5;
+  --border: #d5ceba;
+  --selection-tint: #cce0d7;
+  --nav-icon: #376e74;
+  --ring: #006e93;
+  --action: #00747c;
+  --action-hover: #00666e;
+}
+.dark[data-color-theme="solarized"], .dark [data-color-theme="solarized"] {
+  --background: #002b36;
+  --foreground: #c4d4d3;
+  --muted-foreground: #93a6a6;
+  --sidebar: #073642;
+  --border: #23505a;
+  --selection-tint: #10515b;
+  --nav-icon: #74c5ba;
+  --ring: #57c9c0;
+  --action: #007c7a;
+  --action-hover: #006d6b;
+}
+
+:root[data-color-theme]:not([data-color-theme="bluefold"]) {
+  --surface: var(--sidebar);
+  --popover: var(--background);
+  --outline-border: var(--border);
+  --input: var(--border);
+  --strong-foreground: var(--foreground);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-accent: color-mix(in srgb, var(--foreground) 6%, transparent);
+}

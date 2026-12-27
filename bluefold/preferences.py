@@ -7,6 +7,7 @@ from .engine.files import home, locked, read_json, write_json
 # Only predefined choices belong here. Agent selections and update consent have their own stores.
 _CHOICES = {
     "theme": ("system", "light", "dark"),
+    "colorTheme": ("bluefold", "github", "vscode", "solarized"),
     "font": ("system", "inter", "serif", "mono"),
     "fontSize": (12, 13, 14, 15, 16),
     "codeFont": ("system", "menlo", "consolas", "courier"),
