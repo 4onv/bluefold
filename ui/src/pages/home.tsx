@@ -1,3 +1,4 @@
+import { usePreferences } from "@/parts/preferences"
 import { useState } from "react"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Assistant, type ResearchAction } from "@/parts/assistance"
@@ -70,7 +71,8 @@ function nextStep(traces: TraceSummary[], runs: Run[], windows: boolean) {
 export function HomePage({ research, project, runs, onProject, onSample, desktop, mac }: Props) {
   const windows = useNativeWindows()
   const agent = useAgentChoice()
-  const [mode, setMode] = useState("manual")
+  const { prefs } = usePreferences()
+  const [mode, setMode] = useState<string>(prefs.homeMode)
   const { data: traces, problem } = useCall<TraceSummary[]>(project ? "traces" : null, { project })
   const sample = useAction()
   const recent = [
@@ -109,7 +111,7 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
         <Launch icon={BookOpen} page="research" title="Find research papers" detail="Explore ideas for your next experiment." shortcut={shortcut(3)} />
       </section>
       <section className="grid min-w-0 content-start border-t border-border pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-8">
-        {recent.length ? <>
+        {prefs.showRecent && recent.length ? <>
           <h2 className="mb-1 text-xs font-medium text-muted-foreground">Recent activity</h2>
           {recent.map(({ icon: Icon, href, name, detail, time }) => <a key={href} href={href} className={row}>
             <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -134,7 +136,7 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
     </div>
     }
     <ProblemNote problem={problem ?? sample.problem} />
-    {(next || (!recent.length && !problem && (!project || traces))) && <section className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+    {((prefs.showRecent && next) || (!recent.length && !problem && (!project || traces))) && <section className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
       <div className="min-w-0 flex-1 basis-52">
         <h2 className="text-xm font-medium">{next?.title ?? "Why did the refund agent fail?"}</h2>
         <p className="mt-0.5 text-xs leading-5 break-words text-muted-foreground">{next?.detail ?? "Open the sample, then choose Try a fix to test eight cases offline."}</p>

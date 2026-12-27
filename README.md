@@ -69,6 +69,8 @@ Open **Improvement** in the sidebar. Choose any stage to pick up where you left 
 
 ### Work manually or with your own agent
 
+In the development build, open [Settings](docs/desktop.md#settings) with the toolbar gear, **⌘,** or **Ctrl+,** to choose fonts, a theme, an agent and workflow defaults.
+
 On **Home**, choose **Manual** to work without an agent. In **Train → Plan runs**, **Fixed plan** tries training settings locally. Use **Watch** to follow logs, including jobs you started elsewhere.
 
 Choose **Agent** to **Analyze traces** or **Find research** in plain English. Try “How often did tasks fail even when the runtime reported success?” Preview the request and approve what goes to the selected agent. Review its evidence and edit the proposed change before saving. The **Agent** menu in the toolbar sets the model and shows [how much of your plan is used](#choose-a-model-and-check-your-usage). [See what your agent receives](#your-agent-your-own-sign-in).

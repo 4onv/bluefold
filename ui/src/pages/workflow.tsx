@@ -1,3 +1,4 @@
+import { usePreferences } from "@/parts/preferences"
 import { useState } from "react"
 import { call, ended, useAction, useCall, useTask, type Task } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -34,7 +35,8 @@ function Setup({ project, trace }: { project: string; trace: Trace }) {
   const [version, name] = useState("")
   const [packet, review] = useState<Preview>()
   const [approved, approve] = useState(false)
-  const [attempts, repeat] = useState(1)
+  const { prefs } = usePreferences()
+  const [attempts, repeat] = useState(prefs.workflowAttempts)
   const [job, start] = useState("")
   const action = useAction()
   const workflow = selected || list.data?.[0]?.id || ""

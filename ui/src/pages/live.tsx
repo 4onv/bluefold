@@ -1,3 +1,4 @@
+import { usePreferences } from "@/parts/preferences"
 import { useEffect, useState } from "react"
 import { ChevronDown, Pause, Play, Radio, Square, Terminal } from "lucide-react"
 import { call, Problem, useAction } from "@/api"
@@ -38,6 +39,7 @@ function Collector() {
 /** The path stays in this view only. Avoid the shared request cache and route history. */
 export function LivePage({ project, ensureProject, onSaved }: Props) {
   const windows = useNativeWindows()
+  const { prefs: { liveRefresh } } = usePreferences()
   const [text, setText] = useState("")
   const [path, setPath] = useState("")
   const [paused, setPaused] = useState(false)
@@ -67,11 +69,11 @@ export function LivePage({ project, ensureProject, onSaved }: Props) {
         if (closed) return
         setProblem(e instanceof Problem ? e : new Problem("Could not read the log. Check its path and format.", "bad_input", null, null))
       }
-      timer = setTimeout(poll, 2000)
+      timer = setTimeout(poll, liveRefresh * 1000)
     }
     void poll()
     return () => { closed = true; clearTimeout(timer) }
-  }, [project, path, paused, retry, save.going])
+  }, [project, path, paused, retry, save.going, liveRefresh])
 
   function stop() {
     setPath("")
@@ -87,7 +89,7 @@ export function LivePage({ project, ensureProject, onSaved }: Props) {
 
   return (
     <div className="grid min-w-0 gap-7">
-      <PageHeader title="Live trace" description="Follow one local agent log every two seconds while this page is open. Bluefold hides message text, commands and identifiers. Nothing is saved until you choose to keep a snapshot." />
+      <PageHeader title="Live trace" description={`Follow one local agent log every ${liveRefresh === 1 ? "second" : liveRefresh + " seconds"} while this page is open. Bluefold hides message text, commands and identifiers. Nothing is saved until you choose to keep a snapshot.`} />
       <div className="grid min-w-0 gap-3">
         {!path ? (
           <form onSubmit={e => { e.preventDefault(); setPath(text.trim()) }}>

@@ -1,3 +1,4 @@
+import { usePreferences } from "@/parts/preferences"
 import { useNativeWindows } from "@/platform"
 import { useEffect, useMemo, useState } from "react"
 import { FolderOpen } from "lucide-react"
@@ -14,7 +15,12 @@ import { at, go } from "@/route"
 
 const COLOURS = [1, 2, 3, 4, 5].map(n => `var(--run-${n})`)
 const MANY = 24
-const recent = () => { try { return JSON.parse(localStorage.getItem("bluefold-logs") ?? "[]") as string[] } catch { return [] } }
+function recent(): string[] {
+  try {
+    const paths = JSON.parse(localStorage.getItem("bluefold-logs") ?? "[]")
+    return Array.isArray(paths) ? paths.filter(path => typeof path === "string").slice(0, 6) : []
+  } catch { return [] }
+}
 const chip = "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors focus-ring"
 
 /** Reads what any training tool writes, also while it is training. */
@@ -25,7 +31,8 @@ export function WatchPage({ project, path }: { project: string | null; path?: st
 function Choose() {
   const windows = useNativeWindows()
   const [text, setText] = useState("")
-  const [earlier] = useState(recent)
+  const { prefs } = usePreferences()
+  const earlier = prefs.rememberLogs ? recent() : []
   return (
     <div className="grid gap-8">
       <PageHeader title="Watch" description="Runs of any other training tool, also while they are going on. Name the folder or the file it writes its logs to. Bluefold only reads them." />
@@ -48,10 +55,11 @@ function Open({ project, path }: { project: string | null; path: string }) {
   // A run keeps its place, and with it its colour, while others come and go.
   const [places, setPlaces] = useState<(string | null)[] | null>(null)
   const [search, setSearch] = useState("")
-  const { data: log, problem } = useCall<Log>("read_log", tags ? { path, tags } : { path }, 5000)
+  const { prefs: { logRefresh, rememberLogs } } = usePreferences()
+  const { data: log, problem } = useCall<Log>("read_log", tags ? { path, tags } : { path }, logRefresh * 1000)
   const act = useAction()
   const found = log !== undefined
-  useEffect(() => { if (found) try { localStorage.setItem("bluefold-logs", JSON.stringify([path, ...recent().filter(p => p !== path)].slice(0, 6))) } catch { /* it is only a shortcut */ } }, [found, path])
+  useEffect(() => { if (found && rememberLogs) try { localStorage.setItem("bluefold-logs", JSON.stringify([path, ...recent().filter(p => p !== path)].slice(0, 6))) } catch { /* it is only a shortcut */ } }, [found, path, rememberLogs])
 
   const chosen = useMemo(() => places ?? COLOURS.map((_, i) => log?.runs[i]?.name ?? null), [places, log?.runs])
   const shown = tags ?? log?.shown ?? []

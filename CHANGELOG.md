@@ -1,5 +1,9 @@
 # Changes
 
+## Next version
+
+- **Personalize Bluefold.** Open [Settings](docs/desktop.md#settings) with the toolbar gear, **⌘,** or **Ctrl+,**. Pick fonts, text size and appearance, choose an agent, configure workflow defaults and control recent activity. The desktop installer also adds update controls to Settings.
+
 ## 0.1.1
 
 - **Choose a model for each agent.** The agent menu lists the models your agent offers and how much effort each one can spend. Search the list or type an ID. Bluefold remembers the last choice for each agent. The CLI has `bluefold agents models` and `--effort`.

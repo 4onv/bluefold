@@ -4,7 +4,7 @@ The decisions that shape the code, and what they cost.
 
 ## Nothing passes through us
 
-There is no server of ours. Bluefold is a program on your computer that starts other programs on your computer. It has no account, sends no usage numbers and does not look for updates. Everything it knows is in two folders: your project, and `~/.bluefold`.
+Bluefold runs on your computer without a Bluefold account or usage reporting. Project data stays in your project folder. Client preferences live in the Bluefold home, normally `~/.bluefold`. The desktop app keeps update consent and packages in its own profile. It contacts GitHub for updates when you ask or enable automatic checks. Watch may keep recent log paths in local browser storage. You can clear them in **Settings → Privacy**.
 
 This is also why it works without internet. A tool, a model or a kit is brought here once. After that, a run needs only this computer.
 

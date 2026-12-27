@@ -1,3 +1,4 @@
+import { usePreferences } from "@/parts/preferences"
 import { useEffect, useRef, useState } from "react"
 import { Bookmark, BookmarkCheck, Bot, ChevronRight, Search } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
@@ -36,7 +37,8 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
   const { data, reload, problem } = useCall<Saved[]>("paper_library")
   const saved = data ?? []
   const byId = new Map(saved.map(row => [row.id, row]))
-  const [tab, setTab] = useState("discover")
+  const { prefs } = usePreferences()
+  const [tab, setTab] = useState<string>(prefs.researchTab)
   const [query, setQuery] = useState("")
   const [goal, setGoal] = useState("")
   const [enabled, setEnabled] = useState(false)

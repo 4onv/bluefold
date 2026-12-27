@@ -76,6 +76,16 @@ def test_calls_and_what_goes_wrong(window, place):
     assert call(window, "run", body="{}")[1]["code"] == "bad_input" and call(window, "run", body="no json")[1]["code"] == "bad_input"
 
 
+def test_preferences_require_the_local_window_cookie(window):
+    change = json.dumps({"changes": {"codeFont": "menlo"}})
+    assert call(window, "set_client_preferences", key=False, body=change)[0] == 403
+    assert call(window, "client_preferences") == (200, {})
+    assert call(window, "set_client_preferences", body=change) == (200, {"codeFont": "menlo"})
+    assert call(window, "client_preferences") == (200, {"codeFont": "menlo"})
+    assert call(window, "set_client_preferences", body='{"changes":{"fontSize":true}}')[0] == 400
+    assert call(window, "set_client_preferences", body='{"changes":{"codeFont":null}}') == (200, {})
+
+
 def test_a_file_is_copied_into_the_project(window, place):
     project = place / "p"
     api.open_project(str(project))

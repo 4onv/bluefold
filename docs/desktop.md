@@ -84,19 +84,35 @@ If an agent is missing, choose **Manage agents** to check setup. After signing i
 
 For example, ask Codex to review a trace, then switch to Claude Code to study a paper. **Train → Plan runs** starts with **Fixed plan**. Choose **Use agent** if you want the selected agent to propose settings. See [agent setup](../README.md#your-agent-your-own-sign-in).
 
+### Settings
+
+Choose the gear in the top right or press **⌘,** on macOS and **Ctrl+,** on Windows or Linux. Settings opens over the current page. Changes save automatically. Press **Esc** to return to your work.
+
+| Section | What you can change |
+| --- | --- |
+| Appearance | Follow the system theme or choose light or dark. Preview the interface font, text size and code font. Reduce motion across the app. A missing font uses a local fallback. |
+| General | Pick the launch page, default Home mode and first Research tab. Collapse the docked sidebar or open the pages for tools, models and computers. Direct links still open the requested page. |
+| Agents | [Select an agent](#switch-agents), its model and its reasoning effort when available. Refresh the list or open **Manage agents** for setup. The toolbar always uses the same choice. |
+| Workflows | Set refresh intervals for Live trace and Watch. Set the number of attempts for new workflow verifications and the default method for new training runs. Data sent from Eval keeps its own method. Existing plans keep their approval requirements. |
+| Privacy | Hide recent activity and suggestions on Home. Stop remembering log paths to clear the Watch shortcuts from this browser or desktop session. The log files stay on disk. |
+| Updates | See the running version. The new desktop installer adds manual and optional daily update checks here. Earlier installations can use the application menu after an in-app update. Development builds and browser sessions link to GitHub releases. |
+
+**Restore defaults** resets the current section. Agent choices and update consent are managed separately. Preferences apply to projects that share a Bluefold home. Bluefold Dev and the Windows and WSL backends use separate homes by default.
+
 ### Appearance and shortcuts
 
-**Appearance** follows the system by default. Choose **Light** or **Dark** to override it in the current desktop session.
+Use the toolbar’s **Appearance** menu to change the theme without opening Settings. Both controls save the same preference.
 
 | Desktop action | macOS | Windows and Linux |
 | --- | --- | --- |
+| Open Settings | `⌘,` | `Ctrl+,` |
 | Open the agent monitor | `⌘1` | `Ctrl+1` |
 | Open training runs | `⌘2` | `Ctrl+2` |
 | Open Research | `⌘3` | `Ctrl+3` |
 | Open Home | `⌘4` | `Ctrl+4` |
 | Toggle the sidebar | `⌘\` | `Ctrl+\` |
 
-On macOS, the **View** menu also contains these actions. The sidebar button switches between labels and icons. In a narrow window it opens a drawer. The desktop shortcuts are disabled in the browser.
+On macOS, use **Bluefold → Settings…** or the **View** menu for navigation. The sidebar button switches between labels and icons. In a narrow window it opens a drawer. Browser sessions support the Settings shortcut when the browser allows it.
 
 ## Check your download
 

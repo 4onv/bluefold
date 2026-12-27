@@ -34,35 +34,22 @@ import { WindowsStart } from "@/pages/windows"
 import { NativeWindows, type Platform, useNativeWindows } from "@/platform"
 import { AgentProvider, AgentSwitcher } from "@/parts/agent-switcher"
 import { amount, ProblemNote } from "@/parts/state"
+import { usePreferences, type Preferences } from "@/parts/preferences"
+import { SettingsButton } from "@/parts/settings"
 import { at, go, useRoute } from "@/route"
 
 const desktop = navigator.userAgent.includes("BluefoldDesktop/")
 const macWindow = desktop && navigator.userAgent.includes("Macintosh")
 
 function Theme() {
-  const [theme, setTheme] = useState(() => {
-    try { return localStorage.getItem("bluefold-theme") ?? "system" } catch { return "system" }
-  })
-  useEffect(() => {
-    const system = matchMedia("(prefers-color-scheme: dark)")
-    const apply = () => document.documentElement.classList.toggle("dark", theme === "system" ? system.matches : theme === "dark")
-    apply()
-    system.addEventListener("change", apply)
-    return () => system.removeEventListener("change", apply)
-  }, [theme])
+  const { prefs, update } = usePreferences()
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
       <Button variant="ghost" size="icon" aria-label="Appearance" title="Appearance" className="text-muted-foreground"><SunMoon aria-hidden="true" /></Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">
       <DropdownMenuLabel>Appearance</DropdownMenuLabel>
-      <DropdownMenuRadioGroup value={theme} onValueChange={value => {
-        setTheme(value)
-        try {
-          if (value === "system") localStorage.removeItem("bluefold-theme")
-          else localStorage.setItem("bluefold-theme", value)
-        } catch { /* This window only. */ }
-      }}>
+      <DropdownMenuRadioGroup value={prefs.theme} onValueChange={theme => update({ theme: theme as Preferences["theme"] })}>
         <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
@@ -184,9 +171,9 @@ const pages: Record<string, string> = { home: "Home", connect: "Connect an agent
 
 export function App() {
   const route = useRoute()
-  const [collapsed, setCollapsed] = useState(() => {
-    try { return localStorage.getItem("bluefold-compact-sidebar") === "true" } catch { return false }
-  })
+  const { prefs, update } = usePreferences()
+  const collapsed = prefs.sidebarCollapsed
+  const [startPage] = useState(prefs.startPage)
   const { data: platform, problem: platformProblem } = useCall<Platform>("platform")
   const windows = platform === "windows"
   const [dialog, setDialog] = useState<"new" | "open" | null>(null)
@@ -194,7 +181,7 @@ export function App() {
   const [visitedResearch, setVisitedResearch] = useState(false)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
   const [pending, setPending] = useState<{ folder: string; id?: string; from: string } | null>(null)
-  const requested = route[0] ?? "home"
+  const requested = route[0] ?? startPage
   const page = windows && ![...evalPages, "cycle", "home", "research", "runs", "watch", "compare", "tools", "prepare"].includes(requested) ? "runs" : requested
   const detail = page === requested ? route[1] : undefined
   const next = page === "cycle" ? "home" : page === "home" || page === "research" ? page : evalPages.includes(page) ? "eval" : windows && (page === "compare" || page === "prepare") ? page : "runs"
@@ -235,10 +222,7 @@ export function App() {
   return (
     <NativeWindows value={windows}>
       <AgentProvider>
-      <TooltipProvider><SidebarProvider collapsed={collapsed} onCollapsedChange={value => {
-        setCollapsed(value)
-        try { localStorage.setItem("bluefold-compact-sidebar", String(value)) } catch { /* This window only. */ }
-      }}>
+      <TooltipProvider><SidebarProvider collapsed={collapsed} onCollapsedChange={sidebarCollapsed => update({ sidebarCollapsed })}>
         <header className="workspace-bar sticky top-0 z-30 flex items-center gap-1 pr-2.5" data-mac={macWindow || undefined} data-compact={collapsed || undefined}>
           <div className="sidebar-cap"><NavigationToggle /></div>
           <ProjectMenu projects={projects} onChange={reload} onProject={setDialog} next={next} />
@@ -251,6 +235,7 @@ export function App() {
           <div className="min-w-2 flex-1" />
           <AgentSwitcher />
           <Theme />
+          <SettingsButton />
         </header>
         <div className="workspace flex min-h-[calc(100dvh-var(--bar-height))]">
           <Sidebar label="Bluefold" className="sticky top-(--bar-height) h-[calc(100dvh-var(--bar-height))] w-(--sidebar-size) p-2 data-collapsed:w-[49px]">

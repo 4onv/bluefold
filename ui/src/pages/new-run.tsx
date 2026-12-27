@@ -1,3 +1,4 @@
+import { usePreferences } from "@/parts/preferences"
 import { useEffect, useState, type ReactNode } from "react"
 import { ChevronDown, FileText, Search } from "lucide-react"
 import { call, ended, exportsJobs, Problem, useAction, useCall, useTask, type Computer, type Files, type Model, type ModelInfo, type Part, type Run, type Setting, type Split, type Tool } from "@/api"
@@ -56,7 +57,8 @@ function Rows({ rows }: { rows: Partial<Record<Part, number>> }) {
 export function NewRunPage({ project, runs, onChange, fromEval }: { project: string; runs: Run[]; onChange: () => void; fromEval?: Handoff }) {
   const windows = useNativeWindows()
   const [one, setOne] = useState(!fromEval)
-  const [method, setMethod] = useState<string>(fromEval?.method ?? "sft")
+  const { prefs } = usePreferences()
+  const [method, setMethod] = useState<string>(fromEval?.method ?? prefs.trainingMethod)
   const [source, setSource] = useState<{ path: string; name: string } | null>(null)
   const [split, setSplit] = useState<Split | null>(null)
   const [three, setThree] = useState<Chosen>(fromEval ? { train: fromEval } : {})

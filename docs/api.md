@@ -217,6 +217,32 @@ These names change only after we have told you. New fields and new codes can be 
 
 These calls are in `bluefold.api` only. They connect the engine to agents, other computers and other tools.
 
+## Client preferences
+
+`client_preferences()` returns the saved overrides for windows that use the same Bluefold home. With no overrides it returns `{}`. The desktop and browser clients share these settings when they use the same home, including on native Windows. Agent choices use `agent_preference()` separately. The desktop updater manages its own consent.
+
+`set_client_preferences(changes)` merges a JSON object into the saved settings in one atomic operation and returns the resulting overrides. Omit a key to keep it or pass `null` (Python `None`) to restore its default. An unknown key or invalid value rejects the entire change with `bad_input`.
+
+```python
+api.set_client_preferences({"theme": "dark", "fontSize": 14})
+api.set_client_preferences({"theme": None})  # Keep the new font size.
+```
+
+| Key | Allowed values |
+| --- | --- |
+| `theme` | `system`, `light`, `dark` |
+| `font` | `system`, `inter`, `serif`, `mono` |
+| `fontSize` | Integer from 12 to 16 |
+| `codeFont` | `system`, `menlo`, `consolas`, `courier` |
+| `reduceMotion`, `sidebarCollapsed`, `showRecent`, `rememberLogs` | Boolean |
+| `startPage` | `home`, `eval`, `runs`, `research` |
+| `homeMode` | `manual`, `agent` |
+| `liveRefresh` | 1, 2, 5 or 10 seconds |
+| `logRefresh` | 2, 5, 10 or 30 seconds |
+| `workflowAttempts` | Integer from 1 to 5 |
+| `trainingMethod` | `sft`, `dpo` |
+| `researchTab` | `discover`, `library` |
+
 ## Projects and the first run
 
 | Call | Result |

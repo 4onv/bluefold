@@ -1,5 +1,5 @@
 // Update checks and installation stay in the main process. The web page has
-// no IPC bridge, no release URL input and no access to installer paths.
+// no release URL input or access to installer paths or signed packages.
 const fs = require("node:fs")
 const path = require("node:path")
 const crypto = require("node:crypto")

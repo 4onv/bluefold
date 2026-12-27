@@ -32,7 +32,7 @@ try {
   page.setDefaultTimeout(12000)
   page.on("pageerror", e => errors.push(e.message))
   const local = new Set([
-    "platform", "projects", "tasks", "runs", "agent_preference", "make_project", "example_traces",
+    "platform", "projects", "tasks", "runs", "agent_preference", "client_preferences", "make_project", "example_traces",
     "traces", "monitor_insights", "prompt_experiments", "trace", "agent_scorecard", "plan_trace_change", "record_iteration", "iterations", "delete_iteration"
   ])
   await page.route("**/*", route => {

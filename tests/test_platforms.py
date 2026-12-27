@@ -21,6 +21,9 @@ def test_client_workflow_without_training(place, monkeypatch):
     monkeypatch.setenv("BLUEFOLD_HOME", str(profile / ".bluefold"))
     with server.Window(0) as window:
         assert window.address.startswith("http://127.0.0.1:")
+    assert api.client_preferences() == {}
+    assert api.set_client_preferences({"theme": "dark", "fontSize": 15}) == {"theme": "dark", "fontSize": 15}
+    assert api.set_client_preferences({"theme": None}) == api.client_preferences() == {"fontSize": 15}
     project = api.make_project("示例 1")["folder"]
     assert api.open_project()["folder"] == project
     assert api.projects()[0]["name"] == "示例 1"

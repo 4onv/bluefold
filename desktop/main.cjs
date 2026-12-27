@@ -5,6 +5,7 @@ const path = require("node:path")
 const { start } = require("./backend.cjs")
 const { identity } = require("./channel.cjs")
 const { UpdateStore, UpdateController } = require("./updates.cjs")
+const { bindUpdateSettings } = require("./update-settings.cjs")
 
 const testing = process.argv.includes("--bluefold-smoke")
 const mac = process.platform === "darwin"
@@ -12,7 +13,7 @@ const windows = process.platform === "win32"
 const wsl = windows && process.argv.includes("--bluefold-wsl")
 const { release, name, profile, home } = identity(app.isPackaged)
 const resources = app.isPackaged ? process.resourcesPath : __dirname
-let main, backend, updates, store, boot, current, closing = false
+let main, backend, updates, syncUpdates, store, boot, current, closing = false
 if (testing) {
   app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "bluefold-test-")))
   app.disableHardwareAcceleration()
@@ -41,7 +42,7 @@ async function failure(error) {
 // so an open dialog or editor can keep focus. Only fixed menu IDs go across.
 function navigation(label, key, command) {
   return {
-    label, accelerator: "Command+" + key,
+    label, accelerator: "CommandOrControl+" + key,
     click(_item, win) {
       if (!win || win !== main || win.isDestroyed()) return
       const event = `new CustomEvent("bluefold-navigation", { detail: ${JSON.stringify(command)} })`
@@ -68,6 +69,7 @@ function updateUI() {
       item.label = label || "Check for Updates…"
       item.enabled = !label
       menu.getMenuItemById("cancel-update").visible = !!label && cancel
+      syncUpdates()
     },
     message(message, detail, buttons = ["OK"]) {
       return dialog.showMessageBox(main, {
@@ -101,13 +103,15 @@ function updateUI() {
 function menu() {
   const items = [
     { role: "about" },
+    { type: "separator" },
+    navigation("Settings…", ",", "settings"),
     { type: "separator" }
   ]
   if (updates) items.push(
     { id: "check-updates", label: "Check for Updates…", click: () => updates.check() },
     { id: "cancel-update", label: "Cancel Update", visible: false, click: () => updates.cancel() },
-    { label: "Automatically Check for Updates", type: "checkbox", checked: !!store.state.automatic,
-      click(item) { item.checked = updates.automatic(item.checked) } },
+    { id: "automatic-updates", label: "Automatically Check for Updates", type: "checkbox", checked: !!store.state.automatic,
+      click(item) { updates.automatic(item.checked); syncUpdates() } },
     { type: "separator" }
   )
   if (windows) items.push({
@@ -171,11 +175,15 @@ async function open() {
     icon: path.join(resources, app.isPackaged ? "icon.png" : "build/icon.png"),
     webPreferences: {
       nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false,
+      ...(release ? {
+        preload: path.join(__dirname, "preload.cjs"),
+        additionalArguments: ["--bluefold-origin=" + url.origin]
+      } : {}),
       partition: "bluefold", devTools: !app.isPackaged, spellcheck: false
     }
   })
   const web = main.webContents
-  web.setUserAgent(web.getUserAgent() + " BluefoldDesktop/" + current + (mac ? " BluefoldNativeMenu/1" : ""))
+  web.setUserAgent(web.getUserAgent() + " BluefoldDesktop/" + current + " BluefoldSettings/1" + (mac ? " BluefoldNativeMenu/1" : ""))
   web.session.setPermissionRequestHandler((_web, _access, respond) => respond(false))
   web.session.setPermissionCheckHandler(() => false)
   web.on("will-navigate", (event, target) => {
@@ -194,7 +202,9 @@ async function open() {
     path: "/", httpOnly: true, sameSite: "strict"
   })
   if (store) updates = new UpdateController(store, current, updateUI())
-  Menu.setApplicationMenu(menu())
+  const applicationMenu = menu()
+  Menu.setApplicationMenu(applicationMenu)
+  if (updates) syncUpdates = bindUpdateSettings(web, url.origin, updates, applicationMenu.getMenuItemById("automatic-updates"))
   main.on("closed", () => app.quit())
   const suffix = (release ? "" : " (Dev)") + (wsl ? " (WSL 2)" : "")
   if (suffix) main.on("page-title-updated", (event, title) => {
@@ -234,6 +244,11 @@ async function open() {
       const result = await fetch('/api/' + name, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' })
       if (!result.ok) throw Error('Desktop API unavailable: ' + name)
       return result.json()
+    }
+    if (!!window.bluefoldUpdates !== ${release}) throw Error("Unexpected update controls")
+    if (window.bluefoldUpdates) {
+      const state = await window.bluefoldUpdates.read()
+      if (state.automatic !== false || state.busy !== false) throw Error("Expected fresh update preferences")
     }
     const version = await call('version'), platform = await call('platform'), tools = await call('tools')
     for (let i = 0; i < 150; i++) {

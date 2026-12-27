@@ -1,0 +1,98 @@
+"""Client preferences are shared within a Bluefold home and never contain user text."""
+
+import errno
+import json
+import os
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from bluefold import api
+from bluefold.engine import files
+
+
+@pytest.fixture
+def settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("BLUEFOLD_HOME", str(tmp_path))
+    return tmp_path / "client-preferences.json"
+
+
+def test_merge_reset_and_home_isolation(settings, monkeypatch):
+    assert api.client_preferences() == {} and not settings.exists()
+    api.set_agent_preference("codex")
+    assert api.set_client_preferences({"theme": "dark", "showRecent": False}) == {"theme": "dark", "showRecent": False}
+    changed = api.set_client_preferences({"fontSize": 14, "theme": None})
+    assert changed == {"showRecent": False, "fontSize": 14}
+    assert api.set_client_preferences({}) == json.loads(settings.read_text()) == api.client_preferences() == changed
+    if os.name != "nt":
+        assert settings.stat().st_mode & 0o077 == 0
+    with monkeypatch.context() as other:
+        other.setenv("BLUEFOLD_HOME", str(settings.parent / "other"))
+        assert api.client_preferences() == {}
+    assert api.client_preferences() == changed
+    assert api.set_client_preferences(dict.fromkeys(changed)) == {}
+    assert not settings.exists()
+    assert api.agent_preference()["agent"] == "codex"
+
+
+@pytest.mark.parametrize("bad", [
+    None, [], "dark", {1: True}, {"agent": None}, {"token": "private"}, {"automatic": True},
+    {"theme": "blue"}, {"font": "private"}, {"fontSize": "14"}, {"fontSize": 14.0},
+    {"reduceMotion": 1}, {"rememberLogs": "false"}, {"workflowAttempts": True},
+    {"workflowAttempts": 6}, {"startPage": []}, {"codeFont": {}}, {"logRefresh": 1}, {"liveRefresh": 0},
+])
+def test_reject_whole_patch_without_echoing_input(settings, bad):
+    first = api.set_client_preferences({"theme": "dark"})
+    if isinstance(bad, dict):
+        bad = {"theme": "light", **bad}
+    with pytest.raises(api.Problem) as caught:
+        api.set_client_preferences(bad)
+    assert caught.value.code == "bad_input" and "private" not in str(caught.value)
+    assert api.client_preferences() == first
+
+
+def test_damaged_preferences_recover_and_filter_unknown_fields(settings):
+    for broken in [b"{", b"[]", b"true", b"\xff"]:
+        settings.write_bytes(broken)
+        assert api.client_preferences() == {}
+    settings.write_text('{"logRefresh": 10, "fontSize": false, "token": "private", "showRecent":null}')
+    assert api.client_preferences() == {"logRefresh": 10}
+    api.set_client_preferences({"font": "system"})
+    assert json.loads(settings.read_text()) == {"logRefresh": 10, "font": "system"}
+
+
+def test_concurrent_partial_updates(settings):
+    changes = {
+        "theme": "light", "font": "inter", "fontSize": 16, "codeFont": "consolas", "reduceMotion": True,
+        "sidebarCollapsed": False, "startPage": "research", "homeMode": "agent", "showRecent": True,
+        "rememberLogs": False, "liveRefresh": 2, "logRefresh": 30, "workflowAttempts": 5,
+        "trainingMethod": "dpo", "researchTab": "library",
+    }
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(api.set_client_preferences, [{k: v} for k, v in changes.items()]))
+    assert api.client_preferences() == changes
+
+
+def test_failed_replace_keeps_last_good_settings(settings, monkeypatch):
+    first = api.set_client_preferences({"theme": "dark"})
+
+    def failed(*args):
+        raise OSError(errno.ENOSPC, "full")
+
+    monkeypatch.setattr(files.os, "replace", failed)
+    with pytest.raises(api.Problem) as caught:
+        api.set_client_preferences({"theme": "light"})
+    assert caught.value.code == "no_space"
+    assert api.client_preferences() == first
+    assert not list(settings.parent.glob(".client-preferences.json.*"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Creating symlinks can require elevated privileges on Windows")
+def test_symlink_is_never_a_source_or_destination(settings):
+    other = settings.parent / "other.json"
+    other.write_text('{"theme":"dark"}')
+    settings.symlink_to(other)
+    assert api.client_preferences() == {}
+    with pytest.raises(api.Problem, match="regular file"):
+        api.set_client_preferences({"theme": "light"})
+    assert settings.is_symlink() and other.read_text() == '{"theme":"dark"}'

@@ -1,0 +1,258 @@
+import { useEffect, useId, useState, type ReactNode } from "react"
+import { ArrowUpRight, Bot, ChevronDown, ChevronRight, CircleArrowDown, Monitor, RotateCcw, Settings, ShieldCheck, SlidersHorizontal, Workflow, X } from "lucide-react"
+import { RadioGroup, Tabs } from "radix-ui"
+import { useCall } from "@/api"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Switch } from "@/components/ui/switch"
+import { useMediaQuery } from "@/lib/use-media-query"
+import { useNativeWindows } from "@/platform"
+import { at } from "@/route"
+import { defaults, usePreferences, type Preferences } from "@/parts/preferences"
+import { AgentSettings } from "@/parts/settings-agents"
+
+const sections = [
+  ["Appearance", Monitor], ["General", SlidersHorizontal], ["Agents", Bot],
+  ["Workflows", Workflow], ["Privacy", ShieldCheck], ["Updates", CircleArrowDown],
+] as const
+
+const hint = "text-xs leading-4 text-muted-foreground"
+
+function Row({ label, description, children }: { label: string; description?: string; children: ReactNode }) {
+  return <div className="settings-row">
+    <div className="grid min-w-0 gap-1">
+      <span className="text-xm font-medium">{label}</span>
+      {description && <span className={hint}>{description}</span>}
+    </div>
+    {children}
+  </div>
+}
+
+type ToggleKey = "sidebarCollapsed" | "showRecent" | "rememberLogs" | "reduceMotion"
+function Toggle({ name, label, description }: { name: ToggleKey; label: string; description?: string }) {
+  const { prefs, update } = usePreferences()
+  const id = useId()
+  return <div className="flex items-center justify-between gap-4 py-3">
+    <div className="grid gap-1">
+      <label className="cursor-pointer text-xm font-medium" htmlFor={id}>{label}</label>
+      {description && <p id={id + "-hint"} className={hint}>{description}</p>}
+    </div>
+    <Switch id={id} checked={prefs[name]} aria-describedby={description ? id + "-hint" : undefined}
+      onCheckedChange={checked => update({ [name]: checked })} />
+  </div>
+}
+
+function Choice<K extends Exclude<keyof Preferences, ToggleKey>>({ name, label, description, options }: {
+  name: K; label: string; description?: string; options: [Preferences[K], string][]
+}) {
+  const { prefs, update } = usePreferences()
+  return <Row label={label} description={description}>
+    <span className="relative grid min-w-0">
+      <select className="settings-select focus-ring" aria-label={label} value={prefs[name]} onChange={e => {
+        const option = options[e.currentTarget.selectedIndex]
+        update({ [name]: option[0] })
+      }}>
+        {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+      </select>
+      <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+    </span>
+  </Row>
+}
+
+function Reset({ keys }: { keys: (keyof Preferences)[] }) {
+  const { prefs, update } = usePreferences()
+  return <div className="pt-3">
+    <Button variant="ghost" size="sm" className="-ml-2.5 text-muted-foreground" disabled={keys.every(k => prefs[k] === defaults[k])}
+      onClick={() => update(Object.fromEntries(keys.map(k => [k, defaults[k]])))}>
+      <RotateCcw aria-hidden="true" className="size-3.5" />Restore defaults
+    </Button>
+  </div>
+}
+
+function Appearance() {
+  const { prefs, update } = usePreferences()
+  return <>
+    <RadioGroup.Root aria-label="Theme" value={prefs.theme} className="grid grid-cols-3 gap-3 pt-2 pb-4"
+      onValueChange={theme => update({ theme: theme as Preferences["theme"] })}>
+      {(["system", "light", "dark"] as const).map(value =>
+        <RadioGroup.Item key={value} value={value} className="theme-option focus-ring">
+          <span className="theme-swatch" data-scheme={value} aria-hidden="true">
+            <span className="theme-window" />
+          </span>
+          {value[0].toUpperCase() + value.slice(1)}
+        </RadioGroup.Item>)}
+    </RadioGroup.Root>
+    <Choice name="font" label="Interface font" options={[["system", "System default"], ["inter", "Inter"], ["serif", "Serif"], ["mono", "Monospace"]]} />
+    <Choice name="fontSize" label="Text size" options={[12, 13, 14, 15, 16].map(size => [size, size + " px" + (size === 13 ? " (default)" : "")])} />
+    <Choice name="codeFont" label="Code font" description="Missing fonts use a local fallback." options={[["system", "System mono"], ["menlo", "Menlo"], ["consolas", "Consolas"], ["courier", "Courier New"]]} />
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-3 text-xm">
+      <span>Aa Bb Cc · 0123456789</span><code className="font-mono text-xs text-muted-foreground">run_018 · 1,024 tokens</code>
+    </div>
+    <Toggle name="reduceMotion" label="Reduce motion" />
+    <Reset keys={["theme", "font", "fontSize", "codeFont", "reduceMotion"]} />
+  </>
+}
+
+function General({ close }: { close: () => void }) {
+  const windows = useNativeWindows()
+  const shortcuts = windows ? [["tools", "Tools"]] : [["tools", "Tools"], ["models", "Models"], ["computers", "Computers"]]
+  return <>
+    <Choice name="startPage" label="Open on launch" options={[["home", "Home"], ["eval", "Monitor"], ["runs", "Runs"], ["research", "Research"]]} />
+    {!windows && <Choice name="homeMode" label="Default Home mode" description="Applies the next time you open Home."
+      options={[["manual", "Manual"], ["agent", "Agent"]]} />}
+    <Choice name="researchTab" label="Research starts in" description="Applies when Research first opens."
+      options={[["discover", "Discover"], ["library", "Library"]]} />
+    <Toggle name="sidebarCollapsed" label="Compact sidebar" description="Show icons only when the sidebar is docked." />
+    <div className="grid gap-1 py-3">
+      <h3 className="text-xm font-medium">Manage workspace</h3>
+      <div className="-ml-2.5 flex flex-wrap gap-1">
+        {shortcuts.map(([page, text]) => <Button key={page} size="sm" variant="ghost" asChild>
+          <a href={at(page)} onClick={close}>{text}<ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" /></a>
+        </Button>)}
+      </div>
+    </div>
+    <Reset keys={windows ? ["startPage", "researchTab", "sidebarCollapsed"] : ["startPage", "homeMode", "researchTab", "sidebarCollapsed"]} />
+  </>
+}
+
+function Workflows() {
+  const windows = useNativeWindows()
+  return <>
+    <Choice name="liveRefresh" label="Live trace refresh" options={[1, 2, 5, 10].map(s => [s, s === 1 ? "1 second" : s + " seconds"])} />
+    <Choice name="logRefresh" label="Training log refresh" description="How often Watch reads the open log."
+      options={[2, 5, 10, 30].map(s => [s, s + " seconds"])} />
+    <Choice name="trainingMethod" label="Training method" description="For new runs without a preset dataset."
+      options={[["sft", "SFT"], ["dpo", "DPO"]]} />
+    {windows ? <p className={hint + " py-3"}>Restart with WSL 2 to run external workflows and train models.</p>
+      : <Choice name="workflowAttempts" label="Workflow attempts" description="Repeats each case in a new verification. Review the total calls before approving."
+        options={[1, 2, 3, 4, 5].map(n => [n, n === 1 ? "1 attempt" : n + " attempts"])} />}
+    <Reset keys={windows ? ["liveRefresh", "logRefresh", "trainingMethod"] : ["liveRefresh", "logRefresh", "trainingMethod", "workflowAttempts"]} />
+  </>
+}
+
+function Privacy() {
+  return <>
+    <Toggle name="showRecent" label="Show recent activity on Home" description="Include recent tasks, runs and the suggested next step." />
+    <Toggle name="rememberLogs" label="Remember log paths" description="Watch keeps up to six paths locally. Turning this off clears the list and keeps your files." />
+    <p className={hint + " py-3"}>Bluefold saves preferences locally. Agent requests and workflow runs still require your approval.</p>
+    <Reset keys={["showRecent", "rememberLogs"]} />
+  </>
+}
+
+type UpdateState = { automatic: boolean; busy: boolean }
+declare global {
+  interface Window {
+    bluefoldUpdates?: {
+      read(): Promise<UpdateState>
+      setAutomatic(value: boolean): Promise<UpdateState>
+      check(): Promise<void>
+      subscribe(listener: (state: UpdateState) => void): () => void
+    }
+  }
+}
+
+function Updates({ version }: { version?: string }) {
+  const bridge = window.bluefoldUpdates
+  const [state, setState] = useState<UpdateState>()
+  const [error, setError] = useState("")
+  const [working, setWorking] = useState(false)
+  const desktop = navigator.userAgent.includes("BluefoldDesktop/")
+  const dev = navigator.userAgent.includes("BluefoldSettings/") && !bridge
+  useEffect(() => {
+    if (!bridge) return
+    let current = true
+    const stop = bridge.subscribe(next => { current = false; setState(next); setError("") })
+    bridge.read().then(next => { if (current) setState(next) },
+      () => { if (current) setError("Could not read update settings. Reopen Settings to try again.") })
+    return () => { current = false; stop() }
+  }, [bridge])
+
+  async function request(action: () => Promise<unknown>) {
+    setWorking(true)
+    setError("")
+    try { await action() }
+    catch { setError("Could not reach the desktop updater. Try again.") }
+    finally { setWorking(false) }
+  }
+
+  return <>
+    <Row label={dev ? "Bluefold Dev" : "Bluefold"} description={version && "Version " + version}>
+      {bridge ? <Button variant="outline" size="sm" disabled={working || !state || state.busy}
+        onClick={() => void request(() => bridge.check())}>{state?.busy ? "Checking…" : "Check for Updates…"}</Button>
+        : <Button asChild variant="outline" size="sm"><a href="https://github.com/bluefold-ai/bluefold/releases/latest" target="_blank" rel="noreferrer">View releases<ArrowUpRight aria-hidden="true" /></a></Button>}
+    </Row>
+    {bridge ? <Row label="Automatically check for updates" description="Check GitHub daily while Bluefold is open. You decide when to install.">
+      <Switch aria-label="Automatically check for updates" disabled={working || !state}
+        checked={state?.automatic ?? false} onCheckedChange={value => void request(async () => setState(await bridge.setAutomatic(value)))} />
+    </Row> : <p className={hint + " py-3"}>{dev ? "Automatic updates are off in development builds."
+      : desktop ? "Use Bluefold → Check for Updates… in the application menu. Install the latest desktop app to manage updates here."
+      : "Use the desktop app to check for updates and install them in Bluefold."}</p>}
+    {error && <p role="alert" className="py-3 text-xs text-destructive">{error}</p>}
+  </>
+}
+
+function SettingsPanel({ close }: { close: () => void }) {
+  const { saving, error, retry } = usePreferences()
+  const { data: version } = useCall<string>("version")
+  const compact = useMediaQuery("(max-width: 640px)")
+  const [section, setSection] = useState("Appearance")
+  return <Tabs.Root value={section} onValueChange={setSection} orientation={compact ? "horizontal" : "vertical"} className="settings-layout">
+    <div className="settings-nav">
+      <DialogTitle className="px-2.5 text-[15px] font-semibold">Settings</DialogTitle>
+      <DialogDescription className="sr-only">Manage local preferences, agents and desktop updates.</DialogDescription>
+      <Tabs.List aria-label="Settings sections" className="settings-tabs">
+        {sections.map(([name, Icon]) => <Tabs.Trigger className="focus-ring-inset" value={name} key={name}>
+          <Icon className="size-4" aria-hidden="true" />{name}
+        </Tabs.Trigger>)}
+      </Tabs.List>
+      {version && <span className="mt-auto hidden px-2.5 pb-1 text-xs text-muted-foreground min-[641px]:block">Bluefold {version}</span>}
+    </div>
+    <div className="flex min-h-0 min-w-0 flex-col">
+      <header className="settings-header">
+        <h2 className="text-[15px] font-semibold">{section}</h2>
+        <div className="ml-auto text-xs text-muted-foreground" role="status">{saving && "Saving…"}</div>
+        <DialogClose asChild><Button aria-label="Close" variant="ghost" size="icon-sm"><X aria-hidden="true" /></Button></DialogClose>
+      </header>
+      {error && <div role="alert" className="mx-5 flex items-center gap-2 border-b border-border py-2 text-xs">
+        {error}<Button size="sm" variant="outline" onClick={retry}>Retry</Button>
+      </div>}
+      {sections.map(([name]) => <Tabs.Content key={name} value={name} className="settings-content focus-ring-inset">
+        {name === "Appearance" ? <Appearance /> : name === "General" ? <General close={close} />
+          : name === "Agents" ? <AgentSettings close={close} /> : name === "Workflows" ? <Workflows />
+          : name === "Privacy" ? <Privacy /> : <Updates version={version} />}
+      </Tabs.Content>)}
+    </div>
+  </Tabs.Root>
+}
+
+export function SettingsButton() {
+  const [open, setOpen] = useState(false)
+  const mac = navigator.userAgent.includes("Macintosh")
+  useEffect(() => {
+    function show() {
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return
+      setOpen(true)
+    }
+    function shortcut(event: KeyboardEvent) {
+      if (event.key !== "," || event.defaultPrevented || event.repeat || event.altKey || event.shiftKey || !(mac ? event.metaKey : event.ctrlKey)) return
+      event.preventDefault()
+      show()
+    }
+    const command = (event: Event) => { if ((event as CustomEvent).detail === "settings") show() }
+    window.addEventListener("bluefold-navigation", command)
+    if (!navigator.userAgent.includes("BluefoldSettings/")) window.addEventListener("keydown", shortcut)
+    return () => {
+      window.removeEventListener("bluefold-navigation", command)
+      window.removeEventListener("keydown", shortcut)
+    }
+  }, [mac])
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger asChild>
+      <Button variant="ghost" size="icon" aria-label="Settings" aria-keyshortcuts={mac ? "Meta+," : "Control+,"}
+        title={mac ? "Settings (⌘,)" : "Settings (Ctrl+,)"} className="text-muted-foreground"><Settings aria-hidden="true" /></Button>
+    </DialogTrigger>
+    <DialogContent className="settings-dialog" showCloseButton={false}>
+      <SettingsPanel close={() => setOpen(false)} />
+    </DialogContent>
+  </Dialog>
+}

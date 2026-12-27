@@ -144,3 +144,132 @@ test("a runtime change selects the signed native installer for the platform", as
   assert.deepEqual(f.installs, [chooseFile(f.manifest).name])
   assert.ok(!f.open().boot().update)
 })
+
+function settings(t) {
+  const { bindUpdateSettings } = require("./update-settings.cjs")
+  const f = fixture(t, { response: 1 })
+  const origin = "http://127.0.0.1:45678"
+  const handlers = new Map(), sent = []
+  const web = {
+    ipc: { handle: (channel, fn) => handlers.set(channel, fn) },
+    mainFrame: { url: origin + "/#/runs" },
+    isDestroyed: () => false,
+    send: (channel, state) => {
+      assert.equal(channel, "bluefold:updates-changed")
+      sent.push(state)
+    }
+  }
+  const checkbox = { checked: false }
+  const sync = bindUpdateSettings(web, origin, f.controller, checkbox)
+  f.controller.ui.status = sync
+  const event = { sender: web, senderFrame: web.mainFrame }
+  const invoke = (action, ...args) => handlers.get("bluefold:" + action)(event, ...args)
+  return { ...f, web, event, sent, invoke, sync, checkbox }
+}
+
+test("Settings and the native menu reflect the same persisted opt-in and check state", async t => {
+  const f = settings(t)
+  const off = { automatic: false, busy: false }, on = { automatic: true, busy: false }
+  assert.deepEqual(f.invoke("read-updates"), off)
+  assert.deepEqual(f.invoke("set-automatic", true), on)
+  assert.equal(f.checkbox.checked, true)
+  assert.equal(f.open().state.automatic, true)
+  f.controller.automatic(false)
+  f.sync()
+  assert.deepEqual(f.sent, [on, off])
+  assert.deepEqual(f.invoke("read-updates"), off)
+  assert.equal(f.open().state.automatic, false)
+  assert.deepEqual(f.requests, [])
+  const checking = f.invoke("check-updates")
+  assert.deepEqual(f.invoke("read-updates"), { automatic: false, busy: true })
+  await checking
+  assert.deepEqual(f.sent.slice(2), [{ automatic: false, busy: true }, off])
+  assert.equal(f.requests.length, 2)
+  assert.deepEqual(f.messages[0][2], ["Update", "Later"])
+  assert.deepEqual(f.installs, [])
+})
+
+test("a failed update preference save leaves Settings and the native checkbox unchanged", t => {
+  const f = settings(t)
+  f.store.save = () => { throw Error("Read only") }
+  f.checkbox.checked = true
+  assert.deepEqual(f.invoke("set-automatic", true), { automatic: false, busy: false })
+  assert.equal(f.checkbox.checked, false)
+  assert.equal(f.errors.length, 1)
+  assert.deepEqual(f.requests, [])
+})
+
+test("only the current Bluefold main frame can read or change update settings", t => {
+  const f = settings(t)
+  const frame = f.web.mainFrame, url = frame.url
+  for (const value of [undefined, 1, "true", {}, null]) {
+    assert.throws(() => f.invoke("set-automatic", value), /boolean/)
+  }
+  function denied() {
+    for (const action of ["read-updates", "set-automatic", "check-updates"]) {
+      assert.throws(() => f.invoke(action, true), /outside Bluefold/)
+    }
+  }
+  f.event.sender = {}
+  denied()
+  f.event.sender = f.web
+  for (const other of [null, { url }]) {
+    f.event.senderFrame = other
+    denied()
+  }
+  f.event.senderFrame = frame
+  for (const bad of [url.replace("45678", "45679"), url.replace("127.0.0.1", "example.org"),
+    url.replace("#/runs", "file"), url.replace("#/runs", "?key=fake"), "about:blank"]) {
+    frame.url = bad
+    denied()
+    f.sync()
+  }
+  frame.url = url
+  frame.detached = true
+  denied()
+  frame.detached = false
+  f.web.isDestroyed = () => true
+  denied()
+  assert.deepEqual(f.requests, [])
+  assert.deepEqual(f.sent, [])
+  assert.equal(f.store.state.automatic, undefined)
+})
+
+test("sandboxed preload exposes only update controls and strips the IPC event", async () => {
+  const { runInNewContext } = require("node:vm")
+  const { EventEmitter } = require("node:events")
+  const source = fs.readFileSync(path.join(__dirname, "preload.cjs"), "utf8")
+  const origin = "http://127.0.0.1:45678"
+  const renderer = new EventEmitter(), calls = []
+  renderer.invoke = async (...args) => { calls.push(args) }
+  function load(address, isMainFrame = true) {
+    let controls
+    const contextBridge = { exposeInMainWorld(key, api) {
+      assert.equal(key, "bluefoldUpdates")
+      controls = api
+    } }
+    runInNewContext(source, {
+      require: () => ({ contextBridge, ipcRenderer: renderer }),
+      location: new URL(address), process: { isMainFrame, argv: ["--bluefold-origin=" + origin] }
+    })
+    return controls
+  }
+  assert.equal(load(origin, false), undefined)
+  for (const bad of [origin + "/other", origin + "/?query", "http://127.0.0.1:45679/", "about:blank"]) {
+    assert.equal(load(bad), undefined)
+  }
+  const api = load(origin + "/#/home")
+  assert.deepEqual(Object.keys(api).sort(), ["check", "read", "setAutomatic", "subscribe"])
+  const received = []
+  const stop = api.subscribe((...args) => received.push(args))
+  const state = { automatic: false, busy: true }
+  renderer.emit("bluefold:updates-changed", { sender: renderer }, state)
+  stop()
+  renderer.emit("bluefold:updates-changed", { sender: renderer }, state)
+  assert.deepEqual(received, [[state]])
+  await api.read("ignored")
+  await api.check("ignored")
+  await assert.rejects(api.setAutomatic("true"), /boolean/)
+  await api.setAutomatic(true, "ignored")
+  assert.deepEqual(calls, [["bluefold:read-updates"], ["bluefold:check-updates"], ["bluefold:set-automatic", true]])
+})
