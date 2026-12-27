@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ArrowRight, Bot, Check, CircleAlert, PencilLine, Trash2 } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Badge } from "@/components/ui/badge"
@@ -9,9 +9,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
 import { ChangePlan } from "@/parts/change-plan"
+import type { Comparison } from "@/parts/insights"
+import { LocalChecks } from "@/parts/local-checks"
 import { ProblemNote } from "@/parts/state"
 import { suiteGoalLabel } from "@/parts/suite-goal"
-import { changeKinds, changeMetrics, Overview, sourceName, StatusBadge, taskOutcome, type Trace } from "@/parts/trace"
+import { changeKinds, changeMetrics, elapsed, Overview, sourceName, StatusBadge, taskOutcome, tokens, type Finding, type Trace } from "@/parts/trace"
 import { Timeline } from "@/parts/trace-timeline"
 import { useNativeWindows } from "@/platform"
 import { at, go, useRoute } from "@/route"
@@ -79,24 +81,12 @@ function Label({ project, trace, reload, close, forRegression }: Editor & { forR
   </form>
 }
 
-function Findings({ trace, jump }: { trace: Trace; jump: (index: number) => void }) {
-  const failed = trace.events.flatMap((e, i) => e.status === "error" ? [i] : [])
-  const message = trace.events.map(e => e.kind).lastIndexOf("message")
-  const lastTool = trace.events.map(e => e.kind).lastIndexOf("tool")
-  const replied = lastTool >= 0 && trace.events[lastTool].status === "error" && lastTool < message
-  const check = trace.answerOnly ? "This result contains an answer without an execution log." : replied ? "A reply followed a failed tool call. Check whether the answer claims success without a receipt."
-    : trace.toolErrors && trace.events[lastTool]?.status === "ok" ? "A tool succeeded after an error. Verify that it recovered the missing result."
-    : failed.length ? "A step failed. Check its parent and the next recorded action."
-    : trace.status === "error" ? "Execution failed. No specific failed step is available."
-    : "No recorded step reports an error."
-  const score = trace.outcome === "fail" ? "The observed answer differs from the expected answer." : trace.outcome === "pass" ? "The answers match exactly." : "Add the expected and observed answers to check the task."
-  const evidence = [...new Set([...failed.slice(0, 5), ...(replied ? [lastTool, message] : [])])]
+function Findings({ trace, selected, jump }: { trace: Trace; selected?: Finding; jump: (index: number) => void }) {
   const review = trace.review
-  return <div className="grid content-start gap-5 text-xm">
-    <div className="grid gap-2.5">
-      <h3 className="flex items-center gap-2 text-sm font-medium">{failed.length || trace.outcome === "fail" || trace.status === "error" ? <CircleAlert className="size-4 text-warning" /> : <Check className="size-4 text-muted-foreground" />}Local checks</h3>
-      <p>{check} {score}</p>
-      {evidence.length > 0 && <div className="flex flex-wrap gap-1.5">{evidence.map(i => <Button variant="secondary" size="xs" key={i} onClick={() => jump(i)}>Step {i + 1}</Button>)}</div>}
+  return <div className="grid min-w-0 content-start gap-5 text-xm">
+    <div className="grid min-w-0 gap-2.5">
+      <h2 className="flex items-center gap-2 text-sm font-medium">{trace.findings.length ? <CircleAlert className="size-4 text-warning" /> : <Check className="size-4 text-muted-foreground" />}Local checks</h2>
+      <LocalChecks trace={trace} selected={selected} jump={jump} />
     </div>
     {review && <div className="grid gap-2.5 border-t border-border pt-4 [overflow-wrap:anywhere]">
       <h3 className="flex items-center gap-2 text-sm font-medium"><Bot className="size-4" />Review · {review.agent}</h3>
@@ -106,17 +96,25 @@ function Findings({ trace, jump }: { trace: Trace; jump: (index: number) => void
   </div>
 }
 
-export function TracePage({ project, id, onChange }: { project: string; id: string; onChange: () => void }) {
+export function TracePage({ project, id, comparison, onChange }: { project: string; id: string; comparison?: Comparison; onChange: () => void }) {
   const windows = useNativeWindows()
   const { data: trace, problem, reload } = useCall<Trace>("trace", { project, id })
   const [dialog, setDialog] = useState<"label" | "agent" | "remove" | "plan" | "regression" | null>(null)
-  const [, , intent, initialKind] = useRoute()
+  const [, , intent, target, step] = useRoute()
+  const code = intent === "finding" ? target : undefined
+  const linked = trace?.findings.find(f => f.code === code)
+  const requested = Number(step) - 1
+  const evidence = linked?.steps.includes(requested) ? requested : linked?.steps[0]
   useEffect(() => {
     if (!trace) return
     if (intent === "plan") setDialog(current => current ?? "plan")
     if (intent === "review" && !windows) setDialog(current => current ?? "agent")
   }, [trace?.id, intent, windows])
   const [focus, setFocus] = useState<{ index: number }>()
+  const timeline = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    setFocus(evidence == null ? undefined : { index: evidence })
+  }, [code, evidence])
   const action = useAction()
   if (!trace) return <div className="grid gap-4"><a className="text-sm underline" href={at("eval")}>Back to monitor</a><ProblemNote problem={problem} /></div>
   const close = () => {
@@ -124,6 +122,11 @@ export function TracePage({ project, id, onChange }: { project: string; id: stri
     action.clear()
     if (intent === "plan" || intent === "review") location.replace(at("eval", id))
   }
+  const selected = code ? linked : trace.findings[0]
+  const total = tokens(trace)
+  const metric = code === "token_outlier" && total != null ? total.toLocaleString("en") + " tokens"
+    : code === "duration_outlier" && trace.durationMs != null ? elapsed(trace.durationMs) : null
+  const reference = comparison?.id === id && comparison.revision === trace.revision && comparison.code === code ? comparison : null
   const training = trace.changeKind === "finetune" || trace.changeKind === "data"
   const editor = { project, trace, reload: () => { reload(); onChange() }, close }
   return <div className="@container grid min-w-0 gap-5">
@@ -135,14 +138,20 @@ export function TracePage({ project, id, onChange }: { project: string; id: stri
     <ProblemNote problem={problem} />
     <div className="flex flex-wrap items-center gap-4 border-y border-border py-3">
       <span className="flex items-center gap-2 text-xm text-muted-foreground">Task <StatusBadge value={taskOutcome(trace)} task /></span>
-      <Overview trace={trace} />
+      <Overview trace={trace} highlight={code} />
       {trace.verdict && <span className="text-xm">External check · {trace.verdict === "unknown" ? "unverified" : trace.verdict}</span>}
-      {trace.costUsd != null && <span className="text-xm">Reported cost · ${trace.costUsd}</span>}
     </div>
-    <div className={trace.answerOnly ? "grid" : "grid gap-6 @min-[52rem]:grid-cols-[minmax(0,1fr)_15rem]"}>
-      {!trace.answerOnly && <Timeline trace={trace} focus={focus} />}
+    {code && !linked && <p className="text-xm text-muted-foreground">
+      {reference ? <><strong className="font-medium text-foreground">{reference.detail}</strong> {reference.nextCheck} Back to </> : metric ? <>Run total · <strong className="font-medium text-foreground">{metric}</strong>. Compare this run with the median for similar traces in </> : "This check no longer applies. Return to "}
+      <a className="underline underline-offset-2 focus-ring" href={at("eval")}>Monitor</a>.
+    </p>}
+    <div className={trace.answerOnly ? "grid" : "grid items-start gap-6 @min-[52rem]:grid-cols-[minmax(0,1fr)_15rem]"}>
+      {!trace.answerOnly && <div ref={timeline} className="min-w-0"><Timeline trace={trace} focus={focus} /></div>}
       <div className="grid min-w-0 content-start justify-items-start gap-3">
-        <Findings trace={trace} jump={index => setFocus({ index })} />
+        <Findings trace={trace} selected={selected} jump={index => {
+          setFocus({ index })
+          timeline.current?.scrollIntoView({ block: "nearest" })
+        }} />
         {!trace.changeKind && <Button variant="outline" size="sm" onClick={() => setDialog("plan")}>Plan a change</Button>}
       </div>
     </div>
@@ -175,7 +184,7 @@ export function TracePage({ project, id, onChange }: { project: string; id: stri
       </dl>
       {windows && <p className="text-xm text-muted-foreground">Use WSL 2 for agent review. Local checks work on Windows.</p>}
     </section>
-    {dialog === "plan" && <ChangePlan {...editor} initialKind={initialKind} />}
+    {dialog === "plan" && <ChangePlan {...editor} initialKind={intent === "plan" ? target : selected?.kind} />}
     <Dialog open={!!dialog && dialog !== "plan"} onOpenChange={open => { if (!open) close() }}>
       <DialogContent>
         {dialog === "agent" && <Review {...editor} />}

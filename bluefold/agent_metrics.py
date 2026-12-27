@@ -51,6 +51,12 @@ def _side(traces, checks):
     }
 
 
+def measurements(traces):
+    """Use the same pass and resource accounting for Monitor and regression comparisons."""
+    side = _side(traces, [_check(t, None, None, False) for t in traces])
+    return {k: v for k, v in side.items() if k not in ("withinBudget", "budgetUnknown")}
+
+
 def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False):
     """Assess rows from traces.compare. Keep unknown outcomes for coverage and cost.
 

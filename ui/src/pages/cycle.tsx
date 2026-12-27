@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { shortModel } from "@/lib/words"
 import { Assistant, PromptTrial, type ResearchAction } from "@/parts/assistance"
 import { cycleLink, nextCase, stageFor, stages } from "@/parts/cycle"
+import { LocalChecks } from "@/parts/local-checks"
 import { ProblemNote } from "@/parts/state"
 import { suiteGoalLabel } from "@/parts/suite-goal"
 import { changeKinds, changeMetrics, elapsed, StatusBadge, taskOutcome, tokens, type Trace, type TraceSummary } from "@/parts/trace"
@@ -88,20 +89,10 @@ function Evaluate({ project, rows, trace }: { project: string; rows: TraceSummar
 function Diagnose({ project, trace, rows, research }: { project: string; trace: Trace; rows: TraceSummary[]; research: ResearchAction }) {
   const [assisted, toggle] = useState(false)
   const windows = useNativeWindows()
-  const events = trace.events.flatMap((e, i) => e.status === "error" ? [{ ...e, index: i + 1 }] : [])
-  const mismatch = taskOutcome(trace) === "fail"
-  const lastTool = trace.events.filter(e => e.kind === "tool").at(-1)
-  const next = lastTool?.status === "error" ? "tools" : trace.events.some(e => e.kind === "retrieval" && e.status === "error") ? "context" : "prompt"
   return <>
     <section className="grid min-w-0 gap-3 text-xm">
       <SectionHeader title="Local checks" actions={<StatusBadge task value={taskOutcome(trace)} />} />
-      <p>{trace.answerOnly ? "Only the answer is available. Import a trace to inspect the steps." :
-        lastTool?.status === "error" ? "The last tool call failed. Check which evidence the agent used to produce its answer." :
-        events.length ? "An error occurred before the final step. Check whether later steps recovered the missing information." :
-        "No step reports an error. Check the instructions and the information available to the model."}
-        {mismatch && (trace.verdict === "fail" ? " An external check failed." : " The response differs from the reference.")}</p>
-      {events.length > 0 && <ol className="divide-y divide-border border-y border-border">{events.slice(0, 6).map(e =>
-        <li className="flex items-baseline gap-4 py-2" key={e.index}><span className="text-muted-foreground">Step {e.index}</span><span className="flex-1 [overflow-wrap:anywhere]">{e.label}</span><span>{elapsed(e.durationMs)}</span></li>)}</ol>}
+      <LocalChecks trace={trace} />
       {trace.expected && <div className="grid min-w-0 grid-cols-2 gap-4 [overflow-wrap:anywhere]">
         {[["Expected", trace.expected], ["Observed", trace.actual]].map(([key, text]) => <div key={key}>
           <h3 className="mb-1 text-xs text-muted-foreground">{key}</h3><p className="max-h-40 overflow-auto whitespace-pre-wrap">{text || "No answer"}</p>
@@ -116,7 +107,6 @@ function Diagnose({ project, trace, rows, research }: { project: string; trace: 
         actions={<Button variant="outline" size="sm" aria-expanded={assisted} onClick={() => toggle(!assisted)}>{assisted ? "Close analysis" : "Analyze traces"}</Button>} />
       {assisted && <Assistant project={project} traces={rows} focused={trace.id} research={research} initialVersion={rows.some(t => !t.answerOnly && t.version === trace.version) ? trace.version : ""} />}
     </div>}
-    {!trace.changeKind && <p className="text-xs text-muted-foreground">One place to start · <a className="underline underline-offset-2" href={at("eval", trace.id, "plan", next)}>{changeKinds[next]}</a></p>}
   </>
 }
 

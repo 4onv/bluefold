@@ -92,6 +92,11 @@ def parse_trace(text: str) -> dict:
     if len({_text(r.get(key)) for r in rows if _text(r.get(key))}) > 1:
         raise Problem("This export contains more than one session. Choose a single session.")
     trace = _codex(rows) if codex else _claude(rows)
+    terminal = rows[-1].get("type") in ("turn.completed", "turn.failed") if codex else rows[-1].get("type") == "result"
+    if partial or not terminal:
+        # Totals from an earlier turn cannot describe a new, unfinished run.
+        trace.update(inputTokens=None, outputTokens=None, durationMs=None)
+        trace.pop("costUsd", None)
     if partial or trace["status"] == "unknown":
         trace["status"] = "unknown"
         trace["notes"].append(INCOMPLETE)
@@ -176,6 +181,7 @@ def _codex(rows):
 
 # https://code.claude.com/docs/en/headless
 def _claude(rows):
+    cost = None
     events, calls, notes = [], {}, []
     status, inputs, outputs, duration = "unknown", None, None, None
     for row in rows:
@@ -199,6 +205,7 @@ def _claude(rows):
             inputs = _total([_count(usage.get("input_tokens")), _count(usage.get("cache_creation_input_tokens", 0)), _count(usage.get("cache_read_input_tokens", 0))])
             outputs = _count(usage.get("output_tokens"))
             duration = _count(row.get("duration_ms"))
+            cost = row.get("total_cost_usd")
         elif tag in ("assistant", "user"):
             status = "unknown"
             blocks = _obj(row.get("message")).get("content")
@@ -234,7 +241,10 @@ def _claude(rows):
         raise Problem("Choose an export with at most 5000 steps.")
     if any(e["kind"] == "tool" and e["status"] == "unknown" for e in events):
         notes.append("Some tools have no result.")
-    return _trace("claude", events, status, inputs, outputs, duration, notes)
+    trace = _trace("claude", events, status, inputs, outputs, duration, notes)
+    if rows[-1].get("type") == "result" and type(cost) in (int, float) and 0 <= cost <= _MAX_INT:
+        trace["costUsd"] = cost
+    return trace
 
 
 # https://opentelemetry.io/docs/specs/otlp/

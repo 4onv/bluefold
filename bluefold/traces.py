@@ -86,7 +86,7 @@ def make(parsed, name, version, example=False):
 def save(project, parsed, name, version):
     t = make(parsed, name, version)
     with store(project, writing=True) as db:
-        return persist(db, t)
+        return _with_findings(persist(db, t))
 
 
 def listing(project):
@@ -104,9 +104,15 @@ def read(db, id, revision=...):
     return t
 
 
+def _with_findings(trace):
+    # Compute on read so existing records get the same checks without changing their revision.
+    from .local_checks import findings
+    return {**trace, "findings": findings(trace)}
+
+
 def get(project, id):
     with store(project) as db:
-        return read(db, id)
+        return _with_findings(read(db, id))
 
 
 def remove(project, id, revision):
@@ -181,7 +187,7 @@ def label(project, id, revision, prompt, expected, actual, use):
                     t["trialEdited"] = True
                     t["notes"].append("This answer was edited after a text-only prompt trial. No original agent tools were replayed.")
         t.update(prompt=prompt, expected=expected, actual=actual, use=use, outcome=outcome(expected, actual), review=None)
-        return persist(db, t)
+        return _with_findings(persist(db, t))
 
 
 def clear_change(trace):
@@ -233,7 +239,7 @@ def plan_change(project, id, revision, kind, note, target="", paper_id="", metri
             t.update(changeKind=kind, changeNote=note, changeMetric=metric, changeTarget=target, changePaper=paper)
             if threshold is not None:
                 t["changeThreshold"] = threshold
-        return persist(db, t)
+        return _with_findings(persist(db, t))
 
 
 def review(project, id, revision, agent, model, preview):
@@ -247,7 +253,7 @@ def review(project, id, revision, agent, model, preview):
     with store(project, writing=True) as db:
         t = read(db, id, revision)
         t["review"] = dict(**answer, agent=agent, at=now())
-        return persist(db, t)
+        return _with_findings(persist(db, t))
 
 
 def regression(db, version):

@@ -21,7 +21,7 @@ Use a saved Codex or Claude Code session to investigate a failed tool call or a 
 1. Choose **Home → Connect an agent**. Select **Codex** or **Claude Code** and click **Find sessions**. Bluefold looks for recent sessions only when you ask.
 2. Choose a project and preview a session. Check the recorded steps, tool outcomes and available token counts. A successful retry can follow an earlier failure.
 3. Import one session or select up to 12 from the same project. For one session, you can give the case a name and set the agent version. The default version is `Local`. Use the current Bluefold project or create a new one.
-4. Open the trace and choose **Label task** to supply the task input, expected answer and observed answer. Until you add evidence, the task stays unverified even if the process completed successfully.
+4. Open [Monitor](#understand-your-traces) to check the imported runs. Open a trace and choose **Label task** to supply the task input, expected answer and observed answer. Until you add evidence, the task stays unverified even if the process completed successfully.
 
 To compare two runs of the same task, import each separately using the same case name and different versions. Use the same input and expected answer, then save both for [Regression](#keep-a-regression-suite). For example, a coding agent can report success while its test suite still fails. Use the actual test result as evidence.
 
@@ -60,7 +60,28 @@ A trace has three different signals.
 - A failed tool call is a step to inspect. A later retry may have succeeded. Missing times produce an order view. Timed spans share a time axis so concurrent calls can overlap.
 - Answer matching uses exact, case-sensitive equality after trimming outer whitespace. Missing text stays unverified. Supply comparable status labels if the original reply is free text. An imported external check can veto a match or mark it unverified. A failed answer or check always takes precedence.
 
-Monitor shows the filtered records in this project, including failed or unscored tasks. P95 uses traces with known duration. Token totals use traces with both input and output counts. The date shown is when the record was saved. Metrics do not estimate costs or extrapolate to traffic you did not import.
+## Understand your traces
+
+Open **Monitor** to search for a case or filter by source, version and result. **Needs attention** and **Efficiency** use the 100 most recently saved records that match your filters. These checks run locally without collecting new logs or contacting an agent.
+
+![Monitor compares eight sample runs and links two replies to earlier tool errors](pictures/monitor.png)
+
+### Investigate a finding
+
+Select an issue under **Needs attention** and open an affected trace. In **Local checks**, follow the step links when available and try the suggested next check.
+
+In the [sample project](#try-an-investigation), open **RF-018** from **1.7**. The runtime finished successfully, but both lookups failed. Use **Reply after a tool error** to compare the failed retry in step 4 with the reply in step 6. In **RF-016**, a later call succeeded. Check whether it supplied the missing receipt.
+
+If a task is unverified, add evidence with **Label task**. A successful runtime alone cannot establish correctness. You can [ask an agent for a second opinion](#ask-your-own-agent) after reviewing the summary.
+
+### Read the measurements
+
+Filter the sample to **1.7** with all results selected. The eight runs used 5,828 tokens and six passed, or about 971 tokens per pass. Cost is unknown because the sample includes no prices.
+
+- **Tokens and cost per pass** divide total usage or reported cost, including failed and unverified work, by the number of passed tasks. Each metric needs at least one pass and complete measurements. Tokens require both input and output counts. Bluefold reads `total_cost_usd` when the final Claude Code `stream-json` result includes it.
+- **P95 duration** uses records with known duration. **Tool errors** count failed calls, including failures followed by a successful call.
+- **Long runtime** and **High token use** in Monitor require at least five measurements for the same source and version. Bluefold groups examples separately from your data and keeps answer-only records separate from executions. It flags values at least three times the group’s positive median, with a minimum of one second for duration or 1,000 tokens for usage.
+- **Long tool call** compares a step with its own run. For runs lasting at least one second, check calls that span at least half the run. Other work can overlap the call.
 
 ## Ask your own agent
 

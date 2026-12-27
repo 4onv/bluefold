@@ -119,6 +119,8 @@ class _Session:
             if self.status == "ok":
                 self.status = "unknown"
         if self.status == "unknown":
+            # A live tail can retain cumulative counters for earlier turns only.
+            self.inputs = self.outputs = self.duration = None
             notes.append(INCOMPLETE)
         return _trace(provider, self.events, self.status, self.inputs, self.outputs, self.duration, notes)
 

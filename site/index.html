@@ -38,7 +38,7 @@
      <div class="wrap">
       <div class="intro hero-text">
         <h1>Build better <br>agents and <br><em>models.</em></h1>
-        <p>Inspect local Codex and Claude Code sessions, then compare agent versions on the same tasks in an open-source desktop app.</p>
+        <p>Find failed tool calls and slow runs in local Codex and Claude Code sessions. Test fixes on the same tasks in an open-source desktop app.</p>
       </div>
       <img class="fold" src="assets/fold.svg" alt="" width="480" height="432">
       <div class="actions">
@@ -126,8 +126,8 @@
           </details>
           <details name="tour" data-view="agent">
             <summary><span aria-hidden="true">03</span>Diagnose</summary>
-            <p>Ask your agent for a read-only analysis of 1 to 100 recent execution traces. Preview the summary before sending it, then check the suggested cause against the evidence.</p>
-            <a href="https://github.com/bluefold-ai/bluefold#your-agent-your-own-sign-in">Choose your agent <span aria-hidden="true">↗</span></a>
+            <p>Monitor flags tool errors and wrong answers even when a run finishes successfully. Open a trace to check the evidence or ask your agent for a second opinion.</p>
+            <a href="https://github.com/bluefold-ai/bluefold/blob/main/docs/eval.md#understand-your-traces">Understand your traces <span aria-hidden="true">↗</span></a>
           </details>
           <details name="tour" data-view="train">
             <summary><span aria-hidden="true">04</span>Improve</summary>
@@ -191,21 +191,21 @@
       <div class="wrap">
        <div class="packages">
         <div class="section-head">
-          <div><div class="eyebrow">Desktop release · 0.0.3</div><h2>Download Bluefold</h2></div>
-          <p>On 0.0.1 or 0.0.2, choose <b>Check for Updates…</b> and select <b>Update</b>. On 0.2.0–0.6.0, install 0.0.3 manually once after the version reset.</p>
+          <div><div class="eyebrow">Desktop release · 0.0.4</div><h2>Download Bluefold</h2></div>
+          <p>On 0.0.1 or 0.0.2, choose <b>Check for Updates…</b> and select <b>Update</b>. On 0.2.0–0.6.0, install 0.0.4 manually once after the version reset.</p>
         </div>
         <div class="downloads">
-          <div><h3>macOS</h3><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-mac-arm64.dmg">Apple silicon <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-mac-x64.dmg">Intel <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a>
+          <div><h3>macOS</h3><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-mac-arm64.dmg">Apple silicon <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-mac-x64.dmg">Intel <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a>
             <p>Ad hoc signed without Apple notarization. Local training requires Apple silicon.</p></div>
-          <div><h3>Windows</h3><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-win-x64.exe">Installer for x64 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a>
+          <div><h3>Windows</h3><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-win-x64.exe">Installer for x64 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a>
             <p>Unsigned installer. Use WSL 2 for agent calls and training.</p></div>
-          <div><h3>Linux</h3><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-linux-x64.AppImage">AppImage <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-linux-x64.deb">Debian / Ubuntu <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a>
+          <div><h3>Linux</h3><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-linux-x64.AppImage">AppImage <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-linux-x64.deb">Debian / Ubuntu <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a>
             <p>Both packages support x64.</p></div>
         </div>
         <div class="links">
           <a href="https://github.com/bluefold-ai/bluefold/releases/latest">Release notes <span aria-hidden="true">↗</span></a>
           <a href="https://github.com/bluefold-ai/bluefold/blob/main/docs/desktop.md">Setup guide <span aria-hidden="true">↗</span></a>
-          <a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/SHA256SUMS">Checksums <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/SHA256SUMS">Checksums <span aria-hidden="true">↗</span></a>
           <a href="https://github.com/bluefold-ai/bluefold#command-line">Install the CLI <span aria-hidden="true">↗</span></a>
         </div>
        </div>

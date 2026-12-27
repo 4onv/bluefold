@@ -8,19 +8,19 @@ Find a failure in a trace, test one change, and decide what to keep. Work locall
 
 **Would you ship the new refund agent?** [Review the demo in five minutes](https://github.com/bluefold-ai/bluefold/issues/1) or [pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22). No GPU or agent account needed.
 
-## Download Bluefold 0.0.3
+## Download Bluefold 0.0.4
 
-**On 0.0.1 or 0.0.2?** Choose **Bluefold → Check for Updates… → Update** to [connect local sessions](docs/eval.md#connect-an-agent) without reinstalling.
+**On 0.0.1 or 0.0.2?** Choose **Bluefold → Check for Updates… → Update** to [connect local sessions](docs/eval.md#connect-an-agent) and [review findings in Monitor](docs/eval.md#understand-your-traces) without reinstalling.
 
-**On 0.2.0–0.6.0?** We reset the version number. [Install 0.0.3 manually once](docs/desktop.md#updating-bluefold) to resume in-app updates.
+**On 0.2.0–0.6.0?** We reset the version number. [Install 0.0.4 manually once](docs/desktop.md#updating-bluefold) to resume in-app updates.
 
 | Platform | Installer |
 | --- | --- |
-| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-mac-x64.dmg) |
-| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-win-x64.exe) |
-| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/Bluefold-0.0.3-linux-x64.deb) |
+| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-mac-x64.dmg) |
+| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-win-x64.exe) |
+| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-linux-x64.deb) |
 
-[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/bluefold-0.0.3-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.0.3)
+[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/bluefold-0.0.4-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.0.4)
 
 Each installer includes Python and uv. Download training tools and model weights when you need them. The Mac app is ad hoc signed without Apple notarization. The Windows installer is unsigned. If your system blocks installation, keep its protections in place and use the [command line](#command-line) where permitted.
 
@@ -28,7 +28,9 @@ Windows supports local evaluation in native mode. For agent calls and training o
 
 ## Start
 
-**Have a Codex or Claude Code session on this computer?** Choose **Home → Connect an agent**, select the source and click **Find sessions**. Pick a project and preview a session. Import the steps to inspect a failed tool call or label the task. This works offline and leaves the original conversation in place. [See the supported locations and limits](docs/eval.md#connect-an-agent).
+**Have a Codex or Claude Code session on this computer?** Choose **Home → Connect an agent**, select the source and click **Find sessions**. Pick a project, preview the steps and import up to 12 sessions. [See the supported locations and limits](docs/eval.md#connect-an-agent).
+
+Open **Monitor** to spot failed tool calls and unusually slow runs. Select a finding to inspect a trace. If the task is unverified, choose **Label task** and record the expected and observed answers. [These checks run locally](docs/eval.md#understand-your-traces) without an agent account.
 
 **Did the new agent actually improve?** Inspect eight simulated refund cases from two versions of an agent. You can do this offline without a GPU, model download, or agent account.
 
@@ -52,7 +54,7 @@ Open **Improvement** in the sidebar. Choose any stage to pick up where you left 
 | --- | --- |
 | **Observe** | [Find local sessions](docs/eval.md#connect-an-agent), [import an exported trace](docs/eval.md#bring-a-real-trace), or [follow a live log](docs/trace-watch.md). |
 | **Evaluate** | Compare answers on matched tasks. Check [latency, cost, and repeatability](docs/eval.md#evaluate-an-agent-under-limits). |
-| **Diagnose** | Inspect the failed step or [ask your own agent](docs/eval.md#ask-your-own-agent) to identify patterns across recent traces. |
+| **Diagnose** | [Explore findings in Monitor](docs/eval.md#understand-your-traces) or [ask your own agent](docs/eval.md#ask-your-own-agent) to identify patterns across recent traces. |
 | **Improve** | [Plan a change](docs/eval.md#plan-and-verify-a-change) to a prompt, tool, memory, workflow, or model. Pick a metric and target. Attach a [saved paper](docs/research.md) or [fine-tune on separate examples](docs/eval.md#send-corrections-to-train). |
 | **Verify** | Try a prompt on up to 12 inputs or bring back results from your own test environment. [Check a suite goal](docs/eval.md#check-a-suite-goal) for pass rate, P95 duration, tokens per pass, or cost per pass. |
 | **Repeat** | Review the saved scores, limits, and decision. Open a new failure in **Diagnose** or plan your next change. |
@@ -75,10 +77,10 @@ All sample messages follow the same 20 patterns. In one trial the model got all 
 
 ### Command line
 
-For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.3/bluefold-0.0.3-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step. If you already installed Bluefold with uv, use `uv tool install --reinstall` in the command below.
+For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/bluefold-0.0.4-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step. If you already installed Bluefold with uv, use `uv tool install --reinstall` in the command below.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.0.3
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.0.4
 bluefold
 ```
 

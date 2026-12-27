@@ -10,17 +10,20 @@ export type Event = {
 }
 type Runtime = {
   source: "codex" | "claude" | "otlp" | "bluefold"; status: Status
-  durationMs: number | null; inputTokens: number | null; outputTokens: number | null
+  costUsd?: number; durationMs: number | null; inputTokens: number | null; outputTokens: number | null
 }
 export type Snapshot = Runtime & { events: Event[]; notes: string[] }
 export const changeKinds = {
   prompt: "Prompt", tools: "Tools", context: "Context", memory: "Memory", workflow: "Workflow",
   model: "Model", routing: "Model routing", data: "Data", finetune: "Fine-tuning", rl: "Reinforcement learning", other: "Other"
 }
+export type Finding = {
+  code: string; title: string; detail: string; nextCheck: string; steps: number[]; kind: keyof typeof changeKinds
+}
 export const changeMetrics = { correctness: "Correctness", latency: "Latency", cost: "Cost", tokens: "Tokens", reliability: "Reliability" }
 export type TraceSummary = Runtime & {
   changeKind?: keyof typeof changeKinds
-  answerOnly?: boolean; promptTrial?: boolean; trialEdited?: boolean; trialSource?: string; trialRevision?: number; verdict?: Outcome; costUsd?: number
+  answerOnly?: boolean; promptTrial?: boolean; trialEdited?: boolean; trialSource?: string; trialRevision?: number; verdict?: Outcome
   id: string; version: string; name: string; createdAt: string; revision: number; example: boolean
   use: "none" | "train" | "regression"; outcome: Outcome; toolErrors: number; toolCalls: number; steps: number
 }
@@ -29,6 +32,7 @@ export function taskOutcome(t: TraceSummary): Outcome {
   return t.verdict === "unknown" ? "unknown" : t.outcome
 }
 export type Trace = Snapshot & TraceSummary & {
+  findings: Finding[]
   changeNote?: string
   changeTarget?: string
   changeMetric?: keyof typeof changeMetrics
@@ -50,13 +54,15 @@ export function StatusBadge({ value, task = false }: { value: Status | Outcome; 
   </span>
 }
 
-export function Overview({ trace }: { trace: Snapshot }) {
+export function Overview({ trace, highlight }: { trace: Snapshot; highlight?: string }) {
+  const focused = "rounded-sm bg-muted px-1 font-medium text-foreground"
   const tools = trace.events.filter(e => e.kind === "tool")
   const failures = tools.filter(e => e.status === "error")
   return <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xm text-muted-foreground">
     <span className="flex items-center gap-2">Runtime <StatusBadge value={trace.status} /></span>
     <span>{count(tools.length, "tool call")} · <span className={failures.length ? "text-destructive" : ""}>{count(failures.length, "error")}</span></span>
-    {trace.durationMs !== null && <span>{elapsed(trace.durationMs)}</span>}
-    <span>{trace.inputTokens?.toLocaleString("en") ?? "—"} in / {trace.outputTokens?.toLocaleString("en") ?? "—"} out</span>
+    {trace.durationMs !== null && <span className={highlight === "duration_outlier" ? focused : undefined}>{elapsed(trace.durationMs)}</span>}
+    <span className={highlight === "token_outlier" ? focused : undefined}>{trace.inputTokens?.toLocaleString("en") ?? "—"} in / {trace.outputTokens?.toLocaleString("en") ?? "—"} out</span>
+    {trace.costUsd != null && <span>Reported cost · ${trace.costUsd}</span>}
   </div>
 }

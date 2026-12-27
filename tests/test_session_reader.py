@@ -142,6 +142,7 @@ def test_unknown_for_partial_or_pending_sessions(provider, lines):
     result = read_session(provider, iter(lines))
     assert_private(result)
     assert result["status"] == "unknown" and INCOMPLETE in result["notes"]
+    assert result["inputTokens"] is result["outputTokens"] is result["durationMs"] is None
 
 
 @pytest.mark.parametrize("provider,lines", [
