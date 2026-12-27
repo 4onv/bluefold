@@ -1,20 +1,24 @@
 # Bluefold
 
-**An agent for AI engineers and researchers.**
+**Build better agents and models.**
 
-Find where your agent fails, try a change, and check whether it holds up on the same tasks. Compare prompts, trace tool calls, or fine-tune a model. Turn a paper into a test you can repeat.
+Find what makes your agent better, faster, and cheaper. Verify every change.
 
-Choose **Manual** to work without an assistant. In **Agent** mode, use [Codex, Claude Code or a local model](#your-agent-your-own-sign-in) or [connect a remote GPU](docs/remote-gpu.md). You review proposed changes and approve the inputs for prompt tests and repeated workflows.
+Bluefold is an open-source desktop app for macOS, Windows and Linux. Turn real failures into a growing evaluation set and keep a history of what you tried, what worked and why.
 
-| Start with a question | Try it in Bluefold |
+[Download Bluefold](https://bluefold-ai.github.io/bluefold/#download) · [Website](https://bluefold-ai.github.io/bluefold/) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Community](#community)
+
+## Turn failures into tests
+
+In the sample project, a refund agent reports success after both lookups fail. A new rule fixes two cases but breaks one that used to pass. The score rises from **6/8 to 7/8**. [Can you spot the regression?](https://bluefold-ai.github.io/bluefold/#example)
+
+| What you keep | How it helps next time |
 | --- | --- |
-| Which idea from a paper is worth testing? | [Find a paper](docs/research.md#find-something-worth-testing), save it to your library, then [attach its citation to a plan](docs/eval.md#plan-and-verify-a-change). Pick one metric and a target. |
-| Did a prompt change fix the failure? | [Inspect a session](docs/eval.md#connect-an-agent), [compare two prompts](docs/eval.md#compare-two-prompts) on the same tasks, then [repeat a test workflow](docs/eval.md#repeat-a-workflow) to check tool use. |
-| Does fine-tuning help on new examples? | [Train a small model](#try-fine-tuning) and compare its answers on held-out questions and reworded examples. |
+| [Failure cases](docs/eval.md#connect-an-agent) | Revisit the exact tool calls and answers that led to a mistake. |
+| [Evaluation sets](docs/eval.md#keep-a-regression-suite) | Rerun the same tasks after each change. Compare [pass rate, latency and cost per pass](docs/eval.md#check-a-suite-goal). |
+| [Improvement history](docs/eval.md#record-a-decision) | Review the results and why you kept, revised or reverted a change. Start the next experiment from a regression. |
 
-[Website](https://bluefold-ai.github.io/bluefold/) · [Paper to experiment](https://bluefold-ai.github.io/bluefold/paper/) · [Agent evaluation demo](https://bluefold-ai.github.io/bluefold/#stability) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Community](https://bluefold-ai.github.io/bluefold/community/) · [Pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Contribute](CONTRIBUTING.md)
-
-**Open review** · [Same answers, same tokens, different score.](https://bluefold-ai.github.io/bluefold/paper/?k=3&q=Q08#order) Replay it in your browser and [help decide which ties to flag](https://github.com/bluefold-ai/bluefold/issues/7).
+[Compare two prompts](docs/eval.md#compare-two-prompts), [try an idea from a paper](https://bluefold-ai.github.io/bluefold/paper/) or [fine-tune a model](#try-fine-tuning).
 
 ## Download Bluefold 0.1.3
 
@@ -94,6 +98,8 @@ Open **Improvement** in the sidebar. Choose any stage to pick up where you left 
 | **Repeat** | Review the saved scores, limits, and decision. Open a new failure in **Diagnose** or plan your next change. |
 
 ### Work manually or with your own agent
+
+Use [Codex, Claude Code or a local model](#your-agent-your-own-sign-in). You can also [connect a remote GPU](docs/remote-gpu.md).
 
 Open [Settings](docs/desktop.md#settings) with the toolbar gear, **⌘,** or **Ctrl+,** to choose fonts, a theme, an agent and workflow defaults.
 
@@ -304,9 +310,15 @@ If something here does not work for you, please open an issue. The output of the
 
 Uninstall the desktop app with your operating system, or use `uv tool uninstall bluefold` for a CLI installation. Keep your projects and `~/.bluefold` if you plan to use them again. See [where the desktop app stores files](docs/desktop.md#local-files).
 
+## Long-term vision
+
+**An AI agent that helps you build better AI.**
+
+Our goal is for Bluefold to use the failure cases and decisions in your project to suggest the next experiment and help you verify it against your evaluation set.
+
 ## Community
 
-[Find a project](https://bluefold-ai.github.io/bluefold/community/) · [Start on GitHub](https://github.com/bluefold-ai/bluefold/issues/4) · [Community roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
+[Find a project](https://bluefold-ai.github.io/bluefold/community/) · [Pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Start on GitHub](https://github.com/bluefold-ai/bluefold/issues/4) · [Community roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 Help us catch changes that look good on a scorecard but fail in practice. These questions use recorded or synthetic data. You can contribute a counterexample before writing any code.
 
