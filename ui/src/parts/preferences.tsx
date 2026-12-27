@@ -71,7 +71,7 @@ function useAppearance({ theme, font, fontSize, codeFont, reduceMotion }: Prefer
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [prefs, setPrefs] = useState<Preferences>(defaults)
-  const [ready, setReady] = useState(false)
+  const [load, setLoad] = useState<"waiting" | "ready" | "failed">("waiting")
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const pending = useRef<Changes>({})
@@ -120,23 +120,25 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setPrefs({ ...defaults, ...saved, ...imported })
       setError("")
       if (Object.keys(imported).length) update(imported)
-      setReady(true)
+      setLoad("ready")
     }, () => {
       if (closed) return
-      setError("Could not load settings. Bluefold is using defaults.")
-      setReady(true)
+      // A temporary read failure must not expose a hidden history or erase saved shortcuts.
+      setPrefs(current => ({ ...current, showRecent: false, rememberLogs: false }))
+      setError("Could not load settings. Recent activity and log history are hidden.")
+      setLoad("failed")
     })
     return () => { closed = true }
   }, [attempt, update])
 
   useEffect(() => {
-    if (ready && !prefs.rememberLogs) {
+    if (load === "ready" && !prefs.rememberLogs) {
       try { localStorage.removeItem("bluefold-logs") } catch { /* Disabled. */ }
     }
-  }, [ready, prefs.rememberLogs])
+  }, [load, prefs.rememberLogs])
 
   const retry = () => Object.keys(pending.current).length ? void flush() : setAttempt(n => n + 1)
   return <PreferencesContext.Provider value={{ prefs, update, saving, error, retry }}>
-    {ready && children}
+    {load !== "waiting" && children}
   </PreferencesContext.Provider>
 }
