@@ -1,7 +1,7 @@
 "use client"
 
 import {
-  cloneElement, createContext, useContext, useEffect, useId, useRef, useState,
+  Children, cloneElement, createContext, isValidElement, useContext, useEffect, useId, useRef, useState,
   type ComponentProps, type MouseEvent, type ReactElement, type ReactNode, type RefObject,
 } from "react"
 import { ChevronRight, Menu, PanelLeft } from "lucide-react"
@@ -120,19 +120,31 @@ function SidebarFooter({ className, ...props }: ComponentProps<"div">) {
 }
 
 /** A list of items, with an optional heading. Collapsed, the heading becomes a short line so the groups stay apart. */
-function SidebarGroup({ label, className, children, ...props }: ComponentProps<"ul"> & { label?: string }) {
+function SidebarGroup({ label, secondary, className, children, ...props }: ComponentProps<"ul"> & {
+  label?: string
+  secondary?: boolean
+}) {
   const id = useId()
   const iconsOnly = useContext(IconsOnly)
-  const [folded, setFolded] = useState(false)
-  const closed = folded && !iconsOnly
+  // Reveal deep links while active. Only a deliberate expansion keeps a group open on other pages.
+  const active = Children.toArray(children).find((item): item is ReactElement<SidebarItemProps> =>
+    isValidElement<SidebarItemProps>(item) && !!item.props.active)?.props.href
+  const [pinned, setPinned] = useState(!secondary)
+  const [dismissed, setDismissed] = useState<string>()
+  useEffect(() => { setDismissed(undefined) }, [active])
+  const closed = !iconsOnly && !pinned && (!active || dismissed === active)
+  function toggle() {
+    setPinned(closed)
+    setDismissed(closed ? undefined : active)
+  }
   return (
     <div data-slot="sidebar-group">
       {label && (
         iconsOnly ? <div className="relative my-1 h-px bg-border"><span id={id} className="sr-only">{label}</span></div>
-          : <button type="button" id={id} aria-expanded={!closed} aria-controls={id + "-items"} onClick={() => setFolded(!folded)}
-              className="group/title mb-0.5 flex h-5 w-full items-center justify-between rounded-sm px-2 text-[11px] font-semibold text-muted-foreground focus-ring">
+          : <button type="button" id={id} aria-expanded={!closed} aria-controls={id + "-items"} onClick={toggle}
+              className="flex min-h-7 w-full items-center justify-between rounded-md px-2 text-xs font-medium text-muted-foreground focus-ring hover:bg-sidebar-accent hover:text-foreground">
               {label}
-              <ChevronRight aria-hidden="true" className={cn("size-3.5 transition-opacity", !closed && "rotate-90 opacity-0 group-hover/title:opacity-100 group-focus-visible/title:opacity-100")} />
+              <ChevronRight aria-hidden="true" className={cn("size-3.5", !closed && "rotate-90")} />
             </button>
       )}
       <ul id={id + "-items"} aria-labelledby={label ? id : undefined} className={cn("flex flex-col gap-1", className, closed && "hidden")} {...props}>{children}</ul>

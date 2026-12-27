@@ -24,7 +24,7 @@ import { at } from "@/route"
 
 const words = { better: "Better", worse: "Worse", uncertain: "Still uncertain" }
 
-export function RunPage({ project, name, runs, onChange }: { project: string; name: string; runs: Run[]; onChange: () => void }) {
+export default function RunPage({ project, name, runs, onChange }: { project: string; name: string; runs: Run[]; onChange: () => void }) {
   const windows = useNativeWindows()
   const { data: run, problem, reload } = useCall<Run>("run", { project, run: name }, r => r && going(r.state) ? 1000 : 5000)
   const { data: metrics, reload: reloadMetrics } = useCall<{ rows: Metric[] }>("metrics", { project, run: name }, () => run && going(run.state) ? 1000 : undefined)

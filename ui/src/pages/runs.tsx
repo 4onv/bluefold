@@ -31,26 +31,25 @@ export function RunsPage({ project, runs }: { project: Project["folder"]; runs: 
   const { data: sessions } = useCall<Session[]>(windows ? null : "improvements", { project }, 5000)
   const { data: verdicts } = useCall<Record<string, Verdict>>(windows ? null : "verdicts", { project }, 5000)
   const top = best([...runs])
-  const planner = (r: Run) => sessions?.find(s => r.tag?.startsWith(s.id))?.agentName ?? "You"
+  const planner = (r: Run) => sessions?.find(s => r.tag?.startsWith(s.id))?.agentName ?? "you"
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-4">
       <PageHeader title="Runs" actions={windows ? <Button asChild><a href={at("watch")}><Activity aria-hidden="true" />Watch logs</a></Button> : <Button asChild><a href={at("new")}><Plus aria-hidden="true" />New run</a></Button>} />
-      <div className="min-w-0 rounded-(--radius-panel) border border-border">
+      <div className="min-w-0 border-y border-border">
         <Table>
-          <TableHeader><TableRow><TableHead className="pl-5">Run</TableHead><TableHead>State</TableHead><TableHead>Practice answers right</TableHead><TableHead className="text-right">Practice loss</TableHead><TableHead>Model and tool</TableHead><TableHead>{windows ? "Steps" : "Planned by"}</TableHead><TableHead className="pr-5 text-right">Made</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Run</TableHead><TableHead>State</TableHead><TableHead>Practice score</TableHead><TableHead className="text-right">Practice loss</TableHead><TableHead>Model and tool</TableHead><TableHead className="text-right">Created</TableHead></TableRow></TableHeader>
           <TableBody>
             {[...runs].reverse().map(r => (
               <TableRow key={r.run} className="cursor-pointer" onClick={event => { if (!(event.target as HTMLElement).closest("a")) go("runs", r.run) }}>
-                <TableCell className="max-w-60 pl-5">
-                  <span className="flex items-center gap-2"><a href={at("runs", r.run)} className="rounded-sm font-medium focus-ring">{r.run}</a>{runs.length > 1 && r === top && <Badge variant="outline">Best so far</Badge>}{verdicts?.[r.run] && <Badge variant={verdicts[r.run].verdict === "better" ? "success" : verdicts[r.run].verdict === "worse" ? "danger" : "secondary"}>{verdicts[r.run].verdict === "uncertain" ? "Still uncertain" : verdicts[r.run].verdict === "better" ? "Better" : "Worse"}</Badge>}</span>
+                <TableCell className="max-w-60">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><a href={at("runs", r.run)} className="truncate rounded-sm font-medium focus-ring" title={r.run}>{r.run}</a>{runs.length > 1 && r === top && <Badge variant="outline">Best on practice</Badge>}{verdicts?.[r.run] && <Badge variant={verdicts[r.run].verdict === "better" ? "success" : verdicts[r.run].verdict === "worse" ? "danger" : "secondary"}>{verdicts[r.run].verdict === "uncertain" ? "Still uncertain" : verdicts[r.run].verdict === "better" ? "Better" : "Worse"}</Badge>}</span>
                   {r.userNote && <span className="block truncate text-xs text-muted-foreground" title={r.userNote}>{r.userNote}</span>}
                 </TableCell>
-                <TableCell><RunBadge state={r.state} kept={r.tool === null} /></TableCell>
+                <TableCell><RunBadge state={r.state} kept={r.tool === null} />{windows && r.step != null && <span className="block text-xs text-muted-foreground">Step {r.step}</span>}</TableCell>
                 <TableCell><Share count={r.answers?.practice} /></TableCell>
                 <TableCell className="text-right tabular-nums">{r.practiceLossAfter === null ? <span className="text-subtle-foreground">none</span> : loss(r.practiceLossAfter)}</TableCell>
                 <TableCell><span className="block max-w-52 truncate" title={r.model ?? undefined}>{r.model ? shortModel(r.model) : "not known"}</span><span className="text-xs text-muted-foreground">{madeWith(r)}</span></TableCell>
-                <TableCell>{windows ? r.step ?? "–" : r.tool === null ? <span className="text-subtle-foreground">not known</span> : planner(r)}</TableCell>
-                <TableCell className="pr-5 text-right text-muted-foreground">{ago(r.createdAt)}</TableCell>
+                <TableCell className="text-right text-muted-foreground">{ago(r.createdAt)}{!windows && r.tool !== null && <span className="block text-xs">Planned by {planner(r)}</span>}</TableCell>
               </TableRow>
             ))}
           </TableBody>

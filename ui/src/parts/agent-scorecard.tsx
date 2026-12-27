@@ -37,28 +37,40 @@ export const noLimits: Limits = { deadline_ms: null, budget_usd: null, require_c
 export function ScoringRules({ limits, onApply, changed, setChanged }: {
   limits: Limits; onApply: (limits: Limits) => void; changed: boolean; setChanged: (value: boolean) => void
 }) {
-  return <form className="flex flex-wrap items-end gap-x-5 gap-y-3 text-xm" onChange={() => setChanged(true)}
-    onReset={() => { onApply(noLimits); setChanged(false) }} onSubmit={e => {
-    e.preventDefault()
-    const fields = new FormData(e.currentTarget)
-    const seconds = fields.get("seconds")
-    const usd = fields.get("usd")
-    onApply({ deadline_ms: seconds ? Number(seconds) * 1000 : null, budget_usd: usd ? Number(usd) : null, require_checks: fields.has("checks") })
-    setChanged(false)
-  }}>
-    <label className="grid gap-1.5">Deadline (s)
-      <Input name="seconds" type="number" min="0" step="any" max="9007199254740" placeholder="No limit" className="w-28" size="sm" />
-    </label>
-    <label className="grid gap-1.5">Cost cap (USD)
-      <Input name="usd" type="number" min="0" step="any" max="9007199254740991" placeholder="No limit" className="w-28" size="sm" />
-    </label>
-    <label className="flex h-control-md items-center gap-2"><input name="checks" type="checkbox" />Require external checks</label>
-    <div className="flex gap-2">
-      <Button type="submit" variant="outline" disabled={!changed}>Apply</Button>
-      {(changed || limits.deadline_ms != null || limits.budget_usd != null || limits.require_checks) &&
-        <Button type="reset" variant="ghost">Reset</Button>}
-    </div>
-  </form>
+  const active = [
+    limits.deadline_ms != null && elapsed(limits.deadline_ms),
+    limits.budget_usd != null && "$" + limits.budget_usd,
+    limits.require_checks && "External checks required",
+  ].filter(Boolean)
+  return <details className="min-w-0 text-xm">
+    <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground focus-ring hover:text-foreground">
+      <span>Scoring rules</span>
+      {!!active.length && <span className="text-foreground"> · {active.join(" · ")}</span>}
+      {changed && <span className="text-warning"> · Unapplied edits</span>}
+    </summary>
+    <form className="mt-3 flex flex-wrap items-end gap-x-5 gap-y-3" onChange={() => setChanged(true)}
+      onReset={() => { onApply(noLimits); setChanged(false) }} onSubmit={e => {
+        e.preventDefault()
+        const fields = new FormData(e.currentTarget)
+        const seconds = fields.get("seconds")
+        const usd = fields.get("usd")
+        onApply({ deadline_ms: seconds ? Number(seconds) * 1000 : null, budget_usd: usd ? Number(usd) : null, require_checks: fields.has("checks") })
+        setChanged(false)
+      }}>
+      <label className="grid gap-1.5">Deadline (s)
+        <Input name="seconds" type="number" min="0" step="any" max="9007199254740" placeholder="No limit" className="w-28" size="sm" />
+      </label>
+      <label className="grid gap-1.5">Cost cap (USD)
+        <Input name="usd" type="number" min="0" step="any" max="9007199254740991" placeholder="No limit" className="w-28" size="sm" />
+      </label>
+      <label className="flex h-control-md items-center gap-2"><input name="checks" type="checkbox" />Require external checks</label>
+      <div className="flex gap-2">
+        <Button type="submit" variant="outline" disabled={!changed}>Apply</Button>
+        {(changed || !!active.length) &&
+          <Button type="reset" variant="ghost">Reset</Button>}
+      </div>
+    </form>
+  </details>
 }
 
 const usd = (n: number | null) => n == null ? "—" : n > 0 && n < .000001 ? "<$0.000001" :

@@ -270,7 +270,7 @@ Compare the same case, input, and expected answer across two versions with known
 
 In **Verify change**, confirm **Candidate includes this change** only if you know the candidate used it. Choose **Keep**, **Revise**, or **Revert**, enter a **Reason for decision**, and select **Save decision**. This closes the plan and records the choice locally. You handle any deployment or rollback yourself.
 
-Open **Repeat** to see the result as it stood when you saved. New entries include the applied rules, suite totals, **Saved measurements** and the evidence status at decision time. A single successful attempt can still be part of a blocked series. Saving **Keep** preserves that warning. Older decisions may lack a full review. If a case changed while you were reviewing the comparison, reload it and confirm the updated results before saving.
+Open **Evidence → Repeat** to see the result as it stood when you saved. New entries include the applied rules, suite totals, **Saved measurements** and the evidence status at decision time. A single successful attempt can still be part of a blocked series. Saving **Keep** preserves that warning. Older decisions may lack a full review. If a case changed while you were reviewing the comparison, reload it and confirm the updated results before saving.
 
 Choose **Investigate** to diagnose a new failure. History links up to five regressed cases whose records are still current. **Plan next change** continues on the original task. A revert starts from the original version. Keep and revise start from the candidate.
 
@@ -288,7 +288,7 @@ Alternatively select **Local run** and choose a finished run, then its base or t
 
 ## Evaluate an agent under limits
 
-In **Regression**, enter a deadline in seconds or a cost cap in USD per request and choose **Apply**. A result must pass and meet every selected limit. A known overrun fails the limit check. Missing measurements leave it unresolved unless a failure is already known. These are retrospective checks. Enforcing a timeout during execution can produce different results.
+Open **Evidence → Regression** and expand **Scoring rules**. Enter a deadline in seconds or a cost cap in USD per request and choose **Apply**. A result must pass and meet every selected limit. A known overrun fails the limit check. Missing measurements leave it unresolved unless a failure is already known. These are retrospective checks. Enforcing a timeout during execution can produce different results.
 
 Use a separate test to check a receipt, a hidden test suite or unauthorized changes. Include its result as `verdict` alongside the response. When a baseline or another attempt supplies a verdict, a matching answer needs that check too. **Require external checks** extends this rule to all cases. Set `capped` or `truncated` to true for a reply cut short by a token limit. It fails even if the visible text matches. This setting affects this comparison only. The monitor uses the recorded evidence. Agent review remains advisory. Check the source of each verdict yourself.
 

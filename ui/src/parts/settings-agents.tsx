@@ -55,7 +55,7 @@ export function AgentSettings({ close }: { close: () => void }) {
           </SelectContent>
         </Select>
       </div>
-      <p className={hint}>Applies to new requests in Research, Eval and Train. Running jobs keep their settings.</p>
+      <p className={hint}>New requests only. Running jobs keep their settings.</p>
       {looking ? <p role="status" className={hint}>Checking availability…</p>
         : stale ? <p role="status" className={hint}>{title}{names.model && " · " + names.model} is unavailable. Refresh or choose another agent or model.</p>
         : agents && !ready.length && <p className={hint}>Sign in to an agent or start a model server, then refresh.</p>}
@@ -87,7 +87,6 @@ export function AgentSettings({ close }: { close: () => void }) {
         }}><RefreshCw aria-hidden="true" />Refresh agents</Button>
         <Button type="button" size="sm" variant="ghost" onClick={() => { close(); go("agents") }}>Manage agents…<ChevronRight aria-hidden="true" /></Button>
       </div>
-      <p className={hint}>Open Agents to check sign-ins, test connections or add a custom command or model server.</p>
     </div>
   </div>
 }

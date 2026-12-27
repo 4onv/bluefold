@@ -12,7 +12,7 @@
   --selection-tint: #16172813;
   --action: #0969d4;
   --action-hover: #075abd;
-  --nav-icon: #536a82;
+  --nav-icon: #60646c;
 }
 :root.dark, .dark .theme-swatch {
   --background: #202022;
@@ -25,7 +25,7 @@
   --selection-tint: #ffffff1c;
   --action: #1063c8;
   --action-hover: #1471df;
-  --nav-icon: #a5bad3;
+  --nav-icon: #b3b5bd;
 }
 
 [data-color-theme="github"] {

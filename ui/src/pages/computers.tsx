@@ -5,9 +5,9 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { PageHeader } from "@/components/ui/page-header"
+import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { ago, size } from "@/lib/words"
-import { Panel, ProblemNote } from "@/parts/state"
+import { ProblemNote } from "@/parts/state"
 import { at } from "@/route"
 
 function Row({ c, onChange }: { c: Computer; onChange: () => void }) {
@@ -22,7 +22,7 @@ function Row({ c, onChange }: { c: Computer; onChange: () => void }) {
         <ProblemNote problem={act.problem} className="mt-3" />
       </div>
       <div className="flex items-start gap-2">
-        <Button size="sm" variant="outline" loading={act.going} onClick={() => act.run(async () => { await call("look_at_computer", { name: c.name }); onChange() })}><RotateCw aria-hidden="true" />Look again</Button>
+        <Button size="sm" variant="ghost" loading={act.going} onClick={() => act.run(async () => { await call("look_at_computer", { name: c.name }); onChange() })}><RotateCw aria-hidden="true" />Refresh</Button>
         <Button size="icon-sm" variant="ghost" aria-label={`Forget ${c.name}`} disabled={act.going} onClick={() => act.run(async () => { await call("forget_computer", { name: c.name }); onChange() })}><Trash2 aria-hidden="true" /></Button>
       </div>
     </li>
@@ -35,22 +35,25 @@ export function ComputersPage() {
   const [host, setHost] = useState("")
   const act = useAction()
   return (
-    <div className="grid gap-8">
-      <PageHeader title="Computers" description={<>Train over SSH on a GPU machine you own or rent. To use a remote model for inference, <a href={at("agents")} className="underline underline-offset-2 focus-ring">add a model server in Agents</a>.</>} />
+    <div className="mx-auto grid min-w-0 max-w-3xl gap-6">
+      <PageHeader title="Computers" description={<>Train on a remote GPU over SSH. For inference, <a href={at("agents")} className="underline underline-offset-2 focus-ring">add a model server in Agents</a>.</>} />
       {(computers?.length ?? 0) > 0 && <ul className="divide-y divide-border border-y border-border">{computers!.map(c => <Row key={c.name} c={c} onChange={reload} />)}</ul>}
-      <Panel title="Connect one" description="Bluefold uses the ssh on this computer, with your own keys and settings. It never asks for a password. If this works in a terminal, it works here: ssh user@computer">
+      <section className="grid min-w-0 gap-4">
+        <SectionHeader title="Connect one" description="Bluefold uses your SSH keys and settings. Make sure you can connect without a password." />
         <form className="grid gap-4" onSubmit={e => { e.preventDefault(); void act.run(async () => { await call("add_computer", { name: name.trim(), host: host.trim() }); setName(""); setHost(""); reload() }) }}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field><FieldLabel htmlFor="host">Address</FieldLabel><Input id="host" autoComplete="off" spellCheck={false} autoCapitalize="none" value={host} onChange={e => setHost(e.target.value)} placeholder="user@192.168.1.20" /><FieldDescription>Or a name from your SSH settings</FieldDescription></Field>
-            <Field><FieldLabel htmlFor="called">Name</FieldLabel><Input id="called" autoComplete="off" spellCheck={false} value={name} onChange={e => setName(e.target.value)} placeholder="workstation" /><FieldDescription>Letters, digits, dots and dashes</FieldDescription></Field>
+            <Field><FieldLabel htmlFor="host">Address</FieldLabel><Input id="host" aria-describedby="host-help" autoComplete="off" spellCheck={false} autoCapitalize="none" value={host} onChange={e => setHost(e.target.value)} placeholder="user@192.168.1.20" /><FieldDescription id="host-help">Or an SSH alias</FieldDescription></Field>
+            <Field><FieldLabel htmlFor="called">Name</FieldLabel><Input id="called" aria-describedby="name-help" autoComplete="off" spellCheck={false} value={name} onChange={e => setName(e.target.value)} placeholder="workstation" /><FieldDescription id="name-help">Letters, digits, dots and dashes</FieldDescription></Field>
           </div>
           <ProblemNote problem={act.problem} />
           <Button type="submit" className="w-fit" loading={act.going} disabled={!name.trim() || !host.trim()}><Plus aria-hidden="true" />Connect</Button>
         </form>
-      </Panel>
-      <div className="max-w-[72ch] text-sm text-pretty text-muted-foreground">
-        <p>What goes there: the settings, the training rows and the practice questions, into the folder ~/.bluefold. Test questions go there only when you use them for the last check. The base model is downloaded there. A run goes on when you close this computer, and its results come back when you open it again.</p>
-      </div>
+      </section>
+      <section className="grid gap-1 border-t border-border pt-4 text-xm leading-5 text-muted-foreground">
+        <h2 className="font-medium text-foreground">What the remote computer receives</h2>
+        <p>Training sends settings, training data and practice questions to <code>~/.bluefold</code>. Test questions go only during a final check.</p>
+        <p>The remote computer downloads the model and keeps training if you disconnect. Results sync when you reconnect.</p>
+      </section>
     </div>
   )
 }

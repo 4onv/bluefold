@@ -112,8 +112,8 @@ export function Assistant({ project, traces, research, initialVersion = "", focu
         question, keywords: "agent efficiency", guided: true, back: location.hash || at("home"), caseId: focused
       })}>Continue to Research<ArrowRight /></Button>
     </> : !project || !versions.length ? <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span>Start with the sample project or import an execution log.</span>
-      <Button asChild variant="link"><a href={at("import")}>Import a trace</a></Button>
+      <span className="text-muted-foreground">Analysis needs a session or trace with recorded steps.</span>
+      {focused && <Button asChild variant="link"><a href={at("import")}>Import a trace</a></Button>}
     </div> : <>
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2">Latest

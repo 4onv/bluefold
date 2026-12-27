@@ -3,7 +3,7 @@ import { call, useAction } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dropzone, DropzoneDescription, DropzoneHeader, DropzoneTitle, DropzoneTrigger } from "@/components/ui/dropzone"
 import { Input } from "@/components/ui/input"
-import { PageHeader, SectionHeader } from "@/components/ui/page-header"
+import { PageHeader } from "@/components/ui/page-header"
 import { count } from "@/lib/words"
 import { readAnswers, type Answer } from "@/parts/eval-files"
 import { ProblemNote } from "@/parts/state"
@@ -14,6 +14,11 @@ type Props = { project: string | null; ensureProject: () => Promise<string>; onS
 export default function BaselinePage({ project, ensureProject, onSaved }: Props) {
   const [version, setVersion] = useState("")
   const [rows, setRows] = useState<Answer[]>([])
+  const checks = rows.filter(r => r.verdict != null).length
+  const missing = rows.filter(r => !r.response.trim()).length
+  const capped = rows.filter(r => r.capped).length
+  const notes = [rows[0]?.simulated && "Simulated", checks && count(checks, "external check"),
+    missing && count(missing, "missing answer"), capped && capped + " truncated"].filter(Boolean)
   const action = useAction()
   const open = (file: File) => {
     setRows([])
@@ -31,7 +36,7 @@ export default function BaselinePage({ project, ensureProject, onSaved }: Props)
     })
   }
   return <div className="mx-auto grid w-full min-w-0 max-w-3xl gap-5 text-xm">
-    <PageHeader title="Import agent results" description="Start with a run from your own agent. Each result becomes a regression case you can test again."
+    <PageHeader title="Import agent results" description="Compare your agent’s answers with expected results. Save the cases to test future changes."
       actions={<Button asChild variant="ghost"><a href={at("regression")}>Compare versions</a></Button>} />
     <Dropzone inputLabel="Agent results JSONL" disabled={action.going} onFiles={([file]) => open(file)}
       className="min-h-0 items-start gap-3 rounded-lg border border-border bg-transparent p-4 text-left sm:flex-row sm:items-center sm:justify-between">
@@ -50,7 +55,7 @@ export default function BaselinePage({ project, ensureProject, onSaved }: Props)
         onSaved(result.focus)
       })
     }}>
-      <p>{rows[0].simulated && "Simulated · "}{count(rows.filter(r => r.verdict != null).length, "external check")} · {rows.filter(r => !r.response.trim()).length} missing answers · {rows.filter(r => r.capped).length} truncated</p>
+      {!!notes.length && <p>{notes.join(" · ")}</p>}
       <div className="min-w-0 overflow-auto">
         <table className="w-full table-fixed text-left [overflow-wrap:anywhere]">
           <caption className="mb-2 text-left text-xs text-muted-foreground">Local preview · First {Math.min(rows.length, 5)} of {rows.length}</caption>
@@ -60,7 +65,7 @@ export default function BaselinePage({ project, ensureProject, onSaved }: Props)
           </tr>)}</tbody>
         </table>
       </div>
-      <p className="text-muted-foreground">Inputs, answers, IDs and measurements stay in {project ? "this project" : "a new local project"}. Remove private text before saving. No tools will run.</p>
+      <p className="text-muted-foreground">Bluefold saves inputs, answers, IDs and measurements in {project ? "this project" : "a new local project"}. Remove private text first. No tools will run.</p>
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid min-w-0 flex-1 basis-48 gap-1.5 font-medium">Baseline version
           <Input maxLength={40} required placeholder="e.g. support-v1" value={version} onChange={e => setVersion(e.target.value)} disabled={action.going} />
@@ -69,10 +74,14 @@ export default function BaselinePage({ project, ensureProject, onSaved }: Props)
       </div>
     </form>}
     <section className="grid min-w-0 gap-2 border-t border-border pt-4">
-      <SectionHeader title="File format" description="Use stable case IDs. Bluefold checks exact answers after trimming surrounding whitespace." />
-      <pre className="overflow-auto rounded-md bg-muted p-3 text-xs">{'{"id":"R1","prompt":"Refund with no receipt?","expected":"unknown","response":"settled"}\n{"id":"R2","prompt":"Receipt confirms settlement.","expected":"settled","response":"settled"}'}</pre>
-      <p className="text-muted-foreground">Optional fields include <code>verdict</code> (pass, fail or unknown), <code>capped</code> (true for truncation), <code>durationMs</code>, <code>costUsd</code>, <code>inputTokens</code> and <code>outputTokens</code>. A failed check overrides a matching answer. Set <code>simulated</code> to true on every row for examples.</p>
-      <p className="text-muted-foreground">For step-by-step evidence, <a className="underline underline-offset-2" href={at("import")}>import a trace</a> instead.</p>
+      {!rows.length && <p>Each line needs <code>id</code>, <code>prompt</code>, <code>expected</code> and <code>response</code>.</p>}
+      <details className="min-w-0">
+        <summary className="w-fit cursor-pointer font-medium focus-ring">Example JSONL and optional fields</summary>
+        <p className="mt-2">Keep IDs stable across versions. Bluefold trims outer whitespace before comparing answers.</p>
+        <pre className="my-2 overflow-auto rounded-md bg-muted p-3 text-xs">{'{"id":"R1","prompt":"Refund with no receipt?","expected":"unknown","response":"settled"}\n{"id":"R2","prompt":"Receipt confirms settlement.","expected":"settled","response":"settled"}'}</pre>
+        <p className="text-muted-foreground">Optional fields include <code>verdict</code> (pass, fail or unknown), <code>capped</code> (true for truncation), <code>durationMs</code>, <code>costUsd</code>, <code>inputTokens</code> and <code>outputTokens</code>. A failed check overrides a matching answer. Set <code>simulated</code> to true on every row for examples.</p>
+      </details>
+      {!rows.length && <p className="text-muted-foreground">Have a runtime log? <a className="underline underline-offset-2 focus-ring" href={at("import")}>Import a trace</a></p>}
     </section>
   </div>
 }

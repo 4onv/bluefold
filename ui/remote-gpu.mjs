@@ -42,6 +42,7 @@ try {
   const errors = []
   page.on("pageerror", e => errors.push(e.message))
   await page.goto(address)
+  await page.locator("aside").getByRole("button", { name: "Workspace" }).click()
   await page.locator("aside").getByRole("link", { name: "Agents", exact: true }).click()
   const gpu = page.getByRole("region", { name: "Remote GPU" })
   const button = name => gpu.getByRole("button", { name, exact: true })

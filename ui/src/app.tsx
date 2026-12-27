@@ -1,4 +1,4 @@
-import { Activity as RetainedView, useEffect, useState } from "react"
+import { Activity as RetainedView, lazy, Suspense, useEffect, useState } from "react"
 import { Activity as Watching, BookOpen, Bot, ChartNoAxesCombined, Check, ClipboardCheck, Database, Radio, ChevronDown, ChevronRight, House, SunMoon, FileText, FolderOpen, FolderPlus, GitCompareArrows, HardDrive, Package, Route, Rows3, Server } from "lucide-react"
 import { over, going, useAction, useCall, call, type Project, type Run, type Task, ended } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -12,7 +12,6 @@ import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
-import { AgentsPage } from "@/pages/agents"
 import { CyclePage } from "@/pages/cycle"
 import { cycleLink, primaryStages, stageFor, supportingStages } from "@/parts/cycle"
 import type { ResearchAction, ResearchLaunch } from "@/parts/assistance"
@@ -20,16 +19,11 @@ import { ConnectPage } from "@/pages/connect"
 import { EvalPage } from "@/pages/eval"
 import type { Handoff } from "@/pages/examples"
 import { HomePage } from "@/pages/home"
-import { ComparePage } from "@/pages/compare"
+import { ComparePage, CompareStart } from "@/pages/compare"
 import { ComputersPage } from "@/pages/computers"
-import { ImprovePage } from "@/pages/improve"
 import { ModelsPage } from "@/pages/models"
-import { NewRunPage } from "@/pages/new-run"
-import { ResearchPage } from "@/pages/research"
-import { RunPage } from "@/pages/run"
 import { RunsPage } from "@/pages/runs"
 import { StartPage } from "@/pages/start"
-import { ToolsPage } from "@/pages/tools"
 import { WatchPage } from "@/pages/watch"
 import { WindowsStart } from "@/pages/windows"
 import { NativeWindows, type Platform, useNativeWindows } from "@/platform"
@@ -38,6 +32,13 @@ import { amount, ProblemNote } from "@/parts/state"
 import { colorThemes, usePreferences, type Preferences } from "@/parts/preferences"
 import { SettingsButton } from "@/parts/settings"
 import { at, go, useRoute } from "@/route"
+
+const RunPage = lazy(() => import("@/pages/run"))
+const NewRunPage = lazy(() => import("@/pages/new-run"))
+const ImprovePage = lazy(() => import("@/pages/improve"))
+const ResearchPage = lazy(() => import("@/pages/research"))
+const AgentsPage = lazy(() => import("@/pages/agents"))
+const ToolsPage = lazy(() => import("@/pages/tools"))
 
 const desktop = navigator.userAgent.includes("BluefoldDesktop/")
 const macWindow = desktop && navigator.userAgent.includes("Macintosh")
@@ -110,7 +111,7 @@ function ProjectDialog({ kind, onDone, next }: { kind: "new" | "open" | null; on
         <form className="grid gap-5" onSubmit={event => { event.preventDefault(); void run(async () => { await call(fresh ? "make_project" : "open_project", fresh ? { name: text } : { folder: text }); onDone(); go(next) }) }}>
           <DialogHeader>
             <DialogTitle>{fresh ? "New project" : "Open a folder"}</DialogTitle>
-            <DialogDescription>{fresh ? "A folder in Bluefold, in your home folder. Traces, labels, runs and answers are kept there." : "A folder that holds a project already, or a new one."}</DialogDescription>
+            <DialogDescription>{fresh ? "Bluefold saves traces, labels and runs in a local project under your home folder." : "Choose an existing project or an empty folder."}</DialogDescription>
           </DialogHeader>
           <Field>
             <FieldLabel htmlFor="project">{fresh ? "Name" : "Folder"}</FieldLabel>
@@ -190,7 +191,8 @@ export function App() {
   const requested = route[0] ?? startPage
   const page = windows && ![...evalPages, "cycle", "home", "research", "runs", "watch", "compare", "tools", "prepare"].includes(requested) ? "runs" : requested
   const detail = page === requested ? route[1] : undefined
-  const next = page === "cycle" ? "home" : page === "home" || page === "research" ? page : evalPages.includes(page) ? "eval" : windows && (page === "compare" || page === "prepare") ? page : "runs"
+  const next = page === "cycle" ? "home" : evalPages.includes(page) ? "eval"
+    : ["home", "research", "compare", "prepare", "new", "improve"].includes(page) ? page : "runs"
   const { data: projects, problem, reload } = useCall<Project[]>("projects")
   const project = projects?.[0]?.folder ?? null
   const research: ResearchAction = intent => {
@@ -224,6 +226,7 @@ export function App() {
 
   const item = (id: string, label: string, icon: React.ReactNode, badge?: number) => <SidebarItem label={label} icon={icon} href={at(id)} active={page === id || id === "runs" && page === "new" || id === "eval" && (page === "import" || page === "connect" || page === "baseline")} badge={badge || undefined} />
   const shared = project ? { project, runs: runs ?? [] } : null
+  const stage = page === "cycle" ? stageFor(detail).id : undefined
 
   return (
     <NativeWindows value={windows}>
@@ -245,30 +248,30 @@ export function App() {
         </header>
         <div className="workspace flex min-h-[calc(100dvh-var(--bar-height))]">
           <Sidebar label="Bluefold" className="sticky top-(--bar-height) h-[calc(100dvh-var(--bar-height))] w-(--sidebar-size) p-2 data-collapsed:w-[49px]">
-            <SidebarNav aria-label="Workspace" className="-mx-2 gap-2 px-2 pt-0">
+            <SidebarNav aria-label="Workspace" className="-mx-2 gap-1 px-2 pt-0">
               <SidebarGroup>
                 {item("home", "Home", <House aria-hidden="true" />)}
+                {item("eval", "Monitor", <ChartNoAxesCombined aria-hidden="true" />)}
+                {item("research", "Research", <BookOpen aria-hidden="true" />)}
               </SidebarGroup>
               <SidebarGroup label="Improvement">
                 {primaryStages.map(({ id, title, icon: Icon }) =>
-                  <SidebarItem key={id} label={title} icon={<Icon aria-hidden="true" />} href={cycleLink(id, cycleFocus)} active={page === "cycle" && stageFor(detail).id === id} />)}
+                  <SidebarItem key={id} label={title} icon={<Icon aria-hidden="true" />} href={cycleLink(id, cycleFocus)} active={stage === id} />)}
               </SidebarGroup>
-              <SidebarGroup label="Evidence">
+              <SidebarGroup label="Evidence" secondary>
                 {supportingStages.map(({ id, title, icon: Icon }) =>
-                  <SidebarItem key={id} label={title} icon={<Icon aria-hidden="true" />} href={cycleLink(id, cycleFocus)} active={page === "cycle" && stageFor(detail).id === id} />)}
-                {item("eval", "Monitor", <ChartNoAxesCombined aria-hidden="true" />)}
+                  <SidebarItem key={id} label={title} icon={<Icon aria-hidden="true" />} href={cycleLink(id, cycleFocus)} active={stage === id} />)}
                 {item("live", "Live trace", <Radio aria-hidden="true" />)}
                 {item("regression", "Regression", <ClipboardCheck aria-hidden="true" />)}
                 {item("compare", "Compare", <GitCompareArrows aria-hidden="true" />)}
               </SidebarGroup>
-              <SidebarGroup label="Train">
+              <SidebarGroup label="Train" secondary>
                 {item("runs", "Runs", <Rows3 aria-hidden="true" />, runs?.length)}
                 {windows ? item("prepare", "Prepare data", <FileText aria-hidden="true" />) : item("improve", "Plan runs", <Route aria-hidden="true" />)}
                 {item("examples", "Training examples", <Database aria-hidden="true" />)}
                 {item("watch", "Watch", <Watching aria-hidden="true" />)}
               </SidebarGroup>
-              <SidebarGroup label="Workspace">
-                {item("research", "Research", <BookOpen aria-hidden="true" />)}
+              <SidebarGroup label="Workspace" secondary>
                 {item("tools", "Tools", <Package aria-hidden="true" />)}
                 {!windows && item("models", "Models", <HardDrive aria-hidden="true" />)}
                 {!windows && item("agents", "Agents", <Bot aria-hidden="true" />)}
@@ -280,28 +283,30 @@ export function App() {
           <div className="workspace-pane min-w-0 flex-1 bg-background">
             {/* A PDF takes the whole pane. Research stays in the page when it is hidden, so only its own page may ask for that. */}
             <main className={cn("mx-auto w-full max-w-5xl px-4 py-5 sm:px-7", page === "research" && "has-data-[pane=full]:max-w-none has-data-[pane=full]:p-0")}>
-              {(visitedResearch || page === "research") && <RetainedView mode={page === "research" ? "visible" : "hidden"}>
-                <ResearchPage project={project} intent={researchIntent?.project === project ? researchIntent.intent : undefined} />
-              </RetainedView>}
-              {page === "research" ? null
-                : page === "cycle" ? <CyclePage key={JSON.stringify([project, detail, route[2], route[3]])} stage={detail === "workflow" || detail === "test" || detail === "experiment" || detail === "results" ? detail : stageFor(detail).id} focus={route[2]} project={project} runs={runs ?? []} research={research} />
-                : page === "home" ? <HomePage research={research} key={project} project={project} runs={runs ?? []} onProject={setDialog} onSample={openTraces} desktop={desktop} mac={macWindow} />
-                : page === "connect" ? <ConnectPage key={project} project={projects[0]} onSaved={openTraces} />
-                : evalPages.includes(page) ? <EvalPage key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
-                : page === "tools" ? <ToolsPage />
-                : page === "models" ? <ModelsPage />
-                : page === "agents" ? <AgentsPage />
-                : page === "computers" ? <ComputersPage />
-                : page === "watch" ? <WatchPage project={project} path={detail} />
-                : (page === "new" || windows && page === "prepare") && shared ? <NewRunPage key={project + (fromEval?.name ?? "")} {...shared} fromEval={fromEval} onChange={reloadRuns} />
-                : page === "compare" && shared ? <ComparePage key={project} project={shared.project} />
-                : !shared || page === "runs" && !detail && runs?.length === 0 ? windows
-                  ? <WindowsStart ready={!!shared} page={page} onProject={setDialog} />
-                  : <StartPage project={project} onChange={() => { reload(); reloadRuns() }} />
-                : !runs ? null
-                : page === "improve" ? <ImprovePage key={project} {...shared} open={detail} onChange={reloadRuns} />
-                : detail ? <RunPage key={project + detail} {...shared} name={detail} onChange={reloadRuns} />
-                : <RunsPage {...shared} />}
+              <Suspense fallback={<p role="status" className="text-xm text-muted-foreground">Loading…</p>}>
+                {(visitedResearch || page === "research") && <RetainedView mode={page === "research" ? "visible" : "hidden"}>
+                  <ResearchPage project={project} intent={researchIntent?.project === project ? researchIntent.intent : undefined} />
+                </RetainedView>}
+                {page === "research" ? null
+                  : page === "cycle" ? <CyclePage key={JSON.stringify([project, detail, route[2], route[3]])} stage={detail === "workflow" || detail === "test" || detail === "experiment" || detail === "results" ? detail : stageFor(detail).id} focus={route[2]} project={project} runs={runs ?? []} research={research} />
+                  : page === "home" ? <HomePage research={research} key={project} project={project} runs={runs} onSample={openTraces} />
+                  : page === "connect" ? <ConnectPage key={project} project={projects[0]} onSaved={openTraces} />
+                  : evalPages.includes(page) ? <EvalPage key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
+                  : page === "tools" ? <ToolsPage />
+                  : page === "models" ? <ModelsPage />
+                  : page === "agents" ? <AgentsPage />
+                  : page === "computers" ? <ComputersPage />
+                  : page === "watch" ? <WatchPage project={project} path={detail} />
+                  : (page === "new" || windows && page === "prepare") && shared ? <NewRunPage key={project + (fromEval?.name ?? "")} {...shared} fromEval={fromEval} onChange={reloadRuns} />
+                  : page === "compare" ? shared ? <ComparePage key={project} project={shared.project} /> : <CompareStart onProject={setDialog} />
+                  : page === "improve" ? <ImprovePage key={project} project={project} runs={runs ?? []} open={detail} onChange={reloadRuns} />
+                  : !shared || page === "runs" && !detail && runs?.length === 0 ? windows
+                    ? <WindowsStart ready={!!shared} page={page} onProject={setDialog} />
+                    : <StartPage project={project} onChange={() => { reload(); reloadRuns() }} />
+                  : !runs ? null
+                  : detail ? <RunPage key={project + detail} {...shared} name={detail} onChange={reloadRuns} />
+                  : <RunsPage {...shared} />}
+              </Suspense>
             </main>
           </div>
         </div>

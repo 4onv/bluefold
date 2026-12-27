@@ -8,7 +8,6 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { PageHeader } from "@/components/ui/page-header"
-import { RadioCard, RadioGroup } from "@/components/ui/radio-group"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
@@ -25,9 +24,9 @@ import { firstTool } from "@/pages/start"
 type Chosen = Partial<Record<Part, { path: string; name: string }>>
 type Checked = { rows: Partial<Record<Part, number>>; ignored: Partial<Record<Part, string[]>> }
 const parts: { id: Part; name: string; what: string }[] = [
-  { id: "train", name: "Training", what: "The model learns from these" },
-  { id: "practice", name: "Practice", what: "For you to look at, as often as you like" },
-  { id: "test", name: "Test", what: "Kept back for one last check" },
+  { id: "train", name: "Training", what: "Fit the model" },
+  { id: "practice", name: "Practice", what: "Compare runs" },
+  { id: "test", name: "Test", what: "Check the final result" },
 ]
 const kinds = ".jsonl,.json,.csv,.tsv,.ndjson"
 const main = ["epochs", "learningRate", "batch", "loraR", "maxLength", "maxNewTokens"]
@@ -35,9 +34,9 @@ const plain = (value: Setting["default"]) => value === null ? "" : String(value)
 
 function Part_({ title, text, children }: { title: string; text?: ReactNode; children: ReactNode }) {
   return (
-    <section className="grid gap-x-10 gap-y-4 border-t border-border py-8 lg:grid-cols-[15rem_minmax(0,1fr)]">
-      <div><h2 className="text-base font-medium">{title}</h2>{text && <p className="mt-1 text-sm text-pretty text-muted-foreground">{text}</p>}</div>
-      <div className="grid min-w-0 content-start gap-4">{children}</div>
+    <section className="grid gap-x-8 gap-y-3 border-t border-border py-4 lg:grid-cols-[13rem_minmax(0,1fr)]">
+      <div><h2 className="text-sm font-semibold">{title}</h2>{text && <p className="mt-1 text-xm text-pretty text-muted-foreground">{text}</p>}</div>
+      <div className="grid min-w-0 content-start gap-3">{children}</div>
     </section>
   )
 }
@@ -54,7 +53,7 @@ function Rows({ rows }: { rows: Partial<Record<Part, number>> }) {
   )
 }
 
-export function NewRunPage({ project, runs, onChange, fromEval }: { project: string; runs: Run[]; onChange: () => void; fromEval?: Handoff }) {
+export default function NewRunPage({ project, runs, onChange, fromEval }: { project: string; runs: Run[]; onChange: () => void; fromEval?: Handoff }) {
   const windows = useNativeWindows()
   const [one, setOne] = useState(!fromEval)
   const { prefs } = usePreferences()
@@ -96,12 +95,13 @@ export function NewRunPage({ project, runs, onChange, fromEval }: { project: str
   const { data: listed } = useCall<Setting[]>(tool ? "settings" : null, { tool: tool?.id, method })
   const { data: fitting } = useCall<Setting[]>(tool && rows ? "settings" : null, { tool: tool?.id, method, rows })
   const settings = fitting ?? listed
+  const changed = settings?.filter(s => set[s.name]?.trim() && set[s.name].trim() !== plain(s.default)) ?? []
   const chat = models?.filter(m => m.chatTemplate) ?? []
   const usual = chat.find(m => m.name === last?.model && m.revision === last?.revision) ?? chat[0]
   const model = base === "other" ? found : chat.find(m => `${m.name}@${m.revision}` === base) ?? usual ?? null
   const files: Partial<Files> | undefined = one ? split?.files : Object.fromEntries(Object.entries(three).map(([k, v]) => [k, v.path]))
   const ready = !!(files?.train && files.practice && (one || checked) && tool && model && settings)
-  const missing = !files?.train || !files.practice ? "Choose your examples first" : !model ? "Choose a base model" : !tool ? "No tool here can do this" : null
+  const missing = !files?.train ? "Choose a training file" : !files.practice ? "Choose a practice file" : !one && !checked ? "Check your files" : !model ? "Choose a base model" : !tool ? "Select a compatible tool" : null
 
   const cut = (file: { path: string; name: string }, how = method) => reading.run(async () => { setSource(file); setSplit(null); setSplit(await call<Split>("split", { project, file: file.path, method: how })) })
   const check = (next: Chosen, how = method) => reading.run(async () => {
@@ -139,26 +139,27 @@ export function NewRunPage({ project, runs, onChange, fromEval }: { project: str
   )
 
   const examples = (
-      <Part_ title="Examples" text="Questions with the right answer. Your file is copied into the project on this computer, and never changed.">
-        {fromEval && !one && three.train?.path === fromEval.path && <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm">
+      <Part_ title="Examples" text="Bluefold saves a local copy. Your originals stay unchanged.">
+        {fromEval && !one && three.train?.path === fromEval.path && <div className="text-sm">
           <b className="font-medium">From Eval · {count(fromEval.rows, "example")}</b>
           <p className="mt-1 text-muted-foreground">Your {fromEval.method.toUpperCase()} file is ready. Choose a separate practice file. A final test file is optional.</p>
         </div>}
-        <Field>
-          <FieldLabel id="method">What your examples hold</FieldLabel>
-          <SegmentedControl aria-labelledby="method" value={method} onValueChange={v => v && change(v)} className="w-fit">
-            <SegmentedControlItem value="sft">A right answer</SegmentedControlItem>
-            <SegmentedControlItem value="dpo">A better and a worse answer</SegmentedControlItem>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <SegmentedControl aria-label="Answer format" value={method} onValueChange={v => v && change(v)} className="h-auto min-h-control-md">
+            <SegmentedControlItem className="whitespace-normal" value="sft">A right answer</SegmentedControlItem>
+            <SegmentedControlItem className="whitespace-normal" value="dpo">A better and a worse answer</SegmentedControlItem>
           </SegmentedControl>
           <FieldDescription>{method === "sft" ? "Supervised fine-tuning (SFT)" : "Direct preference optimization (DPO)"}</FieldDescription>
-        </Field>
+        </div>
         {one ? (
           <>
-            <FilePick project={project} label="File with examples" accept={kinds} going={reading.going} title="Drop one file here" text="JSON Lines, JSON, CSV or TSV. Reads OpenAI messages, ShareGPT, Alpaca, exports of Label Studio, Argilla and distilabel, and simple question and answer columns."
-              chosen={split && source && <><FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /><span className="truncate">{source.name}</span><Badge variant="secondary">{split.format}</Badge></>}
-              onPick={file => void reading.run(async () => { await cut(await file()) })} />
+            <div className="min-w-0 [&_[data-slot=dropzone]]:min-h-0 [&_[data-slot=dropzone]]:gap-2">
+              <FilePick project={project} label="File with examples" accept={kinds} going={reading.going} title="Drop a file to split it into training, practice and test sets" text="JSONL, JSON, CSV or TSV"
+                chosen={split && source && <><FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /><span className="truncate">{source.name}</span><Badge variant="secondary">{split.format}</Badge></>}
+                onPick={file => void reading.run(async () => { await cut(await file()) })} />
+            </div>
             {split && (
-              <div className="grid gap-5 rounded-(--radius-panel) border border-border p-panel">
+              <div className="grid gap-3">
                 <Rows rows={split.rows} />
                 {windows && <dl className="grid gap-3 border-t border-border pt-4">
                   {parts.map(p => <div key={p.id}>
@@ -166,7 +167,7 @@ export function NewRunPage({ project, runs, onChange, fromEval }: { project: str
                     <dd className="flex items-center gap-2"><span className="font-mono text-xs [overflow-wrap:anywhere]">{split.files[p.id]}</span><CopyButton size="icon-xs" value={split.files[p.id]} label={`Copy ${p.name.toLowerCase()} path`} /></dd>
                   </div>)}
                 </dl>}
-                <dl className="grid gap-3 border-t border-border pt-4 text-sm sm:grid-cols-2"><div className="min-w-0"><dt className="text-xs text-muted-foreground">First question</dt><dd className="mt-0.5 line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{split.example.question}</dd></div><div className="min-w-0"><dt className="text-xs text-muted-foreground">{method === "sft" ? "Right answer" : "Better answer"}</dt><dd className="mt-0.5 line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{split.example.right}</dd></div></dl>
+                <dl className="grid gap-3 text-sm sm:grid-cols-2"><div className="min-w-0"><dt className="text-xs text-muted-foreground">First question</dt><dd className="mt-0.5 line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{split.example.question}</dd></div><div className="min-w-0"><dt className="text-xs text-muted-foreground">{method === "sft" ? "Right answer" : "Better answer"}</dt><dd className="mt-0.5 line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{split.example.right}</dd></div></dl>
                 {split.notes.length > 0 && <ul className="grid gap-1 border-t border-border pt-4 text-sm text-muted-foreground">{split.notes.map(n => <li key={n}>{n}.</li>)}</ul>}
               </div>
             )}
@@ -180,87 +181,114 @@ export function NewRunPage({ project, runs, onChange, fromEval }: { project: str
                   onPick={file => void reading.run(async () => { const next = { ...three, [p.id]: await file() }; setThree(next); await check(next) })} />
               ))}
             </div>
-            {checked && <div className="rounded-(--radius-panel) border border-border p-panel"><Rows rows={checked.rows} />{Object.values(checked.ignored).some(x => x?.length) && <p className="mt-4 text-sm text-muted-foreground">Columns that are not used: {[...new Set(Object.values(checked.ignored).flat())].join(", ")}.</p>}</div>}
+            {checked && <div><Rows rows={checked.rows} />{Object.values(checked.ignored).some(x => x?.length) && <p className="mt-4 text-sm text-muted-foreground">Unused columns include {[...new Set(Object.values(checked.ignored).flat())].join(", ")}.</p>}</div>}
           </>
         )}
         <ProblemNote problem={reading.problem} />
-        <button type="button" className="w-fit rounded-sm text-sm text-muted-foreground underline underline-offset-2 focus-ring hover:text-foreground" onClick={() => { setOne(!one); reading.clear() }}>{one ? "I have separate files for training, practice and test" : "Let Bluefold split one file"}</button>
+        <div className="flex flex-wrap items-start justify-between gap-2 text-xm text-muted-foreground">
+          <button type="button" className="rounded-sm underline underline-offset-2 focus-ring hover:text-foreground" onClick={() => { setOne(!one); reading.clear() }}>{one ? "Use separate files" : "Split one file"}</button>
+          {one && !split && <details className="max-w-sm">
+            <summary className="cursor-pointer">Supported formats</summary>
+            <p className="mt-1">OpenAI messages, ShareGPT, Alpaca, Label Studio, Argilla, distilabel and question–answer columns.</p>
+          </details>}
+        </div>
       </Part_>
 
   )
 
   if (windows) return (
     <div>
-      <PageHeader title="Prepare data" description="Split one file into training, practice and test sets or check files you already have. Bluefold saves new files in this project." className="pb-8" />
+      <PageHeader title="Prepare data" description="Split one dataset or check separate training, practice and test files." className="pb-4" />
       {examples}
       <WindowsTraining />
     </div>
   )
 
   return (
-    <div>
-      <PageHeader title="New run" className="pb-8" />
+    <div className="mx-auto max-w-4xl">
+      <PageHeader title="New run" className="pb-4" />
       {examples}
-      <Part_ title="Base model" text="The open model you start from. It is not changed: training makes a small addition to it.">
-        <Field>
+      <Part_ title="Base model" text="Training creates a separate adapter and keeps the original model intact.">
+        {chat.length > 0 && <Field>
           <FieldLabel htmlFor="base">Model</FieldLabel>
           <Select value={base ?? (usual ? `${usual.name}@${usual.revision}` : "other")} onValueChange={setBase}>
             <SelectTrigger id="base" className="w-full"><SelectValue /></SelectTrigger>
-            <SelectContent>{chat.map(m => <SelectItem key={m.name + m.revision} value={`${m.name}@${m.revision}`}>{m.name} <span className="text-muted-foreground">{size(m.size)}</span></SelectItem>)}<SelectItem value="other">Another one from Hugging Face</SelectItem></SelectContent>
+            <SelectContent>{chat.map(m => <SelectItem key={m.name + m.revision} value={`${m.name}@${m.revision}`}>{m.name} <span className="text-muted-foreground">{size(m.size)}</span></SelectItem>)}<SelectItem value="other">Another model from Hugging Face</SelectItem></SelectContent>
           </Select>
-          {base !== "other" && model && <FieldDescription>Training it takes about {size((model as Model).trainingMemory)} of memory.</FieldDescription>}
-        </Field>
+          {base !== "other" && model && <FieldDescription>Training needs about {size((model as Model).trainingMemory)} of memory.</FieldDescription>}
+        </Field>}
         {(base === "other" || !usual && models) && (
           <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void looking.run(async () => { setBase("other"); setFound(null); setFound(await call<ModelInfo>("model_info", { name: name.trim() })) }) }}>
             <Field>
               <FieldLabel htmlFor="hub">Name on Hugging Face</FieldLabel>
-              <div className="flex gap-2"><Input id="hub" autoComplete="off" spellCheck={false} value={name} onChange={e => { setName(e.target.value); setFound(null) }} placeholder="Qwen/Qwen3-0.6B" /><Button type="submit" variant="outline" className="h-field" loading={looking.going} disabled={!name.trim()}><Search aria-hidden="true" />Look it up</Button></div>
-              {found && <FieldDescription>{size(found.size)} to download, about {size(found.trainingMemory)} of memory to train. Licence: {found.license ?? "not stated"}.{found.needsPermission && " Its owner has to let you in first."} <a href={found.link} target="_blank" rel="noreferrer" className="underline underline-offset-2">Its page</a></FieldDescription>}
+              <div className="flex gap-2"><Input id="hub" disabled={looking.going} autoComplete="off" spellCheck={false} value={name} onChange={e => { setName(e.target.value); setFound(null) }} placeholder="Qwen/Qwen3-0.6B" /><Button type="submit" variant="outline" className="h-field" loading={looking.going} disabled={!name.trim()}><Search aria-hidden="true" />Look it up</Button></div>
+              {found && <FieldDescription>{size(found.size)} to download, about {size(found.trainingMemory)} of memory to train. License · {found.license ?? "not stated"}.{found.needsPermission && " Request access before training."} <a href={found.link} target="_blank" rel="noreferrer" className="underline underline-offset-2">Model page</a></FieldDescription>}
             </Field>
             <ProblemNote problem={looking.problem} />
           </form>
         )}
-        <Field>
-          <FieldLabel htmlFor="system">System prompt</FieldLabel>
-          <Textarea id="system" rows={3} value={system} onChange={e => setSystem(e.target.value)} placeholder="Reply with one word, the team for this message." />
-          <FieldDescription>Optional. It stands before every question, in training and in answers. Leave it empty if your rows have one of their own.</FieldDescription>
-        </Field>
+        <details>
+          <summary className="w-fit cursor-pointer text-xm">System prompt <span className="text-muted-foreground">· {system.trim() ? "Custom" : "Optional"}</span></summary>
+          <Field className="mt-2">
+            <Textarea aria-label="System prompt" rows={2} value={system} onChange={e => setSystem(e.target.value)} placeholder="Reply with one word, the team for this message." />
+            <FieldDescription>Applies to every question during training and evaluation. Leave blank if your examples include a system prompt.</FieldDescription>
+          </Field>
+        </details>
       </Part_>
 
-      <Part_ title="Where and with what" text={<>Only tools Bluefold can prepare are listed. <a className="underline underline-offset-2" href={at("tools")}>All tools</a></>}>
-        {(computers?.length ?? 0) > 0 && (
-          <RadioGroup aria-label="Computer" value={on} onValueChange={setOn} className="grid gap-3 sm:grid-cols-2">
-            <RadioCard value="here" label="This computer" description="Nothing leaves it" />
-            {computers!.map(c => <RadioCard key={c.name} value={c.name} disabled={!!c.trouble} label={c.name} description={c.trouble ?? (c.cards.length ? c.cards.map(x => x.name).join(", ") : c.system)} />)}
-          </RadioGroup>
-        )}
-        <RadioGroup aria-label="Tool" value={tool?.id ?? ""} onValueChange={setPicked} className="grid gap-3 sm:grid-cols-2">
-          {usable.map(t => <RadioCard key={t.id} value={t.id} disabled={!can(t)} label={<span className="flex flex-wrap items-center gap-2">{t.name}<span className="font-normal text-muted-foreground tabular-nums">{t.version}</span></span>} description={why(t) ?? (t.installed || computer ? t.what : `${t.what} Needs ${size(t.needs ?? 0)}.`)} />)}
-        </RadioGroup>
-        {computers?.length === 0 && <p className="text-sm text-muted-foreground">Have a computer with an NVIDIA card? <a className="underline underline-offset-2" href={at("computers")}>Connect it with SSH</a></p>}
-      </Part_>
-
-      <Part_ title="Settings" text="Empty fields keep the value shown in grey. Start with these, and let the numbers tell you what to change.">
-        {settings && <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">{main.map(n => settings.find(s => s.name === n)).filter(s => !!s).map(field)}</div>}
-        {settings && (
+      <Part_ title="Training" text={<a className="underline underline-offset-2" href={at("tools")}>All tools</a>}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor={computers?.length ? "computer" : undefined}>Computer</FieldLabel>
+            {computers?.length ? <Select value={on} onValueChange={setOn}>
+              <SelectTrigger id="computer"><SelectValue>{computer?.name ?? "This computer"}</SelectValue></SelectTrigger>
+              <SelectContent position="popper" align="start">
+                <SelectItem value="here">This computer</SelectItem>
+                {computers.map(c => <SelectItem key={c.name} value={c.name} disabled={!!c.trouble} className="h-auto max-w-[85vw]">
+                  <span className="grid [overflow-wrap:anywhere]">{c.name}<span className="text-xs text-muted-foreground">{c.trouble ?? (c.cards.length ? c.cards.map(x => x.name).join(", ") : c.system)}</span></span>
+                </SelectItem>)}
+              </SelectContent>
+            </Select> : <div className="flex min-h-field flex-wrap items-center gap-x-3 text-sm">This computer <a className="text-xs text-muted-foreground underline underline-offset-2" href={at("computers")}>Connect via SSH</a></div>}
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="tool">Training tool</FieldLabel>
+            <Select value={tool?.id ?? ""} onValueChange={setPicked}>
+              <SelectTrigger id="tool"><SelectValue placeholder="Choose a tool">{tool && <>{tool.name}<span className="font-normal text-muted-foreground">{tool.version}</span></>}</SelectValue></SelectTrigger>
+              <SelectContent position="popper" align="end">
+                {usable.map(t => <SelectItem key={t.id} value={t.id} disabled={!can(t)} textValue={t.name} className="h-auto max-w-[min(25rem,85vw)]">
+                  <span className="grid">
+                    <span>{t.name} <span className="text-muted-foreground">{t.version}</span></span>
+                    <span className="text-xs text-muted-foreground">{why(t) ?? (t.installed || computer ? t.what : `${t.what} Needs ${size(t.needs ?? 0)}.`)}</span>
+                  </span>
+                </SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
+        {computer && <p className="text-xm text-muted-foreground [overflow-wrap:anywhere]">Starting training sends the job, training data and practice questions to {computer.name} over SSH. Test questions stay here until you release them.</p>}
+        {tool && why(tool) && <p className="text-xm text-muted-foreground">{why(tool)}</p>}
+        {settings && <details>
+          <summary className="w-fit cursor-pointer text-xm">Training settings <span className="text-muted-foreground">· {changed.length ? `${changed.length} changed` : "Defaults"}</span></summary>
+          <p className="mt-3 text-xs text-muted-foreground">Leave a field blank to use the value shown.</p>
+          <div className="my-3 grid gap-4 sm:grid-cols-2">{main.map(n => settings.find(s => s.name === n)).filter(s => !!s).map(field)}</div>
           <Collapsible>
             <CollapsibleTrigger asChild><Button variant="ghost" size="sm" className="group -ml-2">More settings<ChevronDown aria-hidden="true" className="transition-transform group-data-[state=open]:rotate-180" /></Button></CollapsibleTrigger>
-            <CollapsibleContent><div className="grid gap-x-4 gap-y-5 p-1 pt-4 sm:grid-cols-2">{settings.filter(s => !main.includes(s.name)).map(field)}</div></CollapsibleContent>
+            <CollapsibleContent><div className="grid gap-4 p-1 pt-4 sm:grid-cols-2">{settings.filter(s => !main.includes(s.name)).map(field)}</div></CollapsibleContent>
           </Collapsible>
-        )}
-        <Field>
-          <FieldLabel htmlFor="note">Note to yourself</FieldLabel>
-          <Input id="note" value={note} onChange={e => setNote(e.target.value)} placeholder="What you want to find out with this run" />
+        </details>}
+        <Field orientation="horizontal">
+          <FieldLabel htmlFor="note">Note</FieldLabel>
+          <Input id="note" value={note} onChange={e => setNote(e.target.value)} placeholder="What are you testing? (optional)" />
         </Field>
       </Part_>
 
-      <div className="grid gap-4 border-t border-border pt-6">
+      <div className="grid gap-3 border-t border-border pt-4">
         <ProblemNote problem={beginning.problem ?? (task?.state === "failed" ? { message: task.reason, detail: task.detail, link: task.link } : null)} />
         {busy ? <TaskLine task={task} onCancel={() => setId(null)} className="rounded-(--radius-panel) border border-border p-panel" /> : (
           <div className="flex flex-wrap items-center gap-3">
-            <Button size="lg" loading={beginning.going} disabled={!ready} onClick={() => start(true)}>{exportsJobs(tool) && !computer ? "Make the job" : "Start training"}</Button>
-            {!exportsJobs(tool) && <Button size="lg" variant="ghost" disabled={!ready || beginning.going} onClick={() => start(false)}>Make it, start later</Button>}
-            <span className="text-sm text-muted-foreground">{missing ?? (first.length ? `First ${first.join(" and ")}. That needs internet.` : files?.test || split ? `${count(rows ?? 0, "row")}, ${shortModel(model?.name ?? null)}` : "Without test questions nothing can show later whether it really is better.")}</span>
+            <Button loading={beginning.going} disabled={!ready} onClick={() => start(true)}>{exportsJobs(tool) && !computer ? "Make the job" : "Start training"}</Button>
+            {!exportsJobs(tool) && <Button variant="ghost" disabled={!ready || beginning.going} onClick={() => start(false)}>Prepare for later</Button>}
+            <span className="min-w-0 flex-1 basis-64 text-xm text-muted-foreground [overflow-wrap:anywhere]">{missing ?? (first.length ? `Requires internet. Bluefold ${first.join(" and ")}.` : `${count(rows ?? 0, "row")} · ${shortModel(model?.name ?? null)}`)}{!one && checked && !files?.test && " No test file for final verification."}</span>
           </div>
         )}
       </div>

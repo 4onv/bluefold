@@ -39,15 +39,18 @@ const harnessFields = {
 }
 
 function HarnessComparison({ values }: { values: NonNullable<Pair["harnessComparison"]> }) {
-  return <section aria-label="Harness comparison" className="mt-2 grid gap-1 text-xs text-muted-foreground">
-    <h3 className="font-medium text-foreground">Recorded behavior · This case</h3>
-    <dl className="grid w-fit grid-cols-[auto_1fr] gap-x-4 gap-y-1 tabular-nums">
-      {(Object.keys(values) as (keyof typeof harnessFields)[]).map(key => <div key={key} className="contents">
-        <dt>{harnessFields[key]}</dt>
-        <dd className="text-foreground">{values[key]?.map(n => n.toLocaleString("en")).join(" → ")}</dd>
-      </div>)}
-    </dl>
-    <p>Check the suite goal separately. A change in behavior alone cannot establish an improvement.</p>
+  const changed = Object.values(values).some(([before, after]) => before !== after)
+  return <section aria-label="Harness comparison" className="mt-1 text-xs text-muted-foreground">
+    <details open={changed}>
+      <summary className="w-fit cursor-pointer rounded-sm font-medium focus-ring hover:text-foreground">Recorded behavior{!changed && " · Unchanged"}</summary>
+      <dl className="mt-1 grid w-fit grid-cols-[auto_1fr] gap-x-4 gap-y-1 tabular-nums">
+        {(Object.keys(values) as (keyof typeof harnessFields)[]).map(key => <div key={key} className="contents">
+          <dt>{harnessFields[key]}</dt>
+          <dd className="text-foreground">{values[key]?.map(n => n.toLocaleString("en")).join(" → ")}</dd>
+        </div>)}
+      </dl>
+      <p className="mt-1">Check the suite result before deciding.</p>
+    </details>
   </section>
 }
 
@@ -91,8 +94,8 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
       <h2 className="min-w-0 text-sm font-medium">{source.name} · {source.changeKind ? changeKinds[source.changeKind] + " change" : "Case comparison"}</h2>
       <div className="flex flex-wrap items-center gap-3">
         <Button asChild variant="link" size="sm"><a href={at("eval", source.id)}>View original trace</a></Button>
-        {!windows && reviewing && <Button asChild variant="outline" size="sm"><a href={at("cycle", "workflow", source.id)}>Run workflow</a></Button>}
-        {!windows && source.changeKind === "prompt" && data && !data.changeHarness && <Button asChild variant="outline" size="sm"><a href={at("cycle", "test", source.id)}>Test prompt</a></Button>}
+        {!windows && reviewing && <Button asChild variant="ghost" size="sm"><a href={at("cycle", "workflow", source.id)}>Run workflow</a></Button>}
+        {!windows && source.changeKind === "prompt" && data && !data.changeHarness && <Button asChild variant="ghost" size="sm"><a href={at("cycle", "test", source.id)}>Test prompt</a></Button>}
       </div>
     </div>
     <ProblemNote problem={problem} />
@@ -102,8 +105,7 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
         {data?.changeTarget && <p className="text-xs whitespace-pre-wrap text-muted-foreground">Target · {data.changeTarget}</p>}
         {reviewing && trial && <div className="grid gap-1 text-xs text-muted-foreground">
           {linked ? <span>{trial.promptTrial ? "Prompt simulation" : trial.samplePolicy ? "Sample workflow" : "Workflow"} · Plan revision {source.revision}</span>
-            : <><strong className="font-medium text-foreground">Recorded comparison · Plan unverified</strong>
-              <span>These results have no verified link to this plan. Score a new version or confirm which change the candidate used.</span></>}
+            : <strong className="font-medium text-foreground">Recorded comparison · Plan unverified</strong>}
           {linked && data?.changeHarness && trial.harnessApplied && <>
             <p>The workflow reported applying the approved patch. Check the outcomes before keeping it.</p>
             <p className="tabular-nums">This case · Tool calls {data.toolCalls} → {trial.toolCallsReported ? trial.toolCalls : "unknown"} · Errors {data.toolErrors} → {trial.toolErrorsReported ? trial.toolErrors : "unknown"}</p>
@@ -348,7 +350,7 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
           {after && comparison.data && !comparison.problem && <DecisionReport key={comparison.data.stamp} disabled={pendingRules}
             args={{ project, before, after, plan_id, stamp: comparison.data.stamp, ...limits }} />}
           <Button variant="ghost" onClick={() => setRepeating(true)}>Check repeatability</Button>
-          <Button onClick={() => setBaseline(before)}><Play aria-hidden="true" />Score a new version</Button>
+          <Button variant={plan_id && after ? "outline" : "default"} onClick={() => setBaseline(before)}><Play aria-hidden="true" />Score a new version</Button>
         </>} />
       {before && !source && !changeId && <p className="text-xs text-muted-foreground">Comparing saved results. To review a specific plan, open it in <a className="underline focus-ring" href={at("cycle", "verify")}>Verify</a>.</p>}
       {changeId && !source && <p className="text-xm text-muted-foreground">This trace is no longer in the regression suite. Showing the current suite.</p>}
@@ -357,7 +359,7 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
           <Button variant="outline" asChild><a href={at("eval")}>Open monitor</a></Button>
         </Panel>
       ) : <>
-        {cases.some(t => t.example && (t.version === before || t.version === after)) && <p className="text-xs text-muted-foreground">Includes synthetic examples. Scores describe these cases only.</p>}
+        {cases.some(t => t.example && (t.version === before || t.version === after)) && <p className="text-xs text-muted-foreground">Includes simulated cases. Scores apply only to these cases.</p>}
         {score && <p role="status" className="text-sm [overflow-wrap:anywhere]">Saved {count(score.scored, "answer")} for {score.version}. {score.missing > 0 && `${count(score.missing, "case")} missing.`}</p>}
         {after ? <>
           <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2 sm:gap-4">

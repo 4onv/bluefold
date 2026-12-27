@@ -65,7 +65,7 @@ export function Efficiency({ project, rows, report }: { project: string; rows: T
         <ChevronRight aria-hidden className="size-3.5 group-open:rotate-90" />Highest usage by {by[rankedBy]}
       </summary>
       <div className="mt-2 grid min-w-0 gap-3">
-        <p className="text-xs text-muted-foreground">Up to five tasks with recorded values. Open a task to inspect the evidence.</p>
+        <p className="text-xs text-muted-foreground">Up to five measured tasks. Per-pass totals include failed attempts and require complete usage data and at least one pass.</p>
         <div className="divide-y divide-border border-y border-border">
           {top.map(row => <a key={row.id} href={cycleLink("diagnose", row.id)}
             className="flex min-w-0 items-center gap-3 px-1 py-2 tabular-nums focus-ring hover:bg-muted">

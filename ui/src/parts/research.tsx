@@ -34,7 +34,7 @@ export function AgentChoice({ disabled }: { disabled: boolean }) {
   return <div className="grid gap-2">
     <AgentFields label="Research" disabled={disabled} />
     <p className="text-xs leading-5 text-muted-foreground">
-      {active?.local ? "Uses a local model." : "Uses your own agent sign-in. Your provider may charge for usage."} A review shares the topic, titles, IDs, dates and abstracts. Your notes, project files and full articles are excluded.
+      {active?.local ? "Local model." : "Your provider may charge for reviews."} Your agent gets only the topic, titles, IDs, dates and abstracts. Notes, project files and full articles stay private.
     </p>
   </div>
 }

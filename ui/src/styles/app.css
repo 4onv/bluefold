@@ -25,7 +25,7 @@ body { margin: 0; min-width: 320px; }
   --radius-menu-item: 5px;
   --radius-dialog: 14px;
   --bar-height: max(46px, env(titlebar-area-height, 0px));
-  --sidebar-size: 198px;
+  --sidebar-size: 184px;
   --chrome: var(--sidebar);
   --toolbar: var(--background);
 }
@@ -72,10 +72,34 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
 .lucide { stroke-width: 1.65; }
 [data-slot="sidebar-nav"] { user-select: none; }
 [data-slot="sidebar-group"] ul { gap: 1px; }
+[data-slot="sidebar-group"]:has(> ul:not(.hidden)) { margin-bottom: 6px; }
+[data-slot="sidebar-group"] > button { min-height: max(28px, 1.75rem); }
 [data-slot="sidebar-item"] { font-size: var(--text-label); font-weight: 400; border-radius: 7px; }
 [data-slot="sidebar-item"] svg { color: var(--nav-icon); stroke-width: 1.7; }
 [data-slot="sidebar-item"][aria-current] { background: var(--selection-tint); font-weight: 500; }
 [data-slot="sidebar-item"][aria-current] svg { color: var(--sidebar-accent-foreground); }
+/* Use the same quiet disclosure mark in forms, reports and side panels. */
+:where(.workspace-pane, [role="dialog"]) details > summary:not(.flex) {
+  list-style: none;
+  position: relative;
+  padding-inline-start: 1.25em;
+}
+:where(.workspace-pane, [role="dialog"]) summary::-webkit-details-marker { display: none; }
+:where(.workspace-pane, [role="dialog"]) details > summary:not(.flex)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: .22em;
+  top: calc(50% - .22em);
+  width: .44em;
+  height: .44em;
+  color: var(--muted-foreground);
+  border-top: 1.25px solid;
+  border-right: 1.25px solid;
+  transform: rotate(45deg);
+}
+:where(.workspace-pane, [role="dialog"]) details[open] > summary:not(.flex)::before {
+  transform: translateY(-.1em) rotate(135deg);
+}
 [data-slot="button"][data-variant="default"]:not(:disabled) { color: white; background: var(--action); }
 [data-slot="button"][data-variant="default"]:not(:disabled):hover { background: var(--action-hover); }
 [data-slot="button"][data-variant="outline"] { border-color: var(--border); box-shadow: 0 1px 2px #00000009; }
@@ -100,7 +124,7 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
     --panel-padding: 16px;
     --stack-gap: 12px;
   }
-  [data-slot="sidebar-item"] { height: max(27px, 1.625rem); }
+  [data-slot="sidebar-item"] { height: max(30px, 1.75rem); }
   [data-slot="button"] { font-weight: 400; }
   [data-slot="dropdown-menu-content"], [data-slot="select-content"] { padding: 5px; }
 }
@@ -278,6 +302,7 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
   .appearance-mode svg { display: none; }
 }
 @media (pointer: coarse) {
+  [data-slot="sidebar-group"] > button, [data-slot="sidebar-item"] { min-height: 44px; }
   .appearance-mode { min-height: 44px; }
   .settings-tabs button, .settings-select, .settings-content [data-slot="button"] { min-height: 44px; }
   .settings-header button { height: 44px; width: 44px; }

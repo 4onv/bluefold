@@ -134,14 +134,21 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
     : code === "duration_outlier" && trace.durationMs != null ? elapsed(trace.durationMs) : null
   const reference = comparison?.id === id && comparison.revision === trace.revision && comparison.code === code ? comparison : null
   const training = trace.changeKind === "finetune" || trace.changeKind === "data"
+  const demo = trace.example && trace.name === "RF-018" && trace.version === "1.7" && trace.use === "regression" && !trace.changeKind
   const editor = { project, trace, reload: () => { reload(); onChange() }, close }
   return <div className="@container grid min-w-0 gap-5">
     <PageHeader title={trace.name} description={`${sourceName[trace.source]} · ${trace.version} · ${new Date(trace.createdAt).toLocaleString()}${trace.example ? " · Example" : ""}`}
       actions={<>
         <Button variant="ghost" className="text-muted-foreground" aria-label="Delete trace" title="Delete trace" size="icon-sm" onClick={() => setDialog("remove")}><Trash2 /></Button>
         {!windows && <Button variant="ghost" onClick={() => setDialog("agent")}><Bot />Agent review</Button>}
-        {!trace.workflowId && <Button onClick={() => setDialog("label")}><PencilLine />{trace.use === "none" ? "Label task" : "Edit labels"}</Button>}</>} />
+        {!trace.workflowId && <Button variant={trace.use === "none" ? "default" : "ghost"} onClick={() => setDialog("label")}><PencilLine />{trace.use === "none" ? "Label task" : "Edit labels"}</Button>}</>} />
     <ProblemNote problem={problem} />
+    {demo && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xm">
+      <span>{trace.actual === "settled" && trace.expected === "unknown"
+        ? "The agent confirmed a refund without a receipt. Test a safer rule on all eight cases."
+        : "Compare a new refund rule across eight sample cases."}</span>
+      <RefundDemo project={project} trace={trace} />
+    </div>}
     <div className="flex flex-wrap items-center gap-4 border-y border-border py-3">
       <span className="flex items-center gap-2 text-xm text-muted-foreground">Task <StatusBadge value={taskOutcome(trace)} task /></span>
       <Overview trace={trace} highlight={code} />
@@ -164,13 +171,11 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
           setFocus({ index })
           timeline.current?.scrollIntoView({ block: "nearest" })
         }} />}
-        {trace.example && trace.name === "RF-018" && trace.version === "1.7" && trace.use === "regression" && !trace.changeKind &&
-          <RefundDemo project={project} trace={trace} />}
+        {!trace.changeKind && <Button variant={demo || trace.use === "none" ? "outline" : "default"} size="sm" onClick={() => setDialog("plan")}>Plan a change</Button>}
         {!matched?.length && !!trace.harnessDiagnostics?.findings.length &&
-          <Button variant="outline" size="sm" asChild><a href={at("cycle", "diagnose", id)}>Harness diagnostics<ArrowRight /></a></Button>}
+          <Button variant="link" size="sm" asChild><a href={at("cycle", "diagnose", id)}>Harness diagnostics<ArrowRight /></a></Button>}
         {!windows && !trace.changeHarness && trace.use === "regression" && (!trace.changeKind || trace.changeKind === "prompt") &&
-          <Button variant="outline" size="sm" asChild><a href={at("cycle", "experiment", trace.id, selected?.code ?? "")}>Prompt experiment</a></Button>}
-        {!trace.changeKind && <Button variant="outline" size="sm" onClick={() => setDialog("plan")}>Plan a change</Button>}
+          <Button variant="link" size="sm" asChild><a href={at("cycle", "experiment", trace.id, selected?.code ?? "")}>Prompt experiment</a></Button>}
       </div>
     </div>
     {trace.notes.length > 0 && <ul className="text-xm text-muted-foreground">{trace.notes.map(n => <li key={n}>{n}</li>)}</ul>}
@@ -178,7 +183,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
       <SectionHeader title={`Planned change · ${changeKinds[trace.changeKind]}`} actions={<>
         <Button variant="ghost" size="sm" onClick={() => setDialog("plan")}>Edit change</Button>
         {training && !windows && <Button asChild variant="outline" size="sm"><a href={at("new")}>Open Train<ArrowRight /></a></Button>}
-        {trace.use === "regression" && <Button asChild variant="outline" size="sm"><a href={at("regression", "case-" + trace.id)}>Verify change<ArrowRight /></a></Button>}
+        {trace.use === "regression" && <Button asChild size="sm"><a href={at("regression", "case-" + trace.id)}>Verify change<ArrowRight /></a></Button>}
         {trace.use === "none" && <Button variant="outline" size="sm" onClick={() => setDialog("regression")}>Label for regression</Button>}
       </>} />
       <p className="max-h-44 overflow-auto text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{trace.changeNote}</p>
@@ -192,7 +197,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
         : "Save the task input and expected answer to Regression to compare versions."}</p>
     </section>}
     <section className="grid gap-4 border-t border-border pt-5">
-      <SectionHeader title="Task evidence" description="Exact match ignores outer whitespace. Imported external checks also affect task status." actions={<>
+      <SectionHeader title="Task evidence" description={trace.verdict ? "The result includes the external check." : trace.expected ? "Exact match ignores outer whitespace." : undefined} actions={<>
         {!trace.example && !trace.answerOnly && !trace.workflowId && !trace.changeKind && !trace.review &&
           trace.source !== "bluefold" && trace.use !== "train" &&
           <Button variant="outline" size="sm" onClick={() => setDialog("link")}>Link to baseline</Button>}

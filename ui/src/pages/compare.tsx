@@ -67,6 +67,14 @@ export function Verdict({ c }: { c: Comparison }) {
   )
 }
 
+export function CompareStart({ onProject }: { onProject: (kind: "new" | "open") => void }) {
+  return <PageHeader title="Compare" description="Choose a local project to save your results, then add a before and after file."
+    actions={<>
+      <Button onClick={() => onProject("new")}>New project</Button>
+      <Button variant="ghost" onClick={() => onProject("open")}>Open a folder</Button>
+    </>} />
+}
+
 export function ComparePage({ project }: { project: string }) {
   const { data: earlier, reload } = useCall<Comparison[]>("comparisons", { project })
   const [old, setOld] = useState<Results | null>(null)
@@ -88,13 +96,17 @@ export function ComparePage({ project }: { project: string }) {
     setJ(Math.max(0, same))
   }
   return (
-    <div className="grid gap-10">
-      <PageHeader title="Compare" description="Two result files from the same questions. Bluefold goes through them question by question and tells you whether the difference can be luck. It reads lm-eval, Inspect, promptfoo, EvalScope, DeepEval, NeMo Gym, and tables with an id and a score." />
-      <section className="grid gap-5">
+    <div className="grid min-w-0 grid-cols-1 gap-5">
+      <PageHeader title="Compare" description="Use results from the same questions to check what changed and whether the difference could be due to chance." />
+      <section className="grid grid-cols-1 gap-4">
         <div className="grid gap-5 sm:grid-cols-2">
           <Side title="Before" project={project} found={old} chosen={i} onFound={r => { setOld(r); setI(0); setOpen(null) }} onChoose={setI} />
           <Side title="After" project={project} found={fresh} chosen={j} onFound={found} onChoose={setJ} />
         </div>
+        {(!old || !fresh) && <details className="text-xm text-muted-foreground">
+          <summary className="w-fit cursor-pointer focus-ring">Supported result files</summary>
+          <p className="mt-1">lm-eval, Inspect, promptfoo, EvalScope, DeepEval, NeMo Gym or a table with an ID and a score.</p>
+        </details>}
         {unsure && <Field orientation="horizontal"><Switch id="lower" checked={lower} onCheckedChange={setLower} /><FieldLabel htmlFor="lower">A lower score is better</FieldLabel></Field>}
         <ProblemNote problem={act.problem} />
         <Button className="w-fit" disabled={!a || !b} loading={act.going} onClick={() => act.run(async () => {
@@ -106,7 +118,7 @@ export function ComparePage({ project }: { project: string }) {
       {shown && <Verdict c={shown} />}
       {(earlier?.length ?? 0) > 0 && (
         <section className="grid gap-3">
-          <SectionHeader title="Earlier" description="Every comparison is kept, also the ones that did not go your way." />
+          <SectionHeader title="Previous comparisons" />
           <ul className="divide-y divide-border border-y border-border">
             {[...earlier!].reverse().map(c => (
               <li key={c.id}><button type="button" aria-expanded={c.id === open} onClick={() => setOpen(c.id === open ? null : c.id)} className="flex w-full flex-wrap items-baseline justify-between gap-x-6 gap-y-1 rounded-sm py-3 text-left text-sm focus-ring hover:bg-gray-alpha-50">

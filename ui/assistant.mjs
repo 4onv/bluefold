@@ -113,6 +113,7 @@ try {
   await button("Suggest keywords").waitFor()
   assert.match(await page.getByLabel("Research question").inputValue(), /reduce token usage/)
   await button("Use agent").click()
+  await button("Evidence").click()
   await side("Observe")
   await role("heading", "Observe").waitFor()
   await side("Diagnose")
@@ -122,10 +123,14 @@ try {
   await page.getByText("Choose a training approach").waitFor()
   await role("radio", "Agent").click()
   await page.setViewportSize({width:390,height:790})
-  for(const stage of ["observe", "evaluate", "diagnose", "improve", "verify", "repeat"]) {
+  const milestones = {
+    observe: "Recent cases", evaluate: "Diagnose selected case", diagnose: "Local checks",
+    improve: "Compare two prompts", verify: "Check for regressions", repeat: "Decision history",
+  }
+  for (const [stage, milestone] of Object.entries(milestones)) {
     await page.goto(new URL("/#/cycle/" + stage, address).href)
     await role("heading", stage[0].toUpperCase() + stage.slice(1)).waitFor()
-    await page.locator("main footer").waitFor()
+    await role(stage === "evaluate" ? "link" : "heading", milestone).waitFor()
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),stage)
   }
   assert.equal(calls.filter(path=>path === "/api/diagnose_traces").length, 1)

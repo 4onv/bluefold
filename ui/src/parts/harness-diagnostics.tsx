@@ -24,17 +24,19 @@ export function HarnessDiagnostics({ project, trace }: { project: string; trace:
     <SectionHeader title="Harness diagnostics" description={coverage.join(" · ") || undefined} />
     {findings.length ? <div className="divide-y divide-border">
       {findings.map(f => <div key={f.code} className="grid min-w-0 gap-1.5 py-3 first:pt-1 last:pb-1">
-        <h3 className="font-medium">{f.title}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="mr-auto font-medium">{f.title}</h3>
+          {canPlan && f.proposal && <div className="flex flex-wrap items-center gap-1.5">
+            <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setProposal(f.proposal)}>Review experiment</Button>
+            {!trace.workflowId && <Button variant="outline" size="xs" onClick={() => setOptimize(f.code)}>Optimize</Button>}
+          </div>}
+        </div>
         <p className="text-muted-foreground">{f.detail}</p>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {f.steps.map(i => <Button key={i} asChild size="xs" variant="secondary">
+        {!!f.steps.length && <div className="flex flex-wrap items-center gap-3">
+          {f.steps.map(i => <Button key={i} asChild size="xs" variant="link">
             <a href={at("eval", trace.id, "harness", String(i + 1))} title={trace.events[i]?.label}>Step {i + 1}</a>
           </Button>)}
-          {canPlan && f.proposal && <>
-            {!trace.workflowId && <Button variant="outline" size="xs" onClick={() => setOptimize(f.code)}>Optimize</Button>}
-            <Button variant="ghost" size="xs" onClick={() => setProposal(f.proposal)}>Review experiment</Button>
-          </>}
-        </div>
+        </div>}
       </div>)}
     </div> : <p className="text-muted-foreground">
       {m.comparable >= 2 || m.measuredInputs >= 2 ? "No repeat or input growth signal in the measured steps." :

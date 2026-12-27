@@ -154,7 +154,7 @@ export function AgentSwitcher() {
       <button type="button" aria-label="Switch agent" title={description}
         className="flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xm focus-ring hover:bg-control-hover data-[state=open]:bg-control-hover">
         <Bot className="size-4 text-muted-foreground" aria-hidden="true" />
-        <span className="hidden max-w-36 truncate sm:block">{title}</span>
+        <span className="hidden max-w-36 truncate sm:block">{preference || windows ? title : "Choose agent"}</span>
         {names.model && <span className="hidden max-w-36 truncate text-muted-foreground md:block">{names.model}</span>}
         {limit && !stale && <Percent limit={limit} className={cn(!limit.tone && "hidden md:block")} />}
         <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground" />

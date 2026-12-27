@@ -12,19 +12,27 @@ Find what makes your agent better, faster, and cheaper. Verify every change.
 
 ## Your first investigation
 
-**Start with a paper.** Open **Research** to [search for papers](research.md#find-something-worth-testing) or look one up by arXiv ID. Save a paper and write down one change you could test. You can [attach the citation](eval.md#plan-and-verify-a-change) to an evaluation plan. Research never starts a run.
+On **Home**, select **Manual**, then **Open sample project**. Bluefold creates a separate local project with two versions of a simulated refund agent. The sample works offline without a model download, GPU, or agent account. You can also [try the comparison online](https://bluefold-ai.github.io/bluefold/#example).
 
-**Use a remote GPU.** Choose **Agents → Remote GPU → Add model server** for inference over HTTPS or an SSH tunnel. On Windows, [switch to WSL 2](#train-with-wsl-2) first. Choose **Computers** to train over SSH. [Set up a remote connection](remote-gpu.md).
+1. Bluefold opens **RF-018** in version **1.7**. The lookup and retry both failed, but the agent reported a settled payment.
+2. Select **Plan a change**, choose **Prompt**, and enter “Report unknown when neither lookup returns a receipt.” Choose **Save change**, then **Verify change** to compare **1.7** with the recorded **1.8** results. Two cases improved and one got worse. Open **RF-012** to inspect the new failure.
+3. Expand **Scoring rules**, enter **2** in **Deadline (s)** and choose **Apply**. Both versions answered four of eight cases correctly within the deadline. [Try more checks](../examples/agent-eval/README.md) using cost limits and repeated runs.
+
+### Use your own data
+
+**Start with saved answers.** Choose **Home → Manual → Import agent results**. Open **Example JSONL and optional fields** to check the format. [Try three sample tasks](eval.md#start-with-your-own-results).
 
 **Start with an agent run.** [Try a simulated failure in your browser](https://bluefold-ai.github.io/bluefold/#stability) or inspect your own work in the app. For a recent session on this computer, choose **Home → Connect an agent**, select **Codex** or **Claude Code**, then choose **Find sessions**. Pick a project, preview the steps and import up to 12 sessions. [See where Bluefold looks and what it saves](eval.md#connect-an-agent).
 
 Open **Monitor** and [select a finding](eval.md#understand-your-traces) to see which traces need attention. For a failed tool call, open the trace and check whether a retry succeeded. You can do this offline without asking an agent for help.
 
-On **Home**, select **Manual**, then **Open sample project**. Bluefold creates a separate local project with two versions of a simulated refund agent. The sample works offline without a model download, GPU, or agent account. You can also [try the comparison online](https://bluefold-ai.github.io/bluefold/#example).
+### Find a tool
 
-1. Bluefold opens **RF-018** in version **1.7**. The lookup and retry both failed, but the agent reported a settled payment.
-2. Select **Plan a change**, choose **Prompt**, and enter “Report unknown when neither lookup returns a receipt.” Choose **Save change**, then **Verify change** to compare **1.7** with the recorded **1.8** results. Two cases improved and one got worse. Open **RF-012** to inspect the new failure.
-3. Enter **2** in **Deadline (s)** and choose **Apply**. Both versions answered four of eight cases correctly within the deadline. [Try more checks](../examples/agent-eval/README.md) using cost limits and repeated runs.
+The sidebar keeps **Evaluate**, **Diagnose**, **Improve** and **Verify** together. Expand **Evidence** for logs and comparisons, **Train** for model runs and **Workspace** for tools and connections. A link opens its group while you work there. A group you expand yourself stays open when you switch pages.
+
+**Start with a paper.** Open **Research** to [search for papers](research.md#find-something-worth-testing) or look one up by arXiv ID. Save a paper and write down one change you could test. You can [attach the citation](eval.md#plan-and-verify-a-change) to an evaluation plan. Research never starts a run.
+
+**Use a remote GPU.** Choose **Workspace → Agents → Remote GPU → Add model server** for inference over HTTPS or an SSH tunnel. On Windows, [switch to WSL 2](#train-with-wsl-2) first. Choose **Workspace → Computers** to train over SSH. [Set up a remote connection](remote-gpu.md).
 
 ### Test a change
 

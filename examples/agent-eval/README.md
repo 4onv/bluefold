@@ -11,7 +11,7 @@
 
 ## Compare the same eight cases
 
-This separate [version comparison](https://bluefold-ai.github.io/bluefold/#example) uses recorded results. In the app, open **Eval → Monitor → Open sample project** in an empty monitor, then **Regression**. Choose **1.7** as the baseline and **1.8** as the candidate. Apply a two-second deadline, then change it to three seconds. No agent connection or model download is required.
+This separate [version comparison](https://bluefold-ai.github.io/bluefold/#example) uses recorded results. In the app, choose **Open sample project** in an empty **Monitor**, then open **Evidence → Regression**. Choose **1.7** as the baseline and **1.8** as the candidate. Expand **Scoring rules**, apply a two-second deadline, then change it to three seconds. No agent connection or model download is required.
 
 | Measure | 1.7 | 1.8 |
 | --- | ---: | ---: |

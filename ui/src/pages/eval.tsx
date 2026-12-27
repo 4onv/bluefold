@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react"
+import { Ellipsis } from "lucide-react"
 import { call, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Dropzone, DropzoneDescription, DropzoneHeader, DropzoneTitle, DropzoneTrigger } from "@/components/ui/dropzone"
 import { Input } from "@/components/ui/input"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
@@ -62,15 +64,17 @@ function ImportPage({ project, ensureProject, onSaved }: Connection) {
       {log.snapshot.notes.map(n => <p key={n} className="text-sm text-muted-foreground">{n}</p>)}
     </>}
     <ProblemNote problem={action.problem} />
-    {log ? <Timeline trace={log.snapshot} /> : <section className="grid gap-3 text-xm">
-      <h2 className="text-sm font-medium">Get a log from your agent</h2>
-      <dl className="grid gap-x-4 gap-y-1 text-muted-foreground [overflow-wrap:anywhere] sm:grid-cols-[7rem_1fr] sm:gap-y-3 max-sm:[&_dd]:mb-2">
-        <dt className="font-medium text-foreground">Codex</dt><dd>Save the event stream from <code>codex exec --json</code> as JSON Lines.</dd>
-        <dt className="font-medium text-foreground">Claude Code</dt><dd>Use <code>claude -p --verbose --output-format stream-json</code> for a task you authorize.</dd>
-        <dt className="font-medium text-foreground">OpenTelemetry</dt><dd>Export one trace with its resourceSpans, scopeSpans and spans as OTLP JSON.</dd>
-      </dl>
-      <p className="border-t border-border pt-3 text-muted-foreground">Keep source logs private. The original files can contain sensitive text.</p>
-    </section>}
+    {log ? <Timeline trace={log.snapshot} /> : <>
+      <details className="text-xm">
+        <summary className="w-fit cursor-pointer rounded-sm font-medium focus-ring">Get a log from your agent</summary>
+        <dl className="mt-3 grid gap-x-4 gap-y-1 text-muted-foreground [overflow-wrap:anywhere] sm:grid-cols-[7rem_1fr] sm:gap-y-3 max-sm:[&_dd]:mb-2">
+          <dt className="font-medium text-foreground">Codex</dt><dd>Save the event stream from <code>codex exec --json</code> as JSON Lines.</dd>
+          <dt className="font-medium text-foreground">Claude Code</dt><dd>Use <code>claude -p --verbose --output-format stream-json</code> for a task you authorize.</dd>
+          <dt className="font-medium text-foreground">OpenTelemetry</dt><dd>Export one trace with its resourceSpans, scopeSpans and spans as OTLP JSON.</dd>
+        </dl>
+      </details>
+      <p className="text-xs text-muted-foreground">Keep source logs private. They can contain sensitive text.</p>
+    </>}
   </div>
 }
 
@@ -96,70 +100,82 @@ function Monitor({ project, sample, filters, update }: {
     filter === "runtime" && t.status === "error" || filter === "planned" && t.changeKind) &&
     (!source || t.source === source) && (!version || t.version === version) && [t.name, t.version, sourceName[t.source]].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
   const examplesOnly = traces.length > 0 && traces.every(t => t.example)
-  return <div className="@container grid min-w-0 w-full gap-5">
-    <PageHeader title="Agent monitor" className="items-center" description={examplesOnly ? "Sample data from a simulated refund agent" : undefined} actions={<>
-      {traces.length > 0 && <Button variant="ghost" asChild><a href={at("regression")}>Compare versions</a></Button>}
-      <Button variant="ghost" asChild><a href={at("live")}>Live trace</a></Button>
-      <Button variant="ghost" asChild><a href={at("import")}>Import trace</a></Button>
-      <Button variant="ghost" asChild><a href={at("baseline")}>Import results</a></Button>
-      <Button asChild><a href={at("connect")}>Connect an agent</a></Button>
-    </>} />
-    {!traces.length ? <section className="grid justify-items-start gap-2 border-t border-border pt-5">
-      <h2 className="text-sm font-medium">No traces yet</h2>
-      <p className="max-w-prose text-sm text-pretty text-muted-foreground">Connect to local Codex or Claude Code sessions, or import a trace file. You can preview the steps before creating a project.</p>
-      <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xm">
+  if (!traces.length) return <div className="mx-auto grid min-w-0 w-full max-w-3xl gap-5">
+    <PageHeader title="Agent monitor" />
+    <section className="grid justify-items-start gap-3 border-t border-border pt-5">
+      <SectionHeader title="Inspect your first trace" description="Preview a local Codex or Claude Code session, or open a saved log." />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button asChild><a href={at("connect")}>Connect an agent</a></Button>
+        <Button variant="outline" asChild><a href={at("import")}>Import trace</a></Button>
+        <Button variant="ghost" asChild><a href={at("live")}>Live trace</a></Button>
+      </div>
+      <p className="text-xm text-muted-foreground">Already have answers? <a href={at("baseline")} className="underline underline-offset-2 focus-ring">Import results</a></p>
+      <div className="mt-2 flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-border pt-4 text-xm">
         <Button variant="link" loading={action.going} onClick={() => void action.run(sample)}>Open sample project</Button>
-        <span className="text-muted-foreground">Creates a separate project with eight simulated refund cases.</span>
+        <span className="text-muted-foreground">Explore eight simulated cases in a separate project.</span>
       </div>
       <ProblemNote problem={action.problem} />
-    </section> : <>
-      <div role="group" aria-label="Monitor filters" className="flex min-w-0 flex-wrap items-center gap-2">
-        {(sources.length > 1 || source) && <Select value={source || " "} onValueChange={v => change({ source: v.trim() })}>
-          <SelectTrigger aria-label="Trace source" size="sm" className="max-w-44"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value=" ">All sources</SelectItem>{sources.map(v => <SelectItem key={v} value={v}>{sourceName[v]}</SelectItem>)}</SelectContent>
-        </Select>}
-        <Input type="search" size="sm" className="w-40 max-w-full" aria-label="Search traces" placeholder="Search traces" value={search} onChange={e => change({ search: e.target.value })} />
-        <Select value={version || " "} onValueChange={v => change({ version: v.trim() })}>
-          <SelectTrigger aria-label="Trace version" size="sm" className="max-w-40"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value=" ">All versions</SelectItem>{versions.map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent>
-        </Select>
-        <Select value={filter} onValueChange={filter => change({ filter })}>
-          <SelectTrigger size="sm" aria-label="Filter traces"><SelectValue /></SelectTrigger>
-          <SelectContent>{Object.entries({ all: "All results", fail: "Failed tasks", unknown: "Unverified", pass: "Passed tasks", tools: "Tool errors", runtime: "Runtime errors", planned: "Planned changes" }).map(([k, v]) => <SelectItem value={k} key={k}>{v}</SelectItem>)}</SelectContent>
-        </Select>
-        {(source || version || search || filter !== "all") && <Button variant="ghost" size="xs" onClick={() => update(defaults)}>Clear filters</Button>}
-        {visible.length > 100 && <span className="ml-auto text-xs text-muted-foreground">Analyzing the latest 100 of {visible.length} matches</span>}
-      </div>
-      {project && visible.length > 0 && <Insights project={project} traces={visible} open={open} onOpen={(open, comparison) => change({ open, comparison })} />}
-      <section className="grid min-w-0 gap-3">
-        <SectionHeader title={`Traces · ${visible.length}`} />
-        <div className="divide-y divide-border border-y border-border text-xm text-muted-foreground [--columns:minmax(0,1fr)_5rem_7rem_5.5rem_5rem]">
-          <div className="hidden grid-cols-(--columns) gap-3 px-1 py-2 @xl:grid">
-            <span>Case</span><span>Version</span><span>Activity</span><span className="text-right">Duration</span><span className="text-right">Result</span>
-          </div>
-          {visible.slice(0, limit).map(t => <a key={t.id} href={at("eval", t.id)} aria-label={`${t.name} · ${t.version} · ${taskOutcome(t)}`}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-1 py-2 focus-ring hover:bg-muted/70 @xl:grid-cols-(--columns)">
-            <div className="min-w-0">
-              <div className="flex gap-2">
-                <span className="truncate font-medium text-foreground" title={t.name}>{t.name}</span>
-                {t.example && !examplesOnly && <span>Example</span>}
-                <span className="max-w-1/2 truncate @xl:hidden">{t.version}</span>
-              </div>
-              <div className="truncate">{t.changeKind && changeKinds[t.changeKind] + " change · "}{sourceName[t.source]} · <time dateTime={t.createdAt} title={new Date(t.createdAt).toLocaleString("en")}>{ago(t.createdAt)}</time></div>
-            </div>
-            <span className="hidden truncate tabular-nums @xl:block" title={t.version}>{t.version}</span>
-            <div className="flex flex-wrap gap-x-2 @xl:flex-col">
-              <span className={t.toolErrors ? "text-destructive" : undefined}>{t.toolErrors ? count(t.toolErrors, "tool error") : count(t.steps, "step")}</span>
-              {t.status === "error" && <span className="text-destructive">Runtime error</span>}
-            </div>
-            <span className="text-right tabular-nums">{elapsed(t.durationMs)}</span>
-            <span className="col-start-2 row-start-1 justify-self-end @xl:col-auto @xl:row-auto"><StatusBadge task value={taskOutcome(t)} /></span>
-          </a>)}
+    </section>
+  </div>
+  return <div className="@container grid min-w-0 w-full gap-5">
+    <PageHeader title="Agent monitor" className="items-center" description={examplesOnly ? "Sample data from a simulated refund agent" : undefined} actions={<>
+      <Button variant="ghost" asChild><a href={at("import")}>Import trace</a></Button>
+      <Button variant="outline" asChild><a href={at("connect")}>Connect an agent</a></Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" aria-label="More monitor actions" title="More monitor actions"><Ellipsis /></Button></DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem asChild><a href={at("live")}>Live trace</a></DropdownMenuItem>
+          <DropdownMenuItem asChild><a href={at("baseline")}>Import results</a></DropdownMenuItem>
+          <DropdownMenuItem asChild><a href={at("regression")}>Compare versions</a></DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>} />
+    <div role="group" aria-label="Monitor filters" className="flex min-w-0 flex-wrap items-center gap-2">
+      {(sources.length > 1 || source) && <Select value={source || " "} onValueChange={v => change({ source: v.trim() })}>
+        <SelectTrigger aria-label="Trace source" size="sm" className="max-w-44"><SelectValue /></SelectTrigger>
+        <SelectContent><SelectItem value=" ">All sources</SelectItem>{sources.map(v => <SelectItem key={v} value={v}>{sourceName[v]}</SelectItem>)}</SelectContent>
+      </Select>}
+      <Input type="search" size="sm" className="w-40 max-w-full" aria-label="Search traces" placeholder="Search traces" value={search} onChange={e => change({ search: e.target.value })} />
+      {(versions.length > 1 || version) && <Select value={version || " "} onValueChange={v => change({ version: v.trim() })}>
+        <SelectTrigger aria-label="Trace version" size="sm" className="max-w-40"><SelectValue /></SelectTrigger>
+        <SelectContent><SelectItem value=" ">All versions</SelectItem>{versions.map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent>
+      </Select>}
+      <Select value={filter} onValueChange={filter => change({ filter })}>
+        <SelectTrigger size="sm" aria-label="Filter traces"><SelectValue /></SelectTrigger>
+        <SelectContent>{Object.entries({ all: "All results", fail: "Failed tasks", unknown: "Unverified", pass: "Passed tasks", tools: "Tool errors", runtime: "Runtime errors", planned: "Planned changes" }).map(([k, v]) => <SelectItem value={k} key={k}>{v}</SelectItem>)}</SelectContent>
+      </Select>
+      {(source || version || search || filter !== "all") && <Button variant="ghost" size="xs" onClick={() => update(defaults)}>Clear filters</Button>}
+      {visible.length > 100 && <span className="ml-auto text-xs text-muted-foreground">Analyzing the latest 100 of {visible.length} matches</span>}
+    </div>
+    {project && visible.length > 0 && <Insights project={project} traces={visible} open={open} onOpen={(open, comparison) => change({ open, comparison })} />}
+    <section className="grid min-w-0 gap-3">
+      <SectionHeader title={`Traces · ${visible.length}`} />
+      <div className="divide-y divide-border border-y border-border text-xm text-muted-foreground [--columns:minmax(0,1fr)_5rem_7rem_5.5rem_5rem]">
+        <div className="hidden grid-cols-(--columns) gap-3 px-1 py-2 @xl:grid">
+          <span>Case</span><span>Version</span><span>Activity</span><span className="text-right">Duration</span><span className="text-right">Result</span>
         </div>
-        {!visible.length && <p className="text-sm text-muted-foreground">No traces match these filters.</p>}
-        {visible.length > limit && <Button variant="outline" onClick={() => setLimit(limit + 50)}>Show more</Button>}
-      </section>
-    </>}
+        {visible.slice(0, limit).map(t => <a key={t.id} href={at("eval", t.id)} aria-label={`${t.name} · ${t.version} · ${taskOutcome(t)}`}
+          className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-1 py-2 focus-ring hover:bg-muted/70 @xl:grid-cols-(--columns)">
+          <div className="min-w-0">
+            <div className="flex gap-2">
+              <span className="truncate font-medium text-foreground" title={t.name}>{t.name}</span>
+              {t.example && !examplesOnly && <span>Example</span>}
+              <span className="max-w-1/2 truncate @xl:hidden">{t.version}</span>
+            </div>
+            <div className="truncate">{t.changeKind && changeKinds[t.changeKind] + " change · "}{sourceName[t.source]} · <time dateTime={t.createdAt} title={new Date(t.createdAt).toLocaleString("en")}>{ago(t.createdAt)}</time></div>
+          </div>
+          <span className="hidden truncate tabular-nums @xl:block" title={t.version}>{t.version}</span>
+          <div className="flex flex-wrap gap-x-2 @xl:flex-col">
+            <span className={t.toolErrors ? "text-destructive" : undefined}>{t.toolErrors ? count(t.toolErrors, "tool error") : count(t.steps, "step")}</span>
+            {t.status === "error" && <span className="text-destructive">Runtime error</span>}
+          </div>
+          <span className="text-right tabular-nums">{elapsed(t.durationMs)}</span>
+          <span className="col-start-2 row-start-1 justify-self-end @xl:col-auto @xl:row-auto"><StatusBadge task value={taskOutcome(t)} /></span>
+        </a>)}
+      </div>
+      {!visible.length && <p className="text-sm text-muted-foreground">No traces match these filters.</p>}
+      {visible.length > limit && <Button variant="outline" onClick={() => setLimit(limit + 50)}>Show more</Button>}
+    </section>
   </div>
 }
 

@@ -45,6 +45,8 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
   note: string; setNote: (note: string) => void; pendingRules: boolean; refresh?: () => void
 }) {
   const [confirmed, setConfirmed] = useState(false)
+  // Keep a draft visible while a change of scoring rules resets confirmation.
+  const [writing, setWriting] = useState(!!note)
   const [decision, setDecision] = useState<IterationDecision | "">("")
   const action = useAction()
   const goal = plan.changeMetric ?? "correctness"
@@ -64,7 +66,7 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
   }
   const stale = action.problem?.code === "not_ready"
   const ready = confirmed && !!decision && !!note.trim() && !action.going && !pendingRules && !stale
-  return <form className="mt-1 grid min-w-0 gap-2.5" onSubmit={e => {
+  return <form className="mt-1 grid min-w-0 gap-2.5 border-t border-border pt-3" onSubmit={e => {
     e.preventDefault()
     if (!ready) return
     void action.run(async () => {
@@ -75,7 +77,6 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
     })
   }}>
     <div className="grid gap-1.5 text-xs text-muted-foreground">
-      {!after.trialSource && !confirmed && <p>Confirm that this version tested your proposal. Matching answers alone cannot establish that.</p>}
       {decision === "keep" && report.evidence?.status !== "review" &&
         <p className="text-warning">Keep records your judgment. Unresolved checks stay in the decision history.</p>}
       {goal === "reliability" && !after.workflowAttempts && <p>One attempt per version cannot establish reliability. Use Check repeatability for repeated trials.</p>}
@@ -89,21 +90,23 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
     </div>
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
       <label className="flex items-center gap-2"><input type="checkbox" checked={confirmed} disabled={action.going}
-        onChange={e => setConfirmed(e.target.checked)} />Candidate includes this change</label>
-      <SegmentedControl aria-label="Decision" value={decision} disabled={action.going} onValueChange={value => setDecision(value as IterationDecision)}>
+        onChange={e => { setConfirmed(e.target.checked); setWriting(true) }} />Candidate includes this change</label>
+      {writing ? <SegmentedControl aria-label="Decision" value={decision} disabled={action.going} onValueChange={value => setDecision(value as IterationDecision)}>
         {(Object.keys(decisionLabels) as IterationDecision[]).map(value =>
           <SegmentedControlItem key={value} value={value}>{decisionLabels[value]}</SegmentedControlItem>)}
-      </SegmentedControl>
+      </SegmentedControl> : <span className="text-xs text-muted-foreground">Confirm to record a decision.</span>}
     </div>
-    <Textarea aria-label="Reason for decision" required maxLength={2000} value={note} disabled={action.going}
-      onChange={e => setNote(e.target.value)} rows={2} className="max-h-36 min-h-12 text-xm" placeholder="Reason for decision (required)" />
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      {pendingRules ? <span className="text-xs text-warning">Apply or reset the scoring rules before saving.</span> :
-        <span className="text-xs text-muted-foreground">Saves the comparison locally and closes this plan. Your agent stays unchanged.</span>}
-      <Button type="submit" size="sm" disabled={!ready} loading={action.going}>Save decision</Button>
-    </div>
-    <ProblemNote problem={action.problem}>
-      {stale && refresh && <Button type="button" size="sm" variant="outline" onClick={refresh}>Reload comparison</Button>}
-    </ProblemNote>
+    {writing && <>
+      <Textarea aria-label="Reason for decision" required maxLength={2000} value={note} disabled={action.going}
+        onChange={e => setNote(e.target.value)} rows={2} className="max-h-36 min-h-12 text-xm" placeholder="Reason for decision (required)" />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {pendingRules ? <span className="text-xs text-warning">Apply or reset the scoring rules before saving.</span> :
+          <span className="text-xs text-muted-foreground">Saves the comparison locally and closes this plan. Your agent stays unchanged.</span>}
+        <Button type="submit" size="sm" disabled={!ready} loading={action.going}>Save decision</Button>
+      </div>
+      <ProblemNote problem={action.problem}>
+        {stale && refresh && <Button type="button" size="sm" variant="outline" onClick={refresh}>Reload comparison</Button>}
+      </ProblemNote>
+    </>}
   </form>
 }

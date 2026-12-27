@@ -20,22 +20,24 @@ import { at, go } from "@/route"
 
 const live = (sessions?: Session[]) => sessions?.find(s => !ended(s.state))
 
-export function ImprovePage({ project, runs, open, onChange }: { project: string; runs: Run[]; open?: string; onChange: () => void }) {
-  const { data: sessions, reload } = useCall<Session[]>("improvements", { project }, all => live(all) ? 1500 : 5000)
+export default function ImprovePage({ project, runs, open, onChange }: { project: string | null; runs: Run[]; open?: string; onChange: () => void }) {
+  const { data: sessions, reload } = useCall<Session[]>(project ? "improvements" : null, { project }, all => live(all) ? 1500 : 5000)
+  if (!project) return <PageHeader title="Plan runs" description="Start with a training run, then compare settings on its practice questions."
+    actions={<Button asChild><a href={at("runs")}>Train a model</a></Button>} />
   const current = open ? sessions?.find(s => s.id === open) : undefined
   if (!sessions) return null
   if (open) return current ? <SessionView project={project} session={current} runs={runs} onChange={() => { reload(); onChange() }} /> : <ProblemNote problem={{ message: "This improvement is not in this project", detail: null, link: null }} />
   const going = live(sessions)
   return (
     <div className="grid gap-6">
-      <PageHeader title="Improve" description="Start from a completed run. Compare settings on practice questions before testing the best run." />
+      <PageHeader title="Plan runs" description="Compare settings on practice questions before testing the best run." />
       {going ? (
         <section className="grid gap-3 rounded-(--radius-panel) border border-border p-panel">
           <p className="text-sm">{going.agentName} is planning runs from {going.startingRun}.</p>
           <Button asChild size="sm" className="w-fit"><a href={at("improve", going.id)}>Follow it</a></Button>
         </section>
       ) : <NewSession project={project} runs={runs} onStart={id => { reload(); go("improve", id) }} />}
-      {sessions.length > 0 && (
+      {sessions.some(s => s !== going) && (
         <section className="grid gap-3">
           <SectionHeader title="Earlier" />
           <ul className="divide-y divide-border border-y border-border">
@@ -67,7 +69,7 @@ function NewSession({ project, runs, onStart }: { project: string; runs: Run[]; 
   const act = useAction()
   // A change of agent or model never carries over permission to share examples.
   useEffect(() => { setExamples(0) }, [guided, active?.agent, active?.model])
-  if (!start) return <p className="max-w-[72ch] text-sm text-pretty text-muted-foreground">Train one run first. The next ones are planned from its numbers. <a href={at("new")} className="underline underline-offset-2">New run</a></p>
+  if (!start) return <SectionHeader className="border-t border-border pt-4" title="Start with a training run" description="Use its results to plan the next runs, with a fixed plan or your agent." actions={<Button asChild><a href={at("new")}>New run</a></Button>} />
 
   return (
     <form noValidate className="grid gap-6" onSubmit={e => {
@@ -86,7 +88,7 @@ function NewSession({ project, runs, onStart }: { project: string; runs: Run[]; 
               onClick={() => setGuided(!!i)}>{name}</button>)}
         </div>
         {guided ? <AgentFields label="Training" disabled={act.going} /> :
-          <p className="text-xm text-muted-foreground">Changes one setting at a time from the best run so far. Works offline.</p>}
+          <p className="text-xm text-muted-foreground">Try one change at a time from the best run so far. Works offline.</p>}
       </div>
       <div className="grid gap-5 sm:grid-cols-3">
         <Field><FieldLabel htmlFor="from">Start from</FieldLabel><Select value={start.run} onValueChange={setFrom}><SelectTrigger id="from" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{[...able].reverse().map(r => <SelectItem key={r.run} value={r.run}>{r.run}{r === best(able) && able.length > 1 ? " (best so far)" : ""}</SelectItem>)}</SelectContent></Select></Field>
@@ -97,7 +99,7 @@ function NewSession({ project, runs, onStart }: { project: string; runs: Run[]; 
       {guided && agent && (
         <div className="grid gap-5">
           <Field><FieldLabel htmlFor="goal">What matters to you</FieldLabel><Textarea id="goal" rows={2} value={goal} onChange={e => setGoal(e.target.value)} placeholder="It mixes up billing and account questions" /><FieldDescription>Optional. Sent as you write it.</FieldDescription></Field>
-          <Field><FieldLabel htmlFor="examples">Practice questions it may read</FieldLabel><NumberField id="examples" className="w-40" min={0} max={30} value={examples} onValueChange={setExamples} /><FieldDescription className="max-w-[72ch] text-pretty">{agent.offline ? "With them it sees what goes wrong, and not only how often." : `With 0, ${agent.name} gets settings, numbers and what you typed above, and nothing from your files. With more, it also gets that many questions, the right answers, the model’s answers and your system prompt. All of it goes to ${agent.maker}.`} Test questions are never sent to anyone.</FieldDescription></Field>
+          <Field><FieldLabel htmlFor="examples">Practice questions to share</FieldLabel><NumberField id="examples" className="w-40" min={0} max={30} value={examples} onValueChange={setExamples} /><FieldDescription className="max-w-[72ch] text-pretty" aria-live="polite">{agent.offline ? agent.name : agent.maker} receives settings, metrics and your goal.{examples ? ` This also shares ${count(examples, "practice question")}, expected and actual answers, and your system prompt.` : " Set a number above zero to include questions, expected and actual answers, and your system prompt."} Test questions stay private.</FieldDescription></Field>
           <div><Button type="button" variant="outline" size="sm" onClick={() => { setReading(true); setText(null); void act.run(async () => setText(await call<string>("message_to_agent", { project, run: start.run, runs: many ?? 3, minutes: minutes ?? 60, goal, examples: examples ?? 0 }))) }}><Eye aria-hidden="true" />Read what it will be sent</Button></div>
         </div>
       )}

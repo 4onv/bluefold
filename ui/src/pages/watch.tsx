@@ -34,15 +34,18 @@ function Choose() {
   const { prefs } = usePreferences()
   const earlier = prefs.rememberLogs ? recent() : []
   return (
-    <div className="grid gap-8">
-      <PageHeader title="Watch" description="Runs of any other training tool, also while they are going on. Name the folder or the file it writes its logs to. Bluefold only reads them." />
+    <div className="grid grid-cols-1 gap-5">
+      <PageHeader title="Watch" description="Open a training log or folder to follow progress. Bluefold only reads the logs." />
       <form className="grid max-w-2xl gap-2" onSubmit={e => { e.preventDefault(); if (text.trim()) go("watch", text.trim()) }}>
         <div className="flex gap-2"><Input autoFocus aria-label="Folder or file with logs" autoComplete="off" spellCheck={false} value={text} onChange={e => setText(e.target.value)} placeholder={windows ? "C:\\Training\\logs" : "~/verl/outputs/tensorboard"} /><Button type="submit" className="h-field" disabled={!text.trim()}><FolderOpen aria-hidden="true" />Open</Button></div>
-        <p className="text-sm text-pretty text-muted-foreground">TensorBoard, MLflow, Trackio, trainer_state.json, and lines of JSON or CSV with a step. That covers verl, OpenRLHF, NeMo RL, LlamaFactory, ms-swift, Axolotl, TRL and most others.</p>
+        <details className="text-xm text-muted-foreground">
+          <summary className="w-fit cursor-pointer focus-ring">Supported training logs</summary>
+          <p className="mt-1">TensorBoard, MLflow, Trackio, trainer_state.json, or JSON and CSV rows with a step number. This includes logs from verl, OpenRLHF, NeMo RL, LlamaFactory, ms-swift, Axolotl and TRL.</p>
+        </details>
       </form>
       {earlier.length > 0 && (
         <section className="grid gap-2">
-          <SectionHeader title="Opened before" />
+          <SectionHeader title="Recent logs" />
           <ul className="divide-y divide-border border-y border-border">{earlier.map(p => <li key={p}><a href={at("watch", p)} className="block rounded-sm py-2.5 font-mono text-xs [overflow-wrap:anywhere] focus-ring hover:bg-gray-alpha-50">{p}</a></li>)}</ul>
         </section>
       )}

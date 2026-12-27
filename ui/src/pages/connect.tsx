@@ -199,7 +199,7 @@ export function ConnectPage(props: Props) {
     setData(await call<Discovery>("discover_sessions", { provider, project: props.project?.folder }))
   })
   return <div className="@container mx-auto grid w-full max-w-3xl min-w-0 gap-4">
-    <PageHeader title="Connect an agent" description="Review local sessions without changing your assistant." actions={
+    <PageHeader title="Connect an agent" description="Inspect sessions on this computer. Your selected assistant stays the same." actions={
       <Button size="sm" variant="ghost" asChild><a href={at("eval")}><ArrowLeft />Monitor</a></Button>} />
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
       <SegmentedControl aria-label="Session source" value={provider} disabled={action.going} onValueChange={v => {
@@ -214,7 +214,7 @@ export function ConnectPage(props: Props) {
     </div>
     <div className="flex items-start gap-2 text-xm leading-5 text-muted-foreground">
       <LockKeyhole aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-      <p>Bluefold imports steps, timing, status, token counts and links between matching calls. Messages, commands, arguments and paths stay out. Nothing is sent to an assistant.</p>
+      <p>Bluefold imports steps, timing, status, token counts and links between calls. It excludes messages, commands, arguments and paths. Nothing is sent to an assistant.</p>
     </div>
     {data && <p role="status" className="text-xs text-muted-foreground">
       {data.sessions.length ? count(data.sessions.length, "session") + " found." : "No sessions found."}
@@ -225,7 +225,7 @@ export function ConnectPage(props: Props) {
       <div className="grid gap-1.5 border-y border-border py-4 text-xm text-muted-foreground">
         <h2 className="font-medium text-foreground">{data ? "Check your session history" : "Where Bluefold looks"}</h2>
         <p className="leading-5">{provider === "codex" ? "Codex rollouts in ~/.codex/sessions or CODEX_HOME/sessions." : "Claude Code sessions in ~/.claude/projects or CLAUDE_CONFIG_DIR/projects."}</p>
-        <p>{data ? "Check that the agent saved a session under this user account, then refresh." : "Choose Find sessions to read up to 100 recent session headers and group them by project."}</p>
+        <p>{data ? "Check that the agent saved a session under this user account, then refresh." : "Choose Find sessions to group up to 100 recent sessions by project."}</p>
       </div>}
     <ProblemNote problem={action.problem} />
     <p className="text-xm text-muted-foreground">Already have a log? <a className="rounded-sm underline underline-offset-2 focus-ring" href={at("import")}>Import a trace</a> or <a className="rounded-sm underline underline-offset-2 focus-ring" href={at("live")}>follow a live log</a>.</p>

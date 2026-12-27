@@ -16,11 +16,11 @@ export function WindowsTraining() {
 }
 
 export function WindowsStart({ ready, page, onProject }: { ready: boolean; page: string; onProject: (kind: "new" | "open") => void }) {
-  const prepare = page === "prepare", compare = page === "compare"
+  const prepare = page === "prepare"
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-3xl gap-5">
-      <PageHeader title={prepare ? "Prepare data" : compare ? "Compare results" : "Bluefold for Windows"}
-        description={prepare ? "Keep training, practice and test files in one project." : compare ? "Save your comparisons in a local project." : "Prepare data, compare answers and monitor training on this computer."} />
+      <PageHeader title={prepare ? "Prepare data" : "Bluefold for Windows"}
+        description={prepare ? "Keep training, practice and test files in one project." : "Prepare data, compare answers and monitor training on this computer."} />
       <SectionHeader className="border-t border-border pt-5" title={ready ? "Project files" : "Choose a project"}
         description={ready ? "Compare two sets of answers or prepare data for a new run." : "Create a project or open an existing folder."}
         actions={ready ? <>

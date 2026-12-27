@@ -19,7 +19,7 @@ const sections = [
 
 const hint = "text-xs leading-4 text-muted-foreground"
 
-function Row({ label, description, children }: { label: string; description?: string; children: ReactNode }) {
+function Row({ label, description, children }: { label: string; description?: ReactNode; children: ReactNode }) {
   return <div className="settings-row">
     <div className="grid min-w-0 gap-1">
       <span className="text-xm font-medium">{label}</span>
@@ -44,7 +44,7 @@ function Toggle({ name, label, description }: { name: ToggleKey; label: string; 
 }
 
 function Choice<K extends Exclude<keyof Preferences, ToggleKey>>({ name, label, description, options }: {
-  name: K; label: string; description?: string; options: [Preferences[K], string][]
+  name: K; label: string; description?: ReactNode; options: [Preferences[K], string][]
 }) {
   const { prefs, update } = usePreferences()
   return <Row label={label} description={description}>
@@ -96,12 +96,9 @@ function Appearance() {
           </RadioGroup.Item>)}
       </RadioGroup.Root>
     </div>
-    <Choice name="font" label="Interface font" options={[["system", "System default"], ["inter", "Inter"], ["serif", "Serif"], ["mono", "Monospace"]]} />
+    <Choice name="font" label="Interface font" description="Aa Bb Cc · 0123456789" options={[["system", "System default"], ["inter", "Inter"], ["serif", "Serif"], ["mono", "Monospace"]]} />
     <Choice name="fontSize" label="Text size" options={[12, 13, 14, 15, 16].map(size => [size, size + " px" + (size === 13 ? " (default)" : "")])} />
-    <Choice name="codeFont" label="Code font" description="Missing fonts use a local fallback." options={[["system", "System mono"], ["menlo", "Menlo"], ["consolas", "Consolas"], ["courier", "Courier New"]]} />
-    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-3 text-xm">
-      <span>Aa Bb Cc · 0123456789</span><code className="font-mono text-xs text-muted-foreground">run_018 · 1,024 tokens</code>
-    </div>
+    <Choice name="codeFont" label="Code font" description={<code className="font-mono">run_018 · 1,024 tokens</code>} options={[["system", "System mono"], ["menlo", "Menlo"], ["consolas", "Consolas"], ["courier", "Courier New"]]} />
     <Toggle name="reduceMotion" label="Reduce motion" />
     <Reset keys={["theme", "colorTheme", "font", "fontSize", "codeFont", "reduceMotion"]} />
   </>
@@ -112,11 +109,11 @@ function General({ close }: { close: () => void }) {
   const shortcuts = windows ? [["tools", "Tools"]] : [["tools", "Tools"], ["models", "Models"], ["computers", "Computers"]]
   return <>
     <Choice name="startPage" label="Open on launch" options={[["home", "Home"], ["eval", "Monitor"], ["runs", "Runs"], ["research", "Research"]]} />
-    {!windows && <Choice name="homeMode" label="Default Home mode" description="Applies the next time you open Home."
+    {!windows && <Choice name="homeMode" label="Default Home mode"
       options={[["manual", "Manual"], ["agent", "Agent"]]} />}
-    <Choice name="researchTab" label="Research starts in" description="Applies when Research first opens."
+    <Choice name="researchTab" label="Research starts in"
       options={[["discover", "Discover"], ["library", "Library"]]} />
-    <Toggle name="sidebarCollapsed" label="Compact sidebar" description="Show icons only when the sidebar is docked." />
+    <Toggle name="sidebarCollapsed" label="Compact sidebar" description="Show only icons when docked." />
     <div className="grid gap-1 py-3">
       <h3 className="text-xm font-medium">Manage workspace</h3>
       <div className="-ml-2.5 flex flex-wrap gap-1">
@@ -133,12 +130,12 @@ function Workflows() {
   const windows = useNativeWindows()
   return <>
     <Choice name="liveRefresh" label="Live trace refresh" options={[1, 2, 5, 10].map(s => [s, s === 1 ? "1 second" : s + " seconds"])} />
-    <Choice name="logRefresh" label="Training log refresh" description="How often Watch reads the open log."
+    <Choice name="logRefresh" label="Training log refresh"
       options={[2, 5, 10, 30].map(s => [s, s + " seconds"])} />
     <Choice name="trainingMethod" label="Training method" description="For new runs without a preset dataset."
       options={[["sft", "SFT"], ["dpo", "DPO"]]} />
     {windows ? <p className={hint + " py-3"}>Restart with WSL 2 to run external workflows and train models.</p>
-      : <Choice name="workflowAttempts" label="Workflow attempts" description="Repeats each case in a new verification. Review the total calls before approving."
+      : <Choice name="workflowAttempts" label="Workflow attempts" description="Runs per case. Check total calls before approving."
         options={[1, 2, 3, 4, 5].map(n => [n, n === 1 ? "1 attempt" : n + " attempts"])} />}
     <Reset keys={windows ? ["liveRefresh", "logRefresh", "trainingMethod"] : ["liveRefresh", "logRefresh", "trainingMethod", "workflowAttempts"]} />
   </>
@@ -147,7 +144,7 @@ function Workflows() {
 function Privacy() {
   return <>
     <Toggle name="showRecent" label="Show recent activity on Home" description="Include recent tasks, runs and the suggested next step." />
-    <Toggle name="rememberLogs" label="Remember log paths" description="Watch keeps up to six paths locally. Turning this off clears the list and keeps your files." />
+    <Toggle name="rememberLogs" label="Remember log paths" description="Save up to six paths locally. Turning this off clears only the list." />
     <p className={hint + " py-3"}>Bluefold saves preferences locally. Agent requests and workflow runs still require your approval.</p>
     <Reset keys={["showRecent", "rememberLogs"]} />
   </>

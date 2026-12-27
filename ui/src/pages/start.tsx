@@ -37,21 +37,21 @@ export function StartPage({ project, onChange }: { project: string | null; onCha
   })
 
   return (
-    <div className="mx-auto grid w-full min-w-0 max-w-3xl gap-5">
-      <PageHeader title="Train a model" description="Fine-tune an open model and test it on held-out examples." />
-      <SectionHeader className="border-t border-border pt-5" title="Use your own files"
-        description="Add one question and answer per line. Bluefold reserves some examples for testing."
-        actions={<Button disabled={!!running} onClick={() => run(async () => {
+    <div className="mx-auto grid w-full min-w-0 max-w-3xl gap-4">
+      <PageHeader title="Train a model" description="Choose examples to fine-tune a model. Keep a separate test set to check the result." />
+      <SectionHeader className="border-t border-border pt-4" title="Use your own files"
+        description="Start with one dataset or separate training, practice and test files."
+        actions={<Button disabled={going || !!running} onClick={() => run(async () => {
           if (!project) { await call("make_project", { name: "My project" }); onChange() }
           go("new")
         })}>Choose files</Button>} />
-      <SectionHeader className="border-t border-border pt-5" title="Continue from Eval"
-        description="Train on corrected answers. Keep regression cases separate."
+      <SectionHeader className="border-t border-border pt-4" title="Use corrected answers"
+        description="Select examples from evaluations and keep regression cases separate."
         actions={<Button variant="ghost" asChild><a href={at("examples")}>Training examples</a></Button>} />
-      <section className="grid min-w-0 gap-3 border-t border-border pt-5">
+      <section className="grid min-w-0 gap-3 border-t border-border pt-4">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="grid min-w-0 flex-1 basis-60 gap-2">
-            <SectionHeader title="Try the sample" description="Teach a small model to route 220 sample messages to the right support team." />
+            <SectionHeader title="Try the sample" description="Train a small model to route 220 support messages." />
             {tools && !tool ? <ProblemNote problem={{ message: "No training tool runs on this computer", detail: null, link: null }}><a className="underline underline-offset-2" href={at("computers")}>Connect one with a graphics card</a></ProblemNote> : tool && (
               <ul className="grid gap-1 text-xm text-muted-foreground">
                 <Step done={tool.installed}>{tool.installed ? `${tool.name} is installed` : `Installs ${tool.name}, about ${size(tool.needs ?? 0)}`}</Step>
@@ -64,9 +64,7 @@ export function StartPage({ project, onChange }: { project: string | null; onCha
         {running && <TaskLine task={task} onCancel={() => setId(null)} />}
         <ProblemNote problem={problem ?? (task?.state === "failed" ? { message: task.reason, detail: task.detail, link: task.link } : null)} />
       </section>
-      <SectionHeader className="border-t border-border pt-5" title="Plan the next run"
-        description="After a run, open Improve to use a fixed plan or ask your agent for settings. You control what it sees and when training stops."
-        actions={<Button variant="ghost" asChild><a href={at("agents")}>Connect an agent</a></Button>} />
+      <p className="border-t border-border pt-4 text-xm text-muted-foreground">After your first run, use a fixed plan or <a className="underline underline-offset-2" href={at("agents")}>connect an agent</a> to tune settings.</p>
     </div>
   )
 }

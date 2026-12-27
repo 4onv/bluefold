@@ -63,7 +63,7 @@ Open **Monitor** to spot failed tool calls and unusually slow runs. Select a fin
 1. On a fresh **Home** screen, choose **Open sample project**. Bluefold opens **RF-018** from version **1.7** in a separate project. Both lookups failed, yet the agent reported the refund as settled.
 2. Select **Plan a change** and choose **Prompt**. Enter “Report unknown when neither lookup returns a receipt.” With **Correctness** selected, choose **Set a suite goal**, enter **85** for **Minimum pass rate (%)**, then choose **Save change**.
 3. Choose **Verify change**. Version **1.8** improves from **6/8 to 7/8** (87.5%). Why does Bluefold show **Suite goal missed**? A suite goal also requires every previous pass to stay a pass.
-4. Set **Deadline (s)** to **2** and choose **Apply**. Both versions get **4/8** right in time. The corrected answer for **RF-018** arrived after 2.75 seconds.
+4. Expand **Scoring rules**, set **Deadline (s)** to **2** and choose **Apply**. Both versions get **4/8** right in time. The corrected answer for **RF-018** arrived after 2.75 seconds.
 5. Choose **Investigate RF-012** to see what broke. The new version says `unknown` even though the receipt confirms settlement.
 
 The original 1.7 and 1.8 sample results were recorded in advance. To run a fresh test, open [**Improve → Prompt experiment**](docs/eval.md#compare-two-prompts) on a regression case. Write a new instruction or ask your agent to draft one. After you approve both messages, Bluefold sends the same tasks with each instruction and shows which answers improved or got worse.
@@ -96,7 +96,7 @@ The vote improved exact matches from **3/16 to 8/16** at **4.9×** the token use
 
 ## How it works
 
-Open **Improvement** in the sidebar. Under **Evidence**, use **Observe** to inspect activity and **Repeat** to revisit decisions.
+The sidebar shows four steps under **Improvement**. Expand **Evidence** to inspect logs and compare versions, **Train** for model runs or **Workspace** for tools and connections.
 
 | Stage | What to do |
 | --- | --- |
@@ -121,7 +121,7 @@ Bluefold sends no telemetry. You can [work offline](#without-internet) once your
 
 ### Try fine-tuning
 
-On Apple silicon, Linux, or [WSL 2](docs/desktop.md#train-with-wsl-2), choose **Train on the sample** in an empty project. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
+On Apple silicon, Linux, or [WSL 2](docs/desktop.md#train-with-wsl-2), choose **Train → Runs → Train on the sample** in an empty project. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
 
 All sample messages follow the same 20 patterns. In one trial the model got all 40 test questions right, but only 13 of 20 reworded messages. Use the sample to learn the workflow.
 

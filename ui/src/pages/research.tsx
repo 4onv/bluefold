@@ -29,7 +29,7 @@ const base = (id: string) => id.replace(/v\d+$/, "")
 const same = (a: string, b: string) => a === b || base(a) === b || a === base(b)
 const needsLookup = (text: string) => /^(?:[a-z]+:\/\/|arxiv:|www\.|arxiv\.org\/|\d{4}\.\d+)/i.test(text.trim())
 
-export function ResearchPage({ project, intent }: { project: string | null; intent?: ResearchLaunch }) {
+export default function ResearchPage({ project, intent }: { project: string | null; intent?: ResearchLaunch }) {
   const last = useRef<ResearchLaunch | undefined>(undefined)
   const [proposal, setProposal] = useState<Saved>()
   const trace = useCall<Trace>(project && proposal && intent?.caseId ? "trace" : null, { project, id: intent?.caseId })
@@ -44,6 +44,7 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
   const topics = latest?.topics ?? []
   const { prefs } = usePreferences()
   const [tab, setTab] = useState<string>(prefs.researchTab)
+  const searchField = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState("")
   const [goal, setGoal] = useState("")
   const [enabled, setEnabled] = useState(false)
@@ -172,9 +173,15 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
   }
   if (opened) return "ref" in opened ? <Reader key={opened.ref} paper={opened} saved={byId.get(opened.id)} refresh={changed} save={save} back={() => setOpened(undefined)} />
     : <PostReader key={opened.id} post={opened} saved={mineToo(opened)} refresh={changed} save={savePost} back={() => setOpened(undefined)} />
-  return <div className="mx-auto grid min-w-0 max-w-3xl gap-4">
-    <PageHeader title="Research" actions={intent && <Button variant="outline" size="sm" asChild><a href={intent.back}>Return to {intent.back.startsWith("#/home") ? "Home" : "cycle"}</a></Button>} />
-    {intent?.caseId && <p className="text-xs leading-5 text-muted-foreground">Save a paper, then choose Use in plan to attach its citation to the working case. No private case data goes to the index.</p>}
+  return <Tabs value={tab} onValueChange={next => { setTab(next); action.clear() }} className="mx-auto min-w-0 max-w-3xl gap-5">
+    <PageHeader title="Research" className="items-center" actions={<>
+      <TabsList aria-label="Research">
+        <TabsTrigger value="discover">Discover</TabsTrigger>
+        <TabsTrigger value="library">Library · {saved.length + posts.length}</TabsTrigger>
+      </TabsList>
+      {intent && <Button variant="ghost" size="sm" asChild><a href={intent.back}>Return to {intent.back.startsWith("#/home") ? "Home" : "cycle"}</a></Button>}
+    </>} />
+    {intent?.caseId && <p className="text-xs leading-5 text-muted-foreground">Save a paper, then choose Use in plan to cite it. Private case data stays out of the search.</p>}
     {intent?.question && !enabled && <p className="text-xm text-muted-foreground">{intent.question}</p>}
     <ProblemNote problem={trace.problem} />
     {proposal && trace.data && project && (trace.data.changeKind
@@ -182,108 +189,100 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
       : <ChangePlan project={project} trace={trace.data} close={() => setProposal(undefined)} reload={() => go("eval", trace.data!.id)}
           suggestion={{ kind: "prompt", note: proposal.guide?.experiment ?? "", target: "", metric: "correctness", paper: { id: proposal.id, title: proposal.title } }} />)}
     <ProblemNote problem={problem ?? postsProblem} />
-    <Tabs value={tab} onValueChange={next => { setTab(next); action.clear() }} className="min-w-0 gap-5">
-      <TabsList variant="line">
-        <TabsTrigger value="discover">Discover</TabsTrigger>
-        <TabsTrigger value="library">Library · {saved.length + posts.length}</TabsTrigger>
-      </TabsList>
-      <TabsContent value="discover" className="grid min-w-0 gap-5">
-        <form className="grid min-w-0 gap-3" onSubmit={e => { e.preventDefault(); if (text && !action.going && (!enabled || agent)) search() }}>
+    <TabsContent value="discover" className="grid min-w-0 gap-5">
+      <form className="grid min-w-0 gap-2" onSubmit={e => { e.preventDefault(); if (text && !action.going && (!enabled || agent)) search() }}>
+        <div className="flex flex-wrap justify-between gap-2">
+          <Input ref={searchField} type="search" size="sm" className="min-w-40 flex-1 max-sm:basis-full" autoComplete="off" aria-label="Paper search" aria-describedby="paper-search-help" maxLength={180}
+            placeholder="Keywords, arXiv ID or link" value={query} disabled={action.going} onChange={e => setQuery(e.target.value)} />
+          {!windows && <Button type="button" size="sm" variant="ghost" aria-pressed={enabled} disabled={action.going} onClick={() => setEnabled(!enabled)}>
+            <Bot aria-hidden="true" />Use agent
+          </Button>}
+          <Button type="submit" size="sm" disabled={!text || action.going || enabled && !agent}>
+            <Search aria-hidden="true" />{guided ? lookup ? "Find & review" : "Search & review" : lookup ? "Look up" : "Search"}
+          </Button>
+        </div>
+        <p id="paper-search-help" className="text-xs leading-5 text-muted-foreground">Search sends {lookup ? "only the paper ID" : "keywords"} to arXiv, or to Hugging Face Papers if unavailable. {windows && "Use WSL 2 for agent reviews."}</p>
+        {enabled && <div className="grid min-w-0 gap-3 border-y border-border py-4 text-xm">
+          <AgentChoice disabled={action.going} />
+          <label htmlFor="research-goal" className="text-xm font-medium">Research question <span className="font-normal text-muted-foreground">· Optional, shared with your agent</span></label>
           <div className="flex flex-wrap gap-2">
-            <Input type="search" size="sm" className="min-w-40 flex-1" autoComplete="off" aria-label="Paper search" maxLength={180}
-              placeholder="Keywords, arXiv ID or link" value={query} disabled={action.going} onChange={e => setQuery(e.target.value)} />
-            {!windows && <Button type="button" size="sm" variant="ghost" aria-pressed={enabled} disabled={action.going} onClick={() => setEnabled(!enabled)}>
-              <Bot aria-hidden="true" />Use agent
-            </Button>}
-            <Button type="submit" size="sm" disabled={!text || action.going || enabled && !agent}>
-              <Search aria-hidden="true" />{guided ? lookup ? "Find & review" : "Search & review" : lookup ? "Look up" : "Search"}
-            </Button>
+            <Input size="sm" id="research-goal" className="min-w-44 flex-1" maxLength={500} value={goal} disabled={action.going}
+              placeholder="What change could improve task success at a fixed cost?" onChange={e => setGoal(e.target.value)} />
+            <Button size="sm" type="button" variant="outline" disabled={action.going || !agent || !goal.trim()} onClick={() => run("Asking for keywords…", async () => {
+              const keywords = await ask<string>("paper_query", { topic: goal.trim() })
+              setQuery(keywords)
+              toast.success("Check the keywords before searching")
+            })}>Suggest keywords</Button>
           </div>
-          <p className="text-xs leading-5 text-muted-foreground">{lookup ? "Only the arXiv ID goes to the index." : "Search terms go to arXiv."} Hugging Face Papers is the fallback if arXiv is unavailable. {windows && "Use WSL 2 for agent reviews."}</p>
-          {enabled && <div className="grid min-w-0 gap-3 border-y border-border py-4 text-xm">
-            <AgentChoice disabled={action.going} />
-            <label htmlFor="research-goal" className="text-xm font-medium">Research question <span className="font-normal text-muted-foreground">· Optional, shared with your agent</span></label>
-            <div className="flex flex-wrap gap-2">
-              <Input size="sm" id="research-goal" className="min-w-44 flex-1" maxLength={500} value={goal} disabled={action.going}
-                placeholder="What change could improve task success at a fixed cost?" onChange={e => setGoal(e.target.value)} />
-              <Button size="sm" type="button" variant="outline" disabled={action.going || !agent || !goal.trim()} onClick={() => run("Asking for keywords…", async () => {
-                const keywords = await ask<string>("paper_query", { topic: goal.trim() })
-                setQuery(keywords)
-                toast.success("Check the keywords before searching")
-              })}>Suggest keywords</Button>
-            </div>
-            <p className="text-xs text-muted-foreground">Review suggested keywords before searching. The agent can select up to four papers and propose a test for each.</p>
-          </div>}
-        </form>
-        {action.going && <p className="text-xm text-muted-foreground" role="status">{step}</p>}
-        <ProblemNote problem={action.problem ?? listProblem} />
-        {!results && latest && (latest.updatedAt ? <section className="grid min-w-0 gap-3">
-          <SectionHeader title="Latest papers and posts" actions={<SegmentedControl aria-label="Show" value={kind} onValueChange={next => { setKind(next); setLength(STEP) }}>
-            <SegmentedControlItem value="all">All</SegmentedControlItem>
-            <SegmentedControlItem value="papers">Papers</SegmentedControlItem>
-            <SegmentedControlItem value="blogs">Blogs</SegmentedControlItem>
-          </SegmentedControl>} description={<span className="text-xs">
-            Updated {ago(latest.updatedAt)} · <button type="button" className="rounded-sm underline underline-offset-2 focus-ring disabled:no-underline" disabled={action.going} onClick={refresh}>Refresh</button>
-            {latest.failed.length > 0 && <span className="block">No answer from {latest.failed.join(", ")}. Earlier entries stay in the list.</span>}
-          </span>} />
-          <Topics topics={topics} value={topic} onChange={next => { setTopic(next); setLength(STEP) }} forYou />
-          {!feed.length && <p className="text-xm text-muted-foreground">{!forYou ? "Nothing on this topic yet." : saved.length + posts.length ? "Nothing new is close to your library yet." : "Save papers and posts that interest you. New ones close to them then appear here. The comparison runs on this computer."}</p>}
-          {list(feed.slice(0, length))}
-          {feed.length > length && <Button size="sm" variant="outline" className="justify-self-center" onClick={() => setLength(length + STEP)}>Show more</Button>}
-        </section> : !action.going && <>
-          <section className="grid justify-items-start gap-3">
-            <SectionHeader title="Latest papers and posts" description={`Popular papers from Hugging Face and posts from ${latest.blogs} AI lab and engineering blogs, sorted by topic. Loading reads their public feeds. It sends no search terms or notes.`} />
-            <Button size="sm" variant="outline" onClick={refresh}>Load latest</Button>
-          </section>
-          <section className="min-w-0 border-t border-border pt-4">
-            <SectionHeader title="Starting points" description="Select a reference to fill in its arXiv ID." />
-            <ul className="mt-2 divide-y divide-border">
-              {examples.map(([title, id, reason]) => <li key={id}>
-                <button className="group flex w-full items-center gap-3 rounded-sm py-3 text-left focus-ring" onClick={() => { setQuery(id); setGoal(""); action.clear() }}>
-                  <span className="min-w-0 flex-1 text-xm"><span className="font-medium group-hover:underline">{title}</span><span className="mt-0.5 block text-muted-foreground">{reason}</span></span>
-                  <span className="text-xs text-muted-foreground">{id}</span><ChevronRight className="size-3.5 text-muted-foreground" />
-                </button>
-              </li>)}
-            </ul>
-          </section>
-        </>)}
-        {results && <>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xm text-muted-foreground">
-            <span className="[overflow-wrap:anywhere]">{results.length} {results.length === 1 ? "result" : "results"} for “{searched}”</span>
-            <Button size="xs" variant="ghost" disabled={action.going} onClick={() => { setResults(undefined); setReview(undefined); action.clear(); setGoal(""); setQuery("") }}>Clear results</Button>
-          </div>
-          {!results.length && <p className="text-sm">No matches. Try fewer keywords or paste an arXiv ID.</p>}
-          {review && !picks.length && <p className="text-xm text-muted-foreground">Your agent found no strong match. The original results are below.</p>}
-          {!!picks.length && <section className="min-w-0">
-            <SectionHeader title="Agent picks" description="Based on abstracts. Open a paper for evidence, a suggested experiment and limitations."
-              actions={missing.length ? <Button size="sm" variant="outline" disabled={action.going} onClick={() => run("Saving picks…", () => save(missing))}>Save picks</Button> : undefined} />
-            {list(picks)}
-          </section>}
-          {!!other.length && <section className="min-w-0">
-            <SectionHeader title={picks.length ? "Other results" : "Search results"} description="Newest first" />
-            {list(other)}
-          </section>}
-          {!!matches.length && <section className="min-w-0">
-            <SectionHeader title="Blog posts" description="From the list you loaded" />
-            {list(matches)}
-          </section>}
-        </>}
-      </TabsContent>
-      <TabsContent value="library" className="grid min-w-0 gap-3">
+          <p className="text-xs text-muted-foreground">Check the keywords before searching. Your agent can suggest a test for up to four papers.</p>
+        </div>}
+      </form>
+      {action.going && <p className="text-xm text-muted-foreground" role="status">{step}</p>}
+      <ProblemNote problem={action.problem ?? listProblem} />
+      {!results && latest && (latest.updatedAt ? <section className="grid min-w-0 gap-3">
+        <SectionHeader title="Latest papers and posts" actions={<SegmentedControl aria-label="Show" value={kind} onValueChange={next => { setKind(next); setLength(STEP) }}>
+          <SegmentedControlItem value="all">All</SegmentedControlItem>
+          <SegmentedControlItem value="papers">Papers</SegmentedControlItem>
+          <SegmentedControlItem value="blogs">Blogs</SegmentedControlItem>
+        </SegmentedControl>} description={<span className="text-xs">
+          Updated {ago(latest.updatedAt)} · <button type="button" className="rounded-sm underline underline-offset-2 focus-ring disabled:no-underline" disabled={action.going} onClick={refresh}>Refresh</button>
+          {latest.failed.length > 0 && <span className="block">No answer from {latest.failed.join(", ")}. Earlier entries stay in the list.</span>}
+        </span>} />
+        <Topics topics={topics} value={topic} onChange={next => { setTopic(next); setLength(STEP) }} forYou />
+        {!feed.length && <p className="text-xm text-muted-foreground">{!forYou ? "Nothing on this topic yet." : saved.length + posts.length ? "Nothing new is close to your library yet." : "Save papers and posts that interest you. New ones close to them then appear here. The comparison runs on this computer."}</p>}
+        {list(feed.slice(0, length))}
+        {feed.length > length && <Button size="sm" variant="outline" className="justify-self-center" onClick={() => setLength(length + STEP)}>Show more</Button>}
+      </section> : !action.going && <>
+        <section className="min-w-0">
+          <SectionHeader title="Starting points" description="Choose a paper to fill in its arXiv ID." />
+          <ul className="mt-2 divide-y divide-border">
+            {examples.map(([title, id, reason]) => <li key={id}>
+              <button className="group flex w-full items-center gap-3 rounded-sm py-2.5 text-left focus-ring" onClick={() => { setQuery(id); setGoal(""); action.clear(); searchField.current?.focus() }}>
+                <span className="min-w-0 flex-1 text-xm"><span className="font-medium group-hover:underline">{title}</span><span className="mt-0.5 block text-muted-foreground">{reason}</span></span>
+                <span className="text-xs text-muted-foreground">{id}</span><ChevronRight className="size-3.5 text-muted-foreground" />
+              </button>
+            </li>)}
+          </ul>
+        </section>
+        <SectionHeader className="border-t border-border pt-4" title="Latest papers and posts" description={`Fetch public feeds from Hugging Face and ${latest.blogs} blogs without sending search terms or notes.`}
+          actions={<Button size="sm" variant="outline" onClick={refresh}>Load latest</Button>} />
+      </>)}
+      {results && <>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xm text-muted-foreground">
+          <span className="[overflow-wrap:anywhere]">{results.length} {results.length === 1 ? "result" : "results"} for “{searched}”</span>
+          <Button size="xs" variant="ghost" disabled={action.going} onClick={() => { setResults(undefined); setReview(undefined); action.clear(); setGoal(""); setQuery("") }}>Clear results</Button>
+        </div>
+        {!results.length && <p className="text-sm">No matches. Try fewer keywords or paste an arXiv ID.</p>}
+        {review && !picks.length && <p className="text-xm text-muted-foreground">Your agent found no strong match. The original results are below.</p>}
+        {!!picks.length && <section className="min-w-0">
+          <SectionHeader title="Agent picks" description="Based on abstracts. Open a paper to see the suggested experiment."
+            actions={missing.length ? <Button size="sm" variant="outline" disabled={action.going} onClick={() => run("Saving picks…", () => save(missing))}>Save picks</Button> : undefined} />
+          {list(picks)}
+        </section>}
+        {!!other.length && <section className="min-w-0">
+          <SectionHeader title={picks.length ? "Other results" : "Search results"} description="Newest first" />
+          {list(other)}
+        </section>}
+        {!!matches.length && <section className="min-w-0">
+          <SectionHeader title="Blog posts" description="From the list you loaded" />
+          {list(matches)}
+        </section>}
+      </>}
+    </TabsContent>
+    <TabsContent value="library" className="grid min-w-0 gap-3">
+      {!saved.length && !posts.length && data && <div className="grid justify-items-start gap-2 border-t border-border pt-5">
+        <SectionHeader title="Nothing saved" description="Save papers and posts from Discover. All projects on this computer share your library." />
+        <Button variant="link" onClick={() => setTab("discover")}>Find papers and posts</Button>
+      </div>}
+      {saved.length + posts.length > 0 && <>
         <div className="flex flex-wrap items-center gap-3">
           <Input size="sm" type="search" aria-label="Search library" className="min-w-40 flex-1" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Find a title, author, source or note" />
           <label className="flex items-center gap-2 text-xm"><input type="checkbox" checked={unread} onChange={e => setUnread(e.target.checked)} />Unread only</label>
         </div>
-        {!saved.length && !posts.length && data && <div className="grid justify-items-start gap-2 border-t border-border pt-5">
-          <SectionHeader title="Nothing saved" description="Save papers and posts from Discover to read them offline and keep notes. This library is shared across your projects on this computer." />
-          <Button variant="link" onClick={() => setTab("discover")}>Find papers and posts</Button>
-        </div>}
-        {saved.length + posts.length > 0 && <>
-          <Topics topics={topics} value={forYou ? "" : topic} onChange={setTopic} />
-          {!visible.length && <p className="text-xm text-muted-foreground">Nothing in the library matches your filters.</p>}
-        </>}
-        {list(visible)}
-      </TabsContent>
-    </Tabs>
-  </div>
+        <Topics topics={topics} value={forYou ? "" : topic} onChange={setTopic} />
+        {!visible.length && <p className="text-xm text-muted-foreground">Nothing in the library matches your filters.</p>}
+      </>}
+      {list(visible)}
+    </TabsContent>
+  </Tabs>
 }
