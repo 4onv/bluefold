@@ -168,6 +168,7 @@ try {
   await link("Back to Improve").click()
   await link("Run workflow").click()
   await field("New version").fill("refund-staging")
+  await role("combobox", "Attempts").selectOption("3")
   await button("Review inputs").click()
   await see("Task inputs · 8")
   assert.equal(requested("run_workflow"), 0)
@@ -182,6 +183,11 @@ try {
   await link("Compare with baseline").click()
   await role("region", "Verify change").getByText(/refund-staging/).first().waitFor()
   assert.equal(requested("run_workflow"), 1)
+  await see("Passed every time")
+  await page.getByText("Outcomes by attempt", {exact:true}).click()
+  await button("Attempt 2").click()
+  await role("region", "Verify change").getByText(/refund-staging \(2\)/).first().waitFor()
+  await see("Passed every time")
   await shot("verified")
   const imported = await page.evaluate(async () => {
     const post = async (name, data) => {

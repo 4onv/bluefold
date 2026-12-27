@@ -177,6 +177,12 @@ The program runs without a shell in a temporary working directory with a tempora
 
 Review all inputs before approving. Bluefold saves the answers together only after every call succeeds and the settings and baseline still match. Choose **Compare with baseline** to review correctness, time and available measurements. Workflow labels are read-only. Edit the original case and run again to correct a label.
 
+### Repeat a workflow
+
+Choose **Attempts** from 1 to 5 before approving. Eight tasks and three attempts launch 24 processes. Each attempt has its own version. Open **Regression** and choose any of those versions as the candidate to see **Workflow stability**. The table under **Outcomes by attempt** lists inconsistent cases first. Select a column heading to compare that attempt with the baseline.
+
+The average pass rate, fraction passing at least once and fraction passing every time use only cases scored on every attempt. Unknown outcomes reduce coverage. Usage totals include failures and unknown outcomes. Attempts may be correlated. The observations do not guarantee future reliability. Deleting a result invalidates the full group.
+
 ### Test a prompt
 
 To compare a candidate directly with recorded answers in a single request, open a saved **Prompt** plan on a regression case and choose **Verify change → Test prompt**. Choose **This case only** or **Full baseline (up to 12)**. The baseline must contain either all sample cases or all real cases. Enter a new **Candidate version**. Review the message and selected agent, check the consent box, and choose **Run prompt trial**. All selected inputs share one request.

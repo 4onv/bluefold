@@ -9,7 +9,7 @@ import { useNativeWindows } from "@/platform"
 import { at } from "@/route"
 
 type Option = { id: string; name: string }
-type Preview = { name: string; instruction: string; count: number; stamp: string; inputs: string[]; version: string }
+type Preview = { name: string; attempts: number; versions: string[]; instruction: string; count: number; stamp: string; inputs: string[]; version: string }
 type Completed = { version: string; workflowId: string; scored: number }
 const field = "grid min-w-0 gap-1.5 font-medium"
 
@@ -34,10 +34,11 @@ function Setup({ project, trace }: { project: string; trace: Trace }) {
   const [version, name] = useState("")
   const [packet, review] = useState<Preview>()
   const [approved, approve] = useState(false)
+  const [attempts, repeat] = useState(1)
   const [job, start] = useState("")
   const action = useAction()
   const workflow = selected || list.data?.[0]?.id || ""
-  const args = { project, id: trace.id, revision: trace.revision, workflow, version }
+  const args = { project, id: trace.id, revision: trace.revision, workflow, version, attempts }
   function edit() {
     review(undefined)
     approve(false)
@@ -53,13 +54,18 @@ function Setup({ project, trace }: { project: string; trace: Trace }) {
       <p>Read one JSON object from standard input with <code>task</code> and <code>instruction</code>. Print one JSON object with <code>response</code>. Each process has 60 seconds.</p>
       <Button size="sm" variant="outline" className="justify-self-start" onClick={list.reload}>Refresh workflows</Button>
     </section> : <>
-      <fieldset className="grid min-w-0 gap-4 sm:grid-cols-2" disabled={action.going || !!packet}>
+      <fieldset className="grid min-w-0 gap-4 sm:grid-cols-[1fr_1fr_7rem]" disabled={action.going || !!packet}>
         <label className={field}>Workflow
           <select className="h-7 min-w-0 rounded-md border border-border bg-background px-2 font-normal" value={workflow} onChange={e => choose(e.target.value)}>
             {list.data.map(w => <option key={w.id} value={w.id}>{w.name} · {w.id}</option>)}
           </select>
         </label>
         <label className={field}>New version<Input size="sm" className="font-normal" value={version} maxLength={32} onChange={e => name(e.target.value)} placeholder="e.g. support-v2" /></label>
+        <label className={field}>Attempts
+          <select className="h-7 min-w-0 rounded-md border border-border bg-background px-2 font-normal" value={attempts} onChange={e => repeat(Number(e.target.value))}>
+            {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
       </fieldset>
       {!packet ? <Button disabled={!version.trim() || !workflow || action.going} className="justify-self-start" loading={action.going}
         onClick={() => void action.run(async () => review(await call<Preview>("workflow_preview", args)))}>Review inputs</Button> :
@@ -70,7 +76,7 @@ function Setup({ project, trace }: { project: string; trace: Trace }) {
           <ol className="grid max-h-56 list-decimal gap-1.5 overflow-auto pl-6 text-muted-foreground">{packet.inputs.map((s, i) => <li className="whitespace-pre-wrap" key={i}>{s}</li>)}</ol>
           <p>Only the instruction and each task go to the program. Expected answers stay local. Run trusted code only. The program can access files, call services, change data and incur charges.</p>
           <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={approved} disabled={action.going} onChange={e => approve(e.target.checked)} />
-            Run {packet.name} for {packet.count} {packet.count === 1 ? "case" : "cases"} and save results as {packet.version}.</label>
+            <span>Run {packet.name} · {packet.count} {packet.count === 1 ? "case" : "cases"} × {packet.attempts} {packet.attempts === 1 ? "attempt" : "attempts"} ({packet.count * packet.attempts} calls). Save as {packet.versions.join(", ")}.</span></label>
           <Button className="justify-self-start" disabled={!approved || action.going} loading={action.going}
             onClick={() => void action.run(async () => {
               approve(false)

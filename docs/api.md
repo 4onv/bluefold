@@ -383,5 +383,7 @@ Each paper has `id`, `title`, `authors`, `published`, `abstract`, `source`, `url
 ## Workflow verification
 
 - `workflows()` lists the IDs and display names of programs configured in the user's settings. See [Run a workflow](eval.md#run-a-workflow).
-- `workflow_preview(project, id, revision, workflow, version)` returns `name`, `version`, `instruction`, `inputs`, `count` and `stamp`. Previewing does not start the program. Present all inputs, the instruction, the destination and the number of calls before requesting consent.
-- `run_workflow(project, id, revision, workflow, version, stamp, approved)` starts an asynchronous task. Pass the same arguments, the stamp and explicit approval. Poll `task(id)` with the returned task ID or request `cancel(id)`. Only a complete result creates a new regression version. External side effects cannot be rolled back.
+- `workflow_preview(project, id, revision, workflow, version, attempts=1)` returns `name`, `version`, `instruction`, `inputs`, `count` and `stamp`. Previewing does not start the program. Present all inputs, the instruction, the destination and the number of calls before requesting consent.
+- `run_workflow(project, id, revision, workflow, version, stamp, approved, attempts=1)` starts an asynchronous task. Pass the same arguments, the stamp and explicit approval. Poll `task(id)` with the returned task ID or request `cancel(id)`. Only a complete result creates a new regression version. External side effects cannot be rolled back.
+- Set the same integer `attempts` in both calls (1–5). The preview lists all `versions`. The number of process launches is `count * attempts`.
+- `workflow_stability(project, version)` accepts any version from a completed multi-attempt workflow. Returns per-case outcomes, coverage, aggregate usage and observed pass rates. It refuses missing or mismatched groups.

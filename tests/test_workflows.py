@@ -92,3 +92,31 @@ def test_no_partial_commit(planned, monkeypatch, error):
         workflows.work(Job(), **planned, stamp=packet["stamp"])
     assert len(calls) == (2 if error == "failure" else 1)
     assert not any(t.get("workflowId") for t in api.traces(planned["project"]))
+
+
+@pytest.mark.parametrize("attempts", [True, 0, 6, 1.5, "3"])
+def test_attempt_limits(planned, attempts):
+    with pytest.raises(Problem):
+        api.workflow_preview(**planned, attempts=attempts)
+
+
+def test_repeats_are_bound_to_approval_and_all_results(planned):
+    project = planned["project"]
+    packet = api.workflow_preview(**planned, attempts=3)
+    assert packet["versions"] == ["new", "new (2)", "new (3)"]
+    with pytest.raises(Problem, match="changed"):
+        api.run_workflow(**planned, attempts=2, stamp=packet["stamp"], approved=True)
+    job = execute(dict(planned, attempts=3))
+    assert job["state"] == "done" and job["result"]["scored"] == 24
+    report = api.workflow_stability(project, "new (2)")
+    assert report["eligible"] == 8 and report["passAllK"] == 1 and report["unstable"] == 0
+    assert report["metrics"]["toolCalls"] == 24 and report["metrics"]["toolErrors"] == 6
+    assert "Classify" not in json.dumps(report)
+    rows = api.traces(project)
+    missing = next(t for t in rows if t["version"] == "new (3)")
+    candidate = next(t for t in rows if t["version"] == "new" and t["name"] == "RF-018")
+    api.remove_trace(project, missing["id"], missing["revision"])
+    with pytest.raises(Problem):
+        api.workflow_stability(project, "new")
+    with pytest.raises(Problem):
+        api.record_iteration(project, planned["id"], planned["revision"], candidate["id"], candidate["revision"], "keep", "ok")

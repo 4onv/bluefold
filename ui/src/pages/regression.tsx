@@ -1,3 +1,4 @@
+import { WorkflowStability } from "@/parts/workflow-stability"
 import { useEffect, useRef, useState } from "react"
 import { ArrowLeftRight, ArrowUpRight, Play } from "lucide-react"
 import { call, ended, Problem, type Run, type Task, useAction, useCall } from "@/api"
@@ -309,6 +310,8 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
             <Button size="icon" variant="ghost" className="h-field" aria-label="Swap versions" onClick={() => select(after, before)}><ArrowLeftRight aria-hidden="true" /></Button>
             <Version label="Candidate" version={after} versions={versions} onChange={v => select(v === before ? after : before, v)} />
           </div>
+          {cases.some(t => t.version === after && (t.workflowAttempts ?? 1) > 1) &&
+            <WorkflowStability key={revision} project={project} version={after} select={v => select(before, v)} />}
           <ScoringRules limits={limits} onApply={setLimits} changed={pendingRules} setChanged={setPendingRules} />
           {recorded && recorded.source.id === source?.id && recorded.source.version === before && recorded.candidate.version === after ?
             <IterationSaved entry={recorded} /> :

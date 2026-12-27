@@ -9,7 +9,7 @@ export type Event = {
   status: Status; label: string; parent: number | null; startMs: number | null; durationMs: number | null
 }
 type Runtime = {
-  workflowId?: string; workflowAttempt?: number; toolCalls?: number; toolErrors?: number
+  workflowId?: string; workflowAttempt?: number; workflowAttempts?: number; toolCalls?: number; toolErrors?: number
   source: "codex" | "claude" | "otlp" | "bluefold"; status: Status
   costUsd?: number; durationMs: number | null; inputTokens: number | null; outputTokens: number | null
 }

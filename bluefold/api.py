@@ -39,10 +39,10 @@ from .engine.models import find_model
 from .engine.project import Project
 from .experiments import experiment_preview, run_experiment
 from .prompt_draft import draft_preview, draft_prompt
-from .workflows import run_workflow, workflow_preview, workflows
+from .workflows import run_workflow, workflow_preview, workflow_stability, workflows
 
 __all__ = [
-    "workflows", "workflow_preview", "run_workflow",
+    "workflows", "workflow_preview", "run_workflow", "workflow_stability",
     "agent_preference", "set_agent_preference",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
     "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
