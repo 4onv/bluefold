@@ -40,8 +40,31 @@ REPLY = message("assistant", [dict(type="text", text=SECRET)], id=SECRET, stop_r
 
 
 def assert_private(result):
-    assert set(result) == {"source", "status", "durationMs", "inputTokens", "outputTokens", "events", "notes"}
+    assert set(result) - {"harness"} == {"source", "status", "durationMs", "inputTokens", "outputTokens", "events", "notes"}
     assert all(set(e) == {"kind", "label", "status", "parent", "startMs", "durationMs"} for e in result["events"])
+    if "harness" in result:
+        harness = result["harness"]
+        assert set(harness) == {"comparable", "repeats", "requests", "agents", "cachedTokens"}
+
+        def index(i):
+            return type(i) is int and 0 <= i < len(result["events"])
+
+        def count(n):
+            return n is None or type(n) is int and 0 <= n < 2**53
+
+        assert count(harness["cachedTokens"])
+        for group in ("comparable", "repeats", "requests", "agents"):
+            assert isinstance(harness[group], list)
+        for step in harness["comparable"] + harness["agents"]:
+            assert index(step) and result["events"][step]["kind"] == "tool"
+        for entry in harness["repeats"]:
+            assert set(entry) == {"previous", "step", "ordered"}
+            assert index(entry["previous"]) and index(entry["step"]) and entry["previous"] < entry["step"]
+            assert type(entry["ordered"]) is bool
+        for entry in harness["requests"]:
+            assert set(entry) == {"step", "inputTokens", "outputTokens", "cachedTokens"}
+            assert entry["step"] is None or index(entry["step"])
+            assert all(count(entry[k]) for k in ("inputTokens", "outputTokens", "cachedTokens"))
     stored = traces.make(result, "Case", "1")
     assert stored["outcome"] == "unknown"
     assert SECRET not in json.dumps(stored)

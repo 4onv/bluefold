@@ -113,6 +113,8 @@ def _trial_inputs(db, id, revision, scope):
     if scope not in ("case", "suite"):
         raise Problem("Choose one case or the entire baseline")
     source = traces.read(db, id, revision)
+    if source.get("changeHarness"):
+        raise Problem("Use a harness workflow to test an appended instruction with the original prompt.")
     if source.get("changeKind") != "prompt" or source["use"] != "regression":
         raise Problem("Save a prompt change on a regression case first")
     # The full baseline participates in the stamp, but only selected records

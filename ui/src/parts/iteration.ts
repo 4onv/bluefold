@@ -1,6 +1,6 @@
 import { number } from "@/lib/words"
 import type { SuiteResult } from "@/parts/agent-scorecard"
-import { elapsed, type changeKinds, type changeMetrics } from "@/parts/trace"
+import { elapsed, type changeKinds, type changeMetrics, type Trace } from "@/parts/trace"
 
 export type IterationMetric = keyof typeof changeMetrics
 export type IterationDecision = "keep" | "revise" | "revert"
@@ -9,6 +9,7 @@ export type IterationSide = {
   outcome: "pass" | "fail"; value: number | null
 }
 export type Iteration = {
+  harness?: Trace["changeHarness"]
   id: string; createdAt: string; source: IterationSide; candidate: IterationSide
   kind: keyof typeof changeKinds; proposal: string; target: string; metric: IterationMetric
   paper: { id: string; title: string } | null; decision: IterationDecision; note: string

@@ -2,11 +2,12 @@ import { usePreferences } from "@/parts/preferences"
 import { useState } from "react"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Assistant, type ResearchAction } from "@/parts/assistance"
-import { ArrowUpRight, BookOpen, ChartNoAxesCombined, FolderOpen, FolderPlus, Layers, Plug, Upload, type LucideIcon } from "lucide-react"
+import { ArrowUpRight, BookOpen, ChartNoAxesCombined, FolderOpen, FolderPlus, Layers, ListChecks, Plug, Upload, type LucideIcon } from "lucide-react"
 import { call, going, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { ago } from "@/lib/words"
 import { useAgentChoice } from "@/parts/agent-switcher"
+import { cycleLink, nextCase } from "@/parts/cycle"
 import { ProblemNote } from "@/parts/state"
 import { changeKinds, taskOutcome, type TraceSummary } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
@@ -37,8 +38,6 @@ function Launch({ icon: Icon, page, title, detail, shortcut }: {
 }
 
 function nextStep(traces: TraceSummary[], runs: Run[], windows: boolean) {
-  const running = runs.find(r => going(r.state))
-  if (running) return { href: at("runs", running.run), title: "Follow training", detail: running.run, action: "View run" }
   const plan = traces.find(t => t.changeKind)
   if (plan?.changeKind) {
     const ready = plan.use === "regression"
@@ -49,11 +48,17 @@ function nextStep(traces: TraceSummary[], runs: Run[], windows: boolean) {
       action: ready ? "Verify change" : "Review change"
     }
   }
-  const failure = traces.find(t => !t.answerOnly && taskOutcome(t) === "fail")
-  if (failure) return {
-    href: at("eval", failure.id), title: "Investigate a failed answer",
-    detail: failure.name + " · " + failure.version, action: "Review trace"
+  const current = nextCase(traces)
+  if (current && taskOutcome(current) === "fail") return {
+    href: cycleLink("diagnose", current.id), title: "Investigate a failed answer",
+    detail: current.name + " · " + current.version, action: "Diagnose failure"
   }
+  if (current && taskOutcome(current) === "unknown") return {
+    href: at("eval", current.id), title: "Check an unverified task",
+    detail: current.name + " · " + current.version, action: "Review evidence"
+  }
+  const running = runs.find(r => going(r.state))
+  if (running) return { href: at("runs", running.run), title: "Follow training", detail: running.run, action: "View run" }
   if (traces.some(t => t.use === "regression")) return {
     href: at("regression"), title: "Check for regressions", detail: "Compare answers on the same cases.", action: "Compare versions"
   }
@@ -73,7 +78,7 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
   const agent = useAgentChoice()
   const { prefs } = usePreferences()
   const [mode, setMode] = useState<string>(prefs.homeMode)
-  const { data: traces, problem } = useCall<TraceSummary[]>(project ? "traces" : null, { project })
+  const { data: traces, problem } = useCall<TraceSummary[]>(project ? "traces" : null, { project, include_decisions: true })
   const sample = useAction()
   const recent = [
     ...(traces ?? []).map(t => ({ icon: ChartNoAxesCombined, href: at("eval", t.id), name: t.name, detail: t.version, time: t.createdAt })),
@@ -97,18 +102,19 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
       </SegmentedControl>}
     </div>
     {mode === "agent" && !windows ? <>
-      <div className="border-t border-border pt-2">
-        <Launch icon={Plug} page="connect" title="Connect an agent" detail="Bring in local Codex or Claude Code sessions for review." />
+      <div className="grid gap-x-5 border-t border-border pt-2 sm:grid-cols-2">
+        <Launch icon={Plug} page="connect" title="Connect an agent" detail="Open local Codex or Claude Code sessions." />
+        <Launch icon={ListChecks} page="baseline" title="Import agent results" detail="Evaluate answers locally from a JSONL file." />
       </div>
       <Assistant project={project} traces={traces ?? []} research={research} />
     </> :
     <div className="grid min-w-0 gap-6 border-t border-border pt-5 sm:grid-cols-2 sm:gap-9">
       <section className="grid min-w-0 content-start">
-        <h2 className="mb-1 text-xs font-medium text-muted-foreground">Start</h2>
-        <Launch icon={Plug} page="connect" title="Connect an agent" detail="Explore local Codex or Claude Code sessions." />
-        <Launch icon={ChartNoAxesCombined} page="eval" title="Evaluate an agent" detail="Compare versions on the same cases." shortcut={shortcut(1)} />
-        <Launch icon={Layers} page="runs" title={windows ? "Prepare a training run" : "Train a model"} detail={windows ? "Prepare data and compare results." : "Fine-tune and test on held-out cases."} shortcut={shortcut(2)} />
-        <Launch icon={BookOpen} page="research" title="Find research papers" detail="Read papers and plan an experiment." shortcut={shortcut(3)} />
+        <h2 className="mb-1 text-xs font-medium text-muted-foreground">Your agent</h2>
+        <Launch icon={ListChecks} page="baseline" title="Import agent results" detail="Evaluate a batch of tasks from any agent with JSONL." />
+        <Launch icon={Plug} page="connect" title="Connect an agent" detail="Open local Codex or Claude Code sessions." />
+        <Launch icon={Upload} page="import" title="Import a trace…" detail="Inspect tools, timing and errors in a runtime log." />
+        <Launch icon={ChartNoAxesCombined} page="eval" title="Evaluate an agent" detail="Review saved runs and compare versions." shortcut={shortcut(1)} />
       </section>
       <section className="grid min-w-0 content-start border-t border-border pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-8">
         {prefs.showRecent && recent.length ? <>
@@ -126,10 +132,9 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
           <h2 className="mb-1 text-xs font-medium text-muted-foreground">Projects</h2>
           <button className={row} onClick={() => onProject("new")}><FolderPlus className="size-4 text-muted-foreground" aria-hidden="true" />New project…</button>
           <button className={row} onClick={() => onProject("open")}><FolderOpen className="size-4 text-muted-foreground" aria-hidden="true" />Open folder…</button>
-          <Launch icon={Upload} page="import" title="Import a trace…" />
           {!windows && <p className="mt-3 break-words text-xs leading-5 text-muted-foreground">
-            {agent.preference && !agent.stale ? "Work manually or ask " + agent.title + " to review abstracts, diagnose failures or plan training." :
-              <>Work manually or <a href={at("agents")} className="underline underline-offset-2 focus-ring">choose an assistant</a> to review abstracts, diagnose failures or plan training.</>}
+            {agent.preference && !agent.stale ? "Work manually or ask " + agent.title + " to diagnose failures and suggest a change." :
+              <>Work manually or <a href={at("agents")} className="underline underline-offset-2 focus-ring">choose an assistant</a> to diagnose failures and suggest a change.</>}
           </p>}
         </>}
       </section>
@@ -144,6 +149,10 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
       {next ? <Button variant="outline" size="sm" asChild><a href={next.href}>{next.action}<ArrowUpRight aria-hidden="true" /></a></Button>
         : <Button size="sm" variant="outline" loading={sample.going} onClick={investigate}>Open sample project</Button>}
     </section>}
+    {(mode === "manual" || windows) && <div className="flex min-w-0 flex-wrap gap-x-6 border-t border-border pt-1 text-muted-foreground">
+      <Launch icon={Layers} page="runs" title={windows ? "Prepare a training run" : "Train a model"} shortcut={shortcut(2)} />
+      <Launch icon={BookOpen} page="research" title="Find research papers" shortcut={shortcut(3)} />
+    </div>}
     {windows && <p className="text-xm text-muted-foreground">For training and agent reviews, choose Bluefold → Restart with WSL 2 in the desktop app.</p>}
   </div>
 }

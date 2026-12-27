@@ -5,12 +5,12 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { ProblemNote } from "@/parts/state"
-import type { Trace } from "@/parts/trace"
+import type { HarnessPatch, Trace } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
 import { at } from "@/route"
 
-type Option = { id: string; name: string }
-type Preview = { name: string; attempts: number; versions: string[]; instruction: string; count: number; stamp: string; inputs: string[]; version: string }
+type Option = { id: string; name: string; harness?: boolean }
+type Preview = { name: string; attempts: number; versions: string[]; instruction: string; patch?: HarnessPatch; count: number; stamp: string; inputs: string[]; version: string }
 type Completed = { version: string; workflowId: string; scored: number }
 const field = "grid min-w-0 gap-1.5 font-medium"
 
@@ -39,7 +39,9 @@ function Setup({ project, trace }: { project: string; trace: Trace }) {
   const [attempts, repeat] = useState(prefs.workflowAttempts)
   const [job, start] = useState("")
   const action = useAction()
-  const workflow = selected || list.data?.[0]?.id || ""
+  const patch = trace.changeHarness?.patch
+  const options = list.data?.filter(w => !patch || w.harness)
+  const workflow = selected || options?.[0]?.id || ""
   const args = { project, id: trace.id, revision: trace.revision, workflow, version, attempts }
   function edit() {
     review(undefined)
@@ -50,16 +52,22 @@ function Setup({ project, trace }: { project: string; trace: Trace }) {
   return <>
     <SectionHeader title="Run your workflow" description="Each case runs in a fresh process. Compare its answer and elapsed time with the recorded baseline. Token use, cost and tool totals depend on your program." />
     <ProblemNote problem={list.problem ?? action.problem} />
-    {!list.data?.length ? <section className="grid gap-3">
+    {!list.data && !list.problem ? <p role="status">Checking workflows…</p> : !options?.length ? <section className="grid min-w-0 gap-3">
+      {patch && !list.problem && <p>No workflow accepts harness patches. Enable this option only for a program that implements <code>{patch.op}</code>.</p>}
       <p>Add a trusted test program to <code>~/.bluefold/workflows.json</code> on the computer running Bluefold. Use absolute paths and a test account.</p>
-      <pre className="overflow-x-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify({ support: {name: "Support staging", command: ["/path/to/python", "/path/to/check.py"]} }, null, 2)}</pre>
-      <p>Read one JSON object from standard input with <code>task</code> and <code>instruction</code>. Print one JSON object with <code>response</code>. Each process has 60 seconds.</p>
+      <pre className="overflow-x-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify({ support: {
+        name: "Support staging", command: ["/path/to/python", "/path/to/check.py"], harness: patch ? true : undefined
+      } }, null, 2)}</pre>
+      {patch ? <p>Read <code>task</code>, <code>instruction</code> and <code>patch</code> as one JSON object from standard input. Apply the patch once. Return <code>response</code> and the exact patch in <code>appliedPatch</code> as JSON within 60 seconds.</p> :
+        <p>Read one JSON object from standard input with <code>task</code> and <code>instruction</code>. Print one JSON object with <code>response</code>. Each process has 60 seconds.</p>}
+      {trace.example && patch?.op === "limit_retries" && <p>The Bluefold repository includes an offline refund example in <code>examples/harness_workflow/refund.py</code>.</p>}
       <Button size="sm" variant="outline" className="justify-self-start" onClick={list.reload}>Refresh workflows</Button>
     </section> : <>
+      {patch && <p className="text-muted-foreground">Only workflows configured for harness patches are shown. Choose one that supports <code>{patch.op}</code>.</p>}
       <fieldset className="grid min-w-0 gap-4 sm:grid-cols-[1fr_1fr_7rem]" disabled={action.going || !!packet}>
         <label className={field}>Workflow
           <select className="h-7 min-w-0 rounded-md border border-border bg-background px-2 font-normal" value={workflow} onChange={e => choose(e.target.value)}>
-            {list.data.map(w => <option key={w.id} value={w.id}>{w.name} · {w.id}</option>)}
+            {options.map(w => <option key={w.id} value={w.id}>{w.name} · {w.id}</option>)}
           </select>
         </label>
         <label className={field}>New version<Input size="sm" className="font-normal" value={version} maxLength={32} onChange={e => name(e.target.value)} placeholder="e.g. support-v2" /></label>
@@ -74,9 +82,14 @@ function Setup({ project, trace }: { project: string; trace: Trace }) {
         <section className="grid min-w-0 gap-4 border-y border-border py-4">
           <SectionHeader title="Instruction" actions={<Button variant="ghost" size="sm" disabled={action.going} onClick={edit}>Edit setup</Button>} />
           <p className="max-h-40 overflow-auto whitespace-pre-wrap">{packet.instruction}</p>
+          {packet.patch && <section aria-label="Harness patch" className="grid min-w-0 gap-2">
+            <h3 className="font-medium">Harness patch</h3>
+            <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">{JSON.stringify(packet.patch, null, 2)}</pre>
+            <p className="text-muted-foreground">The instruction describes this single change. Bluefold checks that the program reports the same patch on every run. Verify the behavior independently.</p>
+          </section>}
           <h3 className="font-medium">Task inputs · {packet.count}</h3>
           <ol className="grid max-h-56 list-decimal gap-1.5 overflow-auto pl-6 text-muted-foreground">{packet.inputs.map((s, i) => <li className="whitespace-pre-wrap" key={i}>{s}</li>)}</ol>
-          <p>Only the instruction and each task go to the program. Expected answers stay local. Run trusted code only. The program can access files, call services, change data and incur charges.</p>
+          <p>{packet.patch ? "The program receives the patch, instruction and each task." : "Only the instruction and each task go to the program."} Expected answers stay local. Run trusted code only. The program can access files, call services, change data and incur charges.</p>
           <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={approved} disabled={action.going} onChange={e => approve(e.target.checked)} />
             <span>Run {packet.name} · {packet.count} {packet.count === 1 ? "case" : "cases"} × {packet.attempts} {packet.attempts === 1 ? "attempt" : "attempts"} ({packet.count * packet.attempts} calls). Save as {packet.versions.join(", ")}.</span></label>
           <Button className="justify-self-start" disabled={!approved || action.going} loading={action.going}
@@ -90,12 +103,12 @@ function Setup({ project, trace }: { project: string; trace: Trace }) {
   </>
 }
 
-export function Workflow({ project, trace }: { project: string; trace: Trace }) {
+export default function Workflow({ project, trace }: { project: string; trace: Trace }) {
   const windows = useNativeWindows()
   return <div className="mx-auto grid w-full min-w-0 max-w-[53rem] gap-4 pb-6 text-xm [overflow-wrap:anywhere]">
     <PageHeader title="Workflow verification" description={trace.name + " · " + trace.version + (trace.example ? " · Sample tasks" : "")}
       actions={<Button asChild variant="ghost" size="sm"><a href={at("cycle", "verify", trace.id)}>Back to Verify</a></Button>} />
     {windows ? <p>Open Bluefold in WSL 2 to run a workflow.</p> : !trace.changeKind || trace.use !== "regression" ?
-      <p>Choose a regression case with a plan in Improve.</p> : <Setup project={project} trace={trace} />}
+      <p>Choose a regression case with a plan in Improve.</p> : <Setup key={trace.id + ":" + trace.revision} project={project} trace={trace} />}
   </div>
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { call, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dropzone, DropzoneDescription, DropzoneHeader, DropzoneTitle, DropzoneTrigger } from "@/components/ui/dropzone"
@@ -16,6 +16,8 @@ import { changeKinds, elapsed, Overview, sourceName, StatusBadge, taskOutcome, t
 import { Timeline } from "@/parts/trace-timeline"
 import { at, go } from "@/route"
 
+const BaselinePage = lazy(() => import("./baseline"))
+
 type Connection = { project: string | null; ensureProject: () => Promise<string>; onSaved: (id: string) => void }
 
 function ImportPage({ project, ensureProject, onSaved }: Connection) {
@@ -32,7 +34,7 @@ function ImportPage({ project, ensureProject, onSaved }: Connection) {
     })
   }
   return <div className="mx-auto grid min-w-0 w-full max-w-3xl gap-5">
-    <PageHeader title="Import a trace" description="Preview one run locally. Bluefold saves event types, timing, status, token counts and reported costs. It leaves out messages, commands and original IDs." />
+    <PageHeader title="Import a trace" description="Bluefold saves steps, timing, status, usage and links between matching calls. Messages, tool names, arguments and original IDs stay out." />
     <Dropzone inputLabel="Runtime log" disabled={action.going} onFiles={([file]) => open(file)}
       className="min-h-0 items-start gap-3 rounded-lg border border-border bg-transparent p-4 text-left sm:flex-row sm:items-center sm:justify-between">
       <DropzoneHeader className="items-start">
@@ -99,6 +101,7 @@ function Monitor({ project, sample, filters, update }: {
       {traces.length > 0 && <Button variant="ghost" asChild><a href={at("regression")}>Compare versions</a></Button>}
       <Button variant="ghost" asChild><a href={at("live")}>Live trace</a></Button>
       <Button variant="ghost" asChild><a href={at("import")}>Import trace</a></Button>
+      <Button variant="ghost" asChild><a href={at("baseline")}>Import results</a></Button>
       <Button asChild><a href={at("connect")}>Connect an agent</a></Button>
     </>} />
     {!traces.length ? <section className="grid justify-items-start gap-2 border-t border-border pt-5">
@@ -170,6 +173,9 @@ export function EvalPage({ page, detail, project, runs, refresh, handoff }: {
   const { data, reload, problem } = useCall<TraceSummary[]>(project && needsList ? "traces" : null, { project })
   const newProject = async (name: string) => (await call<Project>("make_project", { name: `${name} ${crypto.randomUUID().slice(0, 6)}` })).folder
   const connection = { project, ensureProject: async () => project ?? await newProject("Agent eval"), onSaved: (id: string) => { refresh(); reload(); go("eval", id) } }
+  if (page === "baseline") return <Suspense fallback={<p role="status">Loading import…</p>}>
+    <BaselinePage {...connection} onSaved={id => { refresh(); go("cycle", "evaluate", id) }} />
+  </Suspense>
   if (page === "import") return <ImportPage {...connection} />
   if (page === "live") return <LivePage {...connection} />
   if (project && page === "eval" && detail) return <TracePage key={detail} project={project} id={detail} comparison={filters.comparison} onChange={reload} />

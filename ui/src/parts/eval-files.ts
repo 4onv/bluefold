@@ -1,4 +1,5 @@
-type Answer = {
+export type Answer = {
+  simulated?: boolean; prompt?: string; expected?: string; capped?: boolean
   id: string; response: string; trial?: string; verdict?: "pass" | "fail" | "unknown"
   durationMs?: number; costUsd?: number; inputTokens?: number; outputTokens?: number
 }
@@ -18,6 +19,22 @@ export async function readAnswers(file: File, repeated = false): Promise<Answer[
     if (typeof row?.id !== "string" || typeof row.response !== "string") throw new Error(`${where} needs an id and a response, both as text.`)
     if (answers.length >= 5000) throw new Error("Use at most 5,000 answers at once.")
     const answer: Answer = { id: row.id, response: row.response }
+    if (row.simulated !== undefined) {
+      if (typeof row.simulated !== "boolean") throw new Error(`${where} needs true or false for simulated.`)
+      answer.simulated = row.simulated
+    }
+    for (const key of ["prompt", "expected"] as const) {
+      if (row[key] === undefined) continue
+      if (typeof row[key] !== "string" || !row[key].trim()) throw new Error(`${where} needs a nonempty ${key}.`)
+      answer[key] = row[key]
+    }
+    for (const key of ["capped", "truncated"] as const) {
+      const flag = row[key]
+      if (flag === undefined) continue
+      if (typeof flag !== "boolean" || (answer.capped !== undefined && answer.capped !== flag))
+        throw new Error(`${where} needs consistent true or false truncation flags.`)
+      answer.capped = flag
+    }
     if (row.verdict !== undefined && (repeated || row.verdict !== null)) {
       if (row.verdict !== "pass" && row.verdict !== "fail" && row.verdict !== "unknown")
         throw new Error(`${where} needs a verdict of pass, fail or unknown. Omit verdict for exact match only.`)

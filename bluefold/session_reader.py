@@ -5,7 +5,18 @@ from collections.abc import Iterable
 from itertools import islice
 
 from .engine import Problem
-from .trace_readers import INCOMPLETE, _count, _obj, _step, _text, _total, _trace
+from .harness_capture import Capture
+from .trace_readers import (
+    INCOMPLETE,
+    _arguments,
+    _claude_usage,
+    _count,
+    _obj,
+    _step,
+    _text,
+    _total,
+    _trace,
+)
 
 _MAX_LINE = 4 * 1024 * 1024
 _MAX_SIZE = 64 * 1024 * 1024
@@ -71,11 +82,12 @@ def _rows(lines):
 class _Session:
     def __init__(self):
         self.events = []
+        self.capture = Capture()
         self.session = None
         self.calls = {}
         self.pending = set()
         self.status = "unknown"
-        self.inputs = self.outputs = self.duration = None
+        self.inputs = self.outputs = self.duration = self.cached = None
 
     def identify(self, key):
         if not _text(key):
@@ -91,12 +103,16 @@ class _Session:
         return len(self.events) - 1
 
     def call(self, key, label, parent=None):
-        if self.calls.get(_text(key)) in self.pending:
+        previous = self.calls.get(_text(key))
+        if previous in self.pending:
             return
         index = self.add("tool", label, "unknown", parent)
         self.pending.add(index)
         if _text(key):
             self.calls[key] = index
+            # A reused ID may be a repeated snapshot of an earlier activity.
+            if previous is None:
+                return index
 
     def result(self, key, status, parent=None):
         index = self.calls.get(_text(key))
@@ -104,7 +120,10 @@ class _Session:
             index = self.add("tool", "Tool result", "unknown", parent)
             if _text(key):
                 self.calls[key] = index
-        self.pending.discard(index)
+        if index in self.pending:
+            if parent == self.events[index]["parent"]:
+                self.capture.complete(index)
+            self.pending.remove(index)
         # A rollout can record both a typed completion and a text-only output.
         # The latter must not erase an earlier explicit error or exit code.
         if status == "error" or self.events[index]["status"] == "unknown":
@@ -122,7 +141,9 @@ class _Session:
             # A live tail can retain cumulative counters for earlier turns only.
             self.inputs = self.outputs = self.duration = None
             notes.append(INCOMPLETE)
-        return _trace(provider, self.events, self.status, self.inputs, self.outputs, self.duration, notes)
+        elif self.cached is not None:
+            self.capture.cache(self.cached)
+        return self.capture.finish(_trace(provider, self.events, self.status, self.inputs, self.outputs, self.duration, notes))
 
 
 def _tool_status(item):
@@ -150,11 +171,32 @@ def _output_status(item):
     return status
 
 
+def _codex_call(trace, item, turn, scope):
+    kind, name = item["type"], _text(item.get("name"))
+    command = kind == "local_shell_call" or name in ("shell", "shell_command", "exec_command")
+    index = trace.call(item.get("call_id"), "Command" if command else "Tool call", turn)
+    if index is None:
+        return
+    if kind == "function_call":
+        arguments = _arguments(item.get("arguments"))
+        if name == "spawn_agent":
+            trace.capture.agent(index)
+    elif kind == "custom_tool_call":
+        arguments = item.get("input")
+    else:
+        name, arguments = "local_shell", item.get("action")
+    if name.strip():
+        identity = json.dumps([kind, _text(item.get("namespace")), name])
+        trace.capture.tool(index, identity, arguments, scope=scope)
+
+
 def _codex(rows):
     trace = _Session()
     turn = None
+    scope = 0
     durations = []
     native = False
+    requests = set()
     for row in rows:
         if row is None:
             trace.status = "unknown"
@@ -168,16 +210,30 @@ def _codex(rows):
             native = bool(trace.session or _text(item.get("cwd")))
         elif tag == "token_usage_record" or tag == "event_msg" and kind == "token_count":
             # Two representations of the same cumulative counters, including cached input.
-            totals = item.get("thread_token_usage") if tag == "token_usage_record" else _obj(item.get("info")).get("total_token_usage")
+            if tag == "token_usage_record":
+                totals, last = item.get("thread_token_usage"), _obj(item.get("usage"))
+            else:
+                info = _obj(item.get("info"))
+                totals, last = info.get("total_token_usage"), _obj(info.get("last_token_usage"))
             if isinstance(totals, dict):
                 trace.inputs = _count(totals.get("input_tokens"))
                 trace.outputs = _count(totals.get("output_tokens"))
+                trace.cached = _count(totals.get("cached_input_tokens"))
+                # The running totals identify an update, not a request size. A
+                # repeated snapshot or the other representation must count once.
+                key = trace.inputs, trace.outputs
+                if last and None not in key and any(key) and key not in requests and len(requests) < 5000:
+                    incoming, outgoing = _count(last.get("input_tokens")), _count(last.get("output_tokens"))
+                    if incoming is not None or outgoing is not None:
+                        requests.add(key)
+                        trace.capture.usage(turn, incoming, outgoing, _count(last.get("cached_input_tokens")))
         elif tag == "event_msg":
             if kind in ("task_started", "turn_started"):
                 turn = trace.add("agent", "Turn")
+                scope += 1
                 trace.calls.clear()
                 trace.status = "unknown"
-                trace.inputs = trace.outputs = None
+                trace.inputs = trace.outputs = trace.cached = None
             elif kind in ("task_complete", "turn_complete", "turn_aborted", "task_aborted", "turn_failed"):
                 trace.status = "ok" if kind in ("task_complete", "turn_complete") and item.get("error") is None else "error"
                 if turn is not None:
@@ -185,10 +241,12 @@ def _codex(rows):
                 trace.add("agent", "Turn end", trace.status, turn)
                 durations.append(_count(item.get("duration_ms")))
                 turn = None
+                scope += 1
             elif kind == "error":
                 trace.status = "error"
                 trace.add("other", "Runtime error", "error", turn)
             elif kind == "user_message":
+                scope += 1
                 trace.status = "unknown"
                 trace.add("message", "User input", "ok", turn)
             elif kind in ("exec_command_end", "mcp_tool_call_end", "patch_apply_end"):
@@ -196,6 +254,7 @@ def _codex(rows):
             elif kind == "item_completed":
                 completed = _obj(item.get("item"))
                 if completed.get("type") == "UserMessage":
+                    scope += 1
                     trace.status = "unknown"
                     trace.add("message", "User input", "ok", turn)
                 elif completed.get("type") in ("CommandExecution", "McpToolCall", "FileChange", "DynamicToolCall"):
@@ -204,11 +263,12 @@ def _codex(rows):
             trace.status = "unknown"
             if kind == "message" and item.get("role") == "assistant":
                 trace.add("message", "Agent reply", "ok", turn)
+            elif kind == "message" and item.get("role") == "user":
+                scope += 1
             elif kind == "reasoning":
                 trace.add("model", "Reasoning event", "ok", turn)
             elif kind in ("function_call", "custom_tool_call", "local_shell_call"):
-                command = kind == "local_shell_call" or item.get("name") in ("shell", "shell_command", "exec_command")
-                trace.call(item.get("call_id"), "Command" if command else "Tool call", turn)
+                _codex_call(trace, item, turn, scope)
             elif kind in ("function_call_output", "custom_tool_call_output"):
                 trace.result(item.get("call_id"), _output_status(item), turn)
             elif kind == "web_search_call":
@@ -226,6 +286,8 @@ def _codex(rows):
 def _claude(rows):
     trace = _Session()
     usage = {}
+    anchors = {}
+    turn = 0
     for row in rows:
         if row is None:
             trace.status = "unknown"
@@ -245,38 +307,52 @@ def _claude(rows):
             blocks = [{"type": "text"}]
         if not isinstance(blocks, list):
             raise Problem(_BAD_ROW)
+        parent = trace.calls.get(_text(row.get("parent_tool_use_id")))
+        linked = row.get("parent_tool_use_id") is None or parent is not None
+        first = len(trace.events)
         if tag == "assistant":
             # One API response can occupy several transcript rows with the same ID.
             key = _text(message.get("id")) or _text(row.get("requestId")) or len(usage)
             stats = _obj(message.get("usage"))
             if stats or key not in usage:
-                tokens = [_count(stats.get("input_tokens")), _count(stats.get("cache_creation_input_tokens", 0)),
-                          _count(stats.get("cache_read_input_tokens", 0))]
-                usage[key] = _total(tokens), _count(stats.get("output_tokens"))
+                usage[key] = _claude_usage(stats)
             if len(usage) > 5000:
                 raise Problem("Choose a session with at most 5000 steps.")
             if row.get("isApiErrorMessage") or row.get("error"):
                 trace.status = "error"
-                trace.add("other", "Runtime error", "error")
+                trace.add("other", "Runtime error", "error", parent)
             elif message.get("stop_reason") in ("end_turn", "stop_sequence"):
                 trace.status = "ok"
         for block in blocks:
             block = _obj(block)
             kind = block.get("type")
             if tag == "assistant" and kind == "tool_use":
-                trace.call(block.get("id"), "Tool call")
+                index = trace.call(block.get("id"), "Tool call", parent)
+                if linked and index is not None:
+                    name = _text(block.get("name"))
+                    trace.capture.tool(index, name, _arguments(block.get("input")), scope=(turn, parent))
+                    if name in ("Agent", "Task"):
+                        trace.capture.agent(index)
             elif tag == "user" and kind == "tool_result":
                 failed = block.get("is_error", False)
-                trace.result(block.get("tool_use_id"), "error" if failed is True else "ok" if failed is False else "unknown")
+                trace.result(block.get("tool_use_id"), "error" if failed is True else "ok" if failed is False else "unknown", parent)
             elif kind == "text":
+                if tag == "user" and parent is None:
+                    turn += 1
                 label = "Agent reply" if tag == "assistant" else "User input"
-                trace.add("message", label, "error" if trace.status == "error" else "ok")
+                trace.add("message", label, "error" if trace.status == "error" else "ok", parent)
             elif tag == "assistant" and kind in ("thinking", "redacted_thinking"):
-                trace.add("model", "Reasoning event", "ok")
+                trace.add("model", "Reasoning event", "ok", parent)
+        if tag == "assistant" and linked and len(trace.events) > first:
+            anchors.setdefault(key, first)
     if not trace.session:
         raise Problem(_FORMAT)
     trace.inputs = _total([pair[0] for pair in usage.values()])
     trace.outputs = _total([pair[1] for pair in usage.values()])
+    trace.cached = _total([pair[2] for pair in usage.values()])
+    for key, (incoming, outgoing, cached) in usage.items():
+        if isinstance(key, str) and (incoming is not None or outgoing is not None):
+            trace.capture.usage(anchors.get(key), incoming, outgoing, cached)
     return trace.finish("claude")
 
 

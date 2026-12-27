@@ -50,7 +50,8 @@ def _load():
             raise ValueError
         runners = {}
         for key, entry in _parse(raw).items():
-            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}", key) or not isinstance(entry, dict) or set(entry) != {"name", "command"}:
+            if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}", key) or not isinstance(entry, dict)
+                    or set(entry) - {"harness"} != {"name", "command"} or type(entry.get("harness", False)) is not bool):
                 raise ValueError
             name, command = entry["name"], entry["command"]
             if not isinstance(name, str) or not name.strip() or not name.isprintable() or len(name) > 100:
@@ -61,17 +62,17 @@ def _load():
                 raise ValueError
             for arg in command:
                 arg.encode("utf-8")
-            runners[key] = Runner(key, name, tuple(command))
+            runners[key] = Runner(key, name, tuple(command), entry.get("harness", False))
         return runners
     except FileNotFoundError:
         return {}
     except (OSError, ValueError, RecursionError):
-        raise Problem("Check workflows.json. Each workflow needs an ID, a name and a command list starting with an absolute executable path.") from None
+        raise Problem("Check workflows.json. Each workflow needs an ID, a name and a command list starting with an absolute executable path. The optional harness flag must be a boolean.") from None
 
 
 def workflows():
     """Listing a workflow never starts a program or exposes its command."""
-    return [dict(id=r.id, name=r.name) for r in _load().values()]
+    return [dict(id=r.id, name=r.name, harness=True) if r.harness else dict(id=r.id, name=r.name) for r in _load().values()]
 
 
 def configured(id):
@@ -123,18 +124,26 @@ def _execute(command, payload, folder, check):
                         os.killpg(child.pid, signal.SIGKILL)
 
 
-def _validated(output, elapsed):
+def _validated(output, elapsed, *, patch=None):
     try:
         result = _parse(output)
+        applied = result.pop("appliedPatch", None) if patch is not None else None
         if result.keys() - _FIELDS or any(value is None for value in result.values()):
             raise ValueError
         response = traces.field(result.get("response"), 16000, "a response", multiline=True)
         calls, errors = result.get("toolCalls", 0), result.get("toolErrors", 0)
         if type(calls) is not int or type(errors) is not int or not 0 <= errors <= calls < 2**53:
             raise ValueError
-        return dict(response=response, durationMs=elapsed, toolCalls=calls, toolErrors=errors, **traces._answer_evidence(result))
+        answer = dict(response=response, durationMs=elapsed, toolCalls=calls, toolErrors=errors, **traces._answer_evidence(result))
     except (ValueError, Problem, RecursionError):
         raise Problem("The workflow must return one JSON object with a nonempty response and valid measurements.", "agent_reply") from None
+    # Each approved patch is a flat, validated object. Python alone equates true, 1 and 1.0.
+    if patch is not None and (applied != patch or any(type(applied[k]) is not type(v) for k, v in patch.items())):
+        raise Problem("The workflow must return the exact approved patch as appliedPatch for every case. No results were saved.", "agent_reply")
+    if patch is not None:
+        # Preserve legacy integer counters while distinguishing an omitted count from a measured zero.
+        answer.update(toolCallsReported="toolCalls" in result, toolErrorsReported="toolErrors" in result)
+    return answer
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,12 +151,20 @@ class Runner:
     id: str
     name: str
     _command: tuple[str, ...] = field(repr=False)
+    harness: bool = False
 
     @property
     def stamp(self):
-        return digest([self.id, self.name, self._command])
+        return digest([self.id, self.name, self._command, self.harness])
 
-    def run(self, task, instruction, *, check=None):
+    def review_patch(self, patch):
+        from .optimization import validate_patch
+
+        if not self.harness:
+            raise Problem("Choose a workflow with harness support enabled in workflows.json.", "not_ready")
+        return validate_patch(patch)
+
+    def run(self, task, instruction, *, check=None, patch=None):
         """Execute a fresh process for one case. No reference or previous answer is supplied."""
         if platforms.WINDOWS:
             raise Problem("Open Bluefold in WSL 2 to run a local workflow.", "not_supported")
@@ -155,12 +172,15 @@ class Runner:
             check()
         if configured(self.id) != self:
             raise Problem("Your workflow changed. Preview it again before running.", "not_ready")
-        payload = json.dumps(dict(task=traces.field(task, 16000, "a task", multiline=True),
-                                  instruction=traces.field(instruction, 2000, "an instruction", optional=True, multiline=True)),
-                             ensure_ascii=False).encode("utf-8") + b"\n"
+        request = dict(task=traces.field(task, 16000, "a task", multiline=True),
+                       instruction=traces.field(instruction, 2000, "an instruction", optional=True, multiline=True))
+        if patch is not None:
+            patch = self.review_patch(patch)
+            request["patch"] = patch
+        payload = json.dumps(request, ensure_ascii=False).encode("utf-8") + b"\n"
         try:
             with tempfile.TemporaryDirectory(prefix="bluefold-workflow-") as folder:
                 output, elapsed = _execute(self._command, payload, folder, check)
         except (OSError, ValueError):
             raise Problem("Cannot start or complete this workflow. Check its command and permissions.", "agent_failed") from None
-        return _validated(output, elapsed)
+        return _validated(output, elapsed, patch=patch)

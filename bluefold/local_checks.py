@@ -38,7 +38,10 @@ def findings(trace: dict) -> list[dict]:
 
     events = trace.get("events", [])
     status = trace.get("status", "unknown")
-    if judge(trace.get("outcome", "unknown"), trace.get("verdict")) == "fail":
+    if trace.get("capped"):
+        add("truncated_answer", "Response cut short", "The recorded response ended before completion.",
+            "Check the output limit and score a new response on the same input.", "workflow", [])
+    elif judge(trace.get("outcome", "unknown"), trace.get("verdict")) == "fail":
         message = next((i for i in reversed(range(len(events))) if events[i]["kind"] == "message"), None)
         steps = [message] if message is not None and _reply(trace, events[message]) else []
         detail = ("An external check failed." if trace.get("verdict") == "fail"

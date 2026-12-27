@@ -2,6 +2,11 @@
 
 ## 0.1.4 (unreleased)
 
+- **Evaluate your own agent.** [Import labelled results](docs/eval.md#start-with-your-own-results) from a JSONL file or connect a local session. Diagnose a failed case beside one that passed and turn it into a regression test.
+- **Inspect how the agent worked.** [Harness diagnostics](docs/eval.md#harness-diagnostics) separates retries from repeated successful calls, highlights growing inputs and shows work delegated to subagents. Follow the evidence back to individual steps.
+- **Test one change.** Choose **Optimize** to set a retry limit, reuse safe reads, trim optional history, limit optional delegations or append an instruction. Edit the setting yourself or ask your agent for a draft. Review the patch and inputs before running a [compatible test workflow](docs/harness-workflows.md).
+- **Verify across attempts.** Compare efficiency over all recorded attempts and check for regressions even when the overall score improves. Missing measurements and unverified outcomes stay visible in the decision report.
+- **Preserve failed Claude tool calls.** A later success leaves the earlier failure visible. Duplicate results and separate runs no longer create misleading retry histories.
 - **Read papers in the window.** Choose **Read PDF** in [Research](docs/research.md#read-a-paper) to see the original pages with their figures and formulas. Follow a citation and return with one click, find words, jump to a section and write notes beside the page. Downloaded papers open offline on the page where you stopped.
 - **Follow blogs as well as papers.** [Load the latest](docs/research.md#follow-papers-and-blogs) popular papers and posts from 23 AI lab and engineering blogs. Filter them by agents, pre-training, post-training, evaluation, inference or infrastructure. The same topics filter your library.
 - **Read blog posts in the window.** Select a post to see [the article](docs/research.md#read-a-blog-post) with its pictures, tables, code and formulas. Save it to your library to read it offline and keep notes.

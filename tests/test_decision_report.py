@@ -228,3 +228,50 @@ def test_other_attempt_failure_cannot_be_hidden_by_selecting_the_best(tmp_path):
     report = api.decision_report(tmp_path, BASE, NEXT)
     assert report["status"] == "blocked" and report["regressed"] == 0
     assert "1 of 2 executions" in report["markdown"] and "PRIVATE" not in report["markdown"]
+
+
+def test_correct_answer_with_runtime_error_remains_blocked_after_keep(tmp_path):
+    source = plan(tmp_path, add(tmp_path, BASE, actual="PRIVATE_MISS"), threshold=100)
+    candidate = add(tmp_path, NEXT, status="error")
+    card = api.agent_scorecard(tmp_path, BASE, NEXT, plan_id=source["id"])
+    assert card["goal"]["status"] == "met" and card["fixed"] == 1
+    assert card["evidence"]["status"] == "blocked"
+    assert "runtime errors" in card["evidence"]["reasons"][0]
+    api.record_iteration(tmp_path, source["id"], source["revision"], candidate["id"], candidate["revision"],
+                         "keep", "Investigate runtime.", stamp=card["stamp"])
+    saved = api.iterations(tmp_path)[0]["suite"]
+    assert saved["evidence"] == card["evidence"]
+    assert "PRIVATE" not in json.dumps(saved)
+
+
+def test_sibling_checks_have_the_same_scope_in_the_card_report_and_stability_panel(tmp_path):
+    source = plan(tmp_path, add(tmp_path, BASE, actual="PRIVATE_MISS"))
+    save_workflow(tmp_path, source, [NEXT, "PRIVATE_OTHER"])
+    initial = api.agent_scorecard(tmp_path, BASE, NEXT, plan_id=source["id"])
+    assert initial["evidence"]["status"] == "review"
+    with traces.store(tmp_path, writing=True) as db:
+        other = next(iter(traces.regression(db, "PRIVATE_OTHER").values()))
+        other["verdict"] = "pass"
+        traces.persist(db, other)
+    with pytest.raises(Problem, match="comparison changed"):
+        api.decision_report(tmp_path, BASE, NEXT, plan_id=source["id"], stamp=initial["stamp"])
+    card = api.agent_scorecard(tmp_path, BASE, NEXT, plan_id=source["id"])
+    assert card["unknown"] == card["checkGaps"] == 1 and card["fixed"] == 0
+    assert card["evidence"]["status"] == "incomplete"
+    assert card["evidence"]["repeats"] == dict(selected=1, attempts=2, passed=1, total=2)
+    assert "PRIVATE" not in json.dumps(card["evidence"])
+    assert api.workflow_stability(tmp_path, NEXT)["passAllK"] is None
+    assert report(tmp_path, BASE, "PRIVATE_OTHER")["status"] == "incomplete"
+
+
+def test_workflow_does_not_lose_the_original_check_when_reused_as_a_baseline(tmp_path):
+    source = add(tmp_path, "origin")
+    stamp = api.regression_suite(tmp_path, "origin")["stamp"]
+    api.score_traces(tmp_path, "origin", BASE, stamp, [dict(id=source["name"], response=GOLD, verdict="fail")])
+    active = plan(tmp_path, next(t for t in api.traces(tmp_path) if t["version"] == BASE))
+    save_workflow(tmp_path, active, [NEXT, "PRIVATE_SECOND"])
+    card = api.agent_scorecard(tmp_path, BASE, NEXT, plan_id=active["id"])
+    assert card["unknown"] == card["checkGaps"] == 1 and not card["fixed"]
+    assert card["evidence"]["repeats"]["passed"] == 0
+    assert api.workflow_stability(tmp_path, NEXT)["eligible"] == 0
+    assert api.agent_scorecard(tmp_path, NEXT, "origin")["before"]["unverified"] == 1

@@ -6,6 +6,12 @@ Did an agent or model really improve? Check whether a scoring rule, a trace impo
 
 ## Now
 
+### Can a developer verify a fix on their own agent?
+
+[Start with three local results](docs/eval.md#start-with-your-own-results). Replace them with a reduced example from your own agent. Find a failure, identify a passing case to protect, test a single change and replay both. Report the first step that required manual work outside your usual test harness. Include a synthetic example and the expected decision.
+
+We prioritize changes that make this comparison easier to reproduce or prevent an unsupported conclusion. Research and training features should show which failure they address and how the result will be tested.
+
 ### Which ties matter in an evaluation?
 
 [Try the order comparison](https://bluefold-ai.github.io/bluefold/paper/?k=3&q=Q08#order). With three samples per question, reversing the same answers changes the score from **8/16 to 5/16**. Both orders use 10,273 recorded tokens. When several answers tie for the most votes, the first of those answers wins.

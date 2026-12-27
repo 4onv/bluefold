@@ -62,7 +62,8 @@ def test_checks_case_sensitive_matching_and_private_fields():
     ]
     result = summarize({"x": "PRIVATE_ANSWER", "y": "unknown"}, trials, 2)
     assert (result["eligible"], result["unscored"]) == (1, 1)
-    assert (result["passes"], result["failures"], result["unknown"]) == (2, 3, 1)
+    # y has a verdict on one attempt, so omitting it on the other cannot produce a pass.
+    assert (result["passes"], result["failures"], result["unknown"]) == (1, 3, 2)
     assert (result["passAt1"], result["passAtK"], result["passAllK"]) == (0.25, 0.5, 0)
     assert "PRIVATE" not in json.dumps(result)
 

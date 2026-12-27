@@ -10,10 +10,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/components/ui/toast"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
+import { BaselineFields, useBaseline } from "@/parts/baseline-link"
 import { ProblemNote } from "@/parts/state"
 import { Overview, sourceName, type Snapshot } from "@/parts/trace"
 import { Timeline } from "@/parts/trace-timeline"
-import { at } from "@/route"
+import { at, go } from "@/route"
 
 type Provider = "codex" | "claude"
 type Session = { id: string; group: string; project: string; modified: string; size: number; traceId: string | null }
@@ -81,9 +82,11 @@ function Sessions({ project, provider, data, onSaved, action }: Props & {
   const total = selected.reduce((n, item) => n + item.size, 0)
   const saving = action.going
   const fresh = destination === "new"
+  const link = useBaseline(!fresh && selected.length === 1 ? project?.folder : undefined, version)
   function choose(ids: string[]) {
     setSelection(ids)
     setName("")
+    link.select("")
     action.clear()
   }
   function toggle(id: string) {
@@ -97,13 +100,15 @@ function Sessions({ project, provider, data, onSaved, action }: Props & {
   }
   const recent = current.items.filter(r => fresh || !r.traceId).slice(0, 12)
   const save = () => action.run(async () => {
+    if (link.id && !link.payload) return
     const saved = await call<Saved>("import_sessions", {
-      provider, sessions: selected.map(item => item.id), version,
+      provider, sessions: selected.map(item => item.id),
       ...(fresh ? { new_project: newProject.trim() } : { project: project?.folder }),
-      ...(selected.length === 1 && name.trim() ? { name: name.trim() } : {})
+      ...(link.payload ?? { version, name: selected.length === 1 && name.trim() ? name.trim() : undefined })
     })
     toast.success(saved.added ? "Imported " + count(saved.added, "session") : "Already in this project")
-    onSaved(saved.project, saved.ids.length === 1 ? saved.ids[0] : undefined)
+    if (link.payload) go("regression", "case-" + link.id, link.payload.version)
+    else onSaved(saved.project, saved.ids.length === 1 ? saved.ids[0] : undefined)
   })
   return <>
     <div className="grid min-w-0 gap-4 border-y border-border py-4 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,2.6fr)]">
@@ -151,6 +156,7 @@ function Sessions({ project, provider, data, onSaved, action }: Props & {
       </section>
     </div>
     <form className="grid min-w-0 gap-3" onSubmit={event => { event.preventDefault(); if (!saving) void save() }}>
+      {!fresh && selected.length === 1 && <BaselineFields link={link} disabled={saving} />}
       <div className="flex min-w-0 flex-wrap items-end gap-3 text-xm">
         {project && <div className="grid min-w-0 flex-1 basis-40 gap-1.5">
           <span>Import into</span>
@@ -164,17 +170,18 @@ function Sessions({ project, provider, data, onSaved, action }: Props & {
         </div>}
         {fresh && <label className="grid min-w-0 flex-1 basis-40 gap-1.5">New project name
           <Input required disabled={saving} maxLength={61} value={newProject} onChange={e => setNewProject(e.target.value)} /></label>}
-        {selected.length === 1 && <label className="grid min-w-0 flex-1 basis-40 gap-1.5">Case name
+        {selected.length === 1 && !link.id && <label className="grid min-w-0 flex-1 basis-40 gap-1.5">Case name
           <Input disabled={saving} maxLength={80} placeholder={alias(provider, selected[0])} value={name} onChange={e => setName(e.target.value)} /></label>}
-        <label className="grid min-w-0 basis-28 gap-1.5">Version
+        <label className="grid min-w-0 basis-28 gap-1.5">{link.id ? "Candidate version" : "Version"}
           <Input required maxLength={40} disabled={saving} value={version} onChange={e => setVersion(e.target.value)} /></label>
         <Button type="submit" className="h-field" loading={saving}
-          disabled={!selected.length || !version.trim() || fresh && !newProject.trim() || total > 64 * 1024 ** 2}>
-          {selected.length ? "Import " + count(selected.length, "session") : "Import sessions"}
+          disabled={!selected.length || !version.trim() || fresh && !newProject.trim() || total > 64 * 1024 ** 2 || !!link.id && !link.payload}>
+          {link.id ? "Import and compare" : selected.length ? "Import " + count(selected.length, "session") : "Import sessions"}
         </Button>
       </div>
       <p aria-live="polite" className={cn("text-xs leading-5 text-muted-foreground", total > 64 * 1024 ** 2 && "text-destructive")}>
         {selected.length ? bytes(total) + " selected. " : ""}Choose up to 12 sessions from one project, 64 MiB total. Updated sessions may include previously imported steps.
+        {selected.length > 1 && " To compare a run, open it after import and choose Link to baseline."}
       </p>
     </form>
     {preview && <Preview key={preview.id} provider={provider} row={preview} selected={selection.includes(preview.id)}
@@ -207,7 +214,7 @@ export function ConnectPage(props: Props) {
     </div>
     <div className="flex items-start gap-2 text-xm leading-5 text-muted-foreground">
       <LockKeyhole aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-      <p>Only steps, timing, status and token counts are imported. Messages, commands and paths stay out. Nothing is sent to an assistant.</p>
+      <p>Bluefold imports steps, timing, status, token counts and links between matching calls. Messages, commands, arguments and paths stay out. Nothing is sent to an assistant.</p>
     </div>
     {data && <p role="status" className="text-xs text-muted-foreground">
       {data.sessions.length ? count(data.sessions.length, "session") + " found." : "No sessions found."}

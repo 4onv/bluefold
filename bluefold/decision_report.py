@@ -2,6 +2,7 @@
 
 from . import agent_metrics, traces
 from .engine import Problem
+from .engine.files import digest
 
 _STATUS = {"review": "Ready for human review", "blocked": "Blocked", "incomplete": "Incomplete evidence"}
 _GOAL = {
@@ -29,24 +30,31 @@ def _workflow_stale(db, pairs, plan):
     return False
 
 
-def _assess(card, plan, stale_plan):
+def _assess(card, plan, stale_plan, cohorts):
     n, limits = card["cases"], card["limits"]
-    sides = (card["before"], card["after"])
-    records = [row[side] for row in card["rows"] for side in ("before", "after") if row[side]]
-    candidates = [row["after"] for row in card["rows"] if row["change"] not in ("missing", "changed")]
     blockers, gaps = [], []
+    efficiency = card.get("efficiency")
+    measured = efficiency or card
+    totals = [(measured[key], n * measured.get(key + "Attempts", 1)) for key in ("before", "after")]
+    # Preserve exclusions on partial comparisons. Only validated groups can replace the selected rows.
+    active = cohorts if efficiency else {}
+    records = [t for side in ("before", "after")
+               for t in (active.get(side) or [row[side] for row in card["rows"] if row[side]])]
+    candidates = active.get("after") or [row["after"] for row in card["rows"] if row["change"] not in ("missing", "changed")]
 
     if not n:
         gaps.append("No comparable cases. Record both versions on the same tasks.")
     if card["excluded"]:
         gaps.append("Some cases are missing or differ in input, reference answer or origin.")
-    if card["unknown"]:
+    if card["checkGaps"]:
+        gaps.append("The candidate is missing external checks used by the baseline or another attempt. Rerun those checks.")
+    if any(s["unverified"] for s, _ in totals):
         gaps.append("Verify the unknown task outcomes in both versions.")
-    if limits["require_checks"] and any(s["externalChecks"] < n for s in sides):
+    if limits["require_checks"] and any(s["externalChecks"] < count for s, count in totals):
         gaps.append("Required external checks are missing or unverified.")
-    if card["regressed"]:
+    if measured["regressed"]:
         blockers.append("Previously passing tasks now fail. Investigate the regressions.")
-    if card["after"]["fail"] > card["regressed"]:
+    elif measured["after"]["fail"]:
         blockers.append("Resolve the outstanding candidate failures before release.")
     if any(t["status"] == "error" for t in candidates):
         blockers.append("The candidate has runtime errors. Inspect the recorded failures.")
@@ -61,7 +69,7 @@ def _assess(card, plan, stale_plan):
         if limit is not None:
             if any(t.get(field) is not None and t[field] > limit for t in candidates):
                 blockers.append(f"The candidate exceeded the per-request {label}.")
-            if any(s[coverage] < n for s in sides):
+            if any(s[coverage] < count for s, count in totals):
                 gaps.append(f"Some measurements needed to check the {label} are missing.")
 
     if any(t.get("example") or t.get("promptTrial") or t.get("experimentId") for t in records):
@@ -86,13 +94,15 @@ def _assess(card, plan, stale_plan):
             gaps.append("Reliability requires independent repeated trials.")
         elif metric in ("tokens", "cost", "latency"):
             key = {"tokens": "tokensPerPass", "cost": "costPerPass", "latency": "p95Ms"}[metric]
-            if any(s[key] is None or metric == "latency" and s["elapsedCount"] < n for s in sides):
+            if any(s[key] is None or metric == "latency" and s["elapsedCount"] < count for s, count in totals):
                 gaps.append("The selected plan metric needs complete measurements on both sides.")
 
     status = "blocked" if blockers else "incomplete" if gaps else "review"
     reasons = blockers + gaps or ["Review the matched evidence and confirm the candidate contains the intended change."]
-    if any(t.get("workflowAttempts", 1) > 1 for t in records):
-        reasons.append("Only one attempt from a repeated workflow is shown. Check the full stability report before acting.")
+    if efficiency:
+        reasons.append("Case details show one attempt per side. Efficiency includes all attempts. See the full stability report for consistency.")
+    elif any(t.get("workflowAttempts", 1) > 1 for t in records):
+        reasons.append("Case details show one attempt. Rebuild the full stability report before comparing efficiency.")
     return status, reasons
 
 
@@ -103,6 +113,7 @@ def _number(value):
 def _markdown(card, status, reasons):
     n, limits = card["cases"], card["limits"]
     sides = (card["before"], card["after"])
+    repeated = any(t and t.get("workflowAttempts", 1) > 1 for row in card["rows"] for t in (row["before"], row["after"]))
     lines = [
         "# Change review", "", f"**{_STATUS[status]}**", "",
         *(f"- {reason}" for reason in reasons), "",
@@ -110,22 +121,34 @@ def _markdown(card, status, reasons):
         "", f"Fixed {card['fixed']} · Regressed {card['regressed']} · Unchanged {card['unchanged']} · Unknown {card['unknown']}",
     ]
     if n:
-        lines.extend(["", "| Matched cases | Baseline | Candidate |", "| --- | ---: | ---: |"])
+        heading = "Selected attempt" if repeated else "Matched cases"
+        lines.extend(["", f"| {heading} | Baseline | Candidate |", "| --- | ---: | ---: |"])
         for key, label in (("pass", "Passed"), ("fail", "Failed"), ("unverified", "Unverified"), ("externalChecks", "External checks")):
             lines.append(f"| {label} | {sides[0][key]} | {sides[1][key]} |")
         if limits["deadline_ms"] is not None or limits["budget_usd"] is not None:
             lines.append(f"| Passed within limits | {sides[0]['withinBudget']} | {sides[1]['withinBudget']} |")
 
+    if n and ("efficiency" in card or not repeated):
+        counts = (n, n)
+        if group := card.get("efficiency"):
+            sides = (group["before"], group["after"])
+            counts = (n * group["beforeAttempts"], n * group["afterAttempts"])
+            lines.extend(["", f"Cases regressed across attempts · {group['regressed']}", "",
+                          "| All attempts | Baseline | Candidate |", "| --- | ---: | ---: |",
+                          f"| Attempts | {group['beforeAttempts']} | {group['afterAttempts']} |",
+                          f"| Executions | {counts[0]} | {counts[1]} |",
+                          f"| Passed | {sides[0]['pass']} | {sides[1]['pass']} |"])
         # Avoid reporting a partial P95 or implying that unreported usage was free.
         for coverage, key, label in (
             ("elapsedCount", "p95Ms", "P95 duration (ms)"),
             ("tokenCount", "tokensPerPass", "Tokens per passed task"),
             ("costCount", "costPerPass", "Cost per passed task (USD)"),
         ):
-            if all(s[coverage] == n and s[key] is not None for s in sides) and (key == "p95Ms" or not card["unknown"]):
+            if all(s[coverage] == count and s[key] is not None and (key == "p95Ms" or not s["unverified"])
+                   for s, count in zip(sides, counts, strict=True)):
                 lines.append(f"| {label} | {sides[0][key]:.6g} | {sides[1][key]:.6g} |")
             else:
-                lines.append(f"| {label} | — ({sides[0][coverage]}/{n} measured) | — ({sides[1][coverage]}/{n} measured) |")
+                lines.append(f"| {label} | — ({sides[0][coverage]}/{counts[0]} measured) | — ({sides[1][coverage]}/{counts[1]} measured) |")
     lines.extend(["", "External checks required." if limits["require_checks"] else "External checks applied when supplied."])
     if limits["deadline_ms"] is not None:
         lines.append(f"Deadline {_number(limits['deadline_ms'])} ms per request.")
@@ -133,42 +156,88 @@ def _markdown(card, status, reasons):
         lines.append(f"Cost cap {_number(limits['budget_usd'])} USD per request.")
     if goal := card.get("goal"):
         lines.append(f"Suite goal · At least {_number(goal['threshold'])}% {_GOAL[goal['metric']]} with no regressions.")
+        if card.get("efficiency") and goal["metric"] != "correctness":
+            value = goal["value"]
+            observed = "unavailable" if value is None else f"{abs(value):.6g}% {'increase' if value < 0 else 'reduction'}"
+            lines.append(f"All attempts · {observed} · Goal {goal['status']}.")
     if any(t and t.get("answerOnly") for row in card["rows"] for t in (row["before"], row["after"])):
         lines.extend(["", "Includes answer-only records. Verify tool behavior separately."])
     lines.extend(["", "This report covers the recorded comparison only. A human must decide whether to release."])
     return "\n".join(lines) + "\n"
 
 
-def report(project, before, after, plan_id=None, deadline_ms=None, budget_usd=None, require_checks=False, stamp=None):
-    """Use one current scorecard and never serialize raw rows, user-supplied text or identifiers."""
-    with traces.store(project) as db:
+def workflow_context(db, pairs, plan, *, missing_plan=False):
+    """Collect related attempts under the same database snapshot as the selected pair."""
+    from . import workflows
+
+    stale = missing_plan or _workflow_stale(db, pairs, plan)
+    repeated = {side: next((r[side] for r in pairs if r[side] and r[side].get("workflowAttempts", 1) > 1), None)
+                for side in ("before", "after")}
+    if repeated["before"] and not stale:
+        # A previous candidate can become the next baseline after its original plan closes.
         try:
-            pairs, plan = traces.comparison(db, before, after, plan_id)
-        except Problem as error:
-            if error.code != "not_ready" or plan_id is None:
-                raise
-            # A removed plan must not silently turn into a successful unplanned comparison.
-            pairs, plan = traces.comparison(db, before, after)
-        stale = (plan_id is not None and plan is None) or _workflow_stale(db, pairs, plan)
-        repeated = next((r["after"] for r in pairs if r["after"] and r["after"].get("workflowAttempts", 1) > 1), None)
-        cohort = []
-        if repeated and not stale:
-            cohort = [t for t in traces.records(db, "regression", summaries=True) if t.get("workflowId") == repeated["workflowId"]]
-    card = agent_metrics.scorecard(pairs, plan, deadline_ms, budget_usd, require_checks)
-    if stamp is not None and stamp != card["stamp"]:
-        raise Problem("The comparison changed. Reload the scorecard before exporting.", "not_ready")
-    status, reasons = _assess(card, plan, stale)
-    if cohort:
-        judged = [agent_metrics._check(t, deadline_ms, budget_usd, require_checks) for t in cohort]
-        passed = sum(check["budget"] == "pass" for check in judged)
+            workflows._cohort(db, repeated["before"])
+        except Problem:
+            stale = True
+    cohorts = {}
+    if any(repeated.values()) and not stale:
+        jobs = {row["workflowId"]: side for side, row in repeated.items() if row}
+        for t in traces.records(db, "regression", summaries=True):
+            if side := jobs.get(t.get("workflowId")):
+                cohorts.setdefault(side, []).append(t)
+    return stale, repeated["after"], cohorts
+
+
+def assessed_scorecard(pairs, plan, context, deadline_ms, budget_usd, require_checks):
+    """Use the same evidence for the preview, saved decision and aggregate export."""
+    stale, repeated, cohorts = context
+    cohort = cohorts.get("after")
+    card = agent_metrics.scorecard(pairs, plan, deadline_ms, budget_usd, require_checks, cohorts=cohorts, stale=stale)
+    status, reasons = _assess(card, plan, stale, cohorts)
+    evidence = {}
+    if cohort and "efficiency" in card:
+        stats = card["efficiency"]["after"]
+        passed = stats["withinBudget"]
+        evidence["repeats"] = dict(attempts=repeated["workflowAttempts"], selected=repeated["workflowAttempt"],
+                                   passed=passed, total=len(cohort))
         reasons.append(f"Across all {repeated['workflowAttempts']} attempts, {passed} of {len(cohort)} executions passed within limits.")
-        if any(check["budget"] == "fail" for check in judged):
+        if passed + stats["budgetUnknown"] < len(cohort):
             status = "blocked"
             reasons.insert(0, "At least one repeated execution failed or exceeded the selected limits.")
         elif passed != len(cohort):
             if status == "review":
                 status = "incomplete"
             reasons.insert(0, "Some repeated executions lack required evidence.")
-    return dict(status=status, reasons=reasons, markdown=_markdown(card, status, reasons),
-                cases=card["cases"], excluded=card["excluded"], fixed=card["fixed"],
-                regressed=card["regressed"], unknown=card["unknown"])
+    evidence.update(status=status, reasons=reasons)
+    card["evidence"] = evidence
+    # Changing another attempt must invalidate a pending decision, even if its score stayed the same.
+    revisions = sorted((t["id"], t["revision"]) for group in cohorts.values() for t in group)
+    card["stamp"] = digest([card["stamp"], evidence, revisions])
+    return card
+
+
+def preview(project, before, after, plan_id, deadline_ms, budget_usd, require_checks, *, allow_missing_plan=False):
+    with traces.store(project) as db:
+        try:
+            pairs, plan = traces.comparison(db, before, after, plan_id)
+        except Problem as error:
+            if not allow_missing_plan or error.code != "not_ready" or plan_id is None:
+                raise
+            # A removed plan must not silently turn into a successful unplanned comparison.
+            pairs, plan = traces.comparison(db, before, after)
+        context = workflow_context(db, pairs, plan, missing_plan=plan_id is not None and plan is None)
+    return assessed_scorecard(pairs, plan, context, deadline_ms, budget_usd, require_checks)
+
+
+def report(project, before, after, plan_id=None, deadline_ms=None, budget_usd=None, require_checks=False, stamp=None):
+    """Use one current scorecard and never serialize raw rows, user-supplied text or identifiers."""
+    card = preview(project, before, after, plan_id, deadline_ms, budget_usd, require_checks, allow_missing_plan=True)
+    if stamp is not None and stamp != card["stamp"]:
+        raise Problem("The comparison changed. Reload the scorecard before exporting.", "not_ready")
+    status, reasons = card["evidence"]["status"], card["evidence"]["reasons"]
+    result = dict(status=status, reasons=reasons, markdown=_markdown(card, status, reasons),
+                  cases=card["cases"], excluded=card["excluded"], fixed=card["fixed"],
+                  regressed=card["regressed"], unknown=card["unknown"])
+    if "efficiency" in card:
+        result.update({k: card[k] for k in ("efficiency", "goal") if k in card})
+    return result

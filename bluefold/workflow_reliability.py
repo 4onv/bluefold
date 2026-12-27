@@ -2,7 +2,6 @@
 
 from . import agent_metrics, traces
 from .engine import Problem
-from .repeats import judge
 
 
 def _identity(trace, key, size):
@@ -64,7 +63,7 @@ def _collect(attempts):
             if name in cases:
                 raise Problem("Each case must appear once per attempt")
             cases[name] = _task(t)
-            outcomes.setdefault(name, []).append(judge(t["outcome"], t.get("verdict")))
+            outcomes.setdefault(name, []).append(t)
         versions.add(version)
         if index == 1:
             tasks = cases
@@ -73,7 +72,7 @@ def _collect(attempts):
     return outcomes
 
 
-def summarize(attempts):
+def summarize(attempts, *, baseline_checks=()):
     """Compare observed outcomes without assuming the attempts were independent.
 
     All three rates use the same fully judged cases. A pass and a failure establish
@@ -84,7 +83,11 @@ def summarize(attempts):
         raise Problem("Choose 2 to 5 workflow attempts")
     k = len(attempts)
     rows, passes = [], []
-    for name, outcomes in _collect(attempts).items():
+    checked = set(baseline_checks)
+    for name, records in _collect(attempts).items():
+        if any(t.get("verdict") is not None for t in records):
+            checked.add(name)
+        outcomes = [agent_metrics.checked_outcome(t, name in checked) for t in records]
         unstable = "pass" in outcomes and "fail" in outcomes
         rows.append(dict(name=name, outcomes=outcomes, unstable=unstable))
         if "unknown" not in outcomes:
@@ -92,8 +95,9 @@ def summarize(attempts):
     rows.sort(key=lambda row: (not row["unstable"], row["name"]))
     eligible = len(passes)
     records = [trace for attempt in attempts for trace in attempt]
-    metrics = agent_metrics.measurements(records)
-    metrics.update(toolCalls=sum(t["toolCalls"] for t in records), toolErrors=sum(t["toolErrors"] for t in records))
+    metrics = agent_metrics.measurements(records, checked_cases=checked)
+    for key in ("toolCalls", "toolErrors"):
+        metrics[key] = sum(t[key] for t in records) if all(t.get(key + "Reported", True) for t in records) else None
     return dict(
         cases=len(rows), attempts=k, eligible=eligible, unscored=len(rows) - eligible,
         unstable=sum(row["unstable"] for row in rows), rows=rows, metrics=metrics,

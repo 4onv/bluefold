@@ -77,7 +77,7 @@ If an old window keeps returning, save your work and press **⌘Q** to quit Blue
 
 On **Home**, choose **Manual** to work without an agent. Choose **Agent** to ask a question with **Analyze traces** or **Find research**. Review the request before sending. On Windows, [restart with WSL 2](#train-with-wsl-2) to use an agent.
 
-The **Improvement** group in the sidebar follows six stages. **Observe**, **Evaluate**, and **Diagnose** help you find a problem. **Improve** lets you plan a change, compare prompts and reopen saved experiments. **Verify** compares the results. **Repeat** shows decision history and lets you choose **Plan next change**. You can open **Research** from any stage.
+The **Improvement** group follows four stages. **Evaluate** scores your agent’s tasks. **Diagnose** links failures to evidence. **Improve** lets you plan a change or compare prompts. **Verify** checks the results against the same tasks. Under **Evidence**, choose **Observe** for recorded activity and **Repeat** for decision history. **Research** stays available from any stage.
 
 Use the project menu in the toolbar to switch the active folder for [evaluation and training](eval.md). The [Research library](research.md) is shared across projects in the same Bluefold home.
 

@@ -3,7 +3,7 @@
 from collections import defaultdict
 from statistics import median
 
-from . import agent_metrics, traces
+from . import agent_metrics, harness, traces
 from .engine import Problem
 from .local_checks import findings
 
@@ -60,6 +60,7 @@ def _outliers(records):
 def report(project, selection=None):
     """Return finite measurements and evidence references, never user text or event bodies."""
     groups = {}
+    patterns = {}
     records = []
     unknown_tools = 0
 
@@ -77,6 +78,10 @@ def report(project, selection=None):
             unknown_tools += sum(e["kind"] == "tool" and e["status"] == "unknown" for e in trace["events"])
             for item in findings(trace):
                 include(trace["id"], item)
+            if trace.get("harness"):
+                for item in harness.diagnose(trace)["findings"]:
+                    group = patterns.setdefault(item["code"], dict(code=item["code"], title=item["title"], cases=[]))
+                    group["cases"].append(dict(id=trace["id"], detail=item["detail"]))
 
     for key, item in _outliers(records):
         include(key, item)
@@ -88,5 +93,5 @@ def report(project, selection=None):
         runtimeErrors=sum(t["status"] == "error" and not t.get("answerOnly") for t in records),
     )
     priority = {code: index for index, code in enumerate(_PRIORITY)}
-    return dict(count=len(records), metrics=metrics,
+    return dict(count=len(records), metrics=metrics, harness=sorted(patterns.values(), key=lambda p: -len(p["cases"])),
                 findings=sorted(groups.values(), key=lambda group: priority.get(group["code"], len(priority))))

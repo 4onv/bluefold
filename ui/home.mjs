@@ -65,7 +65,7 @@ try {
   await link("Verify change").click()
   const verification = page.getByRole("region", { name: "Verify change" })
   await verification.getByText(idea).waitFor()
-  await verification.getByText("Fixed", { exact: true }).waitFor()
+  await verification.getByText("Recorded comparison · Plan unverified", { exact: true }).waitFor()
   await shot("verified")
   await page.setViewportSize({ width: 390, height: 800 })
   await page.goto(new URL("/#/home", address).href)

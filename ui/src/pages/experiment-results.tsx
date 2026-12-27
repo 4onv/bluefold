@@ -44,7 +44,7 @@ function Comparison({ row }: { row: Row }) {
   </li>
 }
 
-export function ExperimentResults({ project, source, id }: { project: string; source: string; id: string }) {
+export default function ExperimentResults({ project, source, id }: { project: string; source: string; id: string }) {
   const { data, problem } = useCall<Experiment>("experiment_result", { project, id })
   const report = data?.source === source ? data : undefined
   const rows = report ? [...report.rows].sort((a, b) => Object.keys(titles).indexOf(a.change) - Object.keys(titles).indexOf(b.change)) : []

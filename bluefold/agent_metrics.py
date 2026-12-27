@@ -8,11 +8,15 @@ from .engine.files import digest
 from .repeats import judge
 
 
-def _check(trace, deadline_ms, budget_usd, require_checks):
+def checked_outcome(trace, require_checks=False):
     verdict = trace.get("verdict")
     if require_checks and verdict is None:
         verdict = "unknown"
-    outcome = judge(trace["outcome"], verdict)
+    return judge(trace["outcome"], verdict)
+
+
+def _check(trace, deadline_ms, budget_usd, require_checks):
+    outcome = checked_outcome(trace, require_checks)
     budget = outcome
     for field, limit in (("durationMs", deadline_ms), ("costUsd", budget_usd)):
         if limit is None or budget == "fail":
@@ -51,13 +55,13 @@ def _side(traces, checks):
     }
 
 
-def measurements(traces):
+def measurements(traces, *, checked_cases=()):
     """Use the same pass and resource accounting for Monitor and regression comparisons."""
-    side = _side(traces, [_check(t, None, None, False) for t in traces])
+    side = _side(traces, [_check(t, None, None, t.get("name") in checked_cases) for t in traces])
     return {k: v for k, v in side.items() if k not in ("withinBudget", "budgetUnknown")}
 
 
-def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False):
+def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False, *, checked_cases=(), baseline_checks=()):
     """Assess rows from traces.compare. Keep unknown outcomes for coverage and cost.
 
     Deadlines and dollar caps are inclusive per request. They filter observed results
@@ -69,9 +73,15 @@ def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False):
 
     pairs = [r for r in rows if r["change"] not in ("missing", "changed")]
     assessed = []
+    gaps = 0
     for pair in pairs:
-        before = _check(pair["before"], deadline_ms, budget_usd, require_checks)
-        after = _check(pair["after"], deadline_ms, budget_usd, require_checks)
+        before = _check(pair["before"], deadline_ms, budget_usd, require_checks or pair["name"] in baseline_checks)
+        # A candidate must still satisfy the baseline's checks. New checks on
+        # the candidate can expose a regression even if the baseline had none.
+        checked = pair["before"].get("verdict") is not None or pair["name"] in checked_cases
+        if pair["after"].get("checkMissing") or (checked and pair["after"].get("verdict") is None):
+            gaps += 1
+        after = _check(pair["after"], deadline_ms, budget_usd, require_checks or checked)
         if "unknown" in (before["outcome"], after["outcome"]):
             change = "unknown"
         elif before["outcome"] == after["outcome"]:
@@ -80,7 +90,7 @@ def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False):
             change = "fixed" if after["outcome"] == "pass" else "regressed"
         assessed.append(dict(name=pair["name"], before=before, after=after, change=change))
     changes = Counter(r["change"] for r in assessed)
-    result = dict(cases=len(pairs), excluded=len(rows) - len(pairs), rows=assessed,
+    result = dict(cases=len(pairs), excluded=len(rows) - len(pairs), rows=assessed, checkGaps=gaps,
                   fixed=changes["fixed"], regressed=changes["regressed"],
                   unchanged=changes["same"], unknown=changes["unknown"])
     for side in ("before", "after"):
@@ -88,17 +98,41 @@ def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False):
     return result
 
 
-def _goal(report, plan):
+def _efficiency(pairs, cohorts, deadline_ms, budget_usd, require_checks):
+    """Pool executions on each side, preserving failures in the resource totals."""
+    group, checked, passing, regressions = {}, set(), set(), set()
+    for side in ("before", "after"):
+        records = cohorts.get(side) or [p[side] for p in pairs]
+        # Carry baseline requirements forward. A new candidate check is not retroactive.
+        checked.update(t["name"] for t in records if t.get("verdict") is not None)
+        checks = [_check(t, deadline_ms, budget_usd, require_checks or t["name"] in checked) for t in records]
+        for t, check in zip(records, checks, strict=True):
+            if side == "before" and check["outcome"] == "pass":
+                passing.add(t["name"])
+            elif side == "after" and check["outcome"] == "fail" and t["name"] in passing:
+                regressions.add(t["name"])
+        stats = _side(records, checks)
+        if stats["elapsedCount"] < len(records):
+            stats["p95Ms"] = None
+        group[side] = stats
+        group[side + "Attempts"] = records[0].get("workflowAttempts", 1)
+    return dict(group, regressed=len(regressions))
+
+
+def _goal(report, plan, stale=False):
     """Evaluate only the explicit numerical goal. Task checks and resource caps stay separate."""
     metric, threshold = plan["changeMetric"], plan["changeThreshold"]
-    before, after, n = report["before"], report["after"], report["cases"]
+    comparison = report.get("efficiency", report) if metric != "correctness" else report
+    before, after, n = comparison["before"], comparison["after"], report["cases"]
     goal = dict(metric=metric, threshold=threshold, value=None)
-    stale = any(t and (t.get("experimentArm") == "control" or t.get("experimentStale") or
-                       t.get("trialSource") and (t["trialSource"], t.get("trialRevision")) != (plan["id"], plan["revision"]))
-                for t in (pair["after"] for pair in report["rows"]))
+    stale = stale or any(
+        t.get("experimentArm") == "control" or t.get("experimentStale") or
+        t.get("trialSource") and (t["trialSource"], t.get("trialRevision")) != (plan["id"], plan["revision"])
+        for pair in report["rows"] if (t := pair["after"])
+    )
     if stale:
         reason = "stale"
-    elif not n or report["excluded"] or report["unknown"]:
+    elif not n or report["excluded"] or before["unverified"] or after["unverified"]:
         reason = "coverage"
     elif any(side and side.get("trialEdited") for pair in report["rows"] for side in (pair["before"], pair["after"])):
         reason = "edited"
@@ -120,17 +154,20 @@ def _goal(report, plan):
             if math.isfinite(reduction):
                 goal["value"] = reduction
     # A confirmed new failure is decisive even when another row is incomplete.
-    if report["regressed"] and not stale:
+    if comparison["regressed"] and not stale:
         reason = "regression"
     status = "met" if reason == "met" else "missed" if reason in ("regression", "threshold") else "incomplete"
     return dict(**goal, status=status, reason=reason)
 
 
-def scorecard(pairs, plan, deadline_ms, budget_usd, require_checks):
+def scorecard(pairs, plan, deadline_ms, budget_usd, require_checks, *, cohorts, stale):
     """Use the same scoring path for an interactive preview and the final decision."""
     if type(require_checks) is not bool:
         raise Problem("Choose whether to require external checks")
-    result = summarize(pairs, deadline_ms, budget_usd, require_checks=require_checks)
+    baseline = {t["name"] for t in cohorts.get("before", []) if t.get("verdict") is not None}
+    checked = baseline | {t["name"] for t in cohorts.get("after", []) if t.get("verdict") is not None}
+    result = summarize(pairs, deadline_ms, budget_usd, require_checks=require_checks,
+                       checked_cases=checked, baseline_checks=baseline)
     checks = {row["name"]: row for row in result["rows"]}
     for pair in pairs:
         if row := checks.get(pair["name"]):
@@ -138,8 +175,10 @@ def scorecard(pairs, plan, deadline_ms, budget_usd, require_checks):
             for side in ("before", "after"):
                 pair[side].update(checked=row[side]["outcome"], budget=row[side]["budget"])
     result["rows"] = pairs
+    if cohorts and result["cases"] and not result["excluded"] and not stale:
+        result["efficiency"] = _efficiency(pairs, cohorts, deadline_ms, budget_usd, require_checks)
     if plan and "changeThreshold" in plan:
-        result["goal"] = _goal(result, plan)
+        result["goal"] = _goal(result, plan, stale)
     # Include excluded and unverified rows too. Any edit can change the comparison.
     revisions = [[t and (t["id"], t["revision"]) for t in (p["before"], p["after"])] for p in pairs]
     limits = dict(deadline_ms=None if deadline_ms is None else float(deadline_ms),

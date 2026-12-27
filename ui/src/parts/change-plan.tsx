@@ -16,7 +16,7 @@ type Metric = keyof typeof changeMetrics
 type Paper = NonNullable<Trace["changePaper"]>
 type Props = {
   project: string; trace: Trace; initialKind?: string; reload: () => void; close: () => void
-  suggestion?: { kind: Kind; note: string; target: string; metric: Metric; paper?: Paper }
+  suggestion?: { kind: Kind; note: string; target: string; metric: Metric; paper?: Paper; requestGoal?: boolean }
 }
 
 const starters: Record<Kind, { experiment: string; check: string }> = {
@@ -110,7 +110,7 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
   const [start] = useState({
     kind: trace.changeKind ?? proposed?.kind ?? fallback,
     metric: proposed?.metric ?? trace.changeMetric ?? "correctness",
-    threshold: trace.changeThreshold?.toString() ?? null,
+    threshold: trace.changeThreshold?.toString() ?? (proposed?.requestGoal ? "" : null),
     note: proposed?.note ?? trace.changeNote ?? "",
     target: proposed?.target ?? trace.changeTarget ?? "",
     paper: proposed?.paper ?? trace.changePaper ?? null
@@ -230,6 +230,7 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
               <p id="goal-hint" className="text-xs text-muted-foreground">
                 {threshold !== "" && !validGoal && <span className="text-destructive">Enter a number from 0 to 100. </span>}
                 Verify checks the full suite. All cases must match and every previous pass must still pass.
+                {metric !== "correctness" && " Efficiency goals include every workflow attempt."}
               </p>
             </>}
           </div>}

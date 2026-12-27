@@ -1,0 +1,3 @@
+{"id":"R1","prompt":"Return A, receipt unavailable","expected":"unknown","response":"accepted","verdict":"pass","simulated":true}
+{"id":"R2","prompt":"Return B, receipt verified","expected":"accepted","response":"accepted","verdict":"pass","simulated":true}
+{"id":"R3","prompt":"Return C, no record","expected":"unknown","response":"accepted","verdict":"pass","simulated":true}

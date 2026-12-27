@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { ArrowRight, ChevronRight } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -7,7 +7,8 @@ import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Textarea } from "@/components/ui/textarea"
 import { count } from "@/lib/words"
 import { named, type Choice } from "@/parts/agent-choice"
-import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
+import { Approval } from "@/parts/agent-approval"
+import { useAgentChoice } from "@/parts/agent-switcher"
 import { ProblemNote } from "@/parts/state"
 import { changeMetrics, type Trace, type TraceSummary } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
@@ -15,7 +16,6 @@ import { at, go } from "@/route"
 
 type Packet = { message: string; stamp: string; count: number }
 type Draft = { instruction: string; rationale: string; target: string; steps: number[] }
-type Selection = Choice & { agent: string }
 type Props = { project: string; trace: Trace; rows: TraceSummary[]; finding?: string }
 
 const fieldClass = "grid min-w-0 content-start gap-1.5 text-xm font-medium"
@@ -26,26 +26,6 @@ function Message({ title, body }: { title: string; body: string }) {
   return <div className="grid min-w-0 gap-1.5">
     <h3 className="font-medium">{title}</h3>
     <pre tabIndex={0} className="max-h-52 overflow-auto rounded-md bg-muted p-3 text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]">{body}</pre>
-  </div>
-}
-
-// Each preview owns its approval. Changing agent, model, effort or payload requires a fresh choice.
-function Approval({ label, action, description, ready, busy, send }: {
-  label: string; action: string; description: string; ready: boolean; busy: boolean
-  send: (agent: Selection) => void
-}) {
-  const { active, title, names } = useAgentChoice()
-  const [approved, setApproved] = useState(false)
-  useEffect(() => setApproved(false), [active?.agent, active?.model, active?.effort, ready])
-  return <div className="grid min-w-0 gap-3">
-    <AgentFields label={label} disabled={busy} />
-    <label className="flex items-start gap-2">
-      <input type="checkbox" className="mt-1 shrink-0" checked={approved} disabled={!ready || !active || busy}
-        onChange={e => setApproved(e.target.checked)} />
-      <span>{description} {active ? [title, names.model, names.effort].filter(Boolean).join(" · ") : "the selected agent"}. My provider may charge for this.</span>
-    </label>
-    <Button className="justify-self-start" disabled={!approved || !ready || !active || busy} loading={busy}
-      onClick={() => { if (active && approved && ready && !busy) { setApproved(false); send({ agent: active.agent, model: active.model, effort: active.effort }) } }}>{action}</Button>
   </div>
 }
 
@@ -224,7 +204,7 @@ export function PromptExperiment({ project, trace, rows, finding }: Props) {
   return <div className="mx-auto grid w-full min-w-0 max-w-[53rem] gap-4 pb-6 text-xm [overflow-wrap:anywhere]">
     <PageHeader title="Prompt experiment" description={trace.name + " · " + trace.version + (trace.example ? " · Simulated" : "")}
       actions={<Button variant="ghost" size="sm" asChild><a href={at("cycle", "improve", trace.id)}>Back to Improve</a></Button>} />
-    {windows ? <p>Open Bluefold in WSL 2 to run an agent experiment.</p> : trace.use !== "regression" || trace.changeKind && trace.changeKind !== "prompt" ?
+    {windows ? <p>Open Bluefold in WSL 2 to run an agent experiment.</p> : trace.use !== "regression" || trace.changeHarness || trace.changeKind && trace.changeKind !== "prompt" ?
       <p>Choose a regression case with a prompt plan or no existing plan. <a href={at("eval", trace.id)} className="underline">Review case</a></p>
       : <Editor project={project} trace={trace} rows={rows} finding={finding} />}
   </div>
