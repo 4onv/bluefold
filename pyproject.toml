@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bluefold"
-version = "0.0.7"
+version = "0.0.8"
 description = "Evaluate AI agents, fine-tune language models and verify improvements on the same cases."
 readme = "README.md"
 license = "Apache-2.0"

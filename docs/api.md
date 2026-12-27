@@ -387,3 +387,7 @@ Each paper has `id`, `title`, `authors`, `published`, `abstract`, `source`, `url
 - `run_workflow(project, id, revision, workflow, version, stamp, approved, attempts=1)` starts an asynchronous task. Pass the same arguments, the stamp and explicit approval. Poll `task(id)` with the returned task ID or request `cancel(id)`. Only a complete result creates a new regression version. External side effects cannot be rolled back.
 - Set the same integer `attempts` in both calls (1–5). The preview lists all `versions`. The number of process launches is `count * attempts`.
 - `workflow_stability(project, version)` accepts any version from a completed multi-attempt workflow. Returns per-case outcomes, coverage, aggregate usage and observed pass rates. It refuses missing or mismatched groups.
+
+## Change review
+
+`decision_report(project, before, after, plan_id=None, deadline_ms=None, budget_usd=None, require_checks=False, stamp=None)` builds a local summary of the same evidence as `agent_scorecard`. Pass the scorecard stamp and the same rules to reject a changed comparison. The result includes `status` (blocked, incomplete or review), `reasons`, comparable and excluded counts, fixes, regressions, unknowns and `markdown`. No code is run, decision saved or message sent. A review status is an invitation to inspect the evidence, never release authorization.

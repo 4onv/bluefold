@@ -45,7 +45,7 @@ __all__ = [
     "workflows", "workflow_preview", "run_workflow", "workflow_stability",
     "agent_preference", "set_agent_preference",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
-    "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
+    "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
     "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
     "draft_preview", "draft_prompt", "experiment_preview", "run_experiment", "prompt_experiments", "experiment_result",
     "discover_sessions", "preview_session", "import_sessions",
@@ -573,6 +573,14 @@ def agent_scorecard(project, before, after, deadline_ms=None, budget_usd=None, r
     with _traces.store(project) as db:
         pairs, plan = _traces.comparison(db, before, after, plan_id)
     return agent_metrics.scorecard(pairs, plan, deadline_ms, budget_usd, require_checks)
+
+
+@call
+def decision_report(project, before, after, plan_id=None, deadline_ms=None, budget_usd=None, require_checks=False, stamp=None):
+    """Prepare an aggregate Markdown report locally without sharing a task or identifier."""
+    from .decision_report import report
+
+    return report(project, before, after, plan_id, deadline_ms, budget_usd, require_checks, stamp)
 
 
 @call

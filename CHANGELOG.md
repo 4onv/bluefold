@@ -1,7 +1,8 @@
 # Changes
 
-## 0.0.7
+## 0.0.8
 
+- **Review the evidence.** Open an aggregate change report from Regression. Check failures, missing measurements and limits, then copy or save a Markdown summary without case text or identifiers.
 - **Check stability.** Repeat a workflow up to five times on the same tasks. Inspect inconsistent answers first and see which cases pass every time.
 - **Run a workflow.** Test a planned change with a trusted local program. Review the inputs first, then compare actual answers, elapsed time and any reported usage with the recorded version.
 - **Compare two prompts.** Open [Improve → Prompt experiment](docs/eval.md#compare-two-prompts) on a regression case. Write a new instruction or ask your agent for a draft based on a local finding. Review both requests before running the experiment.
@@ -11,7 +12,7 @@
 - **Measure efficiency.** See tokens and reported cost per passed task when measurements are complete. Label the task to establish correctness, even when the process finished successfully.
 - **Keep conversations private.** Local session imports exclude raw chat, commands, tool names and paths. Monitor works offline. You can preview a summary and approve it for an optional agent review.
 
-On 0.0.1 or 0.0.2, choose **Bluefold → Check for Updates… → Update**. From the previous 0.2.0–0.6.0 series, [install 0.0.7 manually once](docs/desktop.md#updating-bluefold).
+On 0.0.1 or 0.0.2, choose **Bluefold → Check for Updates… → Update**. From the previous 0.2.0–0.6.0 series, [install 0.0.8 manually once](docs/desktop.md#updating-bluefold).
 
 ## 0.0.2
 

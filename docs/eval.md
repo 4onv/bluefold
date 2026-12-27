@@ -183,6 +183,12 @@ Choose **Attempts** from 1 to 5 before approving. Eight tasks and three attempts
 
 The average pass rate, fraction passing at least once and fraction passing every time use only cases scored on every attempt. Unknown outcomes reduce coverage. Usage totals include failures and unknown outcomes. Attempts may be correlated. The observations do not guarantee future reliability. Deleting a result invalidates the full group.
 
+### Share a change review
+
+In **Regression**, choose a baseline and candidate. Apply any scoring rules and select **Review report**. Preview the Markdown, then copy it or choose **Save Markdown**. Bluefold does not send it anywhere. The export includes aggregate counts, coverage, limits, comparable measurements and reasons. It omits project and version identifiers, case names, user text, answers and notes. Check the figures for sensitivity before sharing.
+
+**Blocked** flags confirmed failures such as a regression, a remaining candidate error, a missed goal or a limit overrun. **Incomplete evidence** means a claim cannot be established, for example when references differ, checks are missing or data is simulated. **Ready for human review** still requires a decision. For repeated workflows the table compares one attempt, and the summary also checks all candidate executions against the applied limits. Missing usage stays unknown.
+
 ### Test a prompt
 
 To compare a candidate directly with recorded answers in a single request, open a saved **Prompt** plan on a regression case and choose **Verify change → Test prompt**. Choose **This case only** or **Full baseline (up to 12)**. The baseline must contain either all sample cases or all real cases. Enter a new **Candidate version**. Review the message and selected agent, check the consent box, and choose **Run prompt trial**. All selected inputs share one request.

@@ -1,7 +1,7 @@
 // From ui after npm run build. The store and sample traces are real. Only a synthetic JSON responder runs.
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdirSync, writeFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -189,6 +189,19 @@ try {
   await role("region", "Verify change").getByText(/refund-staging \(2\)/).first().waitFor()
   await see("Passed every time")
   await shot("verified")
+  await button("Review report").click()
+  await role("heading", "Incomplete evidence").waitFor()
+  await see("Across all 3 attempts, 24 of 24 executions passed within limits.")
+  await shot("report")
+  await page.getByText("Preview Markdown", { exact: true }).click()
+  const markdown = await page.getByRole("dialog").locator("pre").innerText()
+  assert.doesNotMatch(markdown, /RF-|refund-staging|unknown when|Classify refund|Report the refund/)
+  const saving = page.waitForEvent("download")
+  await button("Save Markdown").click()
+  const saved = await saving
+  assert.equal(saved.suggestedFilename(), "bluefold-review.md")
+  assert.equal(readFileSync(await saved.path(), "utf8").trim(), markdown.trim())
+  await button("Done").click()
   const imported = await page.evaluate(async () => {
     const post = async (name, data) => {
       const res = await fetch("/api/" + name, {

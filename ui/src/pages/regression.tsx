@@ -1,4 +1,3 @@
-import { WorkflowStability } from "@/parts/workflow-stability"
 import { useEffect, useRef, useState } from "react"
 import { ArrowLeftRight, ArrowUpRight, Play } from "lucide-react"
 import { call, ended, Problem, type Run, type Task, useAction, useCall } from "@/api"
@@ -15,12 +14,14 @@ import { cn } from "@/lib/utils"
 import { count, shortModel } from "@/lib/words"
 import { RepeatTrials } from "@/pages/repeat-trials"
 import { noLimits, Scorecard, ScoringRules, type Limits, type Pair, type Report } from "@/parts/agent-scorecard"
+import { DecisionReport } from "@/parts/decision-report"
 import { readAnswers } from "@/parts/eval-files"
 import type { Iteration } from "@/parts/iteration"
 import { IterationCheckpoint, IterationSaved } from "@/parts/iteration-checkpoint"
 import { Panel, ProblemNote, TaskLine } from "@/parts/state"
 import { SuiteSummary } from "@/parts/suite-result"
 import { changeKinds, taskOutcome, type Trace, type TraceSummary } from "@/parts/trace"
+import { WorkflowStability } from "@/parts/workflow-stability"
 import { useNativeWindows } from "@/platform"
 import { at, useRoute } from "@/route"
 
@@ -293,6 +294,8 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
     <div className="grid w-full min-w-0 gap-5">
       <PageHeader title="Regression"
         actions={before && <>
+          {after && comparison.data && !comparison.problem && <DecisionReport key={comparison.data.stamp} disabled={pendingRules}
+            args={{ project, before, after, plan_id, stamp: comparison.data.stamp, ...limits }} />}
           <Button variant="ghost" onClick={() => setRepeating(true)}>Check repeatability</Button>
           <Button onClick={() => setBaseline(before)}><Play aria-hidden="true" />Score a new version</Button>
         </>} />
