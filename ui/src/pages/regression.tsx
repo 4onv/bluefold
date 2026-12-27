@@ -314,7 +314,7 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
             <Version label="Candidate" version={after} versions={versions} onChange={v => select(v === before ? after : before, v)} />
           </div>
           {cases.some(t => t.version === after && (t.workflowAttempts ?? 1) > 1) &&
-            <WorkflowStability key={revision} project={project} version={after} select={v => select(before, v)} />}
+            <WorkflowStability sample={cases.some(t => t.version === after && !!t.samplePolicy)} key={revision} project={project} version={after} select={v => select(before, v)} />}
           <ScoringRules limits={limits} onApply={setLimits} changed={pendingRules} setChanged={setPendingRules} />
           {recorded && recorded.source.id === source?.id && recorded.source.version === before && recorded.candidate.version === after ?
             <IterationSaved entry={recorded} /> :

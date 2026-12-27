@@ -11,6 +11,7 @@ import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
 import { ChangePlan } from "@/parts/change-plan"
 import type { Comparison } from "@/parts/insights"
 import { LocalChecks } from "@/parts/local-checks"
+import { RefundDemo } from "@/parts/refund-demo"
 import { ProblemNote } from "@/parts/state"
 import { suiteGoalLabel } from "@/parts/suite-goal"
 import { changeKinds, changeMetrics, elapsed, Overview, sourceName, StatusBadge, taskOutcome, tokens, type Finding, type Trace } from "@/parts/trace"
@@ -154,6 +155,8 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
           setFocus({ index })
           timeline.current?.scrollIntoView({ block: "nearest" })
         }} />
+        {trace.example && trace.name === "RF-018" && trace.version === "1.7" && trace.use === "regression" && !trace.changeKind &&
+          <RefundDemo project={project} trace={trace} />}
         {!windows && trace.use === "regression" && (!trace.changeKind || trace.changeKind === "prompt") &&
           <Button variant="outline" size="sm" asChild><a href={at("cycle", "experiment", trace.id, selected?.code ?? "")}>Prompt experiment</a></Button>}
         {!trace.changeKind && <Button variant="outline" size="sm" onClick={() => setDialog("plan")}>Plan a change</Button>}

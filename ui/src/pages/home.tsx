@@ -137,7 +137,7 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
     {(next || (!recent.length && !problem && (!project || traces))) && <section className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
       <div className="min-w-0 flex-1 basis-52">
         <h2 className="text-xm font-medium">{next?.title ?? "Why did the refund agent fail?"}</h2>
-        <p className="mt-0.5 text-xs leading-5 break-words text-muted-foreground">{next?.detail ?? "Explore eight simulated cases in a separate local project."}</p>
+        <p className="mt-0.5 text-xs leading-5 break-words text-muted-foreground">{next?.detail ?? "Open the sample, then choose Try a fix to test eight cases offline."}</p>
       </div>
       {next ? <Button variant="outline" size="sm" asChild><a href={next.href}>{next.action}<ArrowUpRight aria-hidden="true" /></a></Button>
         : <Button size="sm" variant="outline" loading={sample.going} onClick={investigate}>Open sample project</Button>}

@@ -74,7 +74,8 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
     })
   }}>
     <div className="grid gap-1.5 text-xs text-muted-foreground">
-      {goal === "reliability" && <p>One attempt per version cannot establish reliability. Use Check repeatability for repeated trials.</p>}
+      {(after.workflowAttempts ?? 1) > 1 && <p className="font-medium">This score and decision cover attempt {after.workflowAttempt} of {after.workflowAttempts}. Check the full report before deciding.</p>}
+      {goal === "reliability" && !after.workflowAttempts && <p>One attempt per version cannot establish reliability. Use Check repeatability for repeated trials.</p>}
       <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
         {(Object.keys(resources) as Resource[]).sort((a, b) => Number(b === goal) - Number(a === goal)).map(metric =>
           <ResourceChange key={metric} metric={metric} before={before} after={after} goal={metric === goal} />)}

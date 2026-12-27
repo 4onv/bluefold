@@ -89,7 +89,7 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + " at " + width)
     }
     await page.evaluate(() => window.scrollTo(0, 0))
-    if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: true })
+    if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: !["report", "sample-policy", "stability"].includes(name) })
   }
   const requested = name => calls.filter(path => path === "/api/" + name).length
   const field = name => role(["Evidence", "Test inputs"].includes(name) ? "combobox" : "textbox", name)
@@ -232,6 +232,32 @@ try {
   await role("heading", "Prompt experiment").waitFor()
   await field("Candidate instruction").fill("Follow the output format exactly.")
   assert.ok(await button("Save and review").isEnabled())
+  await side("Home")
+  await page.evaluate(async () => {
+    const post = async (name, data) => {
+      const res = await fetch("/api/" + name, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+      })
+      if (!res.ok) throw Error(await res.text())
+      return res.json()
+    }
+    const { folder } = await post("make_project", { name: "Refund example" })
+    await post("example_traces", { project: folder })
+    const traces = await post("traces", { project: folder })
+    const t = traces.find(t => t.name === "RF-018" && t.version === "1.7")
+    history.replaceState(null, "", "#/eval/" + t.id)
+  })
+  await page.reload()
+  await button("Try a fix").click()
+  await shot("sample-policy")
+  await button("Run sample").click()
+  await see("75%")
+  await button("Attempt 2").waitFor()
+  await shot("stability")
+  await button("Review report").click()
+  await role("heading", "Blocked").waitFor()
+  await see("Across all 3 attempts, 22 of 24 executions passed within limits.")
+  assert.equal(requested("run_workflow"), 1)
   assert.equal(requested("draft_prompt"), 1)
   assert.equal(requested("run_experiment"), 1)
   assert.deepEqual(errors, [])

@@ -156,6 +156,12 @@ Reopen a saved experiment from **Improve** on the same case. Choose **Verify aga
 
 A single pair of text responses cannot establish reliability or show whether tools, cost or latency improved. Bluefold leaves the production agent unchanged. To test the full workflow, rerun the agent in a test environment and [import fresh traces](#bring-a-real-trace).
 
+### Try a fix offline
+
+On a fresh **Home** screen, open the sample project. On **RF-018** choose **Try a fix**. Select **Retry once** and **Run sample**. The exercise adds a sample plan and three rounds of local results. The second round simulates another timeout. All eight cases pass once, but RF-013 and RF-018 fail in round two. The [change review](#share-a-change-review) checks all 24 executions even if the selected round looks perfect.
+
+**Return unknown** handles missing receipts consistently. These simulated answers still need real verification. To try another rule, record a decision on the current plan first. Return to RF-018 in version 1.7 and choose **Try a fix** again. The exercise never starts a user program or contacts an agent.
+
 ### Run a workflow
 
 Use **Verify → Run workflow** on a regression case with a saved plan. This tests your own program on up to 12 labelled cases in one version. The program receives each task and the proposed change. It must implement the change for the comparison to be meaningful. Bluefold does not replay commands from a log or modify production code.
