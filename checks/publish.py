@@ -56,9 +56,27 @@ def check_ref(tag, sha, *, new=False):
     require(refs.get("refs/tags/" + tag) == (None if new else sha), "Unexpected remote tag. Use --resume only for the same commit.")
 
 
+def runner_unavailable(run_id, attempt):
+    """Retry only when GitHub never assigned a runner. Never retry a failing test or a manual cancellation."""
+    jobs = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
+    if len(jobs["jobs"]) != jobs["total_count"]:
+        return False
+    stopped = [j for j in jobs["jobs"] if j["conclusion"] not in ("success", "skipped")]
+    if not stopped:
+        return False
+    for job in stopped:
+        if job["conclusion"] != "cancelled" or job["runner_name"] or job["steps"]:
+            return False
+        annotations = api(f"check-runs/{job['id']}/annotations")
+        if not any("job was not acquired by Runner of type hosted" in item["message"] for item in annotations):
+            return False
+    return True
+
+
 def wait_for_build(tag, sha):
     deadline = time.monotonic() + 3600
     previous = None
+    retried = 0
     while time.monotonic() < deadline:
         runs = api(f"actions/workflows/release.yml/runs?event=push&head_sha={sha}")["workflow_runs"]
         matches = [r for r in runs if r["event"] == "push" and r["head_branch"] == tag and r["head_sha"] == sha]
@@ -68,7 +86,15 @@ def wait_for_build(tag, sha):
             if previous != job["status"]:
                 previous = job["status"]
                 print(job["html_url"], previous, flush=True)
-            if job["status"] == "completed":
+            attempt = job.get("run_attempt", 1)
+            if job["status"] == "completed" and attempt > retried:
+                if job["conclusion"] == "failure" and attempt < 3 and runner_unavailable(job["id"], attempt):
+                    check_ref(tag, sha)
+                    print("GitHub could not assign a runner. Retrying unfinished jobs.", flush=True)
+                    run(GH, "run", "rerun", str(job["id"]), "--failed", "--repo", REPO)
+                    retried = attempt
+                    time.sleep(20)
+                    continue
                 require(job["conclusion"] == "success", "Build failed. Inspect Actions before resuming.")
                 return job["id"]
         time.sleep(20)

@@ -63,8 +63,52 @@ def test_build_must_be_a_successful_push_of_the_intended_tag(monkeypatch):
     monkeypatch.setattr(publish, "api", lambda _: {"workflow_runs": [*other, job]})
     assert publish.wait_for_build(TAG, SHA) == 17
     job["conclusion"] = "failure"
+    monkeypatch.setattr(publish, "runner_unavailable", lambda *_: False)
     with pytest.raises(ValueError, match="Build failed"):
         publish.wait_for_build(TAG, SHA)
+
+
+def test_runner_retry_requires_a_hosted_capacity_failure_and_no_other_failure(monkeypatch):
+    stopped = dict(id=123, conclusion="cancelled", runner_name="", steps=[])
+    jobs = [dict(conclusion="success"), stopped, dict(conclusion="skipped")]
+    annotation = {"message": "The job was not acquired by Runner of type hosted even after multiple attempts"}
+    responses = {"actions/runs/17/attempts/1/jobs?per_page=100": {"jobs": jobs, "total_count": 3},
+                 "check-runs/123/annotations": [annotation]}
+    monkeypatch.setattr(publish, "api", responses.__getitem__)
+    assert publish.runner_unavailable(17, 1)
+    for change in [dict(conclusion="failure"), dict(runner_name="mac"), dict(steps=[{"name": "build"}])]:
+        jobs[1] = stopped | change
+        assert not publish.runner_unavailable(17, 1)
+    jobs[1] = stopped
+    jobs[2] = dict(conclusion="failure")
+    assert not publish.runner_unavailable(17, 1)
+    jobs[2] = dict(conclusion="skipped")
+    annotation["message"] = "Cancelled by a user"
+    assert not publish.runner_unavailable(17, 1)
+
+
+@pytest.mark.parametrize("result", ["success", "failure"])
+def test_unassigned_runner_retries_at_most_twice_even_with_stale_api_data(monkeypatch, result):
+    attempts = iter([1, 1, 2, 2, 3])
+    retries = []
+
+    def workflow(path):
+        attempt = next(attempts)
+        return {"workflow_runs": [dict(id=17, event="push", head_branch=TAG, head_sha=SHA, status="completed",
+                                       conclusion=result if attempt == 3 else "failure", run_attempt=attempt,
+                                       html_url="https://example.test/")]}
+
+    monkeypatch.setattr(publish, "api", workflow)
+    monkeypatch.setattr(publish, "runner_unavailable", lambda *_: True)
+    monkeypatch.setattr(publish, "check_ref", lambda tag, sha: retries.append((tag, sha)))
+    monkeypatch.setattr(publish, "run", lambda *args: retries.append(args))
+    monkeypatch.setattr(publish.time, "sleep", lambda _: None)
+    if result == "success":
+        assert publish.wait_for_build(TAG, SHA) == 17
+    else:
+        with pytest.raises(ValueError, match="Build failed"):
+            publish.wait_for_build(TAG, SHA)
+    assert retries == [(TAG, SHA), (publish.GH, "run", "rerun", "17", "--failed", "--repo", publish.REPO)] * 2
 
 
 def test_verified_signature_precedes_publication_and_upload_is_checked(monkeypatch):

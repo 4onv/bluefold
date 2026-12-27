@@ -24,7 +24,7 @@ python3 checks/publish.py v0.0.3
 
 This command publishes publicly. It pushes a new lightweight tag at the exact commit on `origin/main` and waits up to one hour. Keep the terminal open and let the release finish before advancing main again.
 
-1. The [Release workflow](../.github/workflows/release.yml) checks the tag and package versions. It runs the Python suites, UI tests and desktop builds on GitHub. A manual **Run workflow** on a branch checks the same packages without creating a release.
+1. The [Release workflow](../.github/workflows/release.yml) checks the tag and package versions. It runs the Python suites, UI tests and desktop builds on GitHub. A manual **Run workflow** on a branch checks the same packages without creating a release. If GitHub cannot allocate hosted runners, the local command retries unfinished jobs up to twice within its one-hour window. A busy temporary Mac disk image gets one packaging retry. Test failures stop the release.
 2. Actions checks the five installers and wheel, uploads a separate checksum artifact and stages the files in a draft. The signing key stays on the Mac.
 3. The local command checks the run, commit, tag, artifact digest, draft and six package digests. It signs the update, verifies the signature, uploads it and rechecks the draft before publishing. Keep the release commit and signing machine trusted. The command executes the signing tool from your checkout.
 4. The command deploys the tagged `site/` tree and [checks the anonymous downloads and live site](../checks/verify_release.py). A post-publication failure leaves the public release in place.
