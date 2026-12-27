@@ -79,7 +79,7 @@ export function Reader({ paper, saved, back, refresh, save }: {
   const [read, setRead] = useState(saved?.read ?? false)
   const [reading, setReading] = useState(false)
   const [confirm, setConfirm] = useState<"leave" | "delete" | null>(null)
-  const { active: agent } = useAgentChoice()
+  const { active: agent, ask } = useAgentChoice()
   const [generated, setGenerated] = useState<Paper>()
   const [choosing, setChoosing] = useState(false)
   const [noGuide, setNoGuide] = useState(false)
@@ -117,7 +117,7 @@ export function Reader({ paper, saved, back, refresh, save }: {
       <div className="mt-3 grid justify-items-start gap-2">
         {choosing && <AgentChoice disabled={work.going} />}
         <Button size="sm" disabled={!agent || work.going} onClick={() => void work.run(async () => {
-          const [guide] = await call<Paper[]>("recommend_papers", { refs: [paper.ref], topic: "Practical applications to agent evaluation and model post-training", agent: agent!.agent, model: agent!.model })
+          const [guide] = await ask<Paper[]>("recommend_papers", { refs: [paper.ref], topic: "Practical applications to agent evaluation and model post-training" })
           setGenerated(guide)
           setNoGuide(!guide)
           if (guide) window.scrollTo(0, 0)

@@ -40,7 +40,7 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
   const [query, setQuery] = useState("")
   const [goal, setGoal] = useState("")
   const [enabled, setEnabled] = useState(false)
-  const { active: agent } = useAgentChoice()
+  const { active: agent, ask } = useAgentChoice()
   const [results, setResults] = useState<Paper[]>()
   const [review, setReview] = useState<Paper[]>()
   const [searched, setSearched] = useState("")
@@ -87,9 +87,9 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
       setSearched(text)
       if (!rows.length || !guided) return
       setStep("Reviewing abstracts with your agent…")
-      setReview(await call<Paper[]>("recommend_papers", {
+      setReview(await ask<Paper[]>("recommend_papers", {
         topic: goal.trim() || (lookup ? "Practical uses in agent evaluation and post-training" : text),
-        refs: rows.map(p => p.ref), agent: agent.agent, model: agent.model,
+        refs: rows.map(p => p.ref),
       }))
     })
   }
@@ -158,7 +158,7 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
               <Input size="sm" id="research-goal" className="min-w-44 flex-1" maxLength={500} value={goal} disabled={action.going}
                 placeholder="What change could improve task success at a fixed cost?" onChange={e => setGoal(e.target.value)} />
               <Button size="sm" type="button" variant="outline" disabled={action.going || !agent || !goal.trim()} onClick={() => run("Asking for keywords…", async () => {
-                const keywords = await call<string>("paper_query", { topic: goal.trim(), agent: agent!.agent, model: agent!.model })
+                const keywords = await ask<string>("paper_query", { topic: goal.trim() })
                 setQuery(keywords)
                 toast.success("Check the keywords before searching")
               })}>Suggest keywords</Button>

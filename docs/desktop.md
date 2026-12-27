@@ -74,8 +74,11 @@ Use the project menu in the toolbar to switch the active folder for [evaluation 
 ### Switch agents
 
 1. Sign in through your agent’s own program. On Windows, [restart with WSL 2](#train-with-wsl-2) first.
-2. Open **Agent** in the toolbar and choose a signed-in program or a configured model server. Bluefold saves the agent ID and optional model name locally. The program handles authentication.
-3. Open the menu under the selected agent’s name to switch, or choose **No agent** to clear the preference. The new choice applies to future requests. Existing jobs keep their original agent.
+2. Open **Agent** in the toolbar and choose a signed-in program or a configured model server. Bluefold saves the agent ID with your model and effort locally. The program handles authentication.
+3. Choose a **Model** and an **Effort** in the same menu. The list comes from the agent’s own program. You can also type an ID. Each agent gets its last model back when you return to it.
+4. Open the menu under the selected agent’s name to switch, or choose **No agent** to clear the preference. The new choice applies to future requests. Existing jobs keep their original agent.
+
+The toolbar shows the agent, its model and the limit you are closest to. The menu lists every limit of your plan with the time it resets. Claude Code and Codex report them. For Cursor, the menu links to your account page. See [what each agent reports](../README.md#choose-a-model-and-check-your-usage).
 
 If an agent is missing, choose **Manage agents** to check setup. After signing in, choose **Refresh agents**. If your saved agent is unavailable, choose another explicitly.
 
@@ -180,7 +183,7 @@ Running `bluefold` opens the interface in your default browser. See the [termina
 - Bluefold creates new projects under `~/Bluefold`, or `%USERPROFILE%\Bluefold` in native Windows mode. **Open a folder** lets you choose a different location.
 - The project’s `eval/traces.sqlite3` contains saved traces, labels, plans and prompt experiments. Treat instructions and answers as private.
 - The local backend keeps the agent preference, research library, tool environments and downloaded models under `~/.bluefold` by default. The `BLUEFOLD_HOME` environment variable changes this location.
-- The local preference in `agent-preference.json` contains only the agent ID and model name. The shared reading library in `research.sqlite3` holds private notes and downloaded article text. Both live in the Bluefold data folder.
+- The local preference in `agent-preference.json` contains only agent IDs, model names and effort levels. `agent-choices.json` holds what each agent last reported about its models and your plan, and `agent-questions.jsonl` counts Bluefold’s own requests and tokens. Neither contains a sign-in, an email address or the text of a request. The shared reading library in `research.sqlite3` holds private notes and downloaded article text. Both live in the Bluefold data folder.
 - WSL 2 stores the bundled Linux runtime under `~/.local/share/bluefold` inside the distribution.
 
 The desktop window connects to a local service on `127.0.0.1`. The app keeps its session cookie in memory. Closing the window ends the service it started. A service already running from the terminal remains under the terminal’s control. Detached training jobs can continue after the window closes. To stop training, use **Stop** on the run page.

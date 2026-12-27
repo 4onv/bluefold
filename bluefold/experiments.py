@@ -39,7 +39,7 @@ def _ref(trace):
 
 
 @call
-def run_experiment(project, id, revision, current, scope, version, stamp, preview, agent, model=None):
+def run_experiment(project, id, revision, current, scope, version, stamp, preview, agent, model=None, effort=None):
     """Send one request per instruction. No partial result is written if a check or request fails."""
     current = _current(current)
     version = traces.field(version, 30, "a candidate version")
@@ -63,7 +63,7 @@ def run_experiment(project, id, revision, current, scope, version, stamp, previe
         # answers stay local, and a baseline edit blocks sending the second.
         with traces.store(project) as db:
             packet, _, inputs, _, _ = verified(db)
-        response = diagnosis._request(project, packet, stamp, preview, agent, model, diagnosis.TRIAL_SCHEMA, part=part)
+        response = diagnosis._request(project, packet, stamp, preview, agent, model, effort, diagnosis.TRIAL_SCHEMA, "trial", part=part)
         answers.append(diagnosis._trial_answers(response["answers"], inputs))
 
     with traces.store(project, writing=True) as db:
@@ -75,7 +75,7 @@ def run_experiment(project, id, revision, current, scope, version, stamp, previe
                 saved = traces.save_answer(db, original, name, row, simulation=True,
                                            trial_source=(id, revision), experiment=(key, arm))
                 case[arm] = _ref(saved)
-        record = dict(id=key, agent=agent, model=model, createdAt=now(), source=id, revision=revision,
+        record = dict(id=key, agent=agent, model=model, effort=effort, createdAt=now(), source=id, revision=revision,
                       baseline=source["version"], control=control, version=version, current=current,
                       instruction=source["changeNote"], scope=scope, cases=cases, stamp=suite)
         db.execute("INSERT INTO experiments(id,source,record) VALUES(?,?,?)", (key, id, json.dumps(record)))

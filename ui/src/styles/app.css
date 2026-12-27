@@ -100,11 +100,13 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
 [data-slot="button"][data-variant="outline"] { border-color: var(--border); box-shadow: 0 1px 2px #00000009; }
 [data-slot="button"][data-variant="outline"]:hover { background: var(--control-hover); }
 [data-slot="header-actions"] { gap: 6px; }
-:is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-radio-item"]):focus {
+:is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-radio-item"]):focus,
+[data-slot="agent-row"]:is(:hover, :focus-visible), [data-slot="model-row"][data-highlighted] {
   background-color: var(--action);
   color: white;
 }
-:is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-radio-item"]):focus :is(svg, span) { color: inherit; }
+:is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-radio-item"]):focus :is(svg, span),
+[data-slot="agent-row"]:is(:hover, :focus-visible) :is(svg, span), [data-slot="model-row"][data-highlighted] :is(svg, span) { color: inherit; }
 
 @media (pointer: fine) {
   :root {

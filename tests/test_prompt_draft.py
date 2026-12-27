@@ -31,7 +31,7 @@ def case(tmp_path):
 
 
 def approved(packet):
-    return dict(agent="chosen", model="small", preview=packet["message"], stamp=packet["stamp"])
+    return dict(agent="chosen", model="small", effort="low", preview=packet["message"], stamp=packet["stamp"])
 
 
 def payload(packet):
@@ -60,8 +60,8 @@ def test_draft_only_shares_selected_redacted_events_and_explicit_text(tmp_path, 
     assert not any(x in packet["message"] for x in ("PRIVATE_", original["id"], str(tmp_path)))
     sent = []
 
-    def ask(agent, message, schema, *, model, role, keep_out):
-        assert (agent, model) == ("chosen", "small")
+    def ask(agent, message, schema, *, model, effort, role, use, keep_out):
+        assert (agent, model, effort, use) == ("chosen", "small", "low", "draft")
         assert role == diagnosis.ROLE and tmp_path in keep_out
         assert schema == prompt_draft.SCHEMA
         sent.append(message)

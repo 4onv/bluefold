@@ -56,7 +56,7 @@ def _text(value, limit):
     )
 
 
-def _ask(agent, model, question, data, schema):
+def _ask(agent, model, effort, question, data, schema):
     platforms.require_training()
     if not _text(agent, 128) or agent == agents.FIXED:
         raise Problem("Choose an agent or a model server for research")
@@ -75,7 +75,9 @@ def _ask(agent, model, question, data, schema):
         schema,
         model=model,
         keep_out=[home(), projects.place(), *projects.known()],
+        effort=effort,
         role=ROLE,
+        use="research",
     )["answer"]
     if not isinstance(answer, dict) or answer.keys() != schema["properties"].keys():
         raise Problem(
@@ -84,9 +86,9 @@ def _ask(agent, model, question, data, schema):
     return answer
 
 
-def plan(topic: str, agent: str, model: str | None = None) -> str:
+def plan(topic: str, agent: str, model: str | None = None, effort: str | None = None) -> str:
     """Suggest plain keywords for user review. This call does not run a public search."""
-    query = _ask(agent, model, PLAN, {"topic": topic}, QUERY)["query"]
+    query = _ask(agent, model, effort, PLAN, {"topic": topic}, QUERY)["query"]
     if _text(query, 100):
         words = query.split()
         if (
@@ -170,10 +172,14 @@ def validate_notes(notes: list[dict], papers: list[dict]) -> list[dict]:
 
 
 def recommend(
-    topic: str, papers: list[dict], agent: str, model: str | None = None
+    topic: str,
+    papers: list[dict],
+    agent: str,
+    model: str | None = None,
+    effort: str | None = None,
 ) -> list[dict]:
     """Return ranked, cited reading suggestions. Excerpt checks do not validate the agent's conclusions."""
     public = _papers(papers)
     data = {"topic": topic, "papers": list(public.values())}
-    answer = _ask(agent, model, GUIDE, data, GUIDE_SCHEMA)
+    answer = _ask(agent, model, effort, GUIDE, data, GUIDE_SCHEMA)
     return _validated(answer["recommendations"], public)

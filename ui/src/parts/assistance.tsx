@@ -81,7 +81,7 @@ export function Assistant({ project, traces, research, initialVersion = "", focu
   const [mode, setMode] = useState<"research" | "diagnose">("diagnose")
   const [packet, setPacket] = useState<Packet & { passed: number; failed: number; unknown: number; toolErrors: number }>()
   const [report, setReport] = useState<Analysis & { by: string }>()
-  const { active, title } = useAgentChoice()
+  const { active, ask, title, names } = useAgentChoice()
   const act = useAction()
   const versions = [...new Set(traces.filter(t => !t.answerOnly).map(t => t.version))]
   const args = { project, question, limit: Number(limit), version: version || null }
@@ -134,9 +134,8 @@ export function Assistant({ project, traces, research, initialVersion = "", focu
         <AgentFields label="Analysis" disabled={act.going} />
         <p className="text-xs leading-5 text-muted-foreground">Case names, raw prompts, answers, steps, and private notes are excluded. Remove any private details from your question. Your provider may charge for this request.</p>
         <Button className="justify-self-start" disabled={!active || act.going} loading={act.going} onClick={() => void act.run(async () => {
-          if (!active) return
-          const result = await call<Analysis>("diagnose_traces", { ...args, stamp: packet.stamp, preview: packet.message, agent: active.agent, model: active.model })
-          setReport({ ...result, by: title })
+          const result = await ask<Analysis>("diagnose_traces", { ...args, stamp: packet.stamp, preview: packet.message })
+          setReport({ ...result, by: [title, names.model].filter(Boolean).join(" · ") })
         })}>Send for analysis</Button>
       </>}
       {report && <><p className="text-muted-foreground">Reviewed by {report.by} · {packet?.count} traces</p>
@@ -159,10 +158,10 @@ export function PromptTrial({ project, trace, versions }: { project: string; tra
   const args = { project, id: trace.id, revision: trace.revision, scope }
   const preview = useCall<Packet>("prompt_preview", args)
   const act = useAction()
-  const { active, title } = useAgentChoice()
+  const { active, ask, title } = useAgentChoice()
   const target = version.trim()
   const [consent, approve] = useState("")
-  const token = JSON.stringify([active?.agent, active?.model, target, scope, preview.data?.stamp, preview.data?.message])
+  const token = JSON.stringify([active?.agent, active?.model, active?.effort, target, scope, preview.data?.stamp, preview.data?.message])
   const ready = preview.data && target && !versions.includes(target) && active && token === consent
   return <section className="grid min-w-0 gap-4 text-xm" aria-label="Prompt simulation">
     <p>Try the saved instruction on recorded inputs. Bluefold submits one text request to the selected agent. It scores the returned answers locally, without replaying the original tools.</p>
@@ -186,8 +185,8 @@ export function PromptTrial({ project, trace, versions }: { project: string; tra
         <span>Send the instruction and {preview.data.count} {preview.data.count === 1 ? "input" : "inputs"} to {title} and save the answers in this project. My provider may charge for this request.</span>
       </label>
       <Button className="justify-self-start" disabled={!ready || act.going} loading={act.going} onClick={() => void act.run(async () => {
-        if (!active || !preview.data || !ready) return
-        await call("run_prompt_trial", { ...args, version: target, agent: active.agent, model: active.model, stamp: preview.data.stamp, preview: preview.data.message })
+        if (!preview.data || !ready) return
+        await ask("run_prompt_trial", { ...args, version: target, stamp: preview.data.stamp, preview: preview.data.message })
         if (location.hash === at("cycle", "test", trace.id)) go("regression", "case-" + trace.id, target)
       })}>Run prompt trial</Button>
     </>}

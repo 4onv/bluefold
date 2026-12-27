@@ -35,7 +35,7 @@ def planned(tmp_path):
 
 def request(project, source, scope="suite", current=CURRENT, version="new"):
     packet = api.experiment_preview(project, **ref(source), scope=scope, current=current)
-    return dict(**ref(source), version=version, agent="chosen", model="small", current=current,
+    return dict(**ref(source), version=version, agent="chosen", model="small", effort="low", current=current,
                 scope=scope, stamp=packet["stamp"], preview=packet["message"])
 
 
@@ -63,8 +63,8 @@ def test_only_two_approved_requests_and_one_local_result(tmp_path, planned, monk
     original = api.traces(tmp_path)
     calls = []
 
-    def ask(agent, message, schema, *, model, role, keep_out):
-        assert agent == "chosen" and model == "small" and tmp_path in keep_out
+    def ask(agent, message, schema, *, model, effort, role, use, keep_out):
+        assert agent == "chosen" and model == "small" and effort == "low" and use == "trial" and tmp_path in keep_out
         assert schema == diagnosis.TRIAL_SCHEMA and role == diagnosis.ROLE
         assert api.traces(tmp_path) == original and saved(tmp_path) == []
         calls.append(message)
@@ -77,7 +77,7 @@ def test_only_two_approved_requests_and_one_local_result(tmp_path, planned, monk
     item, = saved(tmp_path)
     assert result == dict(experimentId=item["id"], control="new (control)", version="new", scored=len(rows), missing=2 - len(rows))
     assert len(item["id"]) == 32 and len(item["cases"]) == len(rows)
-    assert (item["source"], item["revision"], item["agent"], item["model"]) == (planned["id"], planned["revision"], "chosen", "small")
+    assert (item["source"], item["revision"], item["agent"], item["model"], item["effort"]) == (planned["id"], planned["revision"], "chosen", "small", "low")
     assert item["scope"] == scope and item["current"] == current and item["instruction"] == PROPOSED
     assert item["baseline"] == planned["version"] and item["stamp"] == api.regression_suite(tmp_path, planned["version"])["stamp"]
     assert item["createdAt"] and "PRIVATE_GOLD_" not in json.dumps(item)

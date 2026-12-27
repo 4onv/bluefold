@@ -266,3 +266,75 @@ def test_what_cannot_start(planner, new, place):
     api.import_run(".", metrics="metrics.jsonl")
     with pytest.raises(Problem, match="made elsewhere"):
         api.improve(".", "run-0002", "planner")
+
+
+class Counting:
+    """Stands in for the questions of a real agent, with their tokens."""
+
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), []
+
+    def __call__(self, id, prompt, schema, model=None, effort=None, **options):
+        self.asked.append((id, model, effort))
+        return dict(answer=self.answers.pop(0), inputTokens=100, outputTokens=10, seconds=0.1, fenced=True, model=model or "its-own")
+
+
+class Here:
+    """The task of an improvement, without a process of its own."""
+
+    def check(self):
+        pass
+
+    def tell(self, *args, **options):
+        pass
+
+
+@pytest.fixture
+def session(planner, new, monkeypatch):
+    """An improvement of Claude that has not begun."""
+    from bluefold import agents
+
+    new()
+    monkeypatch.setattr(agents, "look", lambda id: dict(installed=True, signedIn=True, name="Claude Code", version="1", account="a plan", maker="Anthropic"))
+    begin = improve.tasks.begin  # the practice questions are asked as always, only the improvement itself stays in the test
+    monkeypatch.setattr(improve.tasks, "begin", lambda kind, about, work, **options: work if kind == "improve" else begin(kind, about, work, **options))
+
+    def start(*answers, **options):
+        monkeypatch.setattr(agents, "ask", asked := Counting(*answers))
+        return api.improve(".", "run-0001", "claude", **options)["id"], asked
+
+    return start
+
+
+def test_every_question_counts_also_those_that_were_refused(session):
+    id, asked = session(propose(learningRate=-1), propose(maxSteps=12), dict(stop=True, reason="Enough.", settings={}), runs=3, model=" big-2 ", effort="high")
+    improve.work(Here(), ".", id)
+    s = api.improvements(".")[0]
+    assert (s["model"], s["effort"], asked.asked) == ("big-2", "high", [("claude", "big-2", "high")] * 3)
+    assert [(r["questions"], r["inputTokens"], r["outputTokens"], r["model"]) for r in s["rounds"]] == [(2, 200, 20, "big-2"), (1, 100, 10, "big-2")]
+    assert s["spent"] == dict(questions=3, uncounted=0, inputTokens=300, outputTokens=30)
+
+
+def test_the_count_stays_when_no_proposal_was_any_good(session):
+    id, _ = session(*[propose(learningRate=-1)] * 3, runs=1)
+    with pytest.raises(Problem, match="three times"):
+        improve.work(Here(), ".", id)
+    s = api.improvements(".")[0]
+    assert s["rounds"] == [] and s["spent"]["inputTokens"] == 300 and (s["model"], s["effort"]) == (None, None)
+
+
+def test_an_improvement_of_an_older_version_goes_on(session, place):
+    id, asked = session(dict(stop=True, reason="Enough.", settings={}), runs=1)
+    file = place / "improve" / id / "session.json"
+    old = json.loads(file.read_text())
+    del old["effort"], old["spent"]
+    file.write_text(json.dumps(old))
+    improve.work(Here(), ".", id)
+    assert asked.asked == [("claude", None, None)] and api.improvements(".")[0]["spent"]["questions"] == 1
+
+
+def test_a_choice_that_cannot_be(planner, new):
+    new()
+    for options, text in ((dict(effort="low"), "fixed plan reads no goal"), (dict(agent="claude", effort="ultra"), "must be one of"), (dict(agent="planner", effort="low"), "takes no effort"), (dict(agent="planner", model="-x"), "Choose a model by name")):
+        with pytest.raises(Problem, match=text):
+            api.improve(".", "run-0001", **options)

@@ -44,7 +44,7 @@ def run(project, source, version="trial", scope="suite"):
     args = dict(project=project, **ref(source), current=CURRENT, scope=scope)
     packet = api.experiment_preview(**args)
     saved = api.run_experiment(**args, version=version, stamp=packet["stamp"], preview=packet["message"],
-                               agent="test", model="small")
+                               agent="test", model="small", effort="high")
     return api.experiment_result(project, saved["experimentId"])
 
 
@@ -104,15 +104,23 @@ def test_history_lists_only_summary_fields_for_this_source_newest_first(tmp_path
     second = run(tmp_path, plan, "next", "case")
     assert len(second["rows"]) == 1 and second["rows"][0]["name"] == "A"
     history = api.prompt_experiments(tmp_path, plan["id"])
-    assert history == [{k: t[k] for k in ("id", "createdAt", "agent", "model", "scope", "version")}
+    assert history == [{k: t[k] for k in ("id", "createdAt", "agent", "model", "effort", "scope", "version")}
                        for t in (second, first)]
-    assert "PRIVATE_" not in json.dumps(history)
+    assert "PRIVATE_" not in json.dumps(history) and first["effort"] == "high"
     assert not api.prompt_experiments(tmp_path, trace(tmp_path, "base", "B")["id"])
     assert api.experiment_result(tmp_path, first["id"]) == first
     assert score(tmp_path, plan, "next")["goal"]["reason"] == "coverage"
     with pytest.raises(Problem) as exc:
         api.experiment_result(tmp_path / "another", first["id"])
     assert exc.value.code == "not_found"
+
+
+def test_an_experiment_from_before_the_effort_was_kept_still_opens(tmp_path, plan):
+    result = run(tmp_path, plan)
+    with traces.store(tmp_path, writing=True) as db:
+        db.execute("UPDATE experiments SET record=json_remove(record,'$.effort')")
+    assert api.experiment_result(tmp_path, result["id"]) == dict(result, effort=None)
+    assert api.prompt_experiments(tmp_path, plan["id"])[0]["effort"] is None
 
 
 def test_control_never_qualifies_as_a_candidate_or_meets_the_goal(tmp_path, plan):

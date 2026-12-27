@@ -53,11 +53,11 @@ def draft_preview(project, id, revision, goal, current="", finding=""):
 
 
 @call
-def draft_prompt(project, id, revision, goal, stamp, preview, agent, model=None, current="", finding=""):
+def draft_prompt(project, id, revision, goal, stamp, preview, agent, model=None, current="", finding="", effort=None):
     """Send one approved request and return a draft with zero-based evidence links."""
     args = (project, id, revision, goal, current, finding)
     packet, shown = _packet(*args)
-    answer = diagnosis._request(project, packet, stamp, preview, agent, model, SCHEMA)
+    answer = diagnosis._request(project, packet, stamp, preview, agent, model, effort, SCHEMA, "draft")
     refs = answer["steps"]
     if (not isinstance(refs, list) or bool(refs) != bool(shown) or len(refs) > 5
             or any(type(n) is not int or n not in shown for n in refs) or len(set(refs)) != len(refs)):

@@ -6,6 +6,7 @@ import { CopyButton } from "@/components/ui/copy-button"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
+import { named } from "@/parts/agent-choice"
 import { ProblemNote } from "@/parts/state"
 import { StatusBadge } from "@/parts/trace"
 import { at } from "@/route"
@@ -14,7 +15,7 @@ type Answer = { id: string; answer: string; outcome: "pass" | "fail" | "unknown"
 const titles = { regressed: "Regressed", fixed: "Fixed", unknown: "Unverified", same: "Unchanged" }
 type Row = { name: string; input: string; expected: string; control: Answer; candidate: Answer; change: keyof typeof titles }
 type Experiment = {
-  source: string; createdAt: string; agent: string; model: string | null; version: string; baseline: string
+  source: string; createdAt: string; agent: string; model: string | null; effort: string | null; version: string; baseline: string
   scope: string; canVerify: boolean; current: string; instruction: string; rows: Row[]
   controlPass: number; candidatePass: number; fixed: number; regressed: number
 }
@@ -49,7 +50,7 @@ export function ExperimentResults({ project, source, id }: { project: string; so
   const rows = report ? [...report.rows].sort((a, b) => Object.keys(titles).indexOf(a.change) - Object.keys(titles).indexOf(b.change)) : []
   const change = report ? report.candidatePass - report.controlPass : 0
   return <div className="mx-auto grid w-full min-w-0 max-w-[53rem] gap-5 pb-6 text-xm [overflow-wrap:anywhere]">
-    <PageHeader title="Experiment results" description={report && `${report.version} · ${report.agent}${report.model ? " · " + report.model : ""} · ${new Date(report.createdAt).toLocaleString()}`}
+    <PageHeader title="Experiment results" description={report && `${report.version} · ${[report.agent, report.model, named(report).effort].filter(Boolean).join(" · ")} · ${new Date(report.createdAt).toLocaleString()}`}
       actions={<Button asChild size="sm" variant="ghost"><a href={at("cycle", "improve", source)}>Back to Improve</a></Button>} />
     <ProblemNote problem={problem} />
     {!problem && !report && <p role="status">{data ? "This experiment belongs to a different case." : "Checking saved answers…"}</p>}

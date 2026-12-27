@@ -106,7 +106,7 @@ def _validated(answer, shown):
     return {**{key: answer[key].strip() for key in TEXT}, "evidence": refs}
 
 
-def review(trace: dict, agent: str, model: str | None = None, *, project=None, check=lambda: None) -> dict:
+def review(trace: dict, agent: str, model: str | None = None, effort: str | None = None, *, project=None, check=lambda: None) -> dict:
     """Make a single request. A suggestion can never change a recorded outcome or run a tool here."""
     platforms.require_training()
     if not isinstance(agent, str) or not agent.strip() or agent == agents.FIXED:
@@ -117,5 +117,5 @@ def review(trace: dict, agent: str, model: str | None = None, *, project=None, c
     keep_out = [home()]
     if project:
         keep_out.append(project)
-    result = agents.ask(agent, prompt, SCHEMA, model=model, keep_out=keep_out, check=check, role=ROLE)
+    result = agents.ask(agent, prompt, SCHEMA, model=model, keep_out=keep_out, check=check, effort=effort, role=ROLE, use="review")
     return _validated(result["answer"], shown)

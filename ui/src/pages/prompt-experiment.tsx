@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Textarea } from "@/components/ui/textarea"
 import { count } from "@/lib/words"
+import { named, type Choice } from "@/parts/agent-choice"
 import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
 import { ProblemNote } from "@/parts/state"
 import { changeMetrics, type Trace, type TraceSummary } from "@/parts/trace"
@@ -14,7 +15,7 @@ import { at, go } from "@/route"
 
 type Packet = { message: string; stamp: string; count: number }
 type Draft = { instruction: string; rationale: string; target: string; steps: number[] }
-type Selection = { agent: string; model: string | null }
+type Selection = Choice & { agent: string }
 type Props = { project: string; trace: Trace; rows: TraceSummary[]; finding?: string }
 
 const fieldClass = "grid min-w-0 content-start gap-1.5 text-xm font-medium"
@@ -28,23 +29,23 @@ function Message({ title, body }: { title: string; body: string }) {
   </div>
 }
 
-// Each preview owns its approval. Changing agent, model or payload requires a fresh choice.
+// Each preview owns its approval. Changing agent, model, effort or payload requires a fresh choice.
 function Approval({ label, action, description, ready, busy, send }: {
   label: string; action: string; description: string; ready: boolean; busy: boolean
   send: (agent: Selection) => void
 }) {
-  const { active, title } = useAgentChoice()
+  const { active, title, names } = useAgentChoice()
   const [approved, setApproved] = useState(false)
-  useEffect(() => setApproved(false), [active?.agent, active?.model, ready])
+  useEffect(() => setApproved(false), [active?.agent, active?.model, active?.effort, ready])
   return <div className="grid min-w-0 gap-3">
     <AgentFields label={label} disabled={busy} />
     <label className="flex items-start gap-2">
       <input type="checkbox" className="mt-1 shrink-0" checked={approved} disabled={!ready || !active || busy}
         onChange={e => setApproved(e.target.checked)} />
-      <span>{description} {active ? title : "the selected agent"}{active?.model && " · " + active.model}. My provider may charge for this.</span>
+      <span>{description} {active ? [title, names.model, names.effort].filter(Boolean).join(" · ") : "the selected agent"}. My provider may charge for this.</span>
     </label>
     <Button className="justify-self-start" disabled={!approved || !ready || !active || busy} loading={busy}
-      onClick={() => { if (active && approved && ready && !busy) { setApproved(false); send({ agent: active.agent, model: active.model }) } }}>{action}</Button>
+      onClick={() => { if (active && approved && ready && !busy) { setApproved(false); send({ agent: active.agent, model: active.model, effort: active.effort }) } }}>{action}</Button>
   </div>
 }
 
@@ -58,6 +59,7 @@ function DraftRequest({ project, trace, current, initial, useDraft, close }: {
   const [packet, setPacket] = useState<Packet>()
   const [draft, setDraft] = useState<Draft>()
   const action = useAction()
+  const { ask } = useAgentChoice()
   const args = { project, id: trace.id, revision: trace.revision, current, goal, finding }
   const reset = () => { action.clear(); setPacket(undefined); setDraft(undefined) }
   return <section aria-label="Draft with agent" className="grid min-w-0 gap-3 border-y border-border py-4">
@@ -84,9 +86,9 @@ function DraftRequest({ project, trace, current, initial, useDraft, close }: {
       <Message title="Draft request" body={packet.message} />
       <Button variant="link" size="sm" className="justify-self-start" onClick={reset} disabled={action.going}>Edit request</Button>
       <Approval label="Draft" action="Draft prompt" description="Send this request once to" ready busy={action.going}
-        send={agent => void action.run(async () => setDraft(await call<Draft>("draft_prompt", {
-          ...args, ...agent, stamp: packet.stamp, preview: packet.message
-        })))} />
+        send={agent => void action.run(async () => setDraft(await ask<Draft>("draft_prompt", {
+          ...args, stamp: packet.stamp, preview: packet.message
+        }, agent)))} />
     </> : <div className="grid min-w-0 gap-2 [overflow-wrap:anywhere]">
       <h3 className="font-medium">Suggested instruction</h3>
       <p className="whitespace-pre-wrap">{draft.instruction}</p>
@@ -110,6 +112,7 @@ function Review({ project, trace, rows, current, back }: Props & { current: stri
   const args = { project, id: trace.id, revision: trace.revision, current, scope }
   const { data, problem } = useCall<Packet & { before: string; after: string; inputs: string[] }>("experiment_preview", args)
   const act = useAction()
+  const { ask } = useAgentChoice()
   const name = version.trim()
   const duplicate = rows.some(t => t.version === name || t.version === name + " (control)")
   const ready = !!name && !duplicate
@@ -154,9 +157,9 @@ function Review({ project, trace, rows, current, back }: Props & { current: stri
         description={`Send both requests for ${count(data.count, "case")} to`} busy={act.going} ready={ready}
         send={agent => void act.run(async () => {
           const here = location.hash
-          const result = await call<{ experimentId: string }>("run_experiment", {
-            ...args, ...agent, version: name, stamp: data.stamp, preview: data.message
-          })
+          const result = await ask<{ experimentId: string }>("run_experiment", {
+            ...args, version: name, stamp: data.stamp, preview: data.message
+          }, agent)
           if (here === location.hash) go("cycle", "results", trace.id, result.experimentId)
         })} />
     </>}
@@ -227,7 +230,7 @@ export function PromptExperiment({ project, trace, rows, finding }: Props) {
   </div>
 }
 
-type Stored = { id: string; createdAt: string; scope: string; version: string; agent: string; model: string | null }
+type Stored = { id: string; createdAt: string; scope: string; version: string; agent: string } & Choice
 
 export function Experiments({ project, trace }: { project: string; trace: Trace }) {
   const { data, problem } = useCall<Stored[]>("prompt_experiments", { project, source: trace.id })
@@ -238,7 +241,7 @@ export function Experiments({ project, trace }: { project: string; trace: Trace 
     <div className="min-w-0 divide-y divide-border border-y border-border">
       {data.map(e => <a key={e.id} className="flex min-w-0 items-center gap-3 py-2 text-xm focus-ring hover:bg-muted" href={at("cycle", "results", trace.id, e.id)}>
         <span className="min-w-0 flex-1 truncate font-medium">{e.version}</span>
-        <span className="min-w-0 truncate text-muted-foreground">{e.agent}{e.model && " · " + e.model} · {e.scope === "suite" ? "Full baseline" : "One case"}</span>
+        <span className="min-w-0 truncate text-muted-foreground">{[e.agent, e.model, named(e).effort].filter(Boolean).join(" · ")} · {e.scope === "suite" ? "Full baseline" : "One case"}</span>
         <ChevronRight className="size-3.5 shrink-0" />
       </a>)}
     </div>

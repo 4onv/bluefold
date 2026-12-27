@@ -85,7 +85,7 @@ Filter the sample to **1.7** with all results selected. The eight runs used 5,82
 
 ## Ask your own agent
 
-Local checks run without AI. Use the toolbar to choose a signed-in agent or a model server. That selection is shared with Train and Research. Switching agents affects future requests and leaves running jobs unchanged.
+Local checks run without AI. Use the toolbar to choose a signed-in agent or a model server, and its model. That selection is shared with Train and Research. Switching agents affects future requests and leaves running jobs unchanged.
 
 ### Analyze several traces
 
@@ -97,7 +97,7 @@ Check the cited traces against the proposed explanation. Choose **Review proposa
 
 ### Review one trace
 
-For a second opinion, open **Agent review**, inspect the proposed message and confirm the selected reviewer before choosing **Send for review**. Discovery can check program versions, sign-in status and configured model servers. The original log, case name, version and label text are excluded from the message. The adapter adds a review instruction and a response schema. A long trace contributes up to 128 steps with original numbering, prioritizing errors. Your account or provider may charge for the request.
+For a second opinion, open **Agent review**, inspect the proposed message and confirm the selected reviewer, its model and your remaining usage before choosing **Send for review**. Discovery can check program versions, sign-in status and configured model servers. The original log, case name, version and label text are excluded from the message. The adapter adds a review instruction and a response schema. A long trace contributes up to 128 steps with original numbering, prioritizing errors. Your account or provider may charge for the request.
 
 The answer contains an observation, a hypothesis, a next check and step references. References must exist in the message. Check the explanation yourself. An answer cannot update labels or start a run. Editing labels clears the old review. A custom agent is a program you trust to run on your machine. Bluefold cannot control everything the program itself does. See [agent setup](../README.md#your-agent-your-own-sign-in).
 
@@ -136,8 +136,8 @@ Test the two instructions on one task or the whole baseline of up to 12 cases. K
 
 1. Enter the **Current instruction** you want to test. Leave it blank to run the control with just the task. Bluefold cannot recover an original system prompt from an imported trace.
 2. Write the **Candidate instruction** yourself or choose **Draft with agent**. For a draft, describe your goal, choose a finding if available and review the message. Your agent receives your goal, the optional current instruction, task and runtime status, local findings and any cited step metadata. Bluefold leaves out task inputs, reference answers, previous responses and raw logs. Check the proposed instruction and target against the evidence before saving.
-3. Choose **Save and review** to save the prompt plan locally. Choose the scope, name the candidate and check the selected agent and model. A name like `refund-rule` creates two versions, `refund-rule` and `refund-rule (control)`. Both names must be unused.
-4. Review both messages. The same agent and model receive the same numbered tasks with one instruction per request. Bluefold leaves out expected answers and prior responses. Approve both requests, then choose **Run experiment**. Bluefold saves the answers only when both requests succeed and the inputs still match. Your provider may charge for each request, including any earlier draft.
+3. Choose **Save and review** to save the prompt plan locally. Choose the scope, name the candidate and check the selected agent, model and effort. A name like `refund-rule` creates two versions, `refund-rule` and `refund-rule (control)`. Both names must be unused.
+4. Review both messages. The same agent, model and effort receive the same numbered tasks with one instruction per request. Bluefold leaves out expected answers and prior responses. Approve both requests, then choose **Run experiment**. Bluefold saves the answers only when both requests succeed and the inputs still match. Your provider may charge for each request, including any earlier draft.
 
 For a sample experiment, select **RF-018** in version **1.7** and try these instructions.
 

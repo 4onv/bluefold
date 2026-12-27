@@ -17,7 +17,7 @@ def listing(project, source):
         if not _available(db):
             return []
         rows = db.execute("SELECT record FROM experiments WHERE source=? ORDER BY rowid DESC", (source,))
-        return [{k: item[k] for k in ("id", "createdAt", "scope", "version", "agent", "model")}
+        return [dict({k: item[k] for k in ("id", "createdAt", "scope", "version", "agent", "model")}, effort=item.get("effort"))
                 for item in (json.loads(row[0]) for row in rows)]
 
 
@@ -68,7 +68,7 @@ def result(project, id):
     details = {key: record[key] for key in (
         "id", "source", "agent", "model", "createdAt", "baseline", "control", "version", "current", "instruction", "scope"
     )}
-    return dict(**details, rows=rows, canVerify=current,
+    return dict(**details, effort=record.get("effort"), rows=rows, canVerify=current,
                 controlPass=sum(r["control"]["outcome"] == "pass" for r in rows),
                 candidatePass=sum(r["candidate"]["outcome"] == "pass" for r in rows),
                 fixed=sum(r["change"] == "fixed" for r in rows), regressed=sum(r["change"] == "regressed" for r in rows))

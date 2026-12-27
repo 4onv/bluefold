@@ -5,10 +5,12 @@ long as it lives, so what they print goes into files.
 """
 
 import contextlib
+import json
 import os
 import signal
 import subprocess
 import tempfile
+import time
 
 SESSION = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
 
@@ -44,3 +46,29 @@ def run(command, given=b"", out=None, seconds=60, **options):
         second.seek(0)
         third.seek(0)
         return code, second.read(), third.read()
+
+
+def converse(command, messages, enough, seconds=30, **options):
+    """What a program prints that reads one JSON message a line and leaves as soon as nobody can write to it any more.
+
+    It is ended when `enough(what it printed)` is true, or when the time is up. Its complaints are not kept.
+    """
+    with tempfile.TemporaryFile() as out:
+        child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.DEVNULL, **SESSION, **options)
+        until = time.monotonic() + seconds
+
+        def printed():
+            return os.pread(out.fileno(), os.fstat(out.fileno()).st_size, 0).decode(errors="replace")
+
+        try:
+            with contextlib.suppress(BrokenPipeError):
+                child.stdin.write("".join(json.dumps(m) + "\n" for m in messages).encode())
+                child.stdin.flush()
+            while child.poll() is None and time.monotonic() < until and not enough(printed()):
+                time.sleep(0.05)
+            return printed()
+        finally:
+            with contextlib.suppress(BrokenPipeError):
+                child.stdin.close()
+            if child.poll() is None:
+                end(child)

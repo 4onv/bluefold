@@ -72,7 +72,7 @@ Run these checks in `ui/` with the same Playwright setup. They use isolated proj
 | `node cycle.mjs` | Suite goals, scoring limits, saved decisions and follow-up diagnosis |
 | `node assistant.mjs` | Agent consent, editable proposals, prompt trials and research handoff |
 | `node eval.mjs` | Trace redaction, regression scoring, DPO handoff, and responsive layouts |
-| `node switch-agent.mjs` | Agent selection across Eval, Train, and Research, saved preferences, and consent |
+| `node switch-agent.mjs` | Agent, model and effort selection across Eval, Train, and Research, plan usage, saved preferences, and consent |
 | `node research.mjs` | Research search, review, and reading workflows |
 | `node windows.mjs` | Windows navigation with a simulated platform response |
 
@@ -122,6 +122,7 @@ This exercises extraction and startup using simulated WSL kernel and path inform
 | `bluefold/trainers.py`, `templates/`, `locks/` | The training tools next to those of the engine: their settings, their steps and their packages. Start here to add one |
 | `bluefold/api.py` | Every call. The window and the command line use nothing else |
 | `bluefold/agents.py`, `plan.py`, `improve.py`, `verdict.py` | Who plans, how, and the last check |
+| `bluefold/choices.py`, `spent.py` | The models and plan limits an agent reports, and the count of our own requests |
 | `bluefold/computers.py`, `there.py` | Training on another computer. `there.py` runs on that one, with nothing but Python |
 | `bluefold/traces.py`, `trace_readers.py`, `trace_review.py`, `trace_watch.py` | Agent Eval, local collection, labels, regression suites and the handoff to Train |
 | `bluefold/logs.py`, `evals.py`, `convert.py` | Reading what other tools write: logs, results, examples |

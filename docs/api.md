@@ -253,19 +253,21 @@ The toolbar shares a local preference across Eval, Train and Research. It applie
 
 | Call | Result |
 | --- | --- |
-| `agent_preference()` | The saved choice as `{agent, model}` or `null` if none is set. The agent is an ID and the model is a name or `null`. This call does not sign in or contact the provider. |
-| `set_agent_preference(agent, model=None)` | Save a known program or server ID and optional model name locally and return the saved choice. To clear the choice, call `set_agent_preference(None)`. The fixed plan is a training mode and cannot be saved as an agent. The preference contains no credentials. |
+| `agent_preference()` | The saved choice as `{agent, model, effort, earlier}` or `null` if none is set. The agent is an ID. The model and the effort are `null` when the agent uses its own. `earlier` holds the last model and effort of every agent you chose, as `{agent: {model, effort}}`. This call does not sign in or contact the provider. |
+| `set_agent_preference(agent, model=None, effort=None)` | Save a known program or server ID with an optional model and effort locally and return the saved choice. To clear the choice, call `set_agent_preference(None)`. The fixed plan is a training mode and cannot be saved as an agent. The preference contains no credentials. |
 | `agents()` | Who can plan: `{id, name, maker, kind, program, installed, version, signedIn, account, plans, signIn, offline, tested, models, link, note}`. `kind` is `plan` (the fixed plan), `program` or `server`. `account` says who pays, never a name or an address. `offline` means that nothing leaves this computer |
-| `test_agent(agent, model=None)` | Asks for one tiny answer: `{seconds, fenced}`. `fenced` says whether the system also keeps the agent out of the project folder |
+| `agent_choices(agent, refresh=None)` | The models an agent offers and how much of your plan is used, as the agent itself reports it. See [Models and usage](#models-and-usage) |
+| `agent_questions(days=30)` | What Bluefold itself asked in these days: `{days, agents}`. Each agent has `{agent, name, lastAt, questions, uncounted, inputTokens, outputTokens, models, uses}`. `uncounted` is the number of requests whose tokens the agent did not count. `uses` splits them into `improve`, `analysis`, `review`, `trial`, `research` and `test`. The file is `~/.bluefold/agent-questions.jsonl`. It holds no text of a request |
+| `test_agent(agent, model=None, effort=None)` | Asks for one tiny answer: `{seconds, fenced, model}`. `fenced` says whether the system also keeps the agent out of the project folder. `model` is the one that answered, if the agent says so |
 | `message_to_agent(project, run, runs=3, minutes=60, goal="", examples=0)` | The first message, word for word, with the numbers as they are now. Nothing is sent |
-| `improve(project, run, agent="fixed", runs=3, minutes=60, goal="", examples=0, model=None, on=None)` | Task. Up to `runs` new runs like `run`. Result: `{id, best, sentence, outcome, runs}`. `outcome` is `sentence` without the reason why it stopped, if the last round says that already |
-| `improvements(project)` | Every one, newest first: `{id, state, reason, agent, agentName, startingRun, rounds, best, sentence, outcome}`. A round has `n, run, reason, changed, stopped, inputTokens, outputTokens, agentSeconds, fenced` |
+| `improve(project, run, agent="fixed", runs=3, minutes=60, goal="", examples=0, model=None, on=None, effort=None)` | Task. Up to `runs` new runs like `run`. Result: `{id, best, sentence, outcome, runs}`. `outcome` is `sentence` without the reason why it stopped, if the last round says that already |
+| `improvements(project)` | Every one, newest first: `{id, state, reason, agent, agentName, startingRun, model, effort, spent, rounds, best, sentence, outcome}`. A round has `n, run, reason, changed, stopped, questions, inputTokens, outputTokens, agentSeconds, fenced, model`. Its tokens include proposals that were refused. `spent` is the sum of all rounds |
 | `carry_on(project, id)` | Task. An improvement that was stopped or interrupted, from the round it was in |
 | `sent_to_agent(project, id, round)` | `{sent, answer}`, the exact text of that round |
 | `verdict(project, run)` | Task. Uses the run's test questions, once, before and after training. Result: `{verdict, sentence, questions, better, worse, rightBefore, rightAfter, chance, atLeast, atMost, note}` |
 | `verdicts(project)` | `{run: result}` |
 
-New codes: `agent_missing` (not installed, or not running), `agent_signed_out`, `agent_limit` (its plan is used up for now), `agent_reply` (an answer that cannot be run) and `agent_failed`.
+New codes: `agent_missing` (not installed, or not running), `agent_signed_out`, `agent_limit` (its plan is used up for now, with the time it resets if the agent reports one), `agent_reply` (an answer that cannot be run) and `agent_failed`.
 
 More agents go into `~/.bluefold/agents.json`:
 
@@ -276,7 +278,26 @@ More agents go into `~/.bluefold/agents.json`:
 }
 ```
 
-A `command` gets the message on standard input and prints one JSON object. An `address` is any server that speaks OpenAI's chat completions. The key itself is never written down here, only the name of the variable that holds it.
+A `command` gets the message on standard input and prints one JSON object. It chooses its model itself, so `model` has no effect on it. An `address` is any server that speaks OpenAI's chat completions. The key itself is never written down here, only the name of the variable that holds it.
+
+### Models and usage
+
+`agent_choices` returns what the agent reported last, or `null` if it was never asked. That call starts nothing. Pass `refresh` to ask its program, which takes a few seconds and can go online. No request goes to a model.
+
+| `refresh` | What is asked |
+| --- | --- |
+| `"old"` | Whatever is no longer recent: usage after five minutes, models after a day or an update of the program |
+| `"usage"` | The usage in any case |
+| `"all"` | The usage and the models |
+
+The result is `{agent, takesModel, models, usual, modelsNote, modelsAt, usage, usageNote, usageLink, usageAt}`.
+
+- A model is `{id, name, note, default, older, efforts, effort}`. Each entry of `efforts` is `{level, model}`. If its `model` is not `null`, ask for that ID and leave out `effort`. Cursor works that way. `usual` is the name of the model the agent takes when you choose none.
+- `usage` is `{plan, windows}` or `null`. A window is `{name, usedPercent, minutes, resetsAt, models}`. Its `models` are the IDs the limit applies to, or `null` if it applies to all of them.
+- `modelsAt` is the time of the list of models. `usageAt` is the last time the agent was asked about your plan. If something is missing, `modelsNote` or `usageNote` says why. `usageLink` is the account page of an agent that cannot report its usage.
+- `takesModel` is false for a command of your own.
+
+`effort` is `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Claude Code and Codex accept it. The list of a model says which of them it offers.
 
 ## Other tools
 
@@ -320,7 +341,7 @@ Read [Agent Eval](eval.md) for the local workflow. The window sends the selected
 - Full trace responses include computed `findings` with code, title, detail, nextCheck, suggested change kind and up to five zero-based step indices. These checks never modify the stored record, score or revision. Group comparisons are available only in Monitor. A final Claude Code stream-json result can supply `costUsd` from a valid reported `total_cost_usd`.
 - `example_traces(project)` adds two synthetic releases to an empty Eval workspace.
 - `label_trace(project, id, revision, prompt, expected, actual, use)` accepts none, regression or train for use. Pass, fail or unknown is computed using case-sensitive exact match after trimming outer whitespace. Missing expected or actual stays unknown. Editing invalidates the previous review.
-- `trace_message(project, id)` returns the user message to preview. `review_trace(project, id, revision, agent, preview, model=None)` sends that message once through your chosen adapter. A changed revision or message blocks the request. Returns the updated trace. The review has finding, hypothesis, nextCheck and evidence.
+- `trace_message(project, id)` returns the user message to preview. `review_trace(project, id, revision, agent, preview, model=None, effort=None)` sends that message once through your chosen adapter. A changed revision or message blocks the request. Returns the updated trace. The review has finding, hypothesis, nextCheck and evidence, with the agent and model identifiers.
 - `compare_traces(project, before, after)` pairs regression cases by name and checks that inputs and targets match. `regression_suite(project, version)` returns inputs with id and prompt plus a stamp. `score_traces(project, baseline, version, stamp, answers)` records a new version from a list of objects with id and response. Missing cases stay missing. No recorded actions are executed.
 - An answer may include `durationMs`, `inputTokens`, `outputTokens`, `costUsd` and `verdict`. Use whole token counts, nonnegative numbers below 2^53 and an external verdict of `pass`, `fail` or `unknown`. Omit absent values. These measurements are reported by the caller. They do not imply a successful runtime. `outcome` and `compare_traces` keep their exact-match meaning.
 - `agent_scorecard(project, before, after, deadline_ms=None, budget_usd=None, require_checks=False, plan_id=None)` returns matched case counts, exclusions, fixes, regressions, and summaries for `before` and `after`. Each matched entry in `rows` links the original summaries with the combined `checked` result and the per-request `budget` result. Limits are inclusive. `pass` and `withinBudget` are counts out of `cases`, including unverified cases. `externalChecks` counts decisive verdicts. `elapsedCount`, `tokenCount` and `costCount` show coverage. Missing price or token coverage leaves the corresponding total and cost per pass null. `p95Ms` uses timed cases.
@@ -353,10 +374,10 @@ These calls work offline in the project's Eval database, including on native Win
 
 [Research in the client](research.md) uses the following calls. The library is per Bluefold home, shared across projects. The API never reads a user-supplied URL to resolve a paper.
 
-- `paper_query(topic, agent, model=None)` asks the selected agent for editable keywords. It sends no query to a paper index.
+- `paper_query(topic, agent, model=None, effort=None)` asks the selected agent for editable keywords. It sends no query to a paper index.
 - `search_papers(query)` searches recent machine learning submissions with up to 180 characters of public keywords. It returns up to 12 papers ordered by submission date. arXiv is the primary source. Hugging Face Papers may supply metadata during an outage, with different coverage.
 - `lookup_paper(identifier)` looks up one modern numeric arXiv ID or an arxiv.org abstract, HTML or PDF URL. The returned ID can include a version. A specific version must match exactly.
-- `recommend_papers(topic, refs, agent, model=None)` sends a topic of up to 500 characters and the selected titles, identifiers, dates and abstracts to the chosen agent. Returns up to four papers in suggested order with a `guide` containing agent and model identifiers, generation time, relevance, experiment, limitation and an excerpt checked against the abstract. It may return no matches. Both agent calls require macOS, Linux or WSL 2.
+- `recommend_papers(topic, refs, agent, model=None, effort=None)` sends a topic of up to 500 characters and the selected titles, identifiers, dates and abstracts to the chosen agent. Returns up to four papers in suggested order with a `guide` containing agent and model identifiers, generation time, relevance, experiment, limitation and an excerpt checked against the abstract. It may return no matches. Both agent calls require macOS, Linux or WSL 2.
 - `save_papers(refs)` saves the selection in one transaction and returns the IDs. A new guide for an identical abstract replaces the saved guide. Existing notes and text stay intact. Distinct versions have distinct entries.
 - `paper_library()` returns local papers, newest save first, with `savedAt`, `read`, `notes`, `hasText` and `revision`. No network or agent call is made.
 - `update_paper(id, revision, notes, read)` saves up to 20,000 characters of private notes and a Boolean reading status. Returns the new revision.
@@ -368,17 +389,17 @@ Each paper has `id`, `title`, `authors`, `published`, `abstract`, `source`, `url
 ## Diagnosis and prompt trials
 
 - `diagnosis_preview(project, question, limit=100, version=None)` prepares a local message, stamp, counts, and anonymous row numbers for 1–100 recent saved execution traces. The optional version narrows the selection. Answer-only results are excluded. The question is included verbatim. The rows include measurements and statuses, with no case names, prompts, answers, notes, or tool text.
-- `diagnose_traces(project, question, stamp, preview, agent, model=None, limit=100, version=None)` submits the approved message once, rejecting stale data. Pass the exact preview message and the same filters. Returns finding, hypothesis, proposal, target, kind, metric and cited rows linked to local trace IDs. Review the suggestion before calling `plan_trace_change`.
+- `diagnose_traces(project, question, stamp, preview, agent, model=None, limit=100, version=None, effort=None)` submits the approved message once, rejecting stale data. Pass the exact preview message and the same filters. Returns finding, hypothesis, proposal, target, kind, metric and cited rows linked to local trace IDs. Review the suggestion before calling `plan_trace_change`.
 - `prompt_preview(project, id, revision, scope="case")` prepares the saved instruction and one input, or use `scope="suite"` for the entire baseline up to 12 cases. It returns message, count and stamp. Expected and previous answers are excluded. Check the actual inputs for private content.
-- `run_prompt_trial(project, id, revision, version, stamp, preview, agent, model=None, scope="case")` sends that exact approved instruction and the selected inputs in a single request. Bluefold validates full row coverage and the baseline, then scores results as a new answer-only version with `promptTrial` set. It never replays the original tools. The selected provider can charge for the request. Timing, tokens, costs and tool activity are left unmeasured.
+- `run_prompt_trial(project, id, revision, version, stamp, preview, agent, model=None, scope="case", effort=None)` sends that exact approved instruction and the selected inputs in a single request. Bluefold validates full row coverage and the baseline, then scores results as a new answer-only version with `promptTrial` set. It never replays the original tools. The selected provider can charge for the request. Timing, tokens, costs and tool activity are left unmeasured.
 
 ### Paired prompt experiments
 
 - `draft_preview(project, id, revision, goal, current="", finding="")` prepares a request for one trace. Select a local finding by code or use all checks. The goal and optional current instruction are included verbatim alongside structured evidence. Bluefold omits labels, original event text, case names and saved plans. Returns message, stamp and the number of available evidence steps.
-- `draft_prompt(project, id, revision, goal, stamp, preview, agent, model=None, current="", finding="")` sends the reviewed message once. Returns an unsaved instruction, rationale, target and zero-based step indices. Review and edit the instruction before saving a prompt plan with `plan_trace_change`.
+- `draft_prompt(project, id, revision, goal, stamp, preview, agent, model=None, current="", finding="", effort=None)` sends the reviewed message once. Returns an unsaved instruction, rationale, target and zero-based step indices. Review and edit the instruction before saving a prompt plan with `plan_trace_change`.
 - `experiment_preview(project, id, revision, current="", scope="suite")` prepares two requests for a saved prompt plan on a regression case. `current` is the control instruction, or leave it blank to use just the task. Use `case` for one input or `suite` for up to 12 inputs from the same origin. Returns before, after, combined message, stamp, count and the shared list of inputs. Inspect both messages for private content.
-- `run_experiment(project, id, revision, current, scope, version, stamp, preview, agent, model=None)` takes the reviewed combined message as preview. After approval, it sends the control and candidate separately to the chosen agent using identical inputs. Both calls can incur charges. Only complete, valid pairs are saved, in a single transaction. The new version name must have at most 30 characters. Its control uses the suffix ` (control)`. Returns experimentId, control, version, scored and missing. The answer-only records include experimentId and experimentArm. No production tools are replayed.
-- `prompt_experiments(project, source)` lists saved experiments for the original trace, newest first, without answers or instructions. `experiment_result(project, id)` takes an experiment ID and returns the two instructions, agent selection, case inputs, expected and generated answers, matched outcomes, pass counts, fixes and regressions. A changed source suite or expanded candidate suite disables verification. A missing or edited trial record invalidates the comparison. Deleting the source removes the experiment record. Generated answer traces remain separate in Regression.
+- `run_experiment(project, id, revision, current, scope, version, stamp, preview, agent, model=None, effort=None)` takes the reviewed combined message as preview. After approval, it sends the control and candidate separately to the chosen agent using identical inputs. Both calls can incur charges. Only complete, valid pairs are saved, in a single transaction. The new version name must have at most 30 characters. Its control uses the suffix ` (control)`. Returns experimentId, control, version, scored and missing. The answer-only records include experimentId and experimentArm. No production tools are replayed.
+- `prompt_experiments(project, source)` lists saved experiments for the original trace, newest first, without answers or instructions. `experiment_result(project, id)` takes an experiment ID and returns the two instructions, the agent with its model and effort, case inputs, expected and generated answers, matched outcomes, pass counts, fixes and regressions. A changed source suite or expanded candidate suite disables verification. A missing or edited trial record invalidates the comparison. Deleting the source removes the experiment record. Generated answer traces remain separate in Regression.
 
 ## Workflow verification
 

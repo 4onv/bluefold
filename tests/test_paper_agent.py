@@ -67,8 +67,8 @@ def test_selected_agent_and_only_public_fields(monkeypatch, tmp_path):
     )
     other_note = dict(NOTE, id=second["id"], evidence=second["abstract"])
 
-    def ask(agent, prompt, schema, *, model, keep_out, role):
-        assert (agent, model, role) == ("codex", "small", paper_agent.ROLE)
+    def ask(agent, prompt, schema, *, model, keep_out, effort, role, use):
+        assert (agent, model, effort, role, use) == ("codex", "small", "low", paper_agent.ROLE, "research")
         assert str(project) in keep_out and tmp_path / "home" in keep_out
         assert str(project) not in prompt and "PRIVATE" not in prompt
         data = json.loads(prompt.split("\n\n")[-1])
@@ -84,9 +84,9 @@ def test_selected_agent_and_only_public_fields(monkeypatch, tmp_path):
         return {"answer": {"recommendations": [other_note, NOTE]}}
 
     monkeypatch.setattr(agents, "ask", ask)
-    assert paper_agent.plan(TOPIC, "codex", "small") == "multi-agent evaluation"
+    assert paper_agent.plan(TOPIC, "codex", "small", "low") == "multi-agent evaluation"
     assert paper_agent.recommend(
-        TOPIC, [dict(PAPER, notes="PRIVATE"), second], "codex", "small"
+        TOPIC, [dict(PAPER, notes="PRIVATE"), second], "codex", "small", "low"
     ) == [other_note, NOTE]
 
 
@@ -233,7 +233,7 @@ def test_research_through_builtin_cli(provider, tmp_path, monkeypatch):
         args, text = call["argv"], call["text"]
         assert TOPIC in text and TOPIC not in " ".join(args)
         assert "DUMMY_SIGN_IN" not in json.dumps(call)
-        assert args[args.index("--model") + 1] == "test-model"
+        assert args[args.index("--model") + 1] == "test-model" and args[args.index("--effort") + 1] == "low"
         assert not Path(call["cwd"]).exists()
         if provider == "codex":
             assert call["files"] == ["schema.json"] and paper_agent.ROLE in text
@@ -252,12 +252,12 @@ def test_research_through_builtin_cli(provider, tmp_path, monkeypatch):
     env = {"HOME": str(tmp_path), "BLUEFOLD_HOME": str(tmp_path / "home"), "PATH": str(folder)}
     with patch.dict(os.environ, env, clear=True):
         reply({"query": "agent reliability"})
-        assert paper_agent.plan(TOPIC, provider, "test-model") == "agent reliability"
+        assert paper_agent.plan(TOPIC, provider, "test-model", "low") == "agent reliability"
         check_call(paper_agent.QUERY)
         reply({"recommendations": [NOTE]})
-        assert paper_agent.recommend(TOPIC, [PAPER], provider, "test-model") == [NOTE]
+        assert paper_agent.recommend(TOPIC, [PAPER], provider, "test-model", "low") == [NOTE]
         check_call(paper_agent.GUIDE_SCHEMA)
         reply({"recommendations": [dict(NOTE, evidence="An unsupported claim of success.")]})
         with pytest.raises(Problem, match="abstract") as exc:
-            paper_agent.recommend(TOPIC, [PAPER], provider, "test-model")
+            paper_agent.recommend(TOPIC, [PAPER], provider, "test-model", "low")
         assert exc.value.code == "agent_reply"

@@ -82,11 +82,11 @@ def _selection(refs):
     return selected
 
 
-def recommend(topic, refs, agent, model=None):
+def recommend(topic, refs, agent, model=None, effort=None):
     # Strip any previous reading guide, private notes and full text.
     selected = _selection(refs)
     papers = {row["id"]: {k: v for k, v in row.items() if k not in ("ref", "guide")} for row in selected}
-    notes = paper_agent.recommend(topic, list(papers.values()), agent, model)
+    notes = paper_agent.recommend(topic, list(papers.values()), agent, model, effort)
     return [_preview(dict(papers[note["id"]], guide=dict(note, agent=agent, model=model, generatedAt=now()))) for note in notes]
 
 
