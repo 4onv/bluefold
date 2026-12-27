@@ -1,12 +1,17 @@
 # Bluefold
 
-**Build better agents and models.**
-
-Find what makes your agent better, faster, and cheaper. Verify every change.
-
-Bluefold is an open-source desktop app for macOS, Windows and Linux. Turn real failures into a growing evaluation set and keep a history of what you tried, what worked and why.
+**Build better agents and models.** Turn failures into tests, compare fixes and catch regressions in an open-source desktop app for macOS, Windows and Linux.
 
 [Download Bluefold](https://bluefold-ai.github.io/bluefold/#download) · [Website](https://bluefold-ai.github.io/bluefold/) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Community](#community)
+
+**15-second demo** · The refund agent passed all 8 cases on its first run. Two failed on the next. [Try it in your browser](https://bluefold-ai.github.io/bluefold/#stability).
+
+<a href="https://bluefold-ai.github.io/bluefold/#stability">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="site/assets/stability.png">
+    <img src="docs/pictures/refund-replay.gif" width="800" alt="Bluefold tests a retry on eight simulated refunds. RF-013 and RF-018 fail on the second run, so the review blocks the change.">
+  </picture>
+</a>
 
 ## Turn failures into tests
 

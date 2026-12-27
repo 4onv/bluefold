@@ -96,6 +96,8 @@ def test_community_links():
             super().__init__()
             self.links = set()
             self.ids = set()
+            self.star_links = []
+            self.anchor = None
 
         def handle_starttag(self, tag, attrs):
             fields = dict(attrs)
@@ -103,6 +105,15 @@ def test_community_links():
                 self.ids.add(fields["id"])
             if tag == "a" and "href" in fields:
                 self.links.add(fields["href"])
+                self.anchor = fields["href"]
+
+        def handle_data(self, data):
+            if self.anchor is not None and data.strip().startswith("Star "):
+                self.star_links.append((data.strip(), self.anchor))
+
+        def handle_endtag(self, tag):
+            if tag == "a":
+                self.anchor = None
 
     root = Path(__file__).resolve().parents[1]
     def read_page(path):
@@ -120,6 +131,10 @@ def test_community_links():
     assert {"areas", "review"} <= projects.ids and "order" in paper.ids
     assert {"#community", "#stability", "#example", "#download", "#research", "#experiment", "#train"} <= page.links
     repo = "https://github.com/bluefold-ai/bluefold/"
+    hero = ("Star on GitHub", repo.rstrip("/"))
+    result = ("Star Bluefold on GitHub", repo.rstrip("/"))
+    assert hero in page.star_links and result in page.star_links
+    assert paper.star_links.count(result) == 2  # Sample vote and reversed order.
     assert {repo + "blob/main/ROADMAP.md", repo + "issues/1", repo + "issues/4"} <= page.links
     assert any('label:"good first issue"' in query
                for link in page.links if link.startswith(repo + "issues?")
