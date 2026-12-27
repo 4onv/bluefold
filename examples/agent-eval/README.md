@@ -1,10 +1,17 @@
 # Measure a refund agent
 
-Open **Eval → Monitor → Open sample project** in an empty monitor, then **Regression**. The sample uses synthetic data. You can complete the checks without connecting an agent or downloading a model.
+[Compare two refund rules in your browser](https://bluefold-ai.github.io/bluefold/#stability) or [reproduce the simulation offline](../../docs/eval.md#try-a-fix-offline). Both rules use the same eight cases. The simulation injects a timeout on the second run when the agent retries a missing receipt.
+
+| Rule | Run 1 | Run 2 | Run 3 | Passed every run | Change review |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Retry once | 8/8 | 6/8 | 8/8 | 6/8 | Blocked |
+| Return unknown | 8/8 | 8/8 | 8/8 | 8/8 | Incomplete evidence |
+
+**Retry once** passes 22 of 24 checks. On the second run, the agent reports RF-013 and RF-018 as settled without a receipt. **Return unknown** passes all 24 checks, but the [review](../../docs/eval.md#share-a-change-review) still calls for real executions. [What would you test next?](https://github.com/bluefold-ai/bluefold/issues/1)
 
 ## Compare the same eight cases
 
-Choose **1.7** as the baseline and **1.8** as the candidate. Apply a two-second deadline, then change it to three seconds.
+This separate [version comparison](https://bluefold-ai.github.io/bluefold/#example) uses recorded results. In the app, open **Eval → Monitor → Open sample project** in an empty monitor, then **Regression**. Choose **1.7** as the baseline and **1.8** as the candidate. Apply a two-second deadline, then change it to three seconds. No agent connection or model download is required.
 
 | Measure | 1.7 | 1.8 |
 | --- | ---: | ---: |
@@ -23,7 +30,7 @@ In a real workflow, have a separate test runner compare the ledger before and af
 
 ## Test consistency
 
-Choose **Check repeatability**. Use [trials.jsonl](trials.jsonl) and three attempts per case. These 24 synthetic rows represent independent attempts of one configuration, separate from the audit above.
+Choose **Check repeatability**. Use [trials.jsonl](trials.jsonl) and three attempts per case. This file contains a separate set of 24 synthetic results, independent of both the browser demo and the audit above.
 
 - Single attempt gives 87.5% across the eight cases.
 - At least one of three attempts passes on every case, giving 100%.

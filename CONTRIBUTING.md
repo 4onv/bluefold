@@ -1,13 +1,13 @@
 # Working on Bluefold
 
-Would you ship an agent that fixes two cases but breaks a third? [Try the eight simulated refunds in your browser](https://bluefold-ai.github.io/bluefold/#example). Select **RF-012**, then set **Deadline** to **2 s**. Which result would change your decision? [Share your verdict on GitHub](https://github.com/bluefold-ai/bluefold/issues/1) without installing anything.
+Your first contribution can be one sentence. [Open the refund demo in your browser](https://bluefold-ai.github.io/bluefold/#stability), look at the second run under **Retry once** and switch to **Return unknown**. [What would you test next?](https://github.com/bluefold-ai/bluefold/issues/1) The demo uses simulated data and needs no installation.
 
 [Good first issues](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Help wanted](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) · [Roadmap](ROADMAP.md) · [Development setup](#set-up)
 
 ## Pick a first contribution
 
-- **[Share a case](https://github.com/bluefold-ai/bluefold/issues/new?template=case.yml).** Describe a task, what changed, and which check would catch a mistake. Use a made-up example. For instance, RF-012 has a receipt confirming settlement, yet the new agent says `unknown`. The [sample results](examples/agent-eval/README.md) show how to check both the answer and the time it took.
-- **Add a test.** Compare the [web and desktop scores](tests/test_site.py) or check how the [trace reader](bluefold/trace_readers.py) handles a failed call followed by a successful retry. See the [reader tests](tests/test_trace_readers.py) and [supported formats](docs/eval.md#bring-a-real-trace).
+- **[Share a case](https://github.com/bluefold-ai/bluefold/issues/new?template=case.yml).** Give one invented input and the result you expect. For example, if the first lookup times out and the retry returns a valid receipt, the agent should report the receipt’s status. See the [sample results](examples/agent-eval/README.md).
+- **Add a test.** Check that [a successful retry preserves the failed attempt](https://github.com/bluefold-ai/bluefold/issues/3) in the [trace reader tests](tests/test_trace_readers.py), or [test the exact deadline](https://github.com/bluefold-ai/bluefold/issues/2) in the [web and desktop comparison](tests/test_site.py). See the [trace reader](bluefold/trace_readers.py) and [supported formats](docs/eval.md#bring-a-real-trace).
 - **[Check a training setup](https://github.com/bluefold-ai/bluefold/issues/new?template=compatibility.yml).** Pick a combination from [testing and limitations](README.md#tested-and-not-tested). Report the hardware, software versions, settings, and results on public or synthetic examples. A failed run is useful too.
 
 Look for an [existing issue](https://github.com/bluefold-ai/bluefold/issues) to comment on or [open a new one](https://github.com/bluefold-ai/bluefold/issues/new/choose). Keep raw logs, account details, tokens, private prompts, local paths and customer data out of public reports. Use [private vulnerability reporting](#security-problems) for security issues.

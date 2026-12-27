@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Start with an invented example like the [refund demo](https://bluefold-ai.github.io/bluefold/#example). No code or installation needed.
+        Start with an invented example like the [refund demo](https://bluefold-ai.github.io/bluefold/#stability). No code or installation needed.
 
         This issue will be public. Keep real logs, private prompts, credentials and customer data out of it.
         [Report security problems privately](https://github.com/bluefold-ai/bluefold/security/advisories/new).
@@ -12,7 +12,7 @@ body:
     id: scenario
     attributes:
       label: What should the agent do, and where does it go wrong?
-      placeholder: A refund agent should say “unknown” when both lookups fail. After a change, it also says “unknown” when a receipt confirms payment.
+      placeholder: A refund agent reports a refund as settled when both the lookup and its retry fail.
     validations:
       required: true
   - type: textarea
@@ -20,6 +20,6 @@ body:
     attributes:
       label: What check would catch the mistake?
       description: Give one input and the result you would accept. A sentence is enough.
-      placeholder: With a receipt marked “settled”, the answer must be “settled” even if the first lookup failed.
+      placeholder: When both lookups fail, the agent should return “unknown”.
     validations:
       required: true
