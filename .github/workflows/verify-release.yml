@@ -1,0 +1,49 @@
+name: Verify public release
+run-name: Verify ${{ github.ref }} for ${{ inputs.pages_sha || 'preview' }}
+
+# A manual branch run rehearses the anonymous checks against the live release.
+# The publisher dispatches the tag, with the deployed Pages commit for resuming.
+on:
+  workflow_dispatch:
+    inputs:
+      pages_sha:
+        description: Pages commit for this deployment (leave blank for a rehearsal)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [downloads, website]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - if: matrix.check == 'downloads'
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Check release assets, checksums and update signature
+        if: matrix.check == 'downloads'
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$(node -p 'require("./desktop/package.json").version')"
+            python -u checks/verify_release.py --release-sha "$GITHUB_SHA"
+          else
+            python -u checks/verify_release.py
+          fi
+      - name: Check all public pages and installer links
+        if: matrix.check == 'website'
+        run: python -u checks/verify_release.py --site-only

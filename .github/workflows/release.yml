@@ -1,77 +1,118 @@
 name: Release
+run-name: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && 'Main checks and release preparation' || format('Release · {0}', github.ref_name) }}
 
 on:
   push:
+    branches: [main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   # Manual branch runs test packaging and checksums only.
   workflow_dispatch:
+    inputs:
+      reuse:
+        description: Rehearse promotion of a successful build of this branch at the same commit
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
   validate:
     if: >-
-      github.repository == 'bluefold-ai/bluefold' &&
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.deleted) ||
+      (github.repository == 'bluefold-ai/bluefold' &&
       ((github.event_name == 'workflow_dispatch' && github.ref_type == 'branch') ||
-       (github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted))
+       (github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted)))
     runs-on: ubuntu-latest
+    timeout-minutes: 16
+    outputs:
+      build: ${{ steps.version.outputs.build }}
+      source: ${{ steps.candidate.outputs.source }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: node checks/ci_release.cjs validate
+      - id: version
+        run: node checks/ci_release.cjs validate
         env:
           GH_TOKEN: ${{ github.token }}
+      - id: candidate
+        if: github.ref_type == 'tag' || inputs.reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 checks/release_candidate.py ${{ inputs.reuse && '--rehearse' || '' }}
 
+  # Ordinary pushes to main run the same checks as PRs, without desktop packaging.
   checks:
     needs: validate
+    if: needs.validate.outputs.source == ''
     uses: ./.github/workflows/checks.yml
     with:
-      release-wheel: true
+      release-wheel: ${{ needs.validate.outputs.build == 'true' }}
 
   desktop:
     needs: validate
-    # The legacy stage job declares write access but is skipped on release calls.
-    # Both jobs that run here inherit contents: read from desktop.yml.
+    if: needs.validate.outputs.build == 'true' && needs.validate.outputs.source == ''
     permissions:
       contents: write
+      actions: write
     uses: ./.github/workflows/desktop.yml
 
   checksums:
-    needs: [checks, desktop]
+    needs: [validate, checks, desktop]
+    if: >-
+      !cancelled() && needs.validate.result == 'success' && needs.validate.outputs.build == 'true' &&
+      ((needs.checks.result == 'success' && needs.desktop.result == 'success') ||
+       (needs.validate.outputs.source != '' && needs.checks.result == 'skipped' && needs.desktop.result == 'skipped'))
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - name: Download packages for a new build or manual rehearsal
+        if: needs.validate.outputs.source == '' || github.event_name == 'workflow_dispatch'
+        uses: actions/download-artifact@v8
         with:
-          pattern: client-*
+          pattern: '{client-*,release-wheel}'
           path: incoming
-      - uses: actions/download-artifact@v8
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.validate.outputs.source || github.run_id }}
+      - if: needs.validate.outputs.source == ''
+        run: node checks/ci_release.cjs checksums
+      - name: Retrieve the exact candidate checksum file
+        if: needs.validate.outputs.source != ''
+        uses: actions/download-artifact@v8
         with:
-          name: release-wheel
-          path: incoming/release-wheel
-      - run: |
-          node checks/ci_release.cjs checksums
-          cat SHA256SUMS
-          sha256sum SHA256SUMS
+          name: release-checksums
+          run-id: ${{ needs.validate.outputs.source }}
+          github-token: ${{ github.token }}
+          path: incoming/release-checksums
+      - name: Rehearse the draft byte checks without writing a release
+        if: needs.validate.outputs.source != '' && github.event_name == 'workflow_dispatch'
+        run: node checks/ci_release.cjs verify
+      - if: needs.validate.outputs.source != ''
+        run: cp incoming/release-checksums/SHA256SUMS SHA256SUMS
+      - run: cat SHA256SUMS && sha256sum SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
           name: release-checksums
           path: SHA256SUMS
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 2
 
   draft:
-    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
-    needs: checksums
+    if: >-
+      !cancelled() && needs.checksums.result == 'success' &&
+      github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
+    needs: [validate, checksums]
     permissions:
+      actions: read
       contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -81,12 +122,10 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          pattern: client-*
+          pattern: '{client-*,release-wheel}'
           path: incoming
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-wheel
-          path: incoming/release-wheel
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.validate.outputs.source || github.run_id }}
       - uses: actions/download-artifact@v8
         with:
           name: release-checksums

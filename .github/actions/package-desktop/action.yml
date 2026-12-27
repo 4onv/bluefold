@@ -1,0 +1,69 @@
+name: Package and test a desktop client
+description: Build the checked-out release and upload only installers that passed startup checks.
+inputs:
+  artifact:
+    description: Name of the installer artifact for this platform
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/desktop-runtime
+    - uses: actions/setup-node@v7
+      with:
+        node-version: "24"
+        cache: npm
+        cache-dependency-path: desktop/package-lock.json
+    - uses: actions/cache@v6
+      with:
+        key: electron-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/package-lock.json') }}
+        restore-keys: |
+          electron-v1-${{ runner.os }}-${{ runner.arch }}-
+        # The Electron installer and electron-builder share the native archive cache.
+        path: |
+          ~/Library/Caches/electron
+          ~/.cache/electron
+          ~/AppData/Local/electron/Cache
+          ${{ runner.temp }}/bluefold-builder
+    - name: Install and test the desktop shell
+      working-directory: desktop
+      shell: bash
+      run: |
+        npm ci --prefer-offline --no-audit --no-fund
+        npm test
+    - name: Build release installers
+      working-directory: desktop
+      shell: bash
+      env:
+        ELECTRON_BUILDER_CACHE: ${{ runner.temp }}/bluefold-builder
+      run: |
+        if [[ "$RUNNER_OS" != macOS ]]; then
+          npm run build:release
+          exit
+        fi
+        log="$RUNNER_TEMP/bluefold-dmg.log"
+        if ! npm run build:release 2>&1 | tee "$log"; then
+          # Retry only when macOS still holds the temporary disk image.
+          grep -Eq 'DMGError: Unable to detach device cleanly: hdiutil: .*Resource busy' "$log" || exit 1
+          echo "::warning::Temporary DMG in use. Retrying packaging once in 15 seconds."
+          sleep 15
+          npm run build:release
+        fi
+    - name: Test macOS disk image or Windows installation
+      if: runner.os != 'Linux'
+      shell: bash
+      run: python desktop/smoke.py --release
+    - name: Test Linux AppImage and Debian package
+      if: runner.os == 'Linux'
+      shell: bash
+      run: xvfb-run -a python desktop/smoke.py --release
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact }}
+        path: |
+          desktop/out/*.dmg
+          desktop/out/*.exe
+          desktop/out/*.AppImage
+          desktop/out/*.deb
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 2

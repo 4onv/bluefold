@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict")
 const { execFileSync } = require("node:child_process")
 const fs = require("node:fs")
-const { names, validateManifest } = require("../desktop/update-feed.cjs")
+const { names, validateManifest, newer } = require("../desktop/update-feed.cjs")
 const { version } = require("../desktop/package.json")
 const { runtime } = require("../desktop/update-runtime.json")
 const repo = "bluefold-ai/bluefold"
@@ -113,10 +113,24 @@ function stage(body, { paths, files }) {
 }
 
 const command = process.argv[2]
-const body = notes()
+// A finalized, unpublished version on main is the release candidate. Other
+// changes still run all checks, including work on the next changelog entry.
+function prepareMain() {
+  if (process.env.GITHUB_REPOSITORY !== repo) return false
+  if (read("CHANGELOG.md").match(/^## (.+)$/m)?.[1] !== version) return false
+  const latest = api("releases/latest").tag_name
+  return newer(version, latest.slice(1)) && !api("releases?per_page=100").some(r => r.tag_name === tag)
+}
+
 if (command === "validate") {
-  if (process.env.GITHUB_EVENT_NAME !== "workflow_dispatch") checkTag()
+  const main = process.env.GITHUB_EVENT_NAME === "push" && process.env.GITHUB_REF === "refs/heads/main"
+  const build = !main || prepareMain()
+  if (build) notes()
+  if (!main && process.env.GITHUB_EVENT_NAME !== "workflow_dispatch") checkTag()
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, "build=" + build + "\n")
+  if (!build) console.log("Running checks only. No new desktop version to prepare.")
   console.log("Bluefold", version, "desktop runtime", runtime)
 } else if (command === "checksums") collect(false)
-else if (command === "draft") stage(body, collect(true))
-else throw Error("Expected validate, checksums or draft")
+else if (command === "verify") collect(true)
+else if (command === "draft") stage(notes(), collect(true))
+else throw Error("Expected validate, checksums, verify or draft")

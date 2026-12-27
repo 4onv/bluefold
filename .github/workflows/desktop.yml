@@ -6,6 +6,11 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      arm_runner:
+        description: Internal single-platform build (leave empty for all clients)
+        type: string
+        required: false
+        default: ''
       stage:
         description: Attach tested clients to the existing draft release
         type: boolean
@@ -15,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ github.ref }}-${{ inputs.arm_runner && github.run_id || 'all' }}
   cancel-in-progress: true
 
 env:
@@ -26,17 +31,14 @@ env:
 
 jobs:
   wsl:
+    if: ${{ !inputs.arm_runner }}
     runs-on: ubuntu-22.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - run: python -m pip install uv==0.14.0
-      - run: python desktop/runtime.py desktop/runtime
+      - uses: ./.github/actions/desktop-runtime
       - run: tar -czf desktop/linux-runtime.tar.gz -C desktop/runtime .
       - run: python desktop/test_wsl.py desktop/linux-runtime.tar.gz
       - uses: actions/upload-artifact@v7
@@ -46,14 +48,10 @@ jobs:
           compression-level: 0
           retention-days: 2
 
-  package:
-    needs: wsl
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-15-intel, windows-2025, ubuntu-22.04]
-    runs-on: ${{ matrix.os }}
+  windows-tests:
+    if: ${{ !inputs.arm_runner }}
+    runs-on: windows-2025
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
         with:
@@ -61,70 +59,102 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-      - run: python -m pip install uv==0.14.0
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - name: Test native Windows data, session imports, comparisons and logs
-        if: runner.os == 'Windows'
         run: |
           python -m pip install -e ".[dev]"
           python -m pytest -q tests/test_platforms.py tests/test_session_reader.py tests/test_session_discovery.py tests/test_connect.py tests/test_insights.py tests/test_local_checks.py
-      - if: runner.os == 'Windows'
-        uses: actions/download-artifact@v8
+
+  # Only Windows ships the WSL archive. The other platforms can begin immediately.
+  native:
+    if: ${{ !inputs.arm_runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15-intel
+            artifact: client-mac-intel
+          - os: ubuntu-22.04
+            artifact: client-linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/package-desktop
+        with:
+          artifact: ${{ matrix.artifact }}
+
+  windows:
+    if: ${{ !inputs.arm_runner }}
+    needs: [wsl, windows-tests]
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
         with:
           name: wsl-runtime
           path: desktop
-      - name: Build Python runtime
-        run: python desktop/runtime.py desktop/runtime
-      - name: Install and test the desktop shell
-        working-directory: desktop
-        run: |
-          npm ci --no-audit --no-fund
-          npm test
-      - name: Build Windows or Linux packages
-        if: runner.os != 'macOS'
-        working-directory: desktop
-        run: npm run build:release
-      - name: Build macOS disk image
-        if: runner.os == 'macOS'
-        working-directory: desktop
-        shell: bash
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/bluefold-dmg.log"
-          if ! npm run build:release 2>&1 | tee "$log"; then
-            # Hosted runners can briefly hold the temporary DMG open after packaging.
-            grep -Eq 'DMGError: Unable to detach device cleanly: hdiutil: .*Resource busy' "$log" || exit 1
-            echo "::warning::Temporary DMG in use. Retrying packaging once in 15 seconds."
-            sleep 15
-            npm run build:release
-          fi
-      - name: Test macOS disk image or Windows installation
-        if: runner.os != 'Linux'
-        run: python desktop/smoke.py --release
-      - name: Test Linux AppImage and Debian package
-        if: runner.os == 'Linux'
-        run: xvfb-run -a python desktop/smoke.py --release
+      - uses: ./.github/actions/package-desktop
+        with:
+          artifact: client-windows
+
+  arm64:
+    if: ${{ !inputs.arm_runner }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: worker
+        name: Select an available Apple silicon runner
+        run: python3 checks/arm_runner.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: client-mac-arm64
+          run-id: ${{ steps.worker.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: incoming
       - uses: actions/upload-artifact@v7
         with:
-          name: client-${{ matrix.os }}
-          path: |
-            desktop/out/*.dmg
-            desktop/out/*.exe
-            desktop/out/*.AppImage
-            desktop/out/*.deb
+          name: client-mac-arm64
+          path: incoming/*-mac-arm64.dmg
           if-no-files-found: error
           compression-level: 0
           retention-days: 2
 
+  apple-worker:
+    name: Apple silicon on ${{ inputs.arm_runner }}
+    if: github.event_name == 'workflow_dispatch' && (inputs.arm_runner == 'macos-15' || inputs.arm_runner == 'macos-26')
+    runs-on: ${{ inputs.arm_runner || 'macos-15' }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: test "$(uname -m)" = arm64
+      - uses: ./.github/actions/package-desktop
+        with:
+          artifact: client-mac-arm64
+
   stage:
     # A reusable workflow sees the caller's push or dispatch event.
     if: >-
-      github.repository == 'bluefold-ai/bluefold' &&
+      github.repository == 'bluefold-ai/bluefold' && !inputs.arm_runner &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/desktop-clients' && !github.event.deleted) ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.stage))
-    needs: package
+    needs: [native, windows, arm64]
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:

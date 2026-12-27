@@ -53,6 +53,34 @@ uv==0.14.0
 """
 
 
+def python_archive(work, url, digest):
+    """Verify the exact archive we unpack, including downloads restored by CI."""
+    archive = work / "python.tar.gz"
+    cache = os.getenv("BLUEFOLD_PYTHON_CACHE")
+    cached = Path(cache) / (digest + ".tar.gz") if cache else None
+
+    def matches():
+        with archive.open("rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest() == digest
+
+    if cached and not cached.is_symlink() and cached.is_file():
+        shutil.copyfile(cached, archive)
+        if matches():
+            return archive
+    request = urllib.request.Request(url, headers={"User-Agent": "Bluefold-desktop"})
+    with urllib.request.urlopen(request, timeout=120) as response, archive.open("wb") as out:
+        shutil.copyfileobj(response, out)
+    if not matches():
+        raise SystemExit("The Python archive does not match the release checksum")
+    if cached:
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cached.parent) as tmp:
+            staged = Path(tmp) / cached.name
+            shutil.copyfile(archive, staged)
+            staged.replace(cached)
+    return archive
+
+
 def unpack(work):
     machine = platform.machine().lower()
     arch = {"amd64": "x86_64", "arm64": "aarch64"}.get(machine, machine)
@@ -62,13 +90,7 @@ def unpack(work):
         raise SystemExit(f"No desktop Python for {target}")
     name = f"cpython-{CPYTHON}%2B{RELEASE}-{target}-install_only_stripped.tar.gz"
     url = f"https://github.com/astral-sh/python-build-standalone/releases/download/{RELEASE}/{name}"
-    archive = work / "python.tar.gz"
-    request = urllib.request.Request(url, headers={"User-Agent": "Bluefold-desktop"})
-    with urllib.request.urlopen(request, timeout=120) as response, archive.open("wb") as out:
-        shutil.copyfileobj(response, out)
-    with archive.open("rb") as f:
-        if hashlib.file_digest(f, "sha256").hexdigest() != DIGEST[target]:
-            raise SystemExit("The Python archive does not match the release checksum")
+    archive = python_archive(work, url, DIGEST[target])
     with tarfile.open(archive) as bundle:
         bundle.extractall(work, filter="data")
     return {"python": CPYTHON, "target": target, "source": url, "sha256": DIGEST[target]}

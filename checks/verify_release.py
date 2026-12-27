@@ -51,12 +51,14 @@ def installers(version):
     return {f"Bluefold-{version}-{target}" for target in TARGETS}
 
 
-def latest(version):
+def latest(version, release_sha=None):
     with fetch(f"{LATEST}?verify={time.time_ns()}") as response:
         release = json.loads(response.read(MIB))
     if (not isinstance(release, dict) or release.get("tag_name") != "v" + version
             or release.get("draft") is not False or release.get("prerelease") is not False):
         raise ValueError("Expected the latest stable release to be v" + version)
+    if release_sha is not None and release.get("target_commitish") != release_sha:
+        raise ValueError("Published release points to another commit")
     sizes = dict.fromkeys(installers(version), 1024 * MIB)
     sizes[f"bluefold-{version}-py3-none-any.whl"] = 64 * MIB
     sizes.update({"SHA256SUMS": 65536, "Bluefold-update.json": 65536})
@@ -121,17 +123,25 @@ def verify_site(version):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", type=Path, help="Keep all eight verified files in a new or empty directory.")
-    parser.add_argument("--site", action="store_true", help="Wait for the published website to match site/.")
+    parser.add_argument("--release-sha", help="Require this exact release target commit.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--site", action="store_true", help="Also wait for the published website to match site/.")
+    mode.add_argument("--site-only", action="store_true", help="Check only the website and its download links.")
     args = parser.parse_args(argv)
     version = json.loads((ROOT / "desktop/package.json").read_text(encoding="utf-8"))["version"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Expected a stable desktop version")
+    if args.site_only:
+        if args.dir or args.release_sha:
+            parser.error("--site-only does not check or save release assets")
+        verify_site(version)
+        return
     if args.dir:
         args.dir.mkdir(parents=True, exist_ok=True)
         if args.dir.is_symlink() or any(args.dir.iterdir()):
             raise ValueError("Choose a new or empty output directory")
 
-    assets = retry("Latest release", lambda: latest(version), (2, 5, 10, 20, 30))
+    assets = retry("Latest release", lambda: latest(version, args.release_sha), (2, 5, 10, 20, 30))
     with tempfile.TemporaryDirectory(dir=args.dir) as tmp:
         folder = Path(tmp)
 

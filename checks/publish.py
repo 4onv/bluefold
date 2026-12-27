@@ -173,17 +173,72 @@ def sign_and_publish(tag, sha, run_id):
         print(f"Published https://github.com/{REPO}/releases/tag/{tag}", flush=True)
 
 
-def deploy(sha):
+def verify_public(tag, sha, pages_sha):
+    """Resume the verification for this tag and Pages deployment, never a branch rehearsal."""
+    workflow = "verify-release.yml"
+    title = f"Verify refs/tags/{tag} for {pages_sha}"
+
+    def matches(item):
+        return (item["event"] == "workflow_dispatch" and item["head_sha"] == sha
+                and item["head_branch"] == tag and item["head_repository"]["full_name"] == REPO
+                and item["path"] == f".github/workflows/{workflow}" and item["display_title"] == title)
+
+    def runs():
+        result = api(f"actions/workflows/{workflow}/runs?event=workflow_dispatch&head_sha={sha}&per_page=100")
+        return {item["id"]: item for item in result["workflow_runs"] if matches(item)}
+
+    previous = runs()
+    run_id = max(previous, default=None)
+    if not run_id or (previous[run_id]["status"] == "completed" and previous[run_id]["conclusion"] != "success"):
+        try:
+            raw = run(GH, "api", f"repos/{REPO}/actions/workflows/{workflow}/dispatches",
+                      "--method", "POST", "-H", "X-GitHub-Api-Version: 2026-03-10",
+                      "-f", f"ref={tag}", "-f", f"inputs[pages_sha]={pages_sha}")
+        except subprocess.SubprocessError:
+            # The dispatch can succeed even if the response was lost. Never replay a write blindly.
+            raw = None
+        run_id = json.loads(raw)["workflow_run_id"] if raw else None
+        if not run_id:
+            for _ in range(12):
+                time.sleep(5)
+                new = runs().keys() - previous.keys()
+                require(len(new) <= 1, "Ambiguous verification runs. Inspect Actions before resuming.")
+                if new:
+                    run_id = new.pop()
+                    break
+    require(type(run_id) is int and run_id > 0, "No verification run found. Inspect Actions and use --resume.")
+    url = f"https://github.com/{REPO}/actions/runs/{run_id}"
+    print(f"Checking public release and website at {url}", flush=True)
+    deadline = time.monotonic() + 1200
+    while time.monotonic() < deadline:
+        item = api(f"actions/runs/{run_id}")
+        require(item["id"] == run_id and matches(item), "Unexpected verification workflow, tag or commit")
+        if item["status"] == "completed":
+            require(item["conclusion"] == "success", f"Public verification failed. Inspect {url} before resuming.")
+            jobs = api(f"actions/runs/{run_id}/jobs")["jobs"]
+            require(sorted(j["name"] for j in jobs if j["conclusion"] == "success") == ["downloads", "website"],
+                    "Expected successful download and website checks")
+            print(f"Verified {tag} downloads, signature and website.", flush=True)
+            return
+        time.sleep(10)
+    raise TimeoutError(f"Verification still pending at {url}. Use --resume to reconnect.")
+
+
+def deploy(tag, sha, *, verify_locally=False):
     git("fetch", "origin", "gh-pages")
-    parent = git("rev-parse", "FETCH_HEAD")
+    pages_sha = git("rev-parse", "FETCH_HEAD")
     tree = git("rev-parse", sha + ":site")
-    if tree != git("rev-parse", parent + "^{tree}"):
-        commit = git("commit-tree", tree, "-p", parent, "-m", "Publish website from " + sha[:8])
-        git("push", "origin", commit + ":refs/heads/gh-pages")
-    subprocess.run([sys.executable, "checks/verify_release.py", "--site"], check=True, cwd=ROOT)
+    if tree != git("rev-parse", pages_sha + "^{tree}"):
+        pages_sha = git("commit-tree", tree, "-p", pages_sha, "-m", "Publish website from " + sha[:8])
+        git("push", "origin", pages_sha + ":refs/heads/gh-pages")
+    if verify_locally:
+        subprocess.run([sys.executable, "checks/verify_release.py", "--site", "--release-sha", sha],
+                       check=True, cwd=ROOT)
+    else:
+        verify_public(tag, sha, pages_sha)
 
 
-def publish(tag, resume):
+def publish(tag, resume, *, verify_locally=False):
     version(tag)
     require(tag == "v" + json.loads((ROOT / "desktop/package.json").read_text())["version"], "Version mismatch")
     origins = {f"https://github.com/{REPO}.git", f"git@github.com:{REPO}.git"}
@@ -202,15 +257,17 @@ def publish(tag, resume):
             git("push", "origin", sha + ":refs/tags/" + tag)
         sign_and_publish(tag, sha, wait_for_build(tag, sha))
     check_ref(tag, sha)
-    deploy(sha)
+    deploy(tag, sha, verify_locally=verify_locally)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag", help="New stable tag, e.g. v0.0.3")
     parser.add_argument("--resume", action="store_true", help="Finish an existing tag at the same commit")
+    parser.add_argument("--verify-locally", action="store_true",
+                        help="Download all packages and check the site on this machine instead of GitHub Actions.")
     args = parser.parse_args()
     try:
-        publish(args.tag, args.resume)
+        publish(args.tag, args.resume, verify_locally=args.verify_locally)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError) as error:
         sys.exit(f"Stopped. Check the release state before resuming. {error}")

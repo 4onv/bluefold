@@ -1,0 +1,26 @@
+name: Build the desktop Python runtime
+description: Rebuild and test the runtime with cached downloads for this platform.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+        cache: pip
+        cache-dependency-path: desktop/runtime.py
+    - uses: actions/cache@v6
+      with:
+        # runtime.py pins the interpreter, target checksums and dependencies.
+        key: desktop-python-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/runtime.py') }}
+        path: |
+          ${{ runner.temp }}/bluefold-python
+          ${{ runner.temp }}/bluefold-uv
+    - name: Build Python runtime
+      env:
+        BLUEFOLD_PYTHON_CACHE: ${{ runner.temp }}/bluefold-python
+        UV_CACHE_DIR: ${{ runner.temp }}/bluefold-uv
+      shell: bash
+      run: |
+        python -m pip install uv==0.14.0
+        python desktop/runtime.py desktop/runtime
+        uv cache clean bluefold
