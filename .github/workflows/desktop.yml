@@ -3,6 +3,7 @@ name: Desktop clients
 on:
   push:
     branches: [desktop-clients]
+  workflow_call:
   workflow_dispatch:
     inputs:
       stage:
@@ -101,7 +102,11 @@ jobs:
           retention-days: 2
 
   stage:
-    if: github.event_name == 'push' || inputs.stage
+    # A reusable workflow sees the caller's push or dispatch event.
+    if: >-
+      github.repository == 'bluefold-ai/bluefold' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/desktop-clients' && !github.event.deleted) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.stage))
     needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -120,7 +125,9 @@ jobs:
         run: |
           cd downloads
           version=$(gh api "repos/$GH_REPO/contents/desktop/package.json?ref=$GITHUB_SHA" --jq .content | base64 -d | jq -r .version)
-          test "$(gh release view "v$version" --json isDraft --jq .isDraft)" = "true"
+          draft=$(gh release view "v$version" --json isDraft,tagName,targetCommitish)
+          jq -e --arg tag "v$version" --arg sha "$GITHUB_SHA" \
+            '.isDraft and .tagName == $tag and .targetCommitish == $sha' <<<"$draft"
           files=(Bluefold-"$version"-{mac-arm64.dmg,mac-x64.dmg,win-x64.exe,linux-x64.AppImage,linux-x64.deb})
           sha256sum "${files[@]}"
-          gh release upload "v$version" "${files[@]}" --clobber
+          gh release upload "v$version" "${files[@]}"

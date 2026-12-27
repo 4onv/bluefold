@@ -12,6 +12,29 @@ Keep the integer in [update-runtime.json](../desktop/update-runtime.json) for Py
 
 Use the same stable `X.Y.Z` for the Python package, desktop package and lockfile. The release tag must be `vX.Y.Z`. Never replace a published release with a different build at the same version.
 
+## Release from the signing Mac
+
+After the reviewed version bump reaches `main`, start from a clean checkout of that commit. Use Python 3.11+, Node 24, Git, and GitHub CLI authenticated for this repository. The release tool uses the existing local signing key at `~/.config/bluefold-release/updates-v1.pem`. Keep that file outside the checkout, readable only by its owner. Never add the key to Actions, an artifact or Git.
+
+For example, to publish the next patch after 0.0.2, first set all version fields to 0.0.3, add the first version section in CHANGELOG.md and update the README, desktop guide and website links. Then run this command once from the signing machine.
+
+```sh
+python3 checks/publish.py v0.0.3
+```
+
+This command publishes publicly. It pushes a new lightweight tag at the exact commit on `origin/main` and waits up to one hour. Keep the terminal open and let the release finish before advancing main again.
+
+1. The [Release workflow](../.github/workflows/release.yml) checks the tag and package versions. It runs the Python suites, UI tests and desktop builds on GitHub. A manual **Run workflow** on a branch checks the same packages without creating a release.
+2. Actions checks the five installers and wheel, uploads a separate checksum artifact and stages the files in a draft. The signing key stays on the Mac.
+3. The local command checks the run, commit, tag, artifact digest, draft and six package digests. It signs the update, verifies the signature, uploads it and rechecks the draft before publishing. Keep the release commit and signing machine trusted. The command executes the signing tool from your checkout.
+4. The command deploys the tagged `site/` tree and [checks the anonymous downloads and live site](../checks/verify_release.py). A post-publication failure leaves the public release in place.
+
+A plain tag push ends at the draft. To finish that draft, or resume a stopped release with the same commit and tag, use `python3 checks/publish.py v0.0.3 --resume`. The checksums artifact expires after one day. If it expires, recover the trusted build records before signing. Fix any build or asset mismatch before retrying. Never retag a published version.
+
+## Manual recovery
+
+Use the following steps only when recovering a release outside the normal pipeline.
+
 ## Prepare a draft
 
 1. Build the wheel and run the desktop packaging workflow against the same reviewed commit. The workflow needs the draft in place before it stages the installers. Confirm that the release target and tag point to the tested commit.

@@ -1,0 +1,189 @@
+"""Push one release tag from the signing Mac and publish the exact tested build."""
+
+import argparse
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "bluefold-ai/bluefold"
+MANIFEST = "Bluefold-update.json"
+KEY = Path.home() / ".config/bluefold-release/updates-v1.pem"
+GH = os.environ.get("BLUEFOLD_GH", "gh")
+
+
+def run(*args, timeout=120):
+    return subprocess.check_output(args, cwd=ROOT, timeout=timeout)
+
+
+def git(*args):
+    return run("git", *args).decode().strip()
+
+
+def api(endpoint):
+    # Retry read-only API requests. A write with a lost response needs reconciliation.
+    for pause in (3, 8, None):
+        try:
+            return json.loads(run(GH, "api", f"repos/{REPO}/{endpoint}"))
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if pause is None:
+                raise
+            time.sleep(pause)
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def version(tag):
+    require(re.fullmatch(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", tag), "Expected vX.Y.Z")
+    return tuple(map(int, tag[1:].split(".")))
+
+
+def check_ref(tag, sha, *, new=False):
+    require(not git("status", "--porcelain") and git("rev-parse", "HEAD") == sha, "Use a clean checkout of the release commit")
+    refs = dict(line.split()[::-1] for line in git("ls-remote", "origin", "refs/heads/main", "refs/tags/" + tag).splitlines())
+    require(refs.get("refs/heads/main") == sha, "The release must match the current origin/main")
+    require(refs.get("refs/tags/" + tag) == (None if new else sha), "Unexpected remote tag. Use --resume only for the same commit.")
+
+
+def wait_for_build(tag, sha):
+    deadline = time.monotonic() + 3600
+    previous = None
+    while time.monotonic() < deadline:
+        runs = api(f"actions/workflows/release.yml/runs?event=push&head_sha={sha}")["workflow_runs"]
+        matches = [r for r in runs if r["event"] == "push" and r["head_branch"] == tag and r["head_sha"] == sha]
+        if matches:
+            require(len(matches) == 1, "Ambiguous release runs for this tag")
+            job = matches[0]
+            if previous != job["status"]:
+                previous = job["status"]
+                print(job["html_url"], previous, flush=True)
+            if job["status"] == "completed":
+                require(job["conclusion"] == "success", "Build failed. Inspect Actions before resuming.")
+                return job["id"]
+        time.sleep(20)
+    raise TimeoutError("No successful release run within one hour. Use --resume when ready.")
+
+
+def unpack_checksums(raw, digest):
+    require("sha256:" + hashlib.sha256(raw).hexdigest() == digest, "Unexpected artifact digest")
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        require(archive.namelist() == ["SHA256SUMS"] and archive.infolist()[0].file_size < 65536,
+                "Expected one small checksum file")
+        return archive.read("SHA256SUMS")
+
+
+def checksums(run_id, sha):
+    items = api(f"actions/runs/{run_id}/artifacts?name=release-checksums")["artifacts"]
+    require(len(items) == 1, "Missing or ambiguous checksums")
+    item = items[0]
+    require(item["name"] == "release-checksums" and not item["expired"] and item["size_in_bytes"] < 131072
+            and item["workflow_run"]["head_sha"] == sha and item["workflow_run"]["id"] == run_id,
+            "Checksums do not belong to the reviewed run")
+    # The CLI may reject binary output that contains terminal escape bytes.
+    # Read the ZIP only into memory. Never render it in a terminal.
+    flag = ["--allow-escape-sequences"] if b"--allow-escape-sequences" in run(GH, "api", "--help") else []
+    raw = run(GH, "api", *flag, f"repos/{REPO}/actions/artifacts/{item['id']}/zip")
+    return unpack_checksums(raw, item["digest"])
+
+
+def inspect_draft(release, tag, sha, signed=None):
+    require(release["draft"] and not release["prerelease"] and release["tag_name"] == tag
+            and release["target_commitish"] == sha, "Expected a stable draft for this exact commit")
+    packages = []
+    found = False
+    for asset in release["assets"]:
+        if asset["name"] != MANIFEST:
+            packages.append(asset)
+            continue
+        require(not found and signed and asset["state"] == "uploaded" and asset["size"] == len(signed)
+                and asset["digest"] == "sha256:" + hashlib.sha256(signed).hexdigest(),
+                "The existing update manifest differs from the verified build")
+        found = True
+    return packages, found
+
+
+def sign_and_publish(tag, sha, run_id):
+    release = json.loads(run(GH, "release", "view", tag, "--repo", REPO, "--json", "databaseId"))
+    endpoint = f"releases/{release['databaseId']}"
+    with tempfile.TemporaryDirectory(prefix="bluefold-sign-") as tmp:
+        folder = Path(tmp)
+        assets, manifest = folder / "assets.json", folder / MANIFEST
+        # Get the build record independently of the mutable draft, then compare all
+        # six uploaded sizes and digests, including the wheel, before signing.
+        (folder / "SHA256SUMS").write_bytes(checksums(run_id, sha))
+        draft = api(endpoint)
+        existing = next((a for a in draft["assets"] if a["name"] == MANIFEST), None)
+        if existing:
+            manifest.write_bytes(run(GH, "api", f"repos/{REPO}/releases/assets/{existing['id']}",
+                                     "-H", "Accept: application/octet-stream"))
+        packages, _ = inspect_draft(draft, tag, sha, manifest.read_bytes() if existing else None)
+        assets.write_text(json.dumps(packages))
+        check_ref(tag, sha)
+        sign = ["node", "desktop/sign-update.cjs", "--dir", folder, "--assets", assets]
+        if not existing:
+            run(*sign, "--key", KEY)
+        run(*sign, "--verify")
+        if not existing:
+            run(GH, "release", "upload", tag, manifest, "--repo", REPO)
+        packages, found = inspect_draft(api(endpoint), tag, sha, manifest.read_bytes())
+        require(found, "Signed manifest missing")
+        assets.write_text(json.dumps(packages))
+        run(*sign, "--verify")
+        check_ref(tag, sha)
+        require(version(api("releases/latest")["tag_name"]) < version(tag), "Refusing to replace a newer release")
+        run(GH, "release", "edit", tag, "--repo", REPO, "--draft=false", "--latest")
+        print(f"Published https://github.com/{REPO}/releases/tag/{tag}", flush=True)
+
+
+def deploy(sha):
+    git("fetch", "origin", "gh-pages")
+    parent = git("rev-parse", "FETCH_HEAD")
+    tree = git("rev-parse", sha + ":site")
+    if tree != git("rev-parse", parent + "^{tree}"):
+        commit = git("commit-tree", tree, "-p", parent, "-m", "Publish website from " + sha[:8])
+        git("push", "origin", commit + ":refs/heads/gh-pages")
+    subprocess.run([sys.executable, "checks/verify_release.py", "--site"], check=True, cwd=ROOT)
+
+
+def publish(tag, resume):
+    version(tag)
+    require(tag == "v" + json.loads((ROOT / "desktop/package.json").read_text())["version"], "Version mismatch")
+    origins = {f"https://github.com/{REPO}.git", f"git@github.com:{REPO}.git"}
+    for flags in ([], ["--push"]):
+        require(git("remote", "get-url", *flags, "--all", "origin") in origins, "Unexpected release remote")
+    sha = git("rev-parse", "HEAD")
+    check_ref(tag, sha, new=not resume)
+    latest = api("releases/latest")
+    if resume and latest["tag_name"] == tag:
+        require(latest["target_commitish"] == sha, "Published release points to another commit")
+    else:
+        require(version(latest["tag_name"]) < version(tag), "Version must advance")
+        require(KEY.is_file() and not KEY.is_symlink() and not KEY.stat().st_mode & 0o077, "Check the local signing key and permissions")
+        if not resume:
+            print("Pushing", tag, "at", sha, flush=True)
+            git("push", "origin", sha + ":refs/tags/" + tag)
+        sign_and_publish(tag, sha, wait_for_build(tag, sha))
+    check_ref(tag, sha)
+    deploy(sha)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tag", help="New stable tag, e.g. v0.0.3")
+    parser.add_argument("--resume", action="store_true", help="Finish an existing tag at the same commit")
+    args = parser.parse_args()
+    try:
+        publish(args.tag, args.resume)
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError) as error:
+        sys.exit(f"Stopped. Check the release state before resuming. {error}")
