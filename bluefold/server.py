@@ -22,14 +22,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import api, endpoint, papers
+from . import api, endpoint, papers, reading
 from .engine import Problem
 from .engine.files import home, read_json
 
 WEB = Path(__file__).parent / "web"
 PORT = 4680
 LARGEST = 500_000_000  # one file, in bytes
-KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json", ".txt": "text/plain; charset=utf-8"}
+KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".json": "application/json", ".txt": "text/plain; charset=utf-8"}
 RULES = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 CALLS = set(api.__all__) - {"Problem", "practice_text"}
 
@@ -56,8 +56,8 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self, code, body=b"", kind="application/json", **headers):
         self.send_response(code)
         for name, value in {"Content-Type": kind, "Content-Length": str(len(body)), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
-                            "Content-Security-Policy": RULES, "Cross-Origin-Resource-Policy": "same-origin", **headers}.items():
-            self.send_header(name.replace("_", "-"), value)
+                            "Content-Security-Policy": RULES, "Cross-Origin-Resource-Policy": "same-origin", **{name.replace("_", "-"): value for name, value in headers.items()}}.items():
+            self.send_header(name, value)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -114,6 +114,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, b"Open the window from a terminal with: bluefold", "text/plain")
         if at.path.startswith("/papers/"):
             return self.paper(at.path.removeprefix("/papers/").removesuffix(".pdf"))
+        if at.path.startswith("/posts/"):
+            return self.picture(at.path.removeprefix("/posts/"), parse_qs(at.query).get("url", [""])[0])
         name = at.path.lstrip("/") or "index.html"
         file = (WEB / name).resolve()
         if not file.is_relative_to(WEB.resolve()) or not file.is_file():
@@ -125,6 +127,14 @@ class Handler(BaseHTTPRequestHandler):
         """The PDF of a saved paper, for the reader in the window."""
         try:
             self.reply(200, papers.pdf(id).read_bytes(), "application/pdf")
+        except (Problem, OSError):
+            self.reply(404, b"Not found", "text/plain")
+
+    def picture(self, id, url):
+        """A picture in a post, for the reader in the window. An SVG is a document too, so it may do nothing at all."""
+        try:
+            file = reading.picture(id, url)
+            self.reply(200, file.read_bytes(), KINDS[file.suffix], Content_Security_Policy="default-src 'none'; style-src 'unsafe-inline'; sandbox")
         except (Problem, OSError):
             self.reply(404, b"Not found", "text/plain")
 

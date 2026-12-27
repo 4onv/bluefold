@@ -6,8 +6,9 @@ Open **Research** in Bluefold. You can discover, save and read papers without a 
 
 Choose **Load latest** for the popular papers of the last days from [Hugging Face Papers](https://huggingface.co/papers) and recent posts from 23 blogs, including Anthropic, OpenAI, Google DeepMind, Ai2, Hugging Face, PyTorch, vLLM, METR and Lil’Log. Everything is sorted into six topics: agents, pre-training, post-training, evaluation, inference and infrastructure. Switch between **Papers** and **Blogs**, and choose **Refresh** when you want newer entries. The same topics filter your library.
 
-- A paper opens in Bluefold. A blog post opens at its own site in your browser.
-- Plain word rules assign the topics, so an entry can be in several of them or miss one. Entries without a topic are left out.
+- **For you** lists what is close to the papers and posts in your library, closest first, and names the saved title it resembles. Bluefold compares titles, abstracts and topics on your computer, with the method of [arxiv-sanity-lite](https://github.com/karpathy/arxiv-sanity-lite). It works from the first saved entry and gets better with a few more.
+- Papers and posts open in the window. The arrow next to a post opens the original in your browser.
+- Plain word rules assign the topics, so an entry can be in several of them or miss one. A paper without a topic only appears under **For you**.
 - If a source does not answer, Bluefold names it and keeps its earlier entries.
 - A search also shows matching posts from the list you loaded.
 
@@ -57,14 +58,25 @@ Open a paper and choose **Read PDF**. Bluefold saves the paper, downloads the or
 - Find words with **⌘F** or **Ctrl+F**. Zoom with the buttons or pinch on a trackpad. Select the percentage to fit the page to the window again.
 - **Notes** opens your private notes next to the page, with the abstract, the guide and the links to arXiv. Mark the paper as read and choose **Save notes**.
 
-Find saved papers under **Library** by topic, title, author, ID or note. Use **Unread only** to narrow the list. Saved abstracts and guides are available offline even without the PDF. Bluefold accepts PDFs of up to 100 MB. Removing a paper deletes its local notes, guide and PDF.
+Find saved papers and posts under **Library** by topic, title, author, source or note. Use **Unread only** to narrow the list. Saved abstracts and guides are available offline even without the PDF. Bluefold accepts PDFs of up to 100 MB. Removing a paper deletes its local notes, guide and PDF.
 
 Bluefold draws the pages with [PDF.js](https://github.com/mozilla/pdf.js), the reader in Firefox. Text copies from earlier versions stay available through **Read offline text** until you download the PDF.
+
+## Read a blog post
+
+Select a post to read it in the window. Bluefold downloads the page from the blog and shows the article with its pictures, tables, code and formulas, without the menus around it. Choose **Save to library** to keep the page and its pictures for offline reading, and **Notes** to write beside it.
+
+- **Original** opens the post in your browser. Use it for paid posts, where a blog only sends the free part. A video, an interactive page or a chart that only the blog itself can draw leaves a link in its place.
+- A post you save from the list is available offline once you have opened it. The library then shows **Offline page**.
+- A post that you read but did not save is deleted at the first refresh after a day.
+
+[Defuddle](https://github.com/kepano/defuddle) finds the article in the page, [DOMPurify](https://github.com/cure53/DOMPurify) removes everything active from it and [Temml](https://temml.org) sets the formulas.
 
 ## Data and accounts
 
 - Opening Research or Library contacts nobody. **Load latest** and **Refresh** read the public feed of each blog and the daily list of Hugging Face Papers. These requests contain the version of Bluefold and nothing you typed. For Anthropic, which has no feed of its own, Bluefold reads the feeds that [rss-feeds](https://github.com/Olshansk/rss-feeds) publishes on GitHub.
 - **Read PDF** sends the arXiv ID to arXiv. Links inside a paper open in your browser. Bluefold never runs scripts from a PDF.
+- Opening a post asks its blog for the page, and the servers named in the page for its pictures. They see your IP address and the version of Bluefold, and no cookies. Scripts, forms and embedded frames in the page are removed before it is shown.
 - Search keywords or the requested ID go to the public index. Preview and edit agent-suggested terms because those terms may reflect your private research question.
 - Choosing an agent uses the existing [agent setup](../README.md). Discovery can contact configured providers. The selected program handles sign-in and may use a paid plan. To rank papers Bluefold supplies the question or search topic, public titles, IDs, dates and abstracts. Private reading notes, article bodies, run data and trace contents stay out of the prompt. Only use programs you trust.
-- The library lives in `$BLUEFOLD_HOME/research.sqlite3`, normally `~/.bluefold/research.sqlite3`, and is shared across projects for that data folder. PDFs are in `papers/` and the last list of papers and posts is in `reading-list.json` in the same folder. All of it is local and unencrypted. Unsaved search results expire with the service or when evicted. The [Python API](api.md#research) uses the same library.
+- The library lives in `$BLUEFOLD_HOME/research.sqlite3`, normally `~/.bluefold/research.sqlite3`, and is shared across projects for that data folder. PDFs are in `papers/`, pages of posts are in `posts/` and the last list of papers and posts is in `reading-list.json` in the same folder. All of it is local and unencrypted. Unsaved search results expire with the service or when evicted. The [Python API](api.md#research) uses the same library.

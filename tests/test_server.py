@@ -8,7 +8,7 @@ from http.client import HTTPConnection
 
 import pytest
 
-from bluefold import api, server
+from bluefold import api, reading, server
 from bluefold.engine import Problem
 
 
@@ -69,6 +69,21 @@ def test_the_pdf_of_a_paper_is_for_this_window_only(window, place):
         assert code == 404 and "secret" not in text
     (window_file := server.WEB / "assets/worker-1.mjs").write_text("1")
     assert ask(window, "GET", "/assets/" + window_file.name)[2]["Content-Type"].startswith("text/javascript")
+
+
+def test_a_picture_of_a_post_is_for_this_window_only(window, place, monkeypatch):
+    folder = place / "home" / "posts" / ("a" * 32)
+    folder.mkdir(parents=True)
+    (folder / "page.html").write_text("secret")
+    monkeypatch.setattr(reading.blogs, "picture", lambda url: (b"<svg/>", ".svg") if url == "https://lab.example/a.svg?b=1&c" else (_ for _ in ()).throw(TimeoutError()))
+    path = f"/posts/{'a' * 32}?url=https%3A%2F%2Flab.example%2Fa.svg%3Fb%3D1%26c"
+    code, text, headers = ask(window, "GET", path + "&again")
+    assert (code, text, headers["Content-Type"]) == (200, "<svg/>", "image/svg+xml")
+    assert headers["Content-Security-Policy"].startswith("default-src 'none'") and "sandbox" in headers["Content-Security-Policy"]  # no script of an SVG runs, even when it is opened by itself
+    assert ask(window, "GET", path, key=False)[0] == 403
+    for path in (f"/posts/{'a' * 32}?url=https%3A%2F%2Flab.example%2Fgone.png", f"/posts/{'a' * 32}", f"/posts/{'b' * 32}?url=https%3A%2F%2Flab.example%2Fa.svg", "/posts/", "/posts/../secret.txt", f"/posts/{'a' * 32}/page.html"):
+        code, text, _ = ask(window, "GET", path)
+        assert code == 404 and "secret" not in text
 
 
 def test_other_pages_and_other_names_are_refused(window):

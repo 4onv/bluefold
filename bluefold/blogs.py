@@ -1,4 +1,4 @@
-"""Posts from the public feeds of labs and engineering teams. Only an explicit refresh contacts them."""
+"""Posts from the public feeds of labs and engineering teams, and the page of one post. Only an explicit request contacts them."""
 
 import datetime
 import email.utils
@@ -46,30 +46,70 @@ SOURCES = (
 MAX_BYTES = 12_000_000
 NEWEST, OLDEST = 20, datetime.timedelta(days=540)
 _DOCTYPE = re.compile(rb"\s*(?:<\?.*?\?>|<!--.*?-->|\s)*<!DOCTYPE", re.S | re.I)
-_FAILURES = (OSError, http.client.HTTPException, ValueError, ET.ParseError, zlib.error, RecursionError)
+FAILURES = (OSError, http.client.HTTPException, ValueError, LookupError, ET.ParseError, zlib.error, RecursionError)
+MAX_PICTURE = 25_000_000
+PICTURES = {"image/png": ".png", "image/jpeg": ".jpg", "image/jpg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/avif": ".avif", "image/svg+xml": ".svg"}
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    def __init__(self, allowed):
+        self.allowed = allowed
+
+    def redirect_request(self, request, file, code, message, headers, url):
+        return super().redirect_request(request, file, code, message, headers, url) if self.allowed(url) else None
+
+
+def _secure(url):
+    return url.startswith("https://")
+
+
+def _on(url, site):
+    """A secure address on this site or one of its subdomains."""
+    at = urlsplit(url)
+    host = at.hostname or ""
+    return at.scheme == "https" and (host == site or host.endswith("." + site))
+
+
+def _get(url, allowed, limit):
+    """One public file and its headers. `allowed` says where a redirect may lead."""
+    headers = {"User-Agent": f"Bluefold/{__version__} (+https://github.com/bluefold-ai/bluefold)", "Accept-Encoding": "gzip"}
+    data, deadline = bytearray(), time.monotonic() + 20
+    with urllib.request.build_opener(_Redirects(allowed)).open(urllib.request.Request(url, headers=headers), timeout=10) as answer:
+        while part := answer.read1(65536):
+            data += part
+            if len(data) > limit or time.monotonic() > deadline:
+                raise ValueError("The file is too large or too slow")
+        headers = answer.headers
+    if headers.get("Content-Encoding", "") != "gzip":
+        return bytes(data), headers
+    reader = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    text = reader.decompress(bytes(data), limit + 1)
+    if len(text) > limit or not reader.eof:
+        raise ValueError("The file is too large or cut off")
+    return text, headers
 
 
 def _read(url):
-    headers = {"User-Agent": f"Bluefold/{__version__} (+https://github.com/bluefold-ai/bluefold)", "Accept-Encoding": "gzip"}
-    data, deadline = bytearray(), time.monotonic() + 20
-    with urllib.request.build_opener(_NoRedirect).open(urllib.request.Request(url, headers=headers), timeout=10) as answer:
-        while part := answer.read1(65536):
-            data += part
-            if len(data) > MAX_BYTES or time.monotonic() > deadline:
-                raise ValueError("The feed is too large or too slow")
-        packed = answer.headers.get("Content-Encoding", "") == "gzip"
-    if not packed:
-        return bytes(data)
-    reader = zlib.decompressobj(16 + zlib.MAX_WBITS)
-    text = reader.decompress(bytes(data), MAX_BYTES + 1)
-    if len(text) > MAX_BYTES or not reader.eof:
-        raise ValueError("The feed is too large or cut off")
-    return text
+    return _get(url, lambda to: False, MAX_BYTES)[0]
+
+
+def page(url, source):
+    """The HTML of one post. It has to come from the site of its blog."""
+    site = next((site for name, site, *_ in SOURCES if name == source), urlsplit(url).hostname)
+    if not _on(url, site):
+        raise ValueError("Not an address of this blog")
+    data, headers = _get(url, lambda to: _on(to, site), MAX_BYTES)
+    if headers.get_content_type() not in ("text/html", "application/xhtml+xml"):
+        raise ValueError("Not a page")
+    return data.decode(headers.get_content_charset("utf-8"), errors="replace")
+
+
+def picture(url):
+    """One picture of a post and the ending for its file. Often it lies on another server, so only the address and the type are checked."""
+    if not _secure(url):
+        raise ValueError("Not a secure address")
+    data, headers = _get(url, _secure, MAX_PICTURE)
+    return data, PICTURES[headers.get_content_type()]
 
 
 def _plain(value, limit):
@@ -111,12 +151,11 @@ def parse(data, name, site, usual=None, today=None):
             said.setdefault(key, "".join(element.itertext()).strip())
         url, title = _link(entry), _plain(said.get("title"), 300)
         try:
-            at = urlsplit(url)
+            urlsplit(url)  # refuses a broken one
             day = _day(said.get("published") or said.get("pubDate") or said.get("updated") or said.get("date"))
         except (ValueError, TypeError):
             continue
-        host = at.hostname or ""
-        if at.scheme != "https" or not (host == site or host.endswith("." + site)) or not title or today - day > OLDEST:
+        if not _on(url, site) or not title or today - day > OLDEST:
             continue
         summary = _plain(said.get("description") or said.get("summary") or said.get("encoded") or said.get("content"), 320)
         found = topics.of(title, summary, usual)
@@ -132,7 +171,7 @@ def _source(source):
         try:
             for post in parse(_read(feed), name, site, usual):
                 posts.setdefault(post["url"].rstrip("/"), post)
-        except _FAILURES:
+        except FAILURES:
             failed += 1
     return name, list(posts.values()), failed == len(feeds)
 

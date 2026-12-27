@@ -25,7 +25,7 @@ const recommendations = input.papers?.slice(0, 2).map(p => ({
 console.log(JSON.stringify(recommendations ? {recommendations} : {query:"agent evaluation"}))`)
 writeFileSync(join(home, "agents.json"), JSON.stringify({ reviewer: { name: "Test reviewer", command: [process.execPath, reviewer] } }))
 const fixture = `
-import datetime
+import base64
 from bluefold import blogs, paper_sources, paper_reader
 def row(id,title):
     return dict(id=id,title=title,abstract="A paper about evaluation and reliability in agent systems.",published="2025-05-10",authors=["Test author"],source="arXiv",url="",pdf="")
@@ -52,7 +52,29 @@ def pdf():
 paper_sources.search = lambda query: [row("2505.00001","Agent performance"),row("2505.00002","Evaluation reports")]
 paper_sources.lookup = lambda identifier: row("2402.03300v3", "DeepSeekMath")
 paper_sources.daily = lambda: [(dict(row("2612.00001","Faster serving benchmark"),published="2026-12-24",source="Hugging Face Papers"), 12)]
-blogs.fetch = lambda: ([post(3,"evaluation","How we measure agents"),post(26,"inference","Speculative decoding")], ["Quiet lab"])
+blogs.fetch = lambda: ([post(3,"evaluation","How we measure agents"),post(2,"evaluation","Measuring agents twice"),post(26,"inference","Speculative decoding")], ["Quiet lab"])
+# A page that tries to do more than to be read. It can be downloaded once.
+page = """<html><head><title>How we measure agents</title><script>MathJax = {tex: {inlineMath: [['$', '$']]}}; window.active = 1</script><style>body { display: none }</style></head><body>
+<nav><a href="/">Example lab</a></nav><article class="fixed inset-0 z-50"><h1>How we measure agents</h1>
+<p style="position:fixed;inset:0" onclick="window.active = 1">Agents are measured on the same tasks before and after a change. A score $x$ belongs to one task, and \\\\(\\\\theta_t\\\\) names the model at step $t$.<sup><a href="#note">1</a></sup></p>
+<script type="math/tex; mode=display">\\\\bar{x} = \\\\frac{1}{N} \\\\sum_i x_i</script>
+<p>Read <a href="/other">the other post</a>, <a href="http://paper.example/a">the paper</a>, <a href="https://lab.example/3#note">the note</a> or <a href="javascript:window.active = 1">this one</a>. The words go on for a while, as an article has to be longer than a menu to be found in a page.</p>
+<ul><li>Every task is run at least three times for all agents that took part in it.<sup><a href="#note">1</a></sup></li><li>The judge does not know which agent gave an answer.<sup><a href="#note">1</a></sup></li><li>Answers that were cut off do not count.<sup><a href="#note">1</a></sup></li></ul>
+<h2 id="root">Results</h2><div class="surface-loading" id="fig-1"><figure><img src="/chart.png" srcset="/chart-large.png 2x" loading="lazy" onload="window.active = 1" alt="Scores"><figcaption>Scores of $N$ runs.</figcaption></figure></div>
+<p>Scores rise in Figure <a class="xref" href="#fig-1">1</a> and stay in Table <a class="xref" href="#tab-2">2</a>.</p><div><h3>Social tasks shared by two agents</h3></div>
+<svg viewBox="0 0 960 400" role="img" aria-label="Score by step">""" + '<line class="grid" x2="960"></line>' * 6 + """</svg><svg viewBox="0 0 16 16"><path d="M0 0h9"></path></svg>
+<p><img src="/gone.png" alt="Costs"></p><form action="https://evil.example/"><input name="key" placeholder="Your key"></form><iframe src="https://video.example/1"></iframe>
+<table id="tab-2"><tr>""" + "".join(f"<th>A long column {n}</th>" for n in range(12)) + "</tr><tr>" + "".join(f"<td>{n}</td>" for n in range(12)) + """</tr></table><pre><code>""" + "a_long_line_of_code " * 12 + """</code></pre>
+""" + "<p>Each run starts from the same state, and each answer is kept with the version of the agent that gave it.</p>" * 12 + """<h2>Notes</h2><p id="note">The first note.</p></article></body></html>"""
+read = []
+def once(url, source):
+    assert not read, "A page is downloaded once"
+    read.append(url)
+    return page
+def picture(url):
+    if url != "https://lab.example/chart.png": raise TimeoutError
+    return base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), ".png"
+blogs.page, blogs.picture = once, picture
 paper_reader.fetch_text = lambda id: [dict(heading="Introduction",paragraphs=["Example article body."])]
 paper_reader.fetch_pdf = lambda id: pdf()
 `
@@ -114,15 +136,73 @@ try {
   await button("Refresh").waitFor()
   if (!live) {
     await page.getByText("No answer from Quiet lab.").waitFor()
-    assert.deepEqual(await listed(), ["Speculative decoding", "Faster serving benchmark", "How we measure agents"])
+    assert.deepEqual(await listed(), ["Speculative decoding", "Faster serving benchmark", "How we measure agents", "Measuring agents twice"])
     await button("Evaluation").click()
-    assert.deepEqual(await listed(), ["Faster serving benchmark", "How we measure agents"])
+    assert.deepEqual(await listed(), ["Faster serving benchmark", "How we measure agents", "Measuring agents twice"])
     await page.getByRole("radio", { name: "Blogs" }).click()
-    assert.deepEqual(await listed(), ["How we measure agents"])
-    const link = page.getByRole("link", { name: /^How we measure agents/ })
-    assert.deepEqual([await link.getAttribute("href"), await link.getAttribute("target"), await link.getAttribute("rel")], ["https://lab.example/3", "_blank", "noreferrer"])
-    await button("All topics").click()
-    await page.getByRole("radio", { name: "All" }).click()
+    assert.deepEqual(await listed(), ["How we measure agents", "Measuring agents twice"])
+    const leads = link => link.evaluate(a => [a.getAttribute("href"), a.target, a.rel])
+    assert.deepEqual(await leads(page.getByRole("link", { name: "Open the original of How we measure agents" })), ["https://lab.example/3", "_blank", "noreferrer"])
+    await button("For you").click()
+    await page.getByText(/^Save papers and posts that interest you/).waitFor()
+
+    // A post is read in the window, with all its text and pictures. Its page can neither run anything nor change the window.
+    await button("Evaluation").click()
+    await page.getByRole("button", { name: /^How we measure agents/ }).click()
+    const post = page.locator(".post"), sideways = () => page.getByRole("region", { name: "How we measure agents" }).evaluate(box => box.scrollWidth - box.clientWidth)
+    await post.getByRole("heading", { name: "Results" }).waitFor()
+    await page.getByText("[Picture not loaded: Costs]").waitFor()
+    assert.deepEqual(errors.splice(0).map(path => path.slice(0, 7)), ["/posts/", "/posts/"]) // tried twice
+    assert.equal(await post.locator("script, style, form, input, iframe, svg, [style], [class], [onclick], [onload], [srcset]").count(), 0)
+    assert.equal(await page.evaluate(() => window.active), undefined)
+    assert.equal(await page.evaluate(() => document.getElementById("root").contains(document.querySelector("aside"))), true)
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "How we measure agents") // the keys scroll the post
+    await post.getByRole("heading", { name: "Social tasks shared by two agents" }).waitFor()
+    assert.equal(await post.getByText("The judge does not know").count(), 1)
+    assert.equal(await post.getByText("Scores rise in Figure").textContent(), "Scores rise in Figure 1 and stay in Table 2.")
+    assert.equal(await post.getByText("Scores rise in Figure").locator("a").first().getAttribute("href"), "#fig-1")
+    assert.ok(await post.locator("img").evaluate(async picture => { await picture.decode(); return picture.naturalWidth === 1 && picture.getAttribute("src").startsWith("/posts/") }))
+    assert.deepEqual(await post.locator("math").evaluateAll(all => all.map(m => m.childElementCount > 0 && m.getBoundingClientRect().width > 2)), Array(5).fill(true))
+    for (const [name, href] of [["the other post", "https://lab.example/other"], ["the paper", "https://paper.example/a"], ["Open the chart “Score by step” at the original site", "https://lab.example/3"], ["Open the embedded media at the original site", "https://video.example/1"]]) assert.deepEqual(await leads(post.getByText(name, { exact: true })), [href, "_blank", "noreferrer"])
+    assert.equal(await post.locator('a:not([href^="https://"]):not([href^="#"])').count(), 0)
+    assert.equal(await post.getByText("the note", { exact: true }).getAttribute("href"), "#note")
+    const before = page.url()
+    await post.locator("sup a").first().click()
+    await page.waitForFunction(() => { const { top, bottom } = document.getElementById("user-content-note").getBoundingClientRect(); return top > 0 && bottom < innerHeight })
+    assert.equal(page.url(), before)
+    await shot("post")
+    await page.setViewportSize({ width: 390, height: 820 })
+    assert.equal(await sideways(), 0)
+    await page.setViewportSize({ width: 1250, height: 820 })
+    await button("Save to library").click()
+    await button("Notes").click()
+    await field("Private notes").fill("Try the same tasks")
+    await button("Back").click()
+    await see("Discard unsaved notes?")
+    await button("Cancel").click()
+    await button("Save notes").click()
+    await see("Reading progress saved")
+    await shot("post-notes")
+    await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent === "Save notes" && b.disabled))
+    await button("Back").click()
+
+    // What is close to the saved post comes first. The library has both kinds, and the page is still there.
+    await button("For you").click()
+    assert.deepEqual(await listed(), ["Measuring agents twice"])
+    await page.getByText("Similar to “How we measure agents”").waitFor()
+    await shot("for-you")
+    await page.reload()
+    await tab("Library · 1")
+    await page.getByText("Unread · Offline page · Notes").waitFor()
+    await page.getByRole("button", { name: /^How we measure agents/ }).click()
+    await post.getByRole("heading", { name: "Results" }).waitFor()
+    await page.getByText("[Picture not loaded: Costs]").waitFor()
+    errors.length = 0
+    await button("Notes").click()
+    await button("Remove from library").click()
+    await button("Remove").click()
+    await see("Nothing saved")
+    await tab("Discover")
   }
   await page.mouse.move(400, 50)
   await shot("latest")
@@ -223,7 +303,7 @@ try {
   await field("Search library").fill("PRIVATE")
   assert.equal(await page.locator("main li").count(), 1)
   await field("Unread only").check()
-  await see("No saved papers match your filters.")
+  await see("Nothing in the library matches your filters.")
   await field("Search library").fill("")
   await field("Unread only").uncheck()
   await button("Agents").click()
@@ -255,7 +335,7 @@ try {
     await shot("results")
   }
   assert.deepEqual(errors, [])
-  console.log("Research passed", live ? "(public indexes, stand-in agent)" : "(offline)", "latest papers and posts, keywords, recommendations, save, PDF reading, notes, filters, removal and responsive layouts")
+  console.log("Research passed", live ? "(public indexes, stand-in agent)" : "(offline)", "latest papers and posts, reading a post, what is close to the library, keywords, recommendations, save, PDF reading, notes, filters, removal and responsive layouts")
 } catch (e) {
   if (page) console.error((await page.locator("body").innerText()).slice(0, 950))
   throw e

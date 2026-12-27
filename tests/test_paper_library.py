@@ -249,7 +249,7 @@ def test_a_paper_removed_during_its_download_leaves_no_file(place, monkeypatch):
     monkeypatch.setattr(paper_reader, "fetch_pdf", fetch)
     with pytest.raises(Problem) as gone:
         api.download_pdf(FIRST)
-    assert gone.value.code == "not_found" and not list((place / "home" / "papers").iterdir())
+    assert gone.value.code == "not_found" and not list((place / "home").glob("papers/*"))
 
 
 def test_a_library_of_an_earlier_version(place, monkeypatch):

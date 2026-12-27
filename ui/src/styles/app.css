@@ -1,5 +1,6 @@
 @import "./components.css";
 @import "./color-themes.css";
+@plugin "@tailwindcss/typography";
 @source "../app.tsx";
 @source "../pages";
 @source "../parts";

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from bluefold import api, blogs, paper_sources, papers, topics
+from bluefold import api, blogs, paper_sources, papers, similar, topics
 from bluefold.engine import Problem
 from bluefold.engine.files import home, locked
 
@@ -91,7 +91,8 @@ def test_only_the_newest_posts_and_no_document_type(monkeypatch):
         blogs.parse(b'<?xml version="1.0"?><!-- x --><!DOCTYPE rss [<!ENTITY a "b">]>' + rss(item())[21:], "Lab", "lab.example", today=TODAY)
 
 
-@pytest.mark.parametrize("data, packed, fails", [(b"<rss/>", False, False), (gzip.compress(b"<rss/>"), True, False), (b"x" * 99, False, True), (gzip.compress(b"x" * 99), True, True), (gzip.compress(b"<rss/>")[:-9], True, True)])
+@pytest.mark.parametrize("data, packed, fails", [(b"<rss/>", False, False), (gzip.compress(b"<rss/>"), True, False), (b"x" * 99, False, True), (gzip.compress(b"x" * 99), True, True), (gzip.compress(b"<rss/>")[:-9], True, True)],
+                         ids=["plain", "packed", "large", "large when unpacked", "cut off"])
 def test_a_feed_is_read_within_bounds(monkeypatch, data, packed, fails):
     asked = []
 
@@ -104,7 +105,7 @@ def test_a_feed_is_read_within_bounds(monkeypatch, data, packed, fails):
         return answer
 
     def build(handler):
-        assert handler().redirect_request(None, None, 302, "", {}, "https://other.example") is None
+        assert handler.redirect_request(None, None, 302, "", {}, "https://other.example") is None
         return SimpleNamespace(open=open_)
 
     monkeypatch.undo()
@@ -157,15 +158,15 @@ def test_load_save_and_refresh(monkeypatch):
     monkeypatch.setattr(paper_sources, "daily", lambda: [(PAPER, 7), (off_topic, 99)])
     found = api.refresh_reading_list()
     assert found == api.reading_list() and found["updatedAt"] and [p["title"] for p in found["posts"]] == ["Agents 8", "Agents 3"]
-    (paper,) = found["papers"]
-    assert (paper["votes"], paper["topics"]) == (7, ["pretraining"])
+    paper, other = found["papers"]
+    assert (paper["votes"], paper["topics"], other["topics"]) == (7, ["pretraining"], [])
     assert api.save_papers([paper["ref"]]) == [PAPER["id"]] and api.paper_library()[0]["topics"] == ["pretraining"]
 
     # A source that does not answer keeps what it had. The others are replaced.
     monkeypatch.setattr(blogs, "fetch", lambda: ([post(9)], ["Other"]))
     monkeypatch.setattr(paper_sources, "daily", lambda: (_ for _ in ()).throw(TimeoutError()))
     found = api.refresh_reading_list()
-    assert [p["title"] for p in found["posts"]] == ["Agents 9", "Agents 8"] and [p["id"] for p in found["papers"]] == [PAPER["id"]] and found["failed"] == ["Other", "Hugging Face Papers"]
+    assert [p["title"] for p in found["posts"]] == ["Agents 9", "Agents 8"] and [p["id"] for p in found["papers"]] == [PAPER["id"], off_topic["id"]] and found["failed"] == ["Other", "Hugging Face Papers"]
 
     # Only a copy of public pages: a damaged one is loaded again.
     (home() / "reading-list.json").write_text("{")
@@ -174,6 +175,17 @@ def test_load_save_and_refresh(monkeypatch):
     with pytest.raises(Problem) as nothing:
         api.refresh_reading_list()
     assert nothing.value.code == "paper_source"
+
+
+def test_what_is_close_to_the_library():
+    entries = [("Serving Mixtral on vLLM", "Throughput of a sparse model with paged attention.", ["inference"]), ("Tool use in long tasks", "Agents that plan and call tools.", ["agents"]),
+               ("Agents that call tools", "Planning long tasks.", ["agents"]), ("Paged attention explained", "How vLLM serves a model.", ["inference"]), ("Dancing with cats", "A story.", [])]
+    assert similar.closest([], entries) == [None] * 5
+    found = similar.closest([entries[0]], entries)
+    assert found[0]["title"] == "Serving Mixtral on vLLM" and found[0]["score"] == pytest.approx(1) and found[3]["title"] == "Serving Mixtral on vLLM" and found[1] == found[2] == found[4] is None
+    # Each entry names the saved one that it is closest to.
+    found = similar.closest([entries[0], entries[1]], entries)
+    assert [row and row["title"] for row in found] == ["Serving Mixtral on vLLM", "Tool use in long tasks", "Tool use in long tasks", "Serving Mixtral on vLLM", None]
 
 
 def test_one_refresh_at_a_time():

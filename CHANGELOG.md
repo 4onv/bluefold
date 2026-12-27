@@ -4,7 +4,9 @@
 
 - **Read papers in the window.** Choose **Read PDF** in [Research](docs/research.md#read-a-paper) to see the original pages with their figures and formulas. Follow a citation and return with one click, find words, jump to a section and write notes beside the page. Downloaded papers open offline on the page where you stopped.
 - **Follow blogs as well as papers.** [Load the latest](docs/research.md#follow-papers-and-blogs) popular papers and posts from 23 AI lab and engineering blogs. Filter them by agents, pre-training, post-training, evaluation, inference or infrastructure. The same topics filter your library.
-- **Keep your place.** When you close a paper, Bluefold returns to the same spot in the list.
+- **Read blog posts in the window.** Select a post to see [the article](docs/research.md#read-a-blog-post) with its pictures, tables, code and formulas. Save it to your library to read it offline and keep notes.
+- **See what is close to your library first.** Choose **For you** to sort new papers and posts by how much they resemble the ones you saved. The comparison runs on your computer.
+- **Keep your place.** When you close a paper or post, Bluefold returns to the same spot in the list.
 - **Choose a color theme.** Preview Bluefold, GitHub, VS Code and Solarized in [Settings → Appearance](docs/desktop.md#appearance-and-shortcuts). Each theme supports light, dark and system modes. The default light sidebar is now paler.
 - **Build better agents and models.** This message now appears on Home and in the command-line help.
 

@@ -3,8 +3,8 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs"
 
 const here = f => new URL(f, import.meta.url)
 const lock = JSON.parse(readFileSync(here("package-lock.json"), "utf8")).packages
-// These two only leave styles behind. The rest of the build tools leaves nothing.
-const styles = ["node_modules/tailwindcss", "node_modules/tw-animate-css"]
+// These only leave styles behind. The rest of the build tools leaves nothing.
+const styles = ["node_modules/tailwindcss", "node_modules/tw-animate-css", "node_modules/@tailwindcss/typography"]
 const groups = new Map()
 const add = (licence, name, text) => {
   const key = text.trim().replace(/\r/g, "")

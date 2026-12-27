@@ -62,7 +62,7 @@ try {
   await page.getByText(/Use WSL 2 for agent reviews/).waitFor()
   assert.equal(await button("Use agent").count(), 0)
   await page.getByRole("tab", { name: "Library · 0" }).click()
-  await page.getByText("No papers saved").waitFor()
+  await page.getByText("Nothing saved").waitFor()
   await page.keyboard.press("Control+Backslash")
   await page.waitForSelector("aside[data-collapsed]")
   await page.keyboard.press("Control+1")

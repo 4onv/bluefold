@@ -1,7 +1,6 @@
 """Local reading library. Only records retrieved from a supported source can enter an agent prompt."""
 
 import contextlib
-import http.client
 import json
 import os
 import re
@@ -10,11 +9,10 @@ import sqlite3
 import tempfile
 import threading
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
 
-from . import blogs, paper_agent, paper_reader, paper_sources, topics
+from . import paper_agent, paper_reader, paper_sources, topics
 from .engine import Problem
-from .engine.files import digest, home, locked, now, read_json, write_json
+from .engine.files import digest, home, now
 
 # Unsaved search results are short-lived. A reference binds a selection to the exact abstract shown.
 _recent = OrderedDict()
@@ -60,11 +58,19 @@ def _store(*, writing=False):
                     id TEXT PRIMARY KEY, ref TEXT UNIQUE, metadata TEXT NOT NULL, saved TEXT NOT NULL,
                     notes TEXT DEFAULT '', finished INTEGER DEFAULT 0, revision INTEGER NOT NULL, body TEXT)""")
                 db.execute("CREATE TABLE IF NOT EXISTS places (id TEXT PRIMARY KEY, page INTEGER NOT NULL)")
+                db.execute("""CREATE TABLE IF NOT EXISTS posts (
+                    id TEXT PRIMARY KEY, metadata TEXT NOT NULL, saved TEXT NOT NULL,
+                    notes TEXT DEFAULT '', finished INTEGER DEFAULT 0, revision INTEGER NOT NULL)""")
             else:
                 db.execute("BEGIN")
             yield db
     except (sqlite3.Error, json.JSONDecodeError) as e:
         raise Problem("Could not open the research library. Check the Bluefold data folder.", "not_ready") from e
+
+
+def _has(db, table):
+    """A library from an earlier version gets its newer tables when something is saved again."""
+    return db is not None and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
 
 
 def _selection(refs):
@@ -99,9 +105,7 @@ def library():
     with _store() as db:
         if db is None:
             return []
-        # A library from an earlier version has no places until something is saved again.
-        known = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='places'").fetchone()
-        places = dict(db.execute("SELECT id,page FROM places")) if known else {}
+        places = dict(db.execute("SELECT id,page FROM places")) if _has(db, "places") else {}
         rows = db.execute("SELECT id,metadata,saved,notes,finished,revision,body IS NOT NULL FROM papers ORDER BY rowid DESC").fetchall()
     saved = []
     for id, meta, at, notes, read, rev, body in rows:
@@ -132,23 +136,24 @@ def save(refs):
     return [row["id"] for row in rows]
 
 
-def _check(db, id, revision=None):
+def _check(db, id, revision=None, table="papers"):
+    """`table` is one of our own two names, papers or posts."""
     if not isinstance(id, str) or len(id) > 40:
         raise Problem("Select a saved paper")
-    found = db.execute("SELECT revision FROM papers WHERE id=?", (id,)).fetchone() if db is not None else None
+    found = db.execute(f"SELECT revision FROM {table} WHERE id=?", (id,)).fetchone() if _has(db, table) else None
     if not found:
-        raise Problem("This paper is not in the library", "not_found")
+        raise Problem(f"This {table[:-1]} is not in the library", "not_found")
     if revision is not None and (type(revision) is not int or revision != found[0]):
-        raise Problem("This paper changed in another window. Reload the library first.", "changed")
+        raise Problem(f"This {table[:-1]} changed in another window. Reload the library first.", "changed")
     return found[0]
 
 
-def update(id, revision, notes, read):
+def update(id, revision, notes, read, table="papers"):
     if type(revision) is not int or type(read) is not bool or not isinstance(notes, str) or len(notes) > 20000 or any(0xD800 <= ord(c) <= 0xDFFF for c in notes):
         raise Problem("Supply a reading status and notes of up to 20,000 characters")
     with _store(writing=True) as db:
-        _check(db, id, revision)
-        db.execute("UPDATE papers SET notes=?,finished=?,revision=revision+1 WHERE id=?", (notes, read, id))
+        _check(db, id, revision, table)
+        db.execute(f"UPDATE {table} SET notes=?,finished=?,revision=revision+1 WHERE id=?", (notes, read, id))
     return revision + 1
 
 
@@ -178,6 +183,19 @@ def read_text(id, *, download=False):
     return sections
 
 
+def keep(path, data):
+    """Write a downloaded file in one step, readable for this user only."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    part = tempfile.NamedTemporaryFile(dir=path.parent, suffix=".part", delete=False)
+    try:
+        with part:
+            part.write(data)
+        os.replace(part.name, path)
+    except BaseException:
+        os.unlink(part.name)
+        raise
+
+
 def pdf(id):
     """Where the PDF of a saved paper lies. The name comes from the checked identifier only."""
     return home() / "papers" / f"{paper_sources.normalize_id(id)}.pdf"
@@ -190,18 +208,10 @@ def download_pdf(id):
     if path.is_file():
         return
     data = paper_reader.fetch_pdf(id)
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     # Notes may change during the download. Only a paper removed in the meantime stays without its file.
     with _store(writing=True) as db:
         _check(db, id)
-        part = tempfile.NamedTemporaryFile(dir=path.parent, suffix=".part", delete=False)  # readable for this user only
-        try:
-            with part:
-                part.write(data)
-            os.replace(part.name, path)
-        except BaseException:
-            os.unlink(part.name)
-            raise
+        keep(path, data)
 
 
 def keep_place(id, page):
@@ -212,53 +222,3 @@ def keep_place(id, page):
         _check(db, id)
         db.execute("INSERT INTO places(id,page) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET page=excluded.page", (id, page))
 
-
-def _list():
-    return home() / "reading-list.json"
-
-
-def _kept():
-    """The last list. It is only a copy of public pages, so a damaged one is read as none."""
-    try:
-        kept = read_json(_list(), {})
-    except ValueError:
-        kept = {}
-    return kept if isinstance(kept, dict) else {}
-
-
-def reading_list():
-    """What the last refresh found. No network."""
-    kept = _kept()
-    # The reference of a paper covers its own record only, so votes and topics never change it.
-    papers = [dict(_preview(row["paper"]), votes=row["votes"], topics=row["topics"]) for row in kept.get("papers", [])]
-    return dict(topics=topics.NAMES, blogs=len(blogs.SOURCES), updatedAt=kept.get("updatedAt"), failed=kept.get("failed", []), papers=papers, posts=kept.get("posts", []))
-
-
-def _daily():
-    try:
-        found = paper_sources.daily()
-    except (OSError, http.client.HTTPException, ValueError):
-        return None
-    rows = [dict(paper=paper, votes=votes, topics=topics.of(paper["title"], paper["abstract"])) for paper, votes in found]
-    return [row for row in rows if row["topics"]]
-
-
-def refresh_reading_list():
-    """Read the public feeds of every blog and the daily papers once. A source that fails keeps what it had."""
-    with locked(home() / ".reading-list.lock", wait=0) as mine:
-        if mine is None:
-            raise Problem("The list is already being refreshed", "busy")
-        with ThreadPoolExecutor(1) as pool:
-            daily = pool.submit(_daily)
-            posts, failed = blogs.fetch()
-            papers = daily.result()
-        old = _kept()
-        posts += [post for post in old.get("posts", []) if post["source"] in failed]
-        if papers is None:
-            papers, failed = old.get("papers", []), [*failed, "Hugging Face Papers"]
-        if not posts and not papers:
-            raise Problem("No source could be reached. Check your connection and try again.", "paper_source")
-        posts.sort(key=lambda post: post["published"], reverse=True)
-        papers.sort(key=lambda row: row["paper"]["published"], reverse=True)
-        write_json(_list(), dict(updatedAt=now(), failed=failed, papers=papers, posts=posts))
-    return reading_list()

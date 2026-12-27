@@ -1,6 +1,6 @@
 import { usePreferences } from "@/parts/preferences"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { Bookmark, BookmarkCheck, Bot, ChevronRight, Search } from "lucide-react"
+import { Bookmark, BookmarkCheck, Bot, ChevronRight, ExternalLink, Search } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "@/components/ui/toast"
 import { useAgentChoice } from "@/parts/agent-switcher"
 import { ago, count } from "@/lib/words"
-import { AgentChoice, Citation, PostRow, Reader, Topics, type Paper, type Post, type ReadingList, type Saved } from "@/parts/research"
+import { AgentChoice, Citation, FOR_YOU, PostReader, Reader, Topics, type Paper, type Post, type ReadingList, type Saved, type SavedPost } from "@/parts/research"
 import type { ResearchLaunch } from "@/parts/assistance"
 import { ChangePlan } from "@/parts/change-plan"
 import type { Trace } from "@/parts/trace"
@@ -38,6 +38,8 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
   const saved = data ?? []
   const byId = new Map(saved.map(row => [row.id, row]))
   const mine = (paper: Paper) => byId.get(paper.id) ?? saved.find(row => same(row.id, paper.id))
+  const { data: posts = [], reload: reloadPosts, problem: postsProblem } = useCall<SavedPost[]>("saved_posts")
+  const mineToo = (post: Post) => posts.find(row => row.id === post.id)
   const { data: latest, reload: reloadLatest, problem: listProblem } = useCall<ReadingList>("reading_list")
   const topics = latest?.topics ?? []
   const { prefs } = usePreferences()
@@ -54,7 +56,7 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
   const [topic, setTopic] = useState("")
   const [kind, setKind] = useState("all")
   const [length, setLength] = useState(STEP)
-  const [opened, setOpened] = useState<Paper>()
+  const [opened, setOpened] = useState<Paper | Post>()
   const height = useRef(0)
   const [step, setStep] = useState("")
   const action = useAction()
@@ -65,11 +67,15 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
   const other = results?.filter(p => !picks.some(r => r.id === p.id)) ?? []
   const missing = picks.filter(p => byId.get(p.id)?.ref !== p.ref)
   const about = (ids: string[]) => topics.filter(t => ids.includes(t.id)).map(t => t.name).join(", ")
-  const feed = [...kind === "blogs" ? [] : latest?.papers ?? [], ...kind === "papers" ? [] : latest?.posts ?? []]
-    .filter(row => !topic || row.topics.includes(topic)).sort((a, b) => b.published.localeCompare(a.published))
+  // A paper without a topic is only shown when it is close to the library.
+  const forYou = topic === FOR_YOU
+  const everything = [...kind === "blogs" ? [] : latest?.papers ?? [], ...kind === "papers" ? [] : latest?.posts ?? []]
+  const feed = forYou ? everything.filter(row => row.near && !("ref" in row ? mine(row) : mineToo(row))).sort((a, b) => b.near!.score - a.near!.score)
+    : everything.filter(row => topic ? row.topics.includes(topic) : row.topics.length).sort((a, b) => b.published.localeCompare(a.published))
   const terms = searched.toLowerCase().split(/\s+/).filter(Boolean)
-  const posts = results && !needsLookup(searched) ? latest?.posts.filter(p => terms.every(word => [p.title, p.summary, p.source].join(" ").toLowerCase().includes(word))) ?? [] : []
-  const visible = saved.filter(p => (!unread || !p.read) && (!topic || p.topics.includes(topic)) && [p.title, ...p.authors, p.id, p.notes].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))
+  const matches = results && !needsLookup(searched) ? latest?.posts.filter(p => terms.every(word => [p.title, p.summary, p.source].join(" ").toLowerCase().includes(word))) ?? [] : []
+  const visible = [...saved, ...posts].sort((a, b) => b.savedAt.localeCompare(a.savedAt))
+    .filter(p => (!unread || !p.read) && (!topic || forYou || p.topics.includes(topic)) && [p.title, ..."ref" in p ? p.authors : [p.source], p.id, p.notes].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))
 
   useEffect(() => {
     if (!intent || intent === last.current || action.going || opened || (intent.paperId && !data)) return
@@ -110,10 +116,20 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
       }))
     })
   }
+  function changed() {
+    reload()
+    reloadPosts()
+    reloadLatest() // what is close to the library depends on what is in it
+  }
   async function save(rows: Paper[]) {
     await call("save_papers", { refs: rows.map(p => p.ref) })
-    reload()
+    changed()
     toast.success(rows.length === 1 ? "Saved to library" : `Saved ${rows.length} papers`)
+  }
+  async function savePost(post: Post) {
+    await call("save_post", { id: post.id })
+    changed()
+    toast.success("Saved to library")
   }
   function refresh() {
     run("Reading the blogs and today’s papers…", async () => {
@@ -121,33 +137,41 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
       reloadLatest()
     })
   }
-  function open(paper: Paper) {
+  function open(row: Paper | Post) {
     height.current = window.scrollY
-    setOpened(byId.get(paper.id) || paper.guide ? paper : mine(paper) ?? paper)
+    setOpened(!("ref" in row) || byId.get(row.id) || row.guide ? row : mine(row) ?? row)
   }
   function list(rows: (Paper | Post | ReadingList["papers"][number])[]) {
+    const library = tab === "library"
     return <ul className="divide-y divide-border">
       {rows.map(p => {
-        if (!("ref" in p)) return <PostRow key={p.url} post={p} topics={about(p.topics)} />
-        const item = mine(p)
-        const done = item && (!p.guide || item.ref === p.ref)
-        const more = "votes" in p ? [p.votes ? count(p.votes, "vote") : "", about(p.topics)] : tab === "library" && item ? [about(item.topics)] : []
-        return <li key={p.ref} className="flex min-w-0 items-start gap-3 py-4">
+        const paper = "ref" in p ? p : undefined, post = "ref" in p ? undefined : p
+        const item = paper && mine(paper), kept = post && mineToo(post)
+        const done = kept || item && (!paper?.guide || item.ref === paper.ref)
+        const more = "votes" in p ? [p.votes ? count(p.votes, "vote") : "", about(p.topics)] : library && item ? [about(item.topics)] : []
+        const state = item ? [item.read ? "Read" : "Unread", item.hasPdf && (item.page > 1 ? `PDF, page ${item.page}` : "PDF"), item.hasText && !item.hasPdf && "Offline text", item.guide && "Reading guide", item.notes && "Notes"]
+          : kept ? [kept.read ? "Read" : "Unread", kept.hasPage && "Offline page", kept.notes && "Notes"] : []
+        return <li key={paper?.ref ?? p.id} className="flex min-w-0 items-start gap-3 py-4">
           <button className="group grid min-w-0 flex-1 gap-1 rounded-sm text-left focus-ring" disabled={action.going} onClick={() => open(p)}>
             <span className="text-sm leading-5 font-medium [overflow-wrap:anywhere] group-hover:underline">{p.title}</span>
-            <Citation paper={p} short more={more.filter(Boolean)} />
-            <span className="line-clamp-2 text-xm leading-5 text-muted-foreground [overflow-wrap:anywhere]">{p.guide?.why ?? p.abstract}</span>
-            {tab === "library" && item && <span className="mt-1 text-xs text-muted-foreground">{[item.read ? "Read" : "Unread", item.hasPdf && (item.page > 1 ? `PDF, page ${item.page}` : "PDF"), item.hasText && !item.hasPdf && "Offline text", item.guide && "Reading guide", item.notes && "Notes"].filter(Boolean).join(" · ")}</span>}
+            {paper ? <Citation paper={paper} short more={more.filter(Boolean)} />
+              : post && <span className="text-xs leading-5 text-muted-foreground">{[post.published, post.source, about(post.topics)].filter(Boolean).join(" · ")}</span>}
+            <span className="line-clamp-2 text-xm leading-5 text-muted-foreground [overflow-wrap:anywhere]">{paper ? paper.guide?.why ?? paper.abstract : post?.summary}</span>
+            {library && <span className="mt-1 text-xs text-muted-foreground">{state.filter(Boolean).join(" · ")}</span>}
+            {!library && !results && forYou && "near" in p && p.near && <span className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">Similar to “{p.near.title}”</span>}
           </button>
           {item && project && intent?.caseId && <Button variant="outline" size="sm" onClick={() => setProposal(item)}>Use in plan</Button>}
-          {tab === "library" ? <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            : done ? <span className="grid size-control-sm shrink-0 place-items-center text-muted-foreground" title="Saved"><BookmarkCheck className="size-4" aria-label="Saved" /></span>
-            : <Button variant="ghost" size="icon-sm" disabled={action.going} title={item ? "Save guide" : "Save to library"} aria-label={`Save ${p.title}`} onClick={() => run("Saving…", () => save([p]))}><Bookmark /></Button>}
+          {library ? <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : <span className="flex shrink-0">
+            {post && <Button variant="ghost" size="icon-sm" asChild><a href={post.url} target="_blank" rel="noreferrer" title="Open the original" aria-label={`Open the original of ${post.title}`}><ExternalLink /></a></Button>}
+            {done ? <span className="grid size-control-sm shrink-0 place-items-center text-muted-foreground" title="Saved"><BookmarkCheck className="size-4" aria-label="Saved" /></span>
+              : <Button variant="ghost" size="icon-sm" disabled={action.going} title={item ? "Save guide" : "Save to library"} aria-label={`Save ${p.title}`} onClick={() => run("Saving…", () => paper ? save([paper]) : savePost(p as Post))}><Bookmark /></Button>}
+          </span>}
         </li>
       })}
     </ul>
   }
-  if (opened) return <Reader key={opened.ref} paper={opened} saved={byId.get(opened.id)} refresh={reload} save={save} back={() => setOpened(undefined)} />
+  if (opened) return "ref" in opened ? <Reader key={opened.ref} paper={opened} saved={byId.get(opened.id)} refresh={changed} save={save} back={() => setOpened(undefined)} />
+    : <PostReader key={opened.id} post={opened} saved={mineToo(opened)} refresh={changed} save={savePost} back={() => setOpened(undefined)} />
   return <div className="mx-auto grid min-w-0 max-w-3xl gap-4">
     <PageHeader title="Research" actions={intent && <Button variant="outline" size="sm" asChild><a href={intent.back}>Return to {intent.back.startsWith("#/home") ? "Home" : "cycle"}</a></Button>} />
     {intent?.caseId && <p className="text-xs leading-5 text-muted-foreground">Save a paper, then choose Use in plan to attach its citation to the working case. No private case data goes to the index.</p>}
@@ -157,11 +181,11 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
       ? <p className="text-xm">This case has a plan. <a className="underline" href={at("eval", trace.data.id, "plan")}>Edit the plan</a> to choose a saved paper.</p>
       : <ChangePlan project={project} trace={trace.data} close={() => setProposal(undefined)} reload={() => go("eval", trace.data!.id)}
           suggestion={{ kind: "prompt", note: proposal.guide?.experiment ?? "", target: "", metric: "correctness", paper: { id: proposal.id, title: proposal.title } }} />)}
-    <ProblemNote problem={problem} />
+    <ProblemNote problem={problem ?? postsProblem} />
     <Tabs value={tab} onValueChange={next => { setTab(next); action.clear() }} className="min-w-0 gap-5">
       <TabsList variant="line">
         <TabsTrigger value="discover">Discover</TabsTrigger>
-        <TabsTrigger value="library">Library · {saved.length}</TabsTrigger>
+        <TabsTrigger value="library">Library · {saved.length + posts.length}</TabsTrigger>
       </TabsList>
       <TabsContent value="discover" className="grid min-w-0 gap-5">
         <form className="grid min-w-0 gap-3" onSubmit={e => { e.preventDefault(); if (text && !action.going && (!enabled || agent)) search() }}>
@@ -202,8 +226,8 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
             Updated {ago(latest.updatedAt)} · <button type="button" className="rounded-sm underline underline-offset-2 focus-ring disabled:no-underline" disabled={action.going} onClick={refresh}>Refresh</button>
             {latest.failed.length > 0 && <span className="block">No answer from {latest.failed.join(", ")}. Earlier entries stay in the list.</span>}
           </span>} />
-          <Topics topics={topics} value={topic} onChange={next => { setTopic(next); setLength(STEP) }} />
-          {!feed.length && <p className="text-xm text-muted-foreground">Nothing on this topic yet.</p>}
+          <Topics topics={topics} value={topic} onChange={next => { setTopic(next); setLength(STEP) }} forYou />
+          {!feed.length && <p className="text-xm text-muted-foreground">{!forYou ? "Nothing on this topic yet." : saved.length + posts.length ? "Nothing new is close to your library yet." : "Save papers and posts that interest you. New ones close to them then appear here. The comparison runs on this computer."}</p>}
           {list(feed.slice(0, length))}
           {feed.length > length && <Button size="sm" variant="outline" className="justify-self-center" onClick={() => setLength(length + STEP)}>Show more</Button>}
         </section> : !action.going && <>
@@ -239,23 +263,25 @@ export function ResearchPage({ project, intent }: { project: string | null; inte
             <SectionHeader title={picks.length ? "Other results" : "Search results"} description="Newest first" />
             {list(other)}
           </section>}
-          {!!posts.length && <section className="min-w-0">
+          {!!matches.length && <section className="min-w-0">
             <SectionHeader title="Blog posts" description="From the list you loaded" />
-            {list(posts)}
+            {list(matches)}
           </section>}
         </>}
       </TabsContent>
       <TabsContent value="library" className="grid min-w-0 gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Input size="sm" type="search" aria-label="Search library" className="min-w-40 flex-1" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Find a title, author, ID or note" />
+          <Input size="sm" type="search" aria-label="Search library" className="min-w-40 flex-1" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Find a title, author, source or note" />
           <label className="flex items-center gap-2 text-xm"><input type="checkbox" checked={unread} onChange={e => setUnread(e.target.checked)} />Unread only</label>
         </div>
-        {!saved.length && data && <div className="grid justify-items-start gap-2 border-t border-border pt-5">
-          <SectionHeader title="No papers saved" description="Save papers from Discover to read them offline and keep notes. This library is shared across your projects on this computer." />
-          <Button variant="link" onClick={() => setTab("discover")}>Find papers</Button>
+        {!saved.length && !posts.length && data && <div className="grid justify-items-start gap-2 border-t border-border pt-5">
+          <SectionHeader title="Nothing saved" description="Save papers and posts from Discover to read them offline and keep notes. This library is shared across your projects on this computer." />
+          <Button variant="link" onClick={() => setTab("discover")}>Find papers and posts</Button>
         </div>}
-        {saved.length > 0 && <Topics topics={topics} value={topic} onChange={setTopic} />}
-        {saved.length > 0 && !visible.length && <p className="text-xm text-muted-foreground">No saved papers match your filters.</p>}
+        {saved.length + posts.length > 0 && <>
+          <Topics topics={topics} value={forYou ? "" : topic} onChange={setTopic} />
+          {!visible.length && <p className="text-xm text-muted-foreground">Nothing in the library matches your filters.</p>}
+        </>}
         {list(visible)}
       </TabsContent>
     </Tabs>

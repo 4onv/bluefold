@@ -50,7 +50,7 @@ The vote improved exact matches from **3/16 to 8/16** at **4.9×** the token use
 
 **Have a GPU server?** [Run the 16 questions remotely](examples/paper-to-experiment/README.md#run-on-a-remote-gpu) and choose **Load recording** in the browser demo. You can inspect the results without uploading the file.
 
-**Explore a research question.** In **Research**, [load the latest papers and blog posts](docs/research.md#follow-papers-and-blogs) by topic, search by keyword, or look up an arXiv ID. [Read the PDF](docs/research.md#read-a-paper) in the window. Save a paper and record one hypothesis in your notes. With **Use agent** enabled, you can ask for a proposed experiment based on the abstract. Check the original paper before you [design the comparison](docs/research.md#from-a-paper-to-an-experiment).
+**Explore a research question.** In **Research**, [load the latest papers and blog posts](docs/research.md#follow-papers-and-blogs) by topic, search by keyword, or look up an arXiv ID. Read [PDFs](docs/research.md#read-a-paper) and [blog posts](docs/research.md#read-a-blog-post) in the window. Save a paper and record one hypothesis in your notes. With **Use agent** enabled, you can ask for a proposed experiment based on the abstract. Check the original paper before you [design the comparison](docs/research.md#from-a-paper-to-an-experiment).
 
 ### Your agent passed once. Will it pass again?
 
@@ -217,7 +217,7 @@ Training, planning with the fixed plan or a model on your computer, the last che
 | You start an agent that runs in the cloud | its maker, through its own program | training summaries, approved trace reviews or analyses, prompt tests with task inputs, or research questions and [public paper metadata](docs/research.md) |
 | You search or look up a paper | arXiv, with Hugging Face Papers as a fallback | the search keywords or arXiv ID |
 | You load or refresh the latest papers and posts | Hugging Face Papers and [the public feeds of 23 blogs](docs/research.md#follow-papers-and-blogs) | the version of Bluefold |
-| You read a paper’s PDF or follow an original link | arXiv, or the site of the blog post | the arXiv ID, through Bluefold for the PDF or your browser for a link |
+| You read a paper’s PDF or a blog post, or follow an original link | arXiv, or the blog and the servers of its pictures | the arXiv ID or the address of the post, through Bluefold for reading or your browser for a link |
 | You check available assistants in the agent menu | your programs and configured model servers | sign-in and model availability requests |
 | You choose an agent, open the agent menu or a form for a request, send the request, refresh the usage, or run `bluefold agents models` or `usage` | its maker, through its own program | a request for its list of models and the usage of your plan. Nothing from your project |
 | You train on a computer of your own | that computer, with SSH | the run's folder with your training and practice rows, and the test questions for the last check. That computer then gets the tool and the model itself |
@@ -305,7 +305,7 @@ If something here does not work for you, please open an issue. The output of the
 ## Where things are
 
 - **Your project** is a normal folder. `history.jsonl` holds what happened and is only ever added to, `runs/` has a folder for each run, `improve/` every message to an agent, `models/` the whole models you made.
-- **`~/.bluefold`** holds the research library with its PDFs, your agent preference, what each agent last reported about its models and your plan, the count of Bluefold’s requests, the tools, the models you downloaded, and the key for other programs on this computer. Set `BLUEFOLD_HOME` to put it elsewhere.
+- **`~/.bluefold`** holds the research library with its PDFs and posts, your agent preference, what each agent last reported about its models and your plan, the count of Bluefold’s requests, the tools, the models you downloaded, and the key for other programs on this computer. Set `BLUEFOLD_HOME` to put it elsewhere.
 - **The interface** connects to a service on this computer only. The desktop app requests a free local port. The browser interface started by the CLI defaults to port 4680. Each new service generates a fresh session key.
 
 Uninstall the desktop app with your operating system, or use `uv tool uninstall bluefold` for a CLI installation. Keep your projects and `~/.bluefold` if you plan to use them again. See [where the desktop app stores files](docs/desktop.md#local-files).
