@@ -1,13 +1,15 @@
 # Changes
 
-## Next version
+## 0.1.1
 
 - **Choose a model for each agent.** The agent menu lists the models your agent offers and how much effort each one can spend. Search the list or type an ID. Bluefold remembers the last choice for each agent. The CLI has `bluefold agents models` and `--effort`.
-- **See your plan’s usage before you start.** The toolbar, the agent menu and **Agents** show how much of your Claude Code or Codex plan is used and when each limit resets. The numbers come from the agent’s own program. Bluefold never reads your sign-in, and no request goes to a model. Cursor’s CLI does not report usage, so Bluefold links to your account page. In the CLI, use `bluefold agents usage`. [What each agent reports](README.md#choose-a-model-and-check-your-usage)
+- **See your plan’s usage before you start.** The toolbar, the agent menu and **Agents** show how much of your Claude Code or Codex plan is used and when each limit resets. The numbers come from the agent’s own program. Bluefold never reads your sign-in, and no request goes to a model. Cursor’s CLI does not report usage, so Bluefold links to your account page. In the CLI, use `bluefold agents usage`. [What each agent reports](https://github.com/bluefold-ai/bluefold/blob/v0.1.1/README.md#choose-a-model-and-check-your-usage)
 - **Count Bluefold’s own requests.** **Agents** lists requests and tokens for each agent, model and purpose. An improvement shows its tokens for each round, including proposals that were refused. Earlier versions left those out.
 - A message about a reached limit says when the limit resets.
 - Fixed: a model you typed for Cursor also became the default in Cursor’s CLI. If you did this in an earlier version, check which model the CLI uses.
 - Fixed: an agent such as Claude Code showed as unavailable when its model was saved through the Python API.
+
+On 0.0.1 or later, choose **Bluefold → Check for Updates… → Update**. From the previous 0.2.0–0.6.0 series, [install 0.1.1 manually once](docs/desktop.md#updating-bluefold).
 
 ## 0.1.0
 
