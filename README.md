@@ -14,19 +14,19 @@ Choose **Manual** to work without an assistant. In **Agent** mode, use [Codex, C
 
 [Website](https://bluefold-ai.github.io/bluefold/) · [Paper to experiment](https://bluefold-ai.github.io/bluefold/paper/) · [Agent evaluation demo](https://bluefold-ai.github.io/bluefold/#stability) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Community](#community) · [Pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Contribute](CONTRIBUTING.md)
 
-## Download Bluefold 0.1.2
+## Download Bluefold 0.1.3
 
-**On 0.0.1 or later?** Choose **Bluefold → Check for Updates… → Update** to get [Settings](docs/desktop.md#settings). The full 0.1.2 installer also adds a native **Settings…** menu item and update controls inside Settings. After an in-app update, the existing Bluefold menu still handles updates.
+**On 0.0.1–0.1.2?** Choose **Bluefold → Check for Updates… → Update**. Then open **Agents → Remote GPU → Add model server** to [connect a model over HTTPS or an SSH tunnel](docs/remote-gpu.md).
 
-**On 0.2.0–0.6.0?** We reset the version number. [Install 0.1.2 manually once](docs/desktop.md#updating-bluefold) to resume in-app updates.
+**On 0.2.0–0.6.0?** We reset the version number. [Install 0.1.3 manually once](docs/desktop.md#updating-bluefold) to resume in-app updates.
 
 | Platform | Installer |
 | --- | --- |
-| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.2/Bluefold-0.1.2-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.2/Bluefold-0.1.2-mac-x64.dmg) |
-| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.2/Bluefold-0.1.2-win-x64.exe) |
-| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.2/Bluefold-0.1.2-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.2/Bluefold-0.1.2-linux-x64.deb) |
+| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.3/Bluefold-0.1.3-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.3/Bluefold-0.1.3-mac-x64.dmg) |
+| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.3/Bluefold-0.1.3-win-x64.exe) |
+| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.3/Bluefold-0.1.3-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.3/Bluefold-0.1.3-linux-x64.deb) |
 
-[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.2/bluefold-0.1.2-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.2/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.1.2)
+[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.3/bluefold-0.1.3-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.3/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.1.3)
 
 Each installer includes Python and uv. Download training tools and model weights when you need them. The Mac app is ad hoc signed without Apple notarization. The Windows installer is unsigned. If your system blocks installation, keep its protections in place and use the [command line](#command-line) where permitted.
 
@@ -111,10 +111,10 @@ All sample messages follow the same 20 patterns. In one trial the model got all 
 
 ### Command line
 
-For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.2/bluefold-0.1.2-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step. If you already installed Bluefold with uv, use `uv tool install --reinstall` in the command below.
+For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.3/bluefold-0.1.3-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step. If you already installed Bluefold with uv, use `uv tool install --reinstall` in the command below.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.1.2
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.1.3
 bluefold
 ```
 
@@ -158,7 +158,7 @@ Write a prompt locally or [ask an agent for a draft](docs/eval.md#compare-two-pr
 | Ollama | a model you downloaded with it | | yes |
 | llama.cpp | a model you downloaded | | yes |
 | LM Studio | a model you downloaded | | no |
-| Remote GPU server (source build) | [Add a model server](docs/remote-gpu.md) in **Agents** | Optional key from an environment variable | no |
+| Remote GPU server | [Add a model server](docs/remote-gpu.md) in **Agents** | Optional key from an environment variable | no |
 | Any other program or OpenAI-compatible server | a line in `~/.bluefold/agents.json` | | no |
 
 ```sh

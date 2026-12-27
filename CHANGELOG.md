@@ -1,5 +1,15 @@
 # Changes
 
+## 0.1.3
+
+**Run inference on a remote GPU.** Keep Bluefold on your laptop and use a model hosted by your team or provider. Open **Agents → Remote GPU → Add model server** and enter the API base URL and model ID. [Connect over HTTPS or an SSH tunnel](docs/remote-gpu.md).
+
+- **Test and select a model.** Use an OpenAI-compatible server with structured JSON outputs for Research, Eval and Train. Saving a profile sends no requests. **Test it** sends one request, which may incur charges. On Windows, [switch to WSL 2](docs/desktop.md#train-with-wsl-2) first.
+- **Keep credentials out of profiles.** If your server requires a token, enter the name of a dedicated environment variable. Manage the same connections from the CLI with `bluefold servers`.
+- **Try a paper experiment.** [Run the 16 questions on your own server](https://github.com/bluefold-ai/bluefold/blob/v0.1.3/examples/paper-to-experiment/README.md#run-on-a-remote-gpu) with the separate Python example. In the [browser demo](https://bluefold-ai.github.io/bluefold/paper/), choose **Load recording** to compare the answers and token counts locally.
+
+On 0.0.1–0.1.2, choose **Bluefold → Check for Updates… → Update**. From the previous 0.2.0–0.6.0 series, [install 0.1.3 manually once](docs/desktop.md#updating-bluefold).
+
 ## 0.1.2
 
 - **Open [Settings](docs/desktop.md#settings) anywhere.** Use the gear in the toolbar, **⌘,** on macOS or **Ctrl+,** on Windows and Linux. Press **Esc** to return to your work.

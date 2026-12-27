@@ -8,7 +8,7 @@ You can keep Bluefold on a laptop and run inference or training on hardware you 
 | [Run the paper experiment](../examples/paper-to-experiment/README.md#run-on-a-remote-gpu) | `record.py --base-url` | One greedy answer and seven samples for each of 16 questions |
 | [Fine-tune a model](#train-over-ssh) | **Computers → Connect one** | A training job on an SSH host |
 
-The **Remote GPU** form and `bluefold servers` are in the source build. The 0.1.2 installers predate these controls. To try them from this checkout, run `uv run bluefold open` on macOS, Linux or WSL 2. With 0.1.2 you can use the [manual server configuration](api.md#agents-and-improvements) for an HTTPS endpoint. The paper recorder works independently with Python 3.11+.
+[Bluefold 0.1.3](https://github.com/bluefold-ai/bluefold/releases/tag/v0.1.3) includes the **Remote GPU** form. On 0.0.1–0.1.2, choose **Bluefold → Check for Updates… → Update**. On Windows, [switch to WSL 2](desktop.md#train-with-wsl-2) for agent calls and training. The [CLI](desktop.md#command-line) includes `bluefold servers`. The paper recorder runs separately with Python 3.11+.
 
 ## Choose a model endpoint
 
