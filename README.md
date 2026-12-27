@@ -8,19 +8,19 @@ Find a failure in a trace, test one change, and decide what to keep. Work locall
 
 **Would you ship the new refund agent?** [Review the demo in five minutes](https://github.com/bluefold-ai/bluefold/issues/1) or [pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22). No GPU or agent account needed.
 
-## Download Bluefold 0.0.4
+## Download Bluefold 0.0.5
 
-**On 0.0.1 or 0.0.2?** Choose **Bluefold → Check for Updates… → Update** to [connect local sessions](docs/eval.md#connect-an-agent) and [review findings in Monitor](docs/eval.md#understand-your-traces) without reinstalling.
+**On 0.0.1 or 0.0.2?** Choose **Bluefold → Check for Updates… → Update** to add local session imports, automatic checks and [prompt experiments](docs/eval.md#compare-two-prompts) without reinstalling.
 
-**On 0.2.0–0.6.0?** We reset the version number. [Install 0.0.4 manually once](docs/desktop.md#updating-bluefold) to resume in-app updates.
+**On 0.2.0–0.6.0?** We reset the version number. [Install 0.0.5 manually once](docs/desktop.md#updating-bluefold) to resume in-app updates.
 
 | Platform | Installer |
 | --- | --- |
-| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-mac-x64.dmg) |
-| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-win-x64.exe) |
-| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/Bluefold-0.0.4-linux-x64.deb) |
+| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.5/Bluefold-0.0.5-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.5/Bluefold-0.0.5-mac-x64.dmg) |
+| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.5/Bluefold-0.0.5-win-x64.exe) |
+| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.5/Bluefold-0.0.5-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.5/Bluefold-0.0.5-linux-x64.deb) |
 
-[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/bluefold-0.0.4-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.0.4)
+[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.5/bluefold-0.0.5-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.5/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.0.5)
 
 Each installer includes Python and uv. Download training tools and model weights when you need them. The Mac app is ad hoc signed without Apple notarization. The Windows installer is unsigned. If your system blocks installation, keep its protections in place and use the [command line](#command-line) where permitted.
 
@@ -40,7 +40,9 @@ Open **Monitor** to spot failed tool calls and unusually slow runs. Select a fin
 4. Set **Deadline (s)** to **2** and choose **Apply**. Both versions get **4/8** right in time. The corrected answer for **RF-018** arrived after 2.75 seconds.
 5. Choose **Investigate RF-012** to see what broke. The new version says `unknown` even though the receipt confirms settlement.
 
-The sample results were recorded in advance. For your own experiments, [test a prompt or run the full agent](docs/eval.md#plan-and-verify-a-change), then record **Keep**, **Revise**, or **Revert** with your reasoning.
+The sample results were recorded in advance. To run a fresh test, open [**Improve → Prompt experiment**](docs/eval.md#compare-two-prompts) on a regression case. Write a new instruction or ask your agent to draft one. After you approve both messages, Bluefold sends the same tasks with each instruction and shows which answers improved or got worse.
+
+To check tool use or execution costs, [run the full agent](docs/eval.md#keep-a-regression-suite) in your test environment. Record **Keep**, **Revise**, or **Revert** with your reasoning.
 
 ![Bluefold flags a regression on RF-012 even though the new agent passes seven of eight cases](site/assets/verify.png)
 
@@ -55,8 +57,8 @@ Open **Improvement** in the sidebar. Choose any stage to pick up where you left 
 | **Observe** | [Find local sessions](docs/eval.md#connect-an-agent), [import an exported trace](docs/eval.md#bring-a-real-trace), or [follow a live log](docs/trace-watch.md). |
 | **Evaluate** | Compare answers on matched tasks. Check [latency, cost, and repeatability](docs/eval.md#evaluate-an-agent-under-limits). |
 | **Diagnose** | [Explore findings in Monitor](docs/eval.md#understand-your-traces) or [ask your own agent](docs/eval.md#ask-your-own-agent) to identify patterns across recent traces. |
-| **Improve** | [Plan a change](docs/eval.md#plan-and-verify-a-change) to a prompt, tool, memory, workflow, or model. Pick a metric and target. Attach a [saved paper](docs/research.md) or [fine-tune on separate examples](docs/eval.md#send-corrections-to-train). |
-| **Verify** | Try a prompt on up to 12 inputs or bring back results from your own test environment. [Check a suite goal](docs/eval.md#check-a-suite-goal) for pass rate, P95 duration, tokens per pass, or cost per pass. |
+| **Improve** | [Compare two prompts](docs/eval.md#compare-two-prompts) or [plan a change](docs/eval.md#plan-and-verify-a-change) to a tool, memory, workflow, or model. Attach a [saved paper](docs/research.md) or [fine-tune on separate examples](docs/eval.md#send-corrections-to-train). |
+| **Verify** | Check for regressions and bring back results from your test environment. [Check a suite goal](docs/eval.md#check-a-suite-goal) for pass rate, P95 duration, tokens per pass, or cost per pass. |
 | **Repeat** | Review the saved scores, limits, and decision. Open a new failure in **Diagnose** or plan your next change. |
 
 ### Work manually or with your own agent
@@ -77,10 +79,10 @@ All sample messages follow the same 20 patterns. In one trial the model got all 
 
 ### Command line
 
-For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.4/bluefold-0.0.4-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step. If you already installed Bluefold with uv, use `uv tool install --reinstall` in the command below.
+For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.0.5/bluefold-0.0.5-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step. If you already installed Bluefold with uv, use `uv tool install --reinstall` in the command below.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.0.4
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.0.5
 bluefold
 ```
 
@@ -109,7 +111,9 @@ Sign in through the agent’s own program. Open **Agent** in the toolbar and cho
 
 **Train → Plan runs** starts with **Fixed plan**. Choose **Use agent** to have the selected agent propose the next run. In **Research**, choose **Use agent** to ask for keywords or a [reading guide](docs/research.md).
 
-For [trace analysis](docs/eval.md#ask-your-own-agent), preview the redacted summary of up to 100 recent executions. The request can include the question you type. For [Test prompt](docs/eval.md#test-a-prompt), the approved request includes your proposed instruction and case inputs. Reference answers stay local. Sign-in and model discovery may contact your configured providers.
+For [trace analysis](docs/eval.md#ask-your-own-agent), preview your question and the redacted summary of up to 100 recent executions. Sign-in and model discovery may contact your configured providers.
+
+Write a prompt locally or [ask an agent for a draft](docs/eval.md#compare-two-prompts). A draft request includes your goal, optional current instruction and structural evidence from the case. Running the experiment needs separate approval. Bluefold sends the same inputs twice, once per instruction, for up to 12 cases. [Test prompt](docs/eval.md#test-a-prompt) sends only the proposed instruction and inputs in one request. Bluefold keeps reference answers and prior responses out of both tests.
 
 | Agent | You need | Sign in with | Tested for training plans |
 | --- | --- | --- | --- |

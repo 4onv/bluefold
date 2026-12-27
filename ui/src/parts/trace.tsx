@@ -23,6 +23,7 @@ export type Finding = {
 export const changeMetrics = { correctness: "Correctness", latency: "Latency", cost: "Cost", tokens: "Tokens", reliability: "Reliability" }
 export type TraceSummary = Runtime & {
   changeKind?: keyof typeof changeKinds
+  experimentArm?: "control" | "candidate"; experimentId?: string; experimentStale?: boolean
   answerOnly?: boolean; promptTrial?: boolean; trialEdited?: boolean; trialSource?: string; trialRevision?: number; verdict?: Outcome
   id: string; version: string; name: string; createdAt: string; revision: number; example: boolean
   use: "none" | "train" | "regression"; outcome: Outcome; toolErrors: number; toolCalls: number; steps: number

@@ -57,6 +57,7 @@ def store(project, *, writing=False):
                 db.execute("CREATE TABLE IF NOT EXISTS exported (question TEXT PRIMARY KEY)")
                 db.execute("""CREATE TABLE IF NOT EXISTS iterations (
                     id TEXT PRIMARY KEY, source TEXT NOT NULL, candidate TEXT NOT NULL, record TEXT NOT NULL)""")
+                db.execute("CREATE TABLE IF NOT EXISTS experiments (id TEXT PRIMARY KEY, source TEXT NOT NULL, record TEXT NOT NULL)")
             else:
                 db.execute("BEGIN")  # compare both versions in one read snapshot
             yield db
@@ -120,6 +121,7 @@ def remove(project, id, revision):
         read(db, id, revision)
         db.execute("DELETE FROM iterations WHERE source=? OR candidate=?", (id, id))
         db.execute("DELETE FROM session_imports WHERE trace=?", (id,))
+        db.execute("DELETE FROM experiments WHERE source=?", (id,))
         db.execute("DELETE FROM traces WHERE id=?", (id,))
     return {"removed": True}
 
@@ -134,10 +136,10 @@ def question(prompt):
     return data.parse(dict(prompt=prompt)).key
 
 
-def records(db, use=None, version=None, *, labelled=False):
+def records(db, use=None, version=None, *, labelled=False, summaries=False):
     if not db:
         return
-    query = "SELECT record FROM traces"
+    query = "SELECT summary FROM traces" if summaries else "SELECT record FROM traces"
     conditions, values = [], []
     for k, v in (("use", use), ("version", version)):
         if v is not None:
@@ -256,9 +258,9 @@ def review(project, id, revision, agent, model, preview):
         return _with_findings(persist(db, t))
 
 
-def regression(db, version):
+def regression(db, version, *, summaries=False):
     version = field(version, 40, "a version")
-    return {t["name"]: t for t in records(db, "regression", version)}
+    return {t["name"]: t for t in records(db, "regression", version, summaries=summaries)}
 
 
 def compare(project, before, after):
@@ -291,6 +293,18 @@ def comparison(db, before, after, plan_id=None):
         else:
             change = "fixed" if y["outcome"] == "pass" else "regressed"
         rows.append(dict(name=name, before=x and summary(x), after=y and summary(y), change=change))
+    if plan:
+        # An untouched candidate row alone cannot establish the integrity of a paired run.
+        from .experiment_results import require_candidate
+
+        trial = next((t for t in b.values() if t.get("experimentId")), None)
+        if trial:
+            try:
+                require_candidate(db, trial)
+            except Problem:
+                for row in rows:
+                    if row["after"]:
+                        row["after"]["experimentStale"] = True
     return rows, plan
 
 
@@ -327,6 +341,27 @@ def _answer_evidence(row):
     return evidence
 
 
+def save_answer(db, old, version, row, *, simulation=False, trial_source=None, experiment=None):
+    """Persist one answer in the caller's transaction. Trial metadata is assigned locally."""
+    actual = field(row.get("response"), 16000, "the observed answer", multiline=True, optional=True)
+    evidence = _answer_evidence(row)
+    note = "Any measurements or external check shown came with the answer." if evidence else "Answer only."
+    if simulation:
+        note = "Prompt trial. Text-only simulation using a proposed instruction. No original agent tools were replayed."
+        evidence["promptTrial"] = True
+        if trial_source:
+            evidence.update(trialSource=trial_source[0], trialRevision=trial_source[1])
+    if experiment:
+        evidence.update(experimentId=experiment[0], experimentArm=experiment[1])
+        note = f"Paired prompt experiment ({experiment[1]}). Text-only simulation. No original agent tools were replayed."
+    event = dict(kind="message", status="unknown", label="Recorded answer", startMs=None, durationMs=None, parent=None)
+    t = make(dict(source="bluefold", status="unknown", inputTokens=None, outputTokens=None, durationMs=None,
+                  events=[event], notes=[note + " No runtime events were recorded."]), old["name"], version, old["example"])
+    t.update(use="regression", prompt=old["prompt"], expected=old["expected"], actual=actual, outcome=outcome(old["expected"], actual),
+             answerOnly=True, **evidence)
+    return persist(db, t)
+
+
 def score(project, baseline, version, stamp, answers, *, simulation=False, trial_source=None):
     """Score only supplied outputs. Never execute recorded actions."""
     version = field(version, 40, "a new version")
@@ -345,20 +380,7 @@ def score(project, baseline, version, stamp, answers, *, simulation=False, trial
                 raise Problem("Each answer needs a unique case ID from this baseline")
             seen.add(name)
             old = cases[name]
-            actual = field(row.get("response"), 16000, "the observed answer", multiline=True, optional=True)
-            evidence = _answer_evidence(row)
-            note = "Any measurements or external check shown came with the answer." if evidence else "Answer only."
-            if simulation:
-                note = "Prompt trial. Text-only simulation using a proposed instruction. No original agent tools were replayed."
-                evidence["promptTrial"] = True
-                if trial_source:
-                    evidence.update(trialSource=trial_source[0], trialRevision=trial_source[1])
-            event = dict(kind="message", status="unknown", label="Recorded answer", startMs=None, durationMs=None, parent=None)
-            t = make(dict(source="bluefold", status="unknown", inputTokens=None, outputTokens=None, durationMs=None,
-                          events=[event], notes=[note + " No runtime events were recorded."]), name, version, old["example"])
-            t.update(use="regression", prompt=old["prompt"], expected=old["expected"], actual=actual, outcome=outcome(old["expected"], actual),
-                     answerOnly=True, **evidence)
-            persist(db, t)
+            save_answer(db, old, version, row, simulation=simulation, trial_source=trial_source)
     return dict(version=version, scored=len(seen), missing=len(cases) - len(seen))
 
 

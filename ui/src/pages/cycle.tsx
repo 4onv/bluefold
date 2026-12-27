@@ -13,7 +13,9 @@ import { ProblemNote } from "@/parts/state"
 import { suiteGoalLabel } from "@/parts/suite-goal"
 import { changeKinds, changeMetrics, elapsed, StatusBadge, taskOutcome, tokens, type Trace, type TraceSummary } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
-import { at, go } from "@/route"
+import { at, go, useRoute } from "@/route"
+import { ExperimentResults } from "./experiment-results"
+import { Experiments, PromptExperiment } from "./prompt-experiment"
 import { History, ModelHistory } from "./history"
 import { RepeatTrials } from "./repeat-trials"
 
@@ -145,6 +147,15 @@ function CaseStage({ stage, project, trace, rows, research }: { stage: string; p
   </>
   return <>
     <PlanSummary trace={trace} />
+    {!windows && trace.use === "regression" && (!trace.changeKind || trace.changeKind === "prompt") &&
+      <SectionHeader className="items-center" title="Compare two prompts"
+        description="Write a candidate or draft one with your agent. Test both instructions on the same cases."
+        actions={<Link primary href={cycleLink("experiment", trace.id)}>Prompt experiment</Link>} />}
+    {!windows && trace.use === "none" && (!trace.changeKind || trace.changeKind === "prompt") &&
+      <SectionHeader className="items-center" title="Compare two prompts"
+        description="Add a task input and expected answer to test two instructions on this case."
+        actions={<Link href={at("eval", trace.id, "experiment")}>Label for experiment</Link>} />}
+    <Experiments project={project} trace={trace} />
     {!trace.changeKind && <section className="grid min-w-0 gap-2">
       <SectionHeader title="What would you change?" description="Pick one variable. Set a target before testing the change." />
       <ul className="divide-y divide-border border-y border-border">
@@ -198,13 +209,21 @@ type Props = { project: string | null; runs: Run[]; stage: string; focus?: strin
 export function CyclePage({ project, runs, stage, focus, research }: Props) {
   const { data, problem } = useCall<TraceSummary[]>(project ? "traces" : null, { project })
   const rows = data ?? []
+  const extra = useRoute()[3]
   const info = stageFor(stage)
   const model = stage !== "test" && (focus?.startsWith("run:") || (!focus && !rows.length && runs.length > 0))
   const run = runs.find(r => r.run === focus?.slice(4)) ?? runs[0]
   const picked = rows.find(t => t.id === focus) ?? (!focus || model ? nextCase(rows) : undefined)
-  const details = !!picked && !model && ["diagnose", "improve", "verify", "test"].includes(stage)
+  const details = !!picked && !model && ["diagnose", "improve", "verify", "test", "experiment"].includes(stage)
   const trace = useCall<Trace>(details ? "trace" : null, { project, id: picked?.id })
   const current = model ? "run:" + (run?.run ?? "") : picked?.id
+  if (project && stage === "results" && focus && extra) return <ExperimentResults project={project} source={focus} id={extra} />
+  if (project && stage === "experiment") {
+    if (problem || trace.problem) return <ProblemNote problem={problem ?? trace.problem} />
+    if (data && !picked) return <p className="text-xm">Choose a saved regression case in Improve.</p>
+    return trace.data ? <PromptExperiment project={project} trace={trace.data} rows={rows} finding={extra} />
+      : <p role="status" className="text-xm">Loading experiment…</p>
+  }
   const index = stages.indexOf(info)
   const next = stages[(index + 1) % stages.length]
   const matching = picked ? rows.filter(t => t.version === picked.version && t.example === picked.example) : []

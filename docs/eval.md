@@ -107,7 +107,7 @@ The answer contains an observation, a hypothesis, a next check and step referenc
 2. Pick **Correctness**, **Latency**, **Cost**, **Tokens**, or **Reliability** as the metric. Choose **Use starter** for an editable experiment and target, use the review’s next check, or write your own. A good target names what must improve and what must keep working. You can also [set a measurable suite goal](#check-a-suite-goal).
 3. Optionally choose **Attach a saved paper**. Bluefold copies the title and ID from the local library. Your notes and article text stay in the library. Choose **Save change**. Use **Edit change** to revise or remove the plan.
 4. For an investigation-only trace, choose **Label for regression** and save the input and expected answer. For a training example, verify on a separate case.
-5. Apply the change in your own agent or [train a model](#send-corrections-to-train) on separate examples. Run reinforcement learning externally. Choose **Verify change** on the original regression case and select a candidate or [score a new version](#keep-a-regression-suite).
+5. For a prompt, [compare two instructions](#compare-two-prompts) on the same tasks. To check end-to-end behavior, apply the change in your own agent or [train a model](#send-corrections-to-train) on separate examples. Run reinforcement learning externally. Choose **Verify change** on the original regression case and select a candidate or [score a new version](#keep-a-regression-suite).
 
 Saving the plan leaves your agent, labels, reviews, and scores unchanged. Plans stay out of trace reviews and training exports. You choose whether to share a proposed instruction in a prompt test.
 
@@ -128,9 +128,37 @@ Missing, edited or unverified results can leave the goal undecided. A known regr
 
 Deadlines and cost caps give a separate count of passes within the selected limits. **Require external checks** affects task outcomes. Apply or reset any pending rule changes before saving. The decision stays yours even when the goal is missed.
 
+### Compare two prompts
+
+In **Improve**, select a case saved for **Regression** and choose **Prompt experiment**. You can also start from the trace. For an unlabelled import, choose **Label for experiment** in **Improve**, enter the task input and expected answer and save to **Regression**.
+
+Test the two instructions on one task or the whole baseline of up to 12 cases. Keep sample and real cases in separate baselines. On Windows, [use WSL 2](desktop.md#train-with-wsl-2) for agent requests.
+
+1. Enter the **Current instruction** you want to test. Leave it blank to run the control with just the task. Bluefold cannot recover an original system prompt from an imported trace.
+2. Write the **Candidate instruction** yourself or choose **Draft with agent**. For a draft, describe your goal, choose a finding if available and review the message. Your agent receives your goal, the optional current instruction, task and runtime status, local findings and any cited step metadata. Bluefold leaves out task inputs, reference answers, previous responses and raw logs. Check the proposed instruction and target against the evidence before saving.
+3. Choose **Save and review** to save the prompt plan locally. Choose the scope, name the candidate and check the selected agent and model. A name like `refund-rule` creates two versions, `refund-rule` and `refund-rule (control)`. Both names must be unused.
+4. Review both messages. The same agent and model receive the same numbered tasks with one instruction per request. Bluefold leaves out expected answers and prior responses. Approve both requests, then choose **Run experiment**. Bluefold saves the answers only when both requests succeed and the inputs still match. Your provider may charge for each request, including any earlier draft.
+
+For a sample experiment, select **RF-018** in version **1.7** and try these instructions.
+
+| Version | Instruction |
+| --- | --- |
+| Control | Report the refund status. |
+| Candidate | Use the lookup result. If the result is unavailable, reply unknown. Otherwise return the status exactly as shown. |
+
+Run all eight cases to check whether the change still handles confirmed refunds and pending payments.
+
+On **Experiment results**, review how the **Control** and **Candidate** answers scored against the same references. **Fixed** counts cases that went from fail to pass. **Regressed** counts cases that went from pass to fail. The control is a new response and can differ from the recorded answer.
+
+![Two fixes and one regression in a simulated prompt experiment](pictures/experiment-results.png)
+
+Reopen a saved experiment from **Improve** on the same case. Choose **Verify against original** to compare the candidate with the recorded baseline before [saving a decision](#record-a-decision). If the original suite or plan has changed, you can still read the paired results, but you need a fresh experiment to verify the change. Editing or deleting an answer from either test prevents the saved comparison from opening.
+
+A single pair of text responses cannot establish reliability or show whether tools, cost or latency improved. Bluefold leaves the production agent unchanged. To test the full workflow, rerun the agent in a test environment and [import fresh traces](#bring-a-real-trace).
+
 ### Test a prompt
 
-For a saved **Prompt** plan on a regression case, choose **Verify change → Test prompt**. Choose **This case only** or **Full baseline (up to 12)**. The baseline must contain either all sample cases or all real cases. Enter a new **Candidate version**. Review the message and selected agent, check the consent box, and choose **Run prompt trial**. All selected inputs share one request.
+To compare a candidate directly with recorded answers in a single request, open a saved **Prompt** plan on a regression case and choose **Verify change → Test prompt**. Choose **This case only** or **Full baseline (up to 12)**. The baseline must contain either all sample cases or all real cases. Enter a new **Candidate version**. Review the message and selected agent, check the consent box, and choose **Run prompt trial**. All selected inputs share one request.
 
 The request includes the proposed instruction and task inputs. Reference answers, previous responses, and runtime logs stay out. Bluefold scores the replies locally and records a new answer-only version. This tests text responses. It cannot verify tool use, production side effects, or execution costs. For that evidence, rerun the full agent in a test environment and [import its traces](#bring-a-real-trace).
 
@@ -177,6 +205,8 @@ The handoff checks overlapping case names and normalized inputs across active tr
 
 ## Storage and platforms
 
-Structural records, user-entered labels, change plans, decisions, and agent reviews live in `eval/traces.sqlite3` under the project. They are local and unencrypted. Source logs stay where you put them. Deleting a trace also removes decisions linked to it. Independent exports, trained runs and backups remain. Keep all of these files private.
+Structural records, user-entered labels, change plans, experiment instructions and answers, decisions, and agent reviews live in `eval/traces.sqlite3` under the project. They are local and unencrypted. Source logs stay where you put them. Deleting a trace also removes decisions linked to it.
+
+Deleting the source trace removes the experiment record, including the saved current and candidate instructions. The generated answer-only traces remain in the project. Delete those separately to remove their task inputs, references and answers. Independent exports, trained runs and backups remain. Keep all of these files private.
 
 Native Windows supports local trace import, monitoring, checks, labels, answer-file comparisons and training file preparation. Use [WSL 2](desktop.md#windows) for model execution, training, agent analysis, and prompt tests. Open the same project folder through the appropriate path for each environment.

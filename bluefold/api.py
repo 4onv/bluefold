@@ -37,12 +37,15 @@ from .engine.api import *  # noqa: F403 - the engine's calls are part of this li
 from .engine.api import call
 from .engine.models import find_model
 from .engine.project import Project
+from .experiments import experiment_preview, run_experiment
+from .prompt_draft import draft_preview, draft_prompt
 
 __all__ = [
     "agent_preference", "set_agent_preference",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
     "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
     "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
+    "draft_preview", "draft_prompt", "experiment_preview", "run_experiment", "prompt_experiments", "experiment_result",
     "discover_sessions", "preview_session", "import_sessions",
     "preview_trace", "import_trace", "poll_trace", "save_trace_snapshot", "traces", "monitor_insights", "trace", "example_traces", "remove_trace", "label_trace", "trace_message", "review_trace", "compare_traces", "regression_suite", "score_traces", "trace_training_data",
     *engine.__all__, "add_computer", "agents", "begin", "carry_on", "computers", "endpoint", "find_file", "forget_computer", "forget_project", "improve", "improvements", "keep_log", "look_at_computer", "make_project", "merge", "merged", "message_to_agent",
@@ -473,6 +476,22 @@ def save_trace_snapshot(project, path, cursor, name, version):
 @call
 def traces(project):
     return _traces.listing(project)
+
+
+@call
+def prompt_experiments(project, source):
+    """List locally saved paired experiments for a case without loading the answers."""
+    from .experiment_results import listing
+
+    return listing(project, source)
+
+
+@call
+def experiment_result(project, id):
+    """Load a saved experiment and verify the identity of every result."""
+    from .experiment_results import result
+
+    return result(project, id)
 
 
 @call

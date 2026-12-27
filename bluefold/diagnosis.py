@@ -1,4 +1,4 @@
-"""Opt-in analysis of a bounded set of traces and single-request text experiments."""
+"""Opt-in analysis of a bounded set of traces and text-only prompt trials."""
 
 import json
 from collections import Counter
@@ -38,7 +38,7 @@ REVIEW_SCHEMA = _object(finding=TEXT, hypothesis=TEXT, proposal=TEXT, target=TEX
 TRIAL_SCHEMA = _object(answers=dict(type="array", items=_object(row=dict(type="integer"), response=TEXT)))
 
 
-def _request(project, packet, stamp, preview, agent, model, schema):
+def _request(project, packet, stamp, preview, agent, model, schema, *, part="message"):
     platforms.require_training()
     if packet["message"] != preview or packet["stamp"] != stamp:
         raise Problem("The inputs changed. Preview the request again before sending.", "not_ready")
@@ -47,7 +47,7 @@ def _request(project, packet, stamp, preview, agent, model, schema):
         model = traces.field(model, 256, "a model")
         if model.startswith("-"):
             raise Problem("Choose a model by name")
-    answer = agents.ask(agent, preview, schema, model=model, role=ROLE,
+    answer = agents.ask(agent, packet[part], schema, model=model, role=ROLE,
                         keep_out=[home(), projects.place(), *projects.known(), project])["answer"]
     if not isinstance(answer, dict) or answer.keys() != schema["properties"].keys():
         raise Problem("The agent did not return the required fields", "agent_reply")
@@ -109,28 +109,53 @@ def diagnose_traces(project, question, stamp, preview, agent, model=None, limit=
                 evidence=[dict(row=n, **{k: selected[n-1][k] for k in ("name", "id", "version", "revision")}) for n in refs])
 
 
-def _experiment(project, id, revision, scope):
+def _trial_inputs(db, id, revision, scope):
     if scope not in ("case", "suite"):
         raise Problem("Choose one case or the entire baseline")
-    with traces.store(project) as db:
-        source = traces.read(db, id, revision)
-        if source.get("changeKind") != "prompt" or source["use"] != "regression":
-            raise Problem("Save a prompt change on a regression case first")
-        cases = traces.regression(db, source["version"])
-    inputs = list(cases.values()) if scope == "suite" else [source]
-    if len(inputs) > 12 or any(t["example"] != source["example"] for t in inputs):
+    source = traces.read(db, id, revision)
+    if source.get("changeKind") != "prompt" or source["use"] != "regression":
+        raise Problem("Save a prompt change on a regression case first")
+    # The full baseline participates in the stamp, but only selected records
+    # need their task text and event bodies loaded.
+    cases = traces.regression(db, source["version"], summaries=True)
+    selected = list(cases.values()) if scope == "suite" else [source]
+    if len(selected) > 12 or any(t["example"] != source["example"] for t in selected):
         raise Problem("Test one case or choose up to 12 cases of the same origin in a baseline")
+    inputs = [source if t["id"] == id else traces.read(db, t["id"], t["revision"]) for t in selected]
+    return source, inputs, traces.suite_stamp(cases), len(cases) - len(inputs)
+
+
+def _trial_message(instruction, inputs):
     rows = [dict(row=i, task=t["prompt"]) for i, t in enumerate(inputs, 1)]
-    message = TRIAL + "\n\n" + json.dumps(dict(instruction=source["changeNote"], inputs=rows), ensure_ascii=False)
+    message = TRIAL + "\n\n" + json.dumps(dict(instruction=instruction, inputs=rows), ensure_ascii=False)
     if len(message) > 24000:
         raise Problem("These inputs are too long for one trial. Shorten them or test one case.")
-    return dict(message=message, count=len(inputs), stamp=traces.suite_stamp(cases)), inputs
+    return message
+
+
+def _experiment(project, id, revision, scope):
+    with traces.store(project) as db:
+        source, inputs, stamp, _ = _trial_inputs(db, id, revision, scope)
+    return dict(message=_trial_message(source["changeNote"], inputs), count=len(inputs), stamp=stamp), inputs
 
 
 @call
 def prompt_preview(project, id, revision, scope="case"):
     """Include only the approved instruction and selected task inputs. Never include labels or prior answers."""
     return _experiment(project, id, revision, scope)[0]
+
+
+def _trial_answers(answers, inputs):
+    """Validate complete coverage and normalize responses to the input order."""
+    if not isinstance(answers, list) or len(answers) != len(inputs):
+        raise Problem("The response must contain one answer per case", "agent_reply")
+    result = {}
+    for item in answers:
+        n = item.get("row") if isinstance(item, dict) else None
+        if (type(n) is not int or not 1 <= n <= len(inputs) or n in result or set(item) != {"row", "response"}):
+            raise Problem("The response must identify every case exactly once", "agent_reply")
+        result[n] = dict(id=inputs[n-1]["name"], response=traces.field(item["response"], 16000, "an answer", multiline=True))
+    return [result[n] for n in range(1, len(inputs) + 1)]
 
 
 @call
@@ -142,13 +167,5 @@ def run_prompt_trial(project, id, revision, version, stamp, preview, agent, mode
         if traces.regression(db, version):
             raise Problem("This version already has results. Choose a new version.")
     answers = _request(project, packet, stamp, preview, agent, model, TRIAL_SCHEMA)["answers"]
-    if not isinstance(answers, list) or len(answers) != len(inputs):
-        raise Problem("The response must contain one answer per case", "agent_reply")
-    result = {}
-    for item in answers:
-        n = item.get("row") if isinstance(item, dict) else None
-        if (type(n) is not int or not 1 <= n <= len(inputs) or n in result or set(item) != {"row", "response"}):
-            raise Problem("The response must identify every case exactly once", "agent_reply")
-        result[n] = dict(id=inputs[n-1]["name"], response=traces.field(item["response"], 16000, "an answer", multiline=True))
-    return traces.score(project, inputs[0]["version"], version, stamp, list(result.values()),
+    return traces.score(project, inputs[0]["version"], version, stamp, _trial_answers(answers, inputs),
                         simulation=True, trial_source=(id, revision))

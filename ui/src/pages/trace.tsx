@@ -49,7 +49,7 @@ function Review({ project, trace, reload, close }: Editor) {
 
 const destinations = { none: "Investigation only", regression: "Regression", train: "Training examples" }
 
-function Label({ project, trace, reload, close, forRegression }: Editor & { forRegression?: boolean }) {
+function Label({ project, trace, reload, close, forRegression, forExperiment }: Editor & { forRegression?: boolean; forExperiment?: boolean }) {
   const [prompt, setPrompt] = useState(trace.prompt)
   const [expected, setExpected] = useState(trace.expected)
   const [actual, setActual] = useState(trace.actual)
@@ -60,6 +60,7 @@ function Label({ project, trace, reload, close, forRegression }: Editor & { forR
     void action.run(async () => {
       await call("label_trace", { project, id: trace.id, revision: trace.revision, prompt, expected, actual, use })
       reload(); close()
+      if (forExperiment && use === "regression") go("cycle", "experiment", trace.id)
     })
   }}>
     <DialogHeader><DialogTitle>Label this task</DialogTitle>
@@ -108,6 +109,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
   useEffect(() => {
     if (!trace) return
     if (intent === "plan") setDialog(current => current ?? "plan")
+    if (intent === "experiment" && !windows && trace.use === "none") setDialog(current => current ?? "regression")
     if (intent === "review" && !windows) setDialog(current => current ?? "agent")
   }, [trace?.id, intent, windows])
   const [focus, setFocus] = useState<{ index: number }>()
@@ -120,7 +122,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
   const close = () => {
     setDialog(null)
     action.clear()
-    if (intent === "plan" || intent === "review") location.replace(at("eval", id))
+    if (intent === "plan" || intent === "review" || intent === "experiment") location.replace(at("eval", id))
   }
   const selected = code ? linked : trace.findings[0]
   const total = tokens(trace)
@@ -152,6 +154,8 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
           setFocus({ index })
           timeline.current?.scrollIntoView({ block: "nearest" })
         }} />
+        {!windows && trace.use === "regression" && (!trace.changeKind || trace.changeKind === "prompt") &&
+          <Button variant="outline" size="sm" asChild><a href={at("cycle", "experiment", trace.id, selected?.code ?? "")}>Prompt experiment</a></Button>}
         {!trace.changeKind && <Button variant="outline" size="sm" onClick={() => setDialog("plan")}>Plan a change</Button>}
       </div>
     </div>
@@ -188,9 +192,9 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
     <Dialog open={!!dialog && dialog !== "plan"} onOpenChange={open => { if (!open) close() }}>
       <DialogContent>
         {dialog === "agent" && <Review {...editor} />}
-        {(dialog === "label" || dialog === "regression") && <Label {...editor} forRegression={dialog === "regression"} />}
+        {(dialog === "label" || dialog === "regression") && <Label {...editor} forRegression={dialog === "regression"} forExperiment={intent === "experiment" && !windows} />}
         {dialog === "remove" && <>
-          <DialogHeader><DialogTitle>Delete this trace?</DialogTitle><DialogDescription>Removes the events, labels, plan, review and linked decisions from this project. Previously exported files stay in place.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Delete this trace?</DialogTitle><DialogDescription>Removes this trace, its plan, reviews, linked decisions and experiments started from it. Other answer traces and exported files stay in place.{trace.experimentId && " Deleting this answer invalidates its paired comparison."}</DialogDescription></DialogHeader>
           <ProblemNote problem={action.problem} />
           <DialogFooter><Button variant="outline" onClick={close}>Cancel</Button><Button variant="destructive" loading={action.going} onClick={() => void action.run(async () => {
             await call("remove_trace", { project, id, revision: trace.revision }); onChange(); go("eval")

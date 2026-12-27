@@ -93,7 +93,8 @@ def _goal(report, plan):
     metric, threshold = plan["changeMetric"], plan["changeThreshold"]
     before, after, n = report["before"], report["after"], report["cases"]
     goal = dict(metric=metric, threshold=threshold, value=None)
-    stale = any(t and t.get("trialSource") and (t["trialSource"], t.get("trialRevision")) != (plan["id"], plan["revision"])
+    stale = any(t and (t.get("experimentArm") == "control" or t.get("experimentStale") or
+                       t.get("trialSource") and (t["trialSource"], t.get("trialRevision")) != (plan["id"], plan["revision"]))
                 for t in (pair["after"] for pair in report["rows"]))
     if stale:
         reason = "stale"

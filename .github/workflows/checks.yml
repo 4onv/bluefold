@@ -89,7 +89,7 @@ jobs:
       - name: Test desktop workflows in headless Chromium
         working-directory: ui
         run: |
-          for suite in cycle assistant home connect understand eval research switch-agent windows; do
+          for suite in cycle assistant home connect understand improve eval research switch-agent windows; do
             echo "::group::$suite"
             node "$suite.mjs"
             echo "::endgroup::"

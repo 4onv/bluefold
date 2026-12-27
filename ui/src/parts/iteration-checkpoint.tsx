@@ -50,6 +50,8 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
   const goal = plan.changeMetric ?? "correctness"
   if (before.example !== after.example) return <p className="text-muted-foreground">Choose two sample results or two real results to record a decision.</p>
   if (before.revision !== plan.revision) return <p className="text-muted-foreground">The plan changed. Reload this comparison before deciding.</p>
+  if (after.experimentArm === "control") return <p className="text-muted-foreground">The control did not use the proposed instruction. Choose the experiment candidate to review this change.</p>
+  if (after.experimentStale) return <p className="text-muted-foreground">This experiment changed. Run a new comparison before deciding.</p>
   if (after.trialSource && after.trialEdited) {
     return <p className="text-muted-foreground">This trial was edited. Test the prompt again before deciding.</p>
   }

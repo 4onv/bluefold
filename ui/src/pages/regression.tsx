@@ -260,7 +260,7 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
   // A scored trial links to the requested version. Otherwise prefer a result for the same case.
   const requested = useRoute()[2]
   const alternatives = source ? cases.filter(t => t.name === source.name && t.version !== source.version && t.example === source.example) : []
-  const matching = alternatives.find(t => t.version === requested) ?? alternatives.find(t => taskOutcome(t) !== "unknown") ?? alternatives[0]
+  const matching = alternatives.find(t => t.version === requested) ?? alternatives.find(t => t.experimentArm !== "control" && taskOutcome(t) !== "unknown") ?? alternatives[0]
   const [recorded, setRecorded] = useState<Iteration | null>(null)
   const saved = (entry: Iteration) => { setRecorded(entry); reload() }
   const [selection, setSelection] = useState<string[]>([])
