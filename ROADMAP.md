@@ -19,4 +19,4 @@ Our first priority is to catch regressions that a higher score can hide. [Try th
 
 ## Help choose what comes next
 
-Add evidence to an [open request](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) or [propose a task](https://github.com/bluefold-ai/bluefold/issues/new/choose). Describe who runs into the problem, how to reproduce it safely and what a fix should change. Keep private data out of reports. The [contribution guide](CONTRIBUTING.md) covers setup, reviews and how to help maintain an area.
+Add evidence to an [open request](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) or [propose a task](https://github.com/bluefold-ai/bluefold/issues/new?template=proposal.md). Describe who runs into the problem, how to reproduce it safely and what a fix should change. Keep private data out of reports. The [contribution guide](CONTRIBUTING.md) covers setup, reviews and how to help maintain an area.

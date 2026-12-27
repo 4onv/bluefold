@@ -61,3 +61,43 @@ def test_site_release_links():
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert all(link in readme for link in links)
     assert f"Desktop release · {version}" in html
+
+
+def test_community_links():
+    """Check the contributor paths without contacting GitHub."""
+    from html.parser import HTMLParser
+    from urllib.parse import parse_qs, urlsplit
+
+    class Page(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.links = set()
+            self.ids = set()
+
+        def handle_starttag(self, tag, attrs):
+            fields = dict(attrs)
+            if "id" in fields:
+                self.ids.add(fields["id"])
+            if tag == "a":
+                self.links.add(fields["href"])
+
+    root = Path(__file__).resolve().parents[1]
+    page = Page()
+    page.feed((root / "site/index.html").read_text(encoding="utf-8"))
+    assert {"#community", "#example", "#download"} <= page.links
+    repo = "https://github.com/bluefold-ai/bluefold/"
+    assert {repo + "blob/main/ROADMAP.md", repo + "issues/1", repo + "issues/4"} <= page.links
+    assert any('label:"good first issue"' in query
+               for link in page.links if link.startswith(repo + "issues?")
+               for query in parse_qs(urlsplit(link).query).get("q", []))
+    templates = set()
+    for link in page.links:
+        if link.startswith("#"):
+            assert link[1:] in page.ids
+        if link.startswith(repo + "blob/main/"):
+            assert (root / link.removeprefix(repo + "blob/main/").split("#")[0]).is_file()
+        if link.startswith(repo + "issues/new?"):
+            name, = parse_qs(urlsplit(link).query)["template"]
+            assert (root / ".github/ISSUE_TEMPLATE" / name).is_file()
+            templates.add(name)
+    assert {"case.yml", "compatibility.yml"} <= templates

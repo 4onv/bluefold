@@ -237,7 +237,7 @@ Uninstall the desktop app with your operating system, or use `uv tool uninstall 
 
 ## Community
 
-Help us catch mistakes that a higher score can hide. [Read the community roadmap](ROADMAP.md) to see what needs testing.
+[Start here](https://github.com/bluefold-ai/bluefold/issues/4) to help catch mistakes that a higher score can hide. [Read the community roadmap](ROADMAP.md) to see what needs testing.
 
 - **Try the demo.** [Compare the eight simulated refunds](https://bluefold-ai.github.io/bluefold/#example), then [share your release decision](https://github.com/bluefold-ai/bluefold/issues/1). You can do this in a browser.
 - **Bring a case.** [Describe a failure](https://github.com/bluefold-ai/bluefold/issues/new?template=case.yml) with invented data and one check that would catch it. Keep private prompts and raw logs out of public issues.
