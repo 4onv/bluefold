@@ -136,7 +136,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
       actions={<>
         <Button variant="ghost" className="text-muted-foreground" aria-label="Delete trace" title="Delete trace" size="icon-sm" onClick={() => setDialog("remove")}><Trash2 /></Button>
         {!windows && <Button variant="ghost" onClick={() => setDialog("agent")}><Bot />Agent review</Button>}
-        <Button onClick={() => setDialog("label")}><PencilLine />{trace.use === "none" ? "Label task" : "Edit labels"}</Button></>} />
+        {!trace.workflowId && <Button onClick={() => setDialog("label")}><PencilLine />{trace.use === "none" ? "Label task" : "Edit labels"}</Button>}</>} />
     <ProblemNote problem={problem} />
     <div className="flex flex-wrap items-center gap-4 border-y border-border py-3">
       <span className="flex items-center gap-2 text-xm text-muted-foreground">Task <StatusBadge value={taskOutcome(trace)} task /></span>

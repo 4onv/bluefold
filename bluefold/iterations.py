@@ -3,7 +3,7 @@
 import json
 import uuid
 
-from . import agent_metrics, experiment_results, traces
+from . import agent_metrics, experiment_results, traces, workflows
 from .engine import Problem
 from .engine.files import now
 from .repeats import judge
@@ -80,6 +80,7 @@ def record(project, id, revision, candidate_id, candidate_revision, decision, no
             raise Problem("This trial used a different plan. Test the current prompt again.")
 
         experiment_results.require_candidate(db, candidate)
+        workflows.require_current(db, source, candidate)
 
         # Plans saved before metrics were introduced default to correctness.
         metric = source.get("changeMetric", "correctness")

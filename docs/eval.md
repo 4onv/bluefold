@@ -156,6 +156,27 @@ Reopen a saved experiment from **Improve** on the same case. Choose **Verify aga
 
 A single pair of text responses cannot establish reliability or show whether tools, cost or latency improved. Bluefold leaves the production agent unchanged. To test the full workflow, rerun the agent in a test environment and [import fresh traces](#bring-a-real-trace).
 
+### Run a workflow
+
+Use **Verify → Run workflow** on a regression case with a saved plan. This tests your own program on up to 12 labelled cases in one version. The program receives each task and the proposed change. It must implement the change for the comparison to be meaningful. Bluefold does not replay commands from a log or modify production code.
+
+Add a trusted test program to `~/.bluefold/workflows.json` (or `$BLUEFOLD_HOME/workflows.json`). Use absolute paths on the computer running Bluefold. On Windows, run this in WSL 2. For example, try the [offline refund program](../examples/agent-eval/refund_workflow.py) with sample version **1.7** and the instruction “Return unknown when the lookup is unavailable.”
+
+```json
+{
+  "refund": {
+    "name": "Refund staging",
+    "command": ["/absolute/path/to/python3", "-I", "/absolute/path/to/refund_workflow.py"]
+  }
+}
+```
+
+Each process reads one JSON object from standard input with strings `task` and `instruction`. It writes one JSON object to standard output with a nonempty `response` string and optionally `inputTokens`, `outputTokens`, `costUsd`, `toolCalls`, `toolErrors` and `verdict` (pass, fail or unknown). Bluefold measures elapsed time including process startup. The expected answer and previous response stay local. Only enter text you are willing to send.
+
+The program runs without a shell in a temporary working directory with a temporary home, a minimal environment, a 60-second limit per case and a 128 KiB output limit. **Use a trusted test environment.** The process still runs as you. It can access files, call services, incur charges and change data. Keep credentials out of arguments. Use test accounts and make operations safe to repeat. Stopping a run cannot undo external actions.
+
+Review all inputs before approving. Bluefold saves the answers together only after every call succeeds and the settings and baseline still match. Choose **Compare with baseline** to review correctness, time and available measurements. Workflow labels are read-only. Edit the original case and run again to correct a label.
+
 ### Test a prompt
 
 To compare a candidate directly with recorded answers in a single request, open a saved **Prompt** plan on a regression case and choose **Verify change → Test prompt**. Choose **This case only** or **Full baseline (up to 12)**. The baseline must contain either all sample cases or all real cases. Enter a new **Candidate version**. Review the message and selected agent, check the consent box, and choose **Run prompt trial**. All selected inputs share one request.

@@ -9,6 +9,7 @@ export type Event = {
   status: Status; label: string; parent: number | null; startMs: number | null; durationMs: number | null
 }
 type Runtime = {
+  workflowId?: string; workflowAttempt?: number; toolCalls?: number; toolErrors?: number
   source: "codex" | "claude" | "otlp" | "bluefold"; status: Status
   costUsd?: number; durationMs: number | null; inputTokens: number | null; outputTokens: number | null
 }
@@ -61,7 +62,7 @@ export function Overview({ trace, highlight }: { trace: Snapshot; highlight?: st
   const failures = tools.filter(e => e.status === "error")
   return <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xm text-muted-foreground">
     <span className="flex items-center gap-2">Runtime <StatusBadge value={trace.status} /></span>
-    <span>{count(tools.length, "tool call")} · <span className={failures.length ? "text-destructive" : ""}>{count(failures.length, "error")}</span></span>
+    <span>{count(trace.toolCalls ?? tools.length, "tool call")} · <span className={(trace.toolErrors ?? failures.length) ? "text-destructive" : ""}>{count(trace.toolErrors ?? failures.length, "error")}</span></span>
     {trace.durationMs !== null && <span className={highlight === "duration_outlier" ? focused : undefined}>{elapsed(trace.durationMs)}</span>}
     <span className={highlight === "token_outlier" ? focused : undefined}>{trace.inputTokens?.toLocaleString("en") ?? "—"} in / {trace.outputTokens?.toLocaleString("en") ?? "—"} out</span>
     {trace.costUsd != null && <span>Reported cost · ${trace.costUsd}</span>}

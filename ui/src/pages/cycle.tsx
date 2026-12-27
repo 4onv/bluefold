@@ -16,6 +16,7 @@ import { useNativeWindows } from "@/platform"
 import { at, go, useRoute } from "@/route"
 import { ExperimentResults } from "./experiment-results"
 import { Experiments, PromptExperiment } from "./prompt-experiment"
+import { Workflow } from "./workflow"
 import { History, ModelHistory } from "./history"
 import { RepeatTrials } from "./repeat-trials"
 
@@ -124,6 +125,7 @@ function PlanSummary({ trace }: { trace: Trace }) {
     <Actions><Link href={at("eval", trace.id, "plan")}>Edit change</Link>
       {trace.use === "regression" ? <>
         {trace.changeKind === "prompt" && !windows && <Link href={cycleLink("test", trace.id)}>Test prompt</Link>}
+        {!windows && <Link href={cycleLink("workflow", trace.id)}>Run workflow</Link>}
         <Link primary href={at("regression", "case-" + trace.id)}>Verify change</Link>
       </> : <Link href={at("eval", trace.id)}>{trace.use === "train" ? "Review training label" : "Label for regression"}</Link>}
     </Actions>
@@ -214,13 +216,14 @@ export function CyclePage({ project, runs, stage, focus, research }: Props) {
   const model = stage !== "test" && (focus?.startsWith("run:") || (!focus && !rows.length && runs.length > 0))
   const run = runs.find(r => r.run === focus?.slice(4)) ?? runs[0]
   const picked = rows.find(t => t.id === focus) ?? (!focus || model ? nextCase(rows) : undefined)
-  const details = !!picked && !model && ["diagnose", "improve", "verify", "test", "experiment"].includes(stage)
+  const details = !!picked && !model && ["diagnose", "improve", "verify", "test", "experiment", "workflow"].includes(stage)
   const trace = useCall<Trace>(details ? "trace" : null, { project, id: picked?.id })
   const current = model ? "run:" + (run?.run ?? "") : picked?.id
   if (project && stage === "results" && focus && extra) return <ExperimentResults project={project} source={focus} id={extra} />
-  if (project && stage === "experiment") {
+  if (project && (stage === "experiment" || stage === "workflow")) {
     if (problem || trace.problem) return <ProblemNote problem={problem ?? trace.problem} />
     if (data && !picked) return <p className="text-xm">Choose a saved regression case in Improve.</p>
+    if (stage === "workflow") return trace.data ? <Workflow project={project} trace={trace.data} /> : <p role="status">Loading workflow…</p>
     return trace.data ? <PromptExperiment project={project} trace={trace.data} rows={rows} finding={extra} />
       : <p role="status" className="text-xm">Loading experiment…</p>
   }

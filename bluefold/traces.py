@@ -162,6 +162,8 @@ def label(project, id, revision, prompt, expected, actual, use):
         raise Problem("Enter a task input and an expected answer first")
     with store(project, writing=True) as db:
         t = read(db, id, revision)
+        if t.get("workflowId"):
+            raise Problem("Workflow results are read-only. Edit the original case and run it again.")
         if use != "none":
             key = question(prompt)
             if use == "regression" and db.execute("SELECT 1 FROM exported WHERE question=?", (key,)).fetchone():
@@ -305,6 +307,15 @@ def comparison(db, before, after, plan_id=None):
                 for row in rows:
                     if row["after"]:
                         row["after"]["experimentStale"] = True
+    if plan and any(t.get("workflowId") for t in b.values()):
+        from .workflows import require_current
+
+        try:
+            require_current(db, plan, next(iter(b.values())))
+        except Problem:
+            for row in rows:
+                if row["after"]:
+                    row["after"]["experimentStale"] = True
     return rows, plan
 
 

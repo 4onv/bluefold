@@ -14,6 +14,9 @@ if (screens) mkdirSync(screens, { recursive: true })
 const env = { PATH: "/usr/bin:/bin", HOME: place, BLUEFOLD_HOME: join(place, ".bluefold"), UV_OFFLINE: "1" }
 const mock = join(place, "responder.py")
 mkdirSync(env.BLUEFOLD_HOME)
+writeFileSync(join(env.BLUEFOLD_HOME, "workflows.json"), JSON.stringify({ refund: {
+  name: "Refund staging", command: [join(root, ".venv/bin/python"), "-I", join(root, "examples/agent-eval/refund_workflow.py")]
+} }))
 writeFileSync(join(env.BLUEFOLD_HOME, "agents.json"), JSON.stringify({ example: {
   name: "Demo agent", command: [join(root, ".venv/bin/python"), "-I", mock]
 } }))
@@ -162,6 +165,24 @@ try {
   await side("Improve")
   await link("Prompt experiment").click()
   assert.match(await field("Candidate instruction").inputValue(), /Preserve other statuses/)
+  await link("Back to Improve").click()
+  await link("Run workflow").click()
+  await field("New version").fill("refund-staging")
+  await button("Review inputs").click()
+  await see("Task inputs · 8")
+  assert.equal(requested("run_workflow"), 0)
+  assert.ok(await button("Run workflow").isDisabled())
+  await consent.check()
+  await button("Edit setup").click()
+  await button("Review inputs").click()
+  assert.ok(!(await consent.isChecked()))
+  await consent.check()
+  await shot("workflow")
+  await button("Run workflow").click()
+  await link("Compare with baseline").click()
+  await role("region", "Verify change").getByText(/refund-staging/).first().waitFor()
+  assert.equal(requested("run_workflow"), 1)
+  await shot("verified")
   const imported = await page.evaluate(async () => {
     const post = async (name, data) => {
       const res = await fetch("/api/" + name, {
