@@ -1,11 +1,15 @@
 # Working on Bluefold
 
+Help AI engineers and researchers check an idea, reproduce an experiment, or catch a regression. [Propose an experiment](https://github.com/bluefold-ai/bluefold/issues/new?template=experiment.yml) using a public paper and a measurable result.
+
 Your first contribution can be one sentence. [Open the refund demo in your browser](https://bluefold-ai.github.io/bluefold/#stability), look at the second run under **Retry once** and switch to **Return unknown**. [What would you test next?](https://github.com/bluefold-ai/bluefold/issues/1) The demo uses simulated data and needs no installation.
 
 [Good first issues](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Help wanted](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) · [Roadmap](ROADMAP.md) · [Development setup](#set-up)
 
 ## Pick a first contribution
 
+- **[Check a citation](https://github.com/bluefold-ai/bluefold/issues/6).** Use two invented abstracts to show that an excerpt belongs to its cited paper. The test runs locally with Python.
+- **Check a research workflow.** Follow [the research guide](docs/research.md) with a public arXiv ID. Confirm that you can save the paper, reopen its abstract offline, and [attach its citation to a plan](docs/eval.md#plan-and-verify-a-change). Report the first step that failed. For a code contribution, see the [paper library tests](tests/test_paper_library.py).
 - **[Share a case](https://github.com/bluefold-ai/bluefold/issues/new?template=case.yml).** Give one invented input and the result you expect. For example, if the first lookup times out and the retry returns a valid receipt, the agent should report the receipt’s status. See the [sample results](examples/agent-eval/README.md).
 - **Add a test.** Check that [a successful retry preserves the failed attempt](https://github.com/bluefold-ai/bluefold/issues/3) in the [trace reader tests](tests/test_trace_readers.py), or [test the exact deadline](https://github.com/bluefold-ai/bluefold/issues/2) in the [web and desktop comparison](tests/test_site.py). See the [trace reader](bluefold/trace_readers.py) and [supported formats](docs/eval.md#bring-a-real-trace).
 - **[Check a training setup](https://github.com/bluefold-ai/bluefold/issues/new?template=compatibility.yml).** Pick a combination from [testing and limitations](README.md#tested-and-not-tested). Report the hardware, software versions, settings, and results on public or synthetic examples. A failed run is useful too.

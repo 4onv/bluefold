@@ -1,12 +1,16 @@
 # Bluefold desktop
 
-[Bluefold](https://bluefold-ai.github.io/bluefold/) is an open-source desktop app for improving AI agents and language models. [Download Bluefold 0.1.2](https://github.com/bluefold-ai/bluefold/releases/tag/v0.1.2) for your operating system. The app includes Python, uv, and the interface.
+[Bluefold](https://bluefold-ai.github.io/bluefold/) is an agent for AI engineers and researchers. Its open-source desktop app brings paper search, experiments, agent evaluation, and model fine-tuning into one workspace.
+
+[Download Bluefold 0.1.2](https://github.com/bluefold-ai/bluefold/releases/tag/v0.1.2) for your operating system. The app includes Python, uv, and the interface.
 
 [macOS](#macos) · [Windows](#windows) · [Linux](#linux) · [Updates](#updating-bluefold) · [Local files](#local-files)
 
 ## Your first investigation
 
-To inspect a recent session on this computer, choose **Home → Connect an agent**, select **Codex** or **Claude Code**, then choose **Find sessions**. Pick a project, preview the steps and import up to 12 sessions. [See where Bluefold looks and what it saves](eval.md#connect-an-agent).
+**Start with a paper.** Open **Research** to [search for papers](research.md#find-something-worth-testing) or look one up by arXiv ID. Save a paper and write down one change you could test. You can [attach the citation](eval.md#plan-and-verify-a-change) to an evaluation plan. Research never starts a run.
+
+**Start with an agent run.** [Try a simulated failure in your browser](https://bluefold-ai.github.io/bluefold/#stability) or inspect your own work in the app. For a recent session on this computer, choose **Home → Connect an agent**, select **Codex** or **Claude Code**, then choose **Find sessions**. Pick a project, preview the steps and import up to 12 sessions. [See where Bluefold looks and what it saves](eval.md#connect-an-agent).
 
 Open **Monitor** and [select a finding](eval.md#understand-your-traces) to see which traces need attention. For a failed tool call, open the trace and check whether a retry succeeded. You can do this offline without asking an agent for help.
 

@@ -90,7 +90,7 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
   return <div className="mx-auto grid min-h-[calc(100dvh-var(--bar-height)-5rem)] max-w-[46rem] content-center gap-5 pb-[5vh]">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="grid gap-1"><h1 className="text-[19px] font-semibold tracking-tight">{windows ? "Bluefold for Windows" : "Bluefold"}</h1>
-      <p className="text-sm text-muted-foreground">Build better agents and models.</p></div>
+      <p className="text-sm text-muted-foreground">An agent for AI engineers and researchers.</p></div>
       {!windows && <SegmentedControl aria-label="Work mode" value={mode} onValueChange={setMode}>
         <SegmentedControlItem value="manual">Manual</SegmentedControlItem>
         <SegmentedControlItem value="agent">Agent</SegmentedControlItem>
@@ -106,9 +106,9 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
       <section className="grid min-w-0 content-start">
         <h2 className="mb-1 text-xs font-medium text-muted-foreground">Start</h2>
         <Launch icon={Plug} page="connect" title="Connect an agent" detail="Explore local Codex or Claude Code sessions." />
-        <Launch icon={ChartNoAxesCombined} page="eval" title="Evaluate an agent" detail="Find failures and compare versions." shortcut={shortcut(1)} />
+        <Launch icon={ChartNoAxesCombined} page="eval" title="Evaluate an agent" detail="Compare versions on the same cases." shortcut={shortcut(1)} />
         <Launch icon={Layers} page="runs" title={windows ? "Prepare a training run" : "Train a model"} detail={windows ? "Prepare data and compare results." : "Fine-tune and test on held-out cases."} shortcut={shortcut(2)} />
-        <Launch icon={BookOpen} page="research" title="Find research papers" detail="Explore ideas for your next experiment." shortcut={shortcut(3)} />
+        <Launch icon={BookOpen} page="research" title="Find research papers" detail="Read papers and plan an experiment." shortcut={shortcut(3)} />
       </section>
       <section className="grid min-w-0 content-start border-t border-border pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-8">
         {prefs.showRecent && recent.length ? <>
@@ -128,8 +128,8 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
           <button className={row} onClick={() => onProject("open")}><FolderOpen className="size-4 text-muted-foreground" aria-hidden="true" />Open folder…</button>
           <Launch icon={Upload} page="import" title="Import a trace…" />
           {!windows && <p className="mt-3 break-words text-xs leading-5 text-muted-foreground">
-            {agent.preference && !agent.stale ? "Work manually or ask " + agent.title + " to review a trace or suggest a training plan." :
-              <>Work manually or <a href={at("agents")} className="underline underline-offset-2 focus-ring">choose an assistant</a> for reviews and training plans.</>}
+            {agent.preference && !agent.stale ? "Work manually or ask " + agent.title + " to review abstracts, diagnose failures or plan training." :
+              <>Work manually or <a href={at("agents")} className="underline underline-offset-2 focus-ring">choose an assistant</a> to review abstracts, diagnose failures or plan training.</>}
           </p>}
         </>}
       </section>

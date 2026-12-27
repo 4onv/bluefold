@@ -107,7 +107,7 @@ def test_community_links():
     root = Path(__file__).resolve().parents[1]
     page = Page()
     page.feed((root / "site/index.html").read_text(encoding="utf-8"))
-    assert {"#community", "#stability", "#example", "#download"} <= page.links
+    assert {"#community", "#stability", "#example", "#download", "#research", "#experiment", "#train"} <= page.links
     repo = "https://github.com/bluefold-ai/bluefold/"
     assert {repo + "blob/main/ROADMAP.md", repo + "issues/1", repo + "issues/4"} <= page.links
     assert any('label:"good first issue"' in query
@@ -123,4 +123,4 @@ def test_community_links():
             name, = parse_qs(urlsplit(link).query)["template"]
             assert (root / ".github/ISSUE_TEMPLATE" / name).is_file()
             templates.add(name)
-    assert {"case.yml", "compatibility.yml"} <= templates
+    assert {"case.yml", "compatibility.yml", "experiment.yml"} <= templates

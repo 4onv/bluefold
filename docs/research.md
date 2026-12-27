@@ -21,6 +21,16 @@ Try [τ-bench](https://arxiv.org/abs/2406.12045) or [AI Agents That Matter](http
 
 A guide is based only on the abstract. Bluefold checks the returned identifiers and the exact text of each excerpt. These checks cannot establish the validity of a scientific claim or predict a result on your tasks. Read the original, inspect the experimental setup and reproduce the comparison. Research never starts a run or adds training data.
 
+### Try a small study in your browser
+
+Start with a question you can check on the [simulated refund agent](https://bluefold-ai.github.io/bluefold/#stability). Does returning `unknown` when a receipt is missing prevent false confirmations while preserving valid ones?
+
+1. Hold the eight cases and their expected answers fixed. Choose **Retry once**. Read each column across all three runs and note which cases change.
+2. Choose **Return unknown**. Count how many cases pass every run. Check the cases with a valid receipt as well as the two missing receipts.
+3. Save both Markdown reports. For **Retry once**, 22 of 24 executions pass, but only 6 of 8 cases pass every run. For **Return unknown**, all 8 pass every run. The second run deliberately injects a retry timeout. The example tests a fallback rule and cannot estimate failure rates for a real model.
+
+For a follow-up, try to disprove the result. What happens when the first lookup fails but the retry returns a valid receipt? [Propose an experiment](https://github.com/bluefold-ai/bluefold/issues/new?template=experiment.yml) with an invented input, a baseline and a check that someone else can run.
+
 ## Read offline
 
 Saved abstracts and guides are available under **Library**. Open a paper, edit your private notes, mark it as read and choose **Save notes**. Search by title, author, ID or note. Use **Unread only** to narrow the list.

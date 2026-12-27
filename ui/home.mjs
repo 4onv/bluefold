@@ -44,9 +44,12 @@ try {
     if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: true })
   }
   await page.goto(address)
-  await page.getByText("Build better agents and models.").waitFor()
+  await page.getByText("An agent for AI engineers and researchers.").waitFor()
   await button("Open sample project").waitFor()
   await shot("welcome")
+  await page.getByRole("link", { name: /^Find research papers/ }).click()
+  await page.getByText("Starting points", { exact: true }).waitFor()
+  await link("Home").click()
   await button("Open sample project").click()
   await page.getByRole("heading", { name: "RF-018", exact: true }).waitFor()
   await button("Plan a change").click()

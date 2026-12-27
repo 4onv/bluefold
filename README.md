@@ -1,12 +1,18 @@
-# Your agent passed once. Will it pass again?
+# Bluefold
 
-[**Bluefold**](https://bluefold-ai.github.io/bluefold/) is an open-source desktop app for testing AI agents locally. Inspect failed tool calls, compare prompts on the same tasks and check for regressions across repeated runs.
+**An agent for AI engineers and researchers.**
 
-**[Try the refund agent in your browser](https://bluefold-ai.github.io/bluefold/#stability)** · No installation, GPU or agent account needed.
+Research ideas, run experiments, evaluate agents, and fine-tune models in one open-source workspace.
 
-With **Retry once**, all eight simulated refunds pass on the first run. On the second, the agent reports two refunds as settled after the retry times out. Switch to **Return unknown** and compare the results. [What would you test next?](https://github.com/bluefold-ai/bluefold/issues/1) One sentence is enough.
+Work in **Manual** mode without an assistant, or use **Agent** mode with your own [Codex, Claude Code, or local model](#your-agent-your-own-sign-in). You review proposed changes and approve the inputs for prompt tests and repeated workflows.
 
-[Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Community](#community) · [Pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Contribute](CONTRIBUTING.md)
+| Start with a question | Try it in Bluefold |
+| --- | --- |
+| Which idea from a paper is worth testing? | [Find a paper](docs/research.md#find-something-worth-testing), save it to your library, then [attach its citation to a plan](docs/eval.md#plan-and-verify-a-change). Pick one metric and a target. |
+| Did a prompt change fix the failure? | [Inspect a session](docs/eval.md#connect-an-agent), [compare two prompts](docs/eval.md#compare-two-prompts) on the same tasks, then [repeat a test workflow](docs/eval.md#repeat-a-workflow) to check tool use. |
+| Does fine-tuning help on new examples? | [Train a small model](#try-fine-tuning) and compare its answers on held-out questions and reworded examples. |
+
+[Website](https://bluefold-ai.github.io/bluefold/) · [Try the browser demo](https://bluefold-ai.github.io/bluefold/#stability) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Community](#community) · [Pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Contribute](CONTRIBUTING.md)
 
 ## Download Bluefold 0.1.2
 
@@ -28,13 +34,19 @@ Windows supports local evaluation in native mode. For agent calls and training o
 
 ## Start
 
+**Explore a research question.** In **Research**, choose **Agent reliability** and **Search**, or look up a paper by arXiv ID. Save a paper and record one hypothesis in your notes. With **Use agent** enabled, you can ask for a proposed experiment based on the abstract. Check the original paper before you [design the comparison](docs/research.md#from-a-paper-to-an-experiment).
+
+### Your agent passed once. Will it pass again?
+
+[Try the refund agent in your browser](https://bluefold-ai.github.io/bluefold/#stability) without installing anything. With **Retry once**, all eight simulated refunds pass on the first run. On the second, the agent reports two refunds as settled after the retry times out. Switch to **Return unknown** and compare the results. [What would you test next?](https://github.com/bluefold-ai/bluefold/issues/1)
+
 **[Reproduce the browser demo offline](docs/eval.md#try-a-fix-offline).** Choose **Open sample project → Try a fix → Retry once → Run sample**. Across three runs, 22 of 24 checks pass, but only 6 of 8 cases pass every time. Open **Review report** to see why Bluefold blocks the change and save a Markdown summary. The simulation runs offline on all three platforms.
 
 ![Two inconsistent cases across three simulated refund runs](site/assets/stability.png)
 
-Work locally in **Manual** mode or ask your own Codex, Claude Code, or local model for help in **Agent** mode. [Fine-tuning](#try-fine-tuning) is optional.
+### Test your own agent
 
-To test your own agent, [configure a test workflow](docs/eval.md#run-a-workflow). Approve the inputs and repeat count before anything runs. Use a test environment where calls can safely be repeated. On Windows, use WSL 2 for external workflows.
+[Configure a test workflow](docs/eval.md#run-a-workflow). Approve the inputs and repeat count before anything runs. Use a test environment where calls can safely be repeated. On Windows, use WSL 2 for external workflows.
 
 **Have a Codex or Claude Code session on this computer?** Choose **Home → Connect an agent**, select the source and click **Find sessions**. Pick a project, preview the steps and import up to 12 sessions. [See the supported locations and limits](docs/eval.md#connect-an-agent).
 
@@ -277,7 +289,9 @@ Uninstall the desktop app with your operating system, or use `uv tool uninstall 
 
 ## Community
 
-[Start here](https://github.com/bluefold-ai/bluefold/issues/4) to help catch mistakes that a higher score can hide. [Read the community roadmap](ROADMAP.md) to see what needs testing.
+[Start here](https://github.com/bluefold-ai/bluefold/issues/4) or [read the community roadmap](ROADMAP.md) to find work in research, evaluation, and training.
+
+- **Propose an experiment.** [Share a public paper and a testable idea](https://github.com/bluefold-ai/bluefold/issues/new?template=experiment.yml). Describe the baseline, one change, and how to measure the result.
 
 - **Review the demo.** We’re looking for three developers to [compare the two refund rules](https://bluefold-ai.github.io/bluefold/#stability) independently. [Tell us what you would test next](https://github.com/bluefold-ai/bluefold/issues/1) in one sentence.
 - **Bring a case.** [Describe a failure](https://github.com/bluefold-ai/bluefold/issues/new?template=case.yml) with invented data and one check that would catch it. Keep private prompts and raw logs out of public issues.

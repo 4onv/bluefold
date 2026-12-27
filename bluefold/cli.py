@@ -335,7 +335,7 @@ def cmd_unpack(a):
 
 def parser():
     p = cli.parser()
-    p.description = "Build better agents and models. Evaluate AI agents, fine-tune language models and compare results. Run bluefold without a command to open the app."
+    p.description = "An agent for AI engineers and researchers. Run experiments, evaluate agents and fine-tune models. Run bluefold without a command to open the app."
     sub = next(x for x in p._actions if isinstance(x, argparse._SubParsersAction))
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="print JSON")

@@ -2,7 +2,7 @@
   "name": "bluefold-desktop",
   "version": "0.1.2",
   "private": true,
-  "description": "Build better agents and models. Evaluate traces, fine-tune language models and check what improved.",
+  "description": "An agent for AI engineers and researchers. Explore papers, run experiments, evaluate agents and fine-tune models in one open-source workspace.",
   "main": "main.cjs",
   "author": "Bluefold",
   "license": "Apache-2.0",
