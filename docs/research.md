@@ -14,6 +14,14 @@ The [arXiv API](https://info.arxiv.org/help/api/user-manual.html) supplies recen
 
 ## From a paper to an experiment
 
+[Open the self-consistency demo](https://bluefold-ai.github.io/bluefold/paper/) to follow one idea from a published paper to a local change plan.
+
+1. Look up [2203.11171v4](https://arxiv.org/abs/2203.11171v4) in **Research**. Read Section 2. Write down the proposed change and the criterion for keeping it.
+2. Compare one greedy answer with a vote over five sampled answers on the same 16 problems. Select **Question 2** to inspect the numerical correction. Then try **Question 1**. What did the parser miss?
+3. [Create a Bluefold project with the recorded answers](../examples/paper-to-experiment/README.md). The optional `--save-paper` flag saves the arXiv record and attaches its citation. Choose **Verify change** and compare the suite goal with the release review.
+
+### More papers to try
+
 Try [τ-bench](https://arxiv.org/abs/2406.12045) or [AI Agents That Matter](https://arxiv.org/abs/2407.01502) for evaluation and [Direct Preference Optimization](https://arxiv.org/abs/2305.18290) for training. These are starting points, separate from live search results.
 
 - **Eval** — Select the same held-out cases for both versions. Write down one change, a deadline or cost cap, and a success criterion. Use [Regression and repeated trials](eval.md) to compare outcomes, failures and cost per pass.

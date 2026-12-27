@@ -12,7 +12,7 @@ Work in **Manual** mode without an assistant, or use **Agent** mode with your ow
 | Did a prompt change fix the failure? | [Inspect a session](docs/eval.md#connect-an-agent), [compare two prompts](docs/eval.md#compare-two-prompts) on the same tasks, then [repeat a test workflow](docs/eval.md#repeat-a-workflow) to check tool use. |
 | Does fine-tuning help on new examples? | [Train a small model](#try-fine-tuning) and compare its answers on held-out questions and reworded examples. |
 
-[Website](https://bluefold-ai.github.io/bluefold/) · [Try the browser demo](https://bluefold-ai.github.io/bluefold/#stability) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Community](#community) · [Pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Contribute](CONTRIBUTING.md)
+[Website](https://bluefold-ai.github.io/bluefold/) · [Paper to experiment](https://bluefold-ai.github.io/bluefold/paper/) · [Agent evaluation demo](https://bluefold-ai.github.io/bluefold/#stability) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Community](#community) · [Pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Contribute](CONTRIBUTING.md)
 
 ## Download Bluefold 0.1.2
 
@@ -33,6 +33,14 @@ Each installer includes Python and uv. Download training tools and model weights
 Windows supports local evaluation in native mode. For agent calls and training on Windows, use [WSL 2](docs/desktop.md#train-with-wsl-2). Local training on macOS requires Apple silicon. See [tested configurations and limitations](#tested-and-not-tested).
 
 ## Start
+
+### From paper to experiment
+
+**[Can five answers beat one?](https://bluefold-ai.github.io/bluefold/paper/)** Try the idea behind [self-consistency](https://arxiv.org/abs/2203.11171v4) on 16 math problems. Your browser replays recorded Qwen2.5 1.5B Instruct answers. Change the vote size, inspect a question and save the report. No account or model download required.
+
+[![Bluefold compares greedy decoding and a five-sample vote on the same math problems](site/paper/share.png)](https://bluefold-ai.github.io/bluefold/paper/)
+
+The vote improved exact matches from **3/16 to 8/16** at **4.9×** the token use. Four of the five fixes started with an unparsed answer. [Inspect the one numerical correction](https://bluefold-ai.github.io/bluefold/paper/?k=5&q=Q02) or [replay the study in Bluefold](examples/paper-to-experiment/README.md). [Watch the walkthrough](https://bluefold-ai.github.io/bluefold/paper/walkthrough.mp4).
 
 **Explore a research question.** In **Research**, choose **Agent reliability** and **Search**, or look up a paper by arXiv ID. Save a paper and record one hypothesis in your notes. With **Use agent** enabled, you can ask for a proposed experiment based on the abstract. Check the original paper before you [design the comparison](docs/research.md#from-a-paper-to-an-experiment).
 
