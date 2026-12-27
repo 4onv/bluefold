@@ -51,6 +51,12 @@ def _side(traces, checks):
     }
 
 
+def measurements(traces):
+    """Use the same pass and resource accounting for Monitor and regression comparisons."""
+    side = _side(traces, [_check(t, None, None, False) for t in traces])
+    return {k: v for k, v in side.items() if k not in ("withinBudget", "budgetUnknown")}
+
+
 def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False):
     """Assess rows from traces.compare. Keep unknown outcomes for coverage and cost.
 
@@ -87,7 +93,8 @@ def _goal(report, plan):
     metric, threshold = plan["changeMetric"], plan["changeThreshold"]
     before, after, n = report["before"], report["after"], report["cases"]
     goal = dict(metric=metric, threshold=threshold, value=None)
-    stale = any(t and t.get("trialSource") and (t["trialSource"], t.get("trialRevision")) != (plan["id"], plan["revision"])
+    stale = any(t and (t.get("experimentArm") == "control" or t.get("experimentStale") or
+                       t.get("trialSource") and (t["trialSource"], t.get("trialRevision")) != (plan["id"], plan["revision"]))
                 for t in (pair["after"] for pair in report["rows"]))
     if stale:
         reason = "stale"

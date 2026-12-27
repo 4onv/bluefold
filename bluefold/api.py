@@ -39,13 +39,20 @@ from .engine.api import *  # noqa: F403 - the engine's calls are part of this li
 from .engine.api import call
 from .engine.models import find_model
 from .engine.project import Project
+from .experiments import experiment_preview, run_experiment
+from .prompt_draft import draft_preview, draft_prompt
+from .refund_demo import try_refund_fix
+from .workflows import run_workflow, workflow_preview, workflow_stability, workflows
 
 __all__ = [
+    "try_refund_fix", "workflows", "workflow_preview", "run_workflow", "workflow_stability",
     "agent_preference", "set_agent_preference",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
-    "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
+    "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
     "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
-    "preview_trace", "import_trace", "poll_trace", "save_trace_snapshot", "traces", "trace", "example_traces", "remove_trace", "label_trace", "trace_message", "review_trace", "compare_traces", "regression_suite", "score_traces", "trace_training_data",
+    "draft_preview", "draft_prompt", "experiment_preview", "run_experiment", "prompt_experiments", "experiment_result",
+    "discover_sessions", "preview_session", "import_sessions",
+    "preview_trace", "import_trace", "poll_trace", "save_trace_snapshot", "traces", "monitor_insights", "trace", "example_traces", "remove_trace", "label_trace", "trace_message", "review_trace", "compare_traces", "regression_suite", "score_traces", "trace_training_data",
     *engine.__all__, "add_computer", "agent_choices", "agent_questions", "agents", "begin", "carry_on", "computers", "endpoint", "find_file", "forget_computer", "forget_project", "improve", "improvements", "keep_log", "look_at_computer", "make_project", "merge", "merged", "message_to_agent",
     "open_project", "pack", "platform", "projects", "read_log", "sample", "sent_to_agent", "split", "test_agent", "unpack", "verdict", "verdicts", "write_log",
 ]  # fmt: skip
@@ -436,6 +443,30 @@ def verdicts(project):
 
 
 @call
+def discover_sessions(provider, project=None):
+    """List local session metadata, marking snapshots saved in this project."""
+    from .connect import discover
+
+    return discover(provider, project)
+
+
+@call
+def preview_session(provider, session):
+    """Read the selected local snapshot without creating a trace."""
+    from .session_discovery import load_session
+
+    return load_session(provider, session)
+
+
+@call
+def import_sessions(provider, sessions, version="Local", project=None, new_project=None, name=None):
+    """Import structural traces from one source project into one local destination."""
+    from .connect import import_selected
+
+    return import_selected(provider, sessions, version, project, new_project, name)
+
+
+@call
 def preview_trace(text):
     from .trace_readers import parse_trace
 
@@ -465,6 +496,30 @@ def save_trace_snapshot(project, path, cursor, name, version):
 @call
 def traces(project):
     return _traces.listing(project)
+
+
+@call
+def prompt_experiments(project, source):
+    """List locally saved paired experiments for a case without loading the answers."""
+    from .experiment_results import listing
+
+    return listing(project, source)
+
+
+@call
+def experiment_result(project, id):
+    """Load a saved experiment and verify the identity of every result."""
+    from .experiment_results import result
+
+    return result(project, id)
+
+
+@call
+def monitor_insights(project, selection=None):
+    """Summarize up to 100 selected records in one local read snapshot."""
+    from .insights import report
+
+    return report(project, selection)
 
 
 @call
@@ -536,6 +591,14 @@ def agent_scorecard(project, before, after, deadline_ms=None, budget_usd=None, r
     with _traces.store(project) as db:
         pairs, plan = _traces.comparison(db, before, after, plan_id)
     return agent_metrics.scorecard(pairs, plan, deadline_ms, budget_usd, require_checks)
+
+
+@call
+def decision_report(project, before, after, plan_id=None, deadline_ms=None, budget_usd=None, require_checks=False, stamp=None):
+    """Prepare an aggregate Markdown report locally without sharing a task or identifier."""
+    from .decision_report import report
+
+    return report(project, before, after, plan_id, deadline_ms, budget_usd, require_checks, stamp)
 
 
 @call

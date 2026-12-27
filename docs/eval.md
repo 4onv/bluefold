@@ -14,6 +14,34 @@ Select **Plan a change** and choose **Prompt**. Enter “Report unknown when nei
 
 ![Paired scores show a regression alongside two fixes](pictures/regression.png)
 
+## Connect an agent
+
+Use a saved Codex or Claude Code session to investigate a failed tool call or a retry. Bluefold reads files on this computer. You can do this offline without signing in to an assistant.
+
+1. Choose **Home → Connect an agent**. Select **Codex** or **Claude Code** and click **Find sessions**. Bluefold looks for recent sessions only when you ask.
+2. Choose a project and preview a session. Check the recorded steps, tool outcomes and available token counts. A successful retry can follow an earlier failure.
+3. Import one session or select up to 12 from the same project. For one session, you can give the case a name and set the agent version. The default version is `Local`. Use the current Bluefold project or create a new one.
+4. Open [Monitor](#understand-your-traces) to check the imported runs. Open a trace and choose **Label task** to supply the task input, expected answer and observed answer. Until you add evidence, the task stays unverified even if the process completed successfully.
+
+To compare two runs of the same task, import each separately using the same case name and different versions. Use the same input and expected answer, then save both for [Regression](#keep-a-regression-suite). For example, a coding agent can report success while its test suite still fails. Use the actual test result as evidence.
+
+The source files stay unchanged. Bluefold uses the working directory recorded in a session to group results. Saved traces exclude raw chat, commands, tool names and file paths. Any text you add yourself becomes part of your local project. The [assistant in the toolbar](#ask-your-own-agent) receives nothing during discovery, preview or import.
+
+### Where Bluefold looks
+
+| Source | Default location | Custom configuration |
+| --- | --- | --- |
+| Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | `sessions` under `CODEX_HOME` |
+| Claude Code | `~/.claude/projects/<project>/<session-id>.jsonl` | `projects` under `CLAUDE_CONFIG_DIR` |
+
+Use an absolute path for a custom configuration directory. The setting must be visible to the process running Bluefold. On Windows, use the environment where the agent wrote its logs. Native Windows and WSL have separate home directories.
+
+Bluefold lists up to 100 recent sessions per source by file modification time. It skips symbolic links and nested subagent logs. Keep each import within 64 MiB. A session can have up to 100,000 lines, 4 MiB per line and 5,000 recorded events.
+
+If a session changes while you review it, refresh the list after it finishes. Importing an unchanged session again into the same Bluefold project preserves the original trace and labels. A growing log can produce a new trace that overlaps an earlier import.
+
+For command-line exports or OpenTelemetry, use **Import trace** below. To watch a file as it grows, use **Live trace**.
+
 ## Bring a real trace
 
 Choose **Import trace** and select a local UTF-8 file. Use **Live trace** to follow a path while the window is open. Either works before you create a project. Saving a first trace without a project creates one in the Bluefold folder in your home directory.
@@ -24,7 +52,7 @@ Choose **Import trace** and select a local UTF-8 file. Use **Live trace** to fol
 | [Claude Code](https://code.claude.com/docs/en/headless) | Standard output from `claude -p --verbose --output-format stream-json` |
 | [OpenTelemetry](https://opentelemetry.io/docs/specs/otlp/) | One JSON trace with resourceSpans, scopeSpans and spans. Use the hexadecimal OTLP trace and span IDs |
 
-Each file can have at most 2 MiB and 5,000 JSONL lines or spans. Export one session or trace per file. Rotate long logs between runs. See the [Python API](api.md#agent-eval) for scripted imports. Third-party agents need to expose one of these formats. Signing into a review agent grants no access to the agents under test.
+For **Import trace** and **Live trace**, each file can have at most 2 MiB and 5,000 JSONL lines or spans. Export one session or trace per file. Rotate long logs between runs. See the [Python API](api.md#agent-eval) for scripted imports. Third-party agents need to expose one of these formats. Signing into a review agent grants no access to the agents under test.
 
 A trace has three different signals.
 
@@ -32,7 +60,28 @@ A trace has three different signals.
 - A failed tool call is a step to inspect. A later retry may have succeeded. Missing times produce an order view. Timed spans share a time axis so concurrent calls can overlap.
 - Answer matching uses exact, case-sensitive equality after trimming outer whitespace. Missing text stays unverified. Supply comparable status labels if the original reply is free text. An imported external check can veto a match or mark it unverified. A failed answer or check always takes precedence.
 
-Monitor shows the filtered records in this project, including failed or unscored tasks. P95 uses traces with known duration. Token totals use traces with both input and output counts. The date shown is when the record was saved. Metrics do not estimate costs or extrapolate to traffic you did not import.
+## Understand your traces
+
+Open **Monitor** to search for a case or filter by source, version and result. **Needs attention** and **Efficiency** use the 100 most recently saved records that match your filters. These checks run locally without collecting new logs or contacting an agent.
+
+![Monitor compares eight sample runs and links two replies to earlier tool errors](pictures/monitor.png)
+
+### Investigate a finding
+
+Select an issue under **Needs attention** and open an affected trace. In **Local checks**, follow the step links when available and try the suggested next check.
+
+In the [sample project](#try-an-investigation), open **RF-018** from **1.7**. The runtime finished successfully, but both lookups failed. Use **Reply after a tool error** to compare the failed retry in step 4 with the reply in step 6. In **RF-016**, a later call succeeded. Check whether it supplied the missing receipt.
+
+If a task is unverified, add evidence with **Label task**. A successful runtime alone cannot establish correctness. You can [ask an agent for a second opinion](#ask-your-own-agent) after reviewing the summary.
+
+### Read the measurements
+
+Filter the sample to **1.7** with all results selected. The eight runs used 5,828 tokens and six passed, or about 971 tokens per pass. Cost is unknown because the sample includes no prices.
+
+- **Tokens and cost per pass** divide total usage or reported cost, including failed and unverified work, by the number of passed tasks. Each metric needs at least one pass and complete measurements. Tokens require both input and output counts. Bluefold reads `total_cost_usd` when the final Claude Code `stream-json` result includes it.
+- **P95 duration** uses records with known duration. **Tool errors** count failed calls, including failures followed by a successful call.
+- **Long runtime** and **High token use** in Monitor require at least five measurements for the same source and version. Bluefold groups examples separately from your data and keeps answer-only records separate from executions. It flags values at least three times the group’s positive median, with a minimum of one second for duration or 1,000 tokens for usage.
+- **Long tool call** compares a step with its own run. For runs lasting at least one second, check calls that span at least half the run. Other work can overlap the call.
 
 ## Ask your own agent
 
@@ -58,7 +107,7 @@ The answer contains an observation, a hypothesis, a next check and step referenc
 2. Pick **Correctness**, **Latency**, **Cost**, **Tokens**, or **Reliability** as the metric. Choose **Use starter** for an editable experiment and target, use the review’s next check, or write your own. A good target names what must improve and what must keep working. You can also [set a measurable suite goal](#check-a-suite-goal).
 3. Optionally choose **Attach a saved paper**. Bluefold copies the title and ID from the local library. Your notes and article text stay in the library. Choose **Save change**. Use **Edit change** to revise or remove the plan.
 4. For an investigation-only trace, choose **Label for regression** and save the input and expected answer. For a training example, verify on a separate case.
-5. Apply the change in your own agent or [train a model](#send-corrections-to-train) on separate examples. Run reinforcement learning externally. Choose **Verify change** on the original regression case and select a candidate or [score a new version](#keep-a-regression-suite).
+5. For a prompt, [compare two instructions](#compare-two-prompts) on the same tasks. To check end-to-end behavior, apply the change in your own agent or [train a model](#send-corrections-to-train) on separate examples. Run reinforcement learning externally. Choose **Verify change** on the original regression case and select a candidate or [score a new version](#keep-a-regression-suite).
 
 Saving the plan leaves your agent, labels, reviews, and scores unchanged. Plans stay out of trace reviews and training exports. You choose whether to share a proposed instruction in a prompt test.
 
@@ -79,9 +128,76 @@ Missing, edited or unverified results can leave the goal undecided. A known regr
 
 Deadlines and cost caps give a separate count of passes within the selected limits. **Require external checks** affects task outcomes. Apply or reset any pending rule changes before saving. The decision stays yours even when the goal is missed.
 
+### Compare two prompts
+
+In **Improve**, select a case saved for **Regression** and choose **Prompt experiment**. You can also start from the trace. For an unlabelled import, choose **Label for experiment** in **Improve**, enter the task input and expected answer and save to **Regression**.
+
+Test the two instructions on one task or the whole baseline of up to 12 cases. Keep sample and real cases in separate baselines. On Windows, [use WSL 2](desktop.md#train-with-wsl-2) for agent requests.
+
+1. Enter the **Current instruction** you want to test. Leave it blank to run the control with just the task. Bluefold cannot recover an original system prompt from an imported trace.
+2. Write the **Candidate instruction** yourself or choose **Draft with agent**. For a draft, describe your goal, choose a finding if available and review the message. Your agent receives your goal, the optional current instruction, task and runtime status, local findings and any cited step metadata. Bluefold leaves out task inputs, reference answers, previous responses and raw logs. Check the proposed instruction and target against the evidence before saving.
+3. Choose **Save and review** to save the prompt plan locally. Choose the scope, name the candidate and check the selected agent, model and effort. A name like `refund-rule` creates two versions, `refund-rule` and `refund-rule (control)`. Both names must be unused.
+4. Review both messages. The same agent, model and effort receive the same numbered tasks with one instruction per request. Bluefold leaves out expected answers and prior responses. Approve both requests, then choose **Run experiment**. Bluefold saves the answers only when both requests succeed and the inputs still match. Your provider may charge for each request, including any earlier draft.
+
+For a sample experiment, select **RF-018** in version **1.7** and try these instructions.
+
+| Version | Instruction |
+| --- | --- |
+| Control | Report the refund status. |
+| Candidate | Use the lookup result. If the result is unavailable, reply unknown. Otherwise return the status exactly as shown. |
+
+Run all eight cases to check whether the change still handles confirmed refunds and pending payments.
+
+On **Experiment results**, review how the **Control** and **Candidate** answers scored against the same references. **Fixed** counts cases that went from fail to pass. **Regressed** counts cases that went from pass to fail. The control is a new response and can differ from the recorded answer.
+
+![Two fixes and one regression in a simulated prompt experiment](pictures/experiment-results.png)
+
+Reopen a saved experiment from **Improve** on the same case. Choose **Verify against original** to compare the candidate with the recorded baseline before [saving a decision](#record-a-decision). If the original suite or plan has changed, you can still read the paired results, but you need a fresh experiment to verify the change. Editing or deleting an answer from either test prevents the saved comparison from opening.
+
+A single pair of text responses cannot establish reliability or show whether tools, cost or latency improved. Bluefold leaves the production agent unchanged. To test the full workflow, rerun the agent in a test environment and [import fresh traces](#bring-a-real-trace).
+
+### Try a fix offline
+
+On a fresh **Home** screen, open the sample project. On **RF-018** choose **Try a fix**. Select **Retry once** and **Run sample**. The exercise adds a sample plan and three rounds of local results. The second round simulates another timeout. All eight cases pass once, but RF-013 and RF-018 fail in round two. The [change review](#share-a-change-review) checks all 24 executions even if the selected round looks perfect.
+
+**Return unknown** handles missing receipts consistently. These simulated answers still need real verification. To try another rule, record a decision on the current plan first. Return to RF-018 in version 1.7 and choose **Try a fix** again. The exercise never starts a user program or contacts an agent.
+
+### Run a workflow
+
+Use **Verify → Run workflow** on a regression case with a saved plan. This tests your own program on up to 12 labelled cases in one version. The program receives each task and the proposed change. It must implement the change for the comparison to be meaningful. Bluefold does not replay commands from a log or modify production code.
+
+Add a trusted test program to `~/.bluefold/workflows.json` (or `$BLUEFOLD_HOME/workflows.json`). Use absolute paths on the computer running Bluefold. On Windows, run this in WSL 2. For example, try the [offline refund program](../examples/agent-eval/refund_workflow.py) with sample version **1.7** and the instruction “Return unknown when the lookup is unavailable.”
+
+```json
+{
+  "refund": {
+    "name": "Refund staging",
+    "command": ["/absolute/path/to/python3", "-I", "/absolute/path/to/refund_workflow.py"]
+  }
+}
+```
+
+Each process reads one JSON object from standard input with strings `task` and `instruction`. It writes one JSON object to standard output with a nonempty `response` string and optionally `inputTokens`, `outputTokens`, `costUsd`, `toolCalls`, `toolErrors` and `verdict` (pass, fail or unknown). Bluefold measures elapsed time including process startup. The expected answer and previous response stay local. Only enter text you are willing to send.
+
+The program runs without a shell in a temporary working directory with a temporary home, a minimal environment, a 60-second limit per case and a 128 KiB output limit. **Use a trusted test environment.** The process still runs as you. It can access files, call services, incur charges and change data. Keep credentials out of arguments. Use test accounts and make operations safe to repeat. Stopping a run cannot undo external actions.
+
+Review all inputs before approving. Bluefold saves the answers together only after every call succeeds and the settings and baseline still match. Choose **Compare with baseline** to review correctness, time and available measurements. Workflow labels are read-only. Edit the original case and run again to correct a label.
+
+### Repeat a workflow
+
+Choose **Attempts** from 1 to 5 before approving. Eight tasks and three attempts launch 24 processes. Each attempt has its own version. Open **Regression** and choose any of those versions as the candidate to see **Workflow stability**. The table under **Outcomes by attempt** lists inconsistent cases first. Select a column heading to compare that attempt with the baseline.
+
+The average pass rate, fraction passing at least once and fraction passing every time use only cases scored on every attempt. Unknown outcomes reduce coverage. Usage totals include failures and unknown outcomes. Attempts may be correlated. The observations do not guarantee future reliability. Deleting a result invalidates the full group.
+
+### Share a change review
+
+In **Regression**, choose a baseline and candidate. Apply any scoring rules and select **Review report**. Preview the Markdown, then copy it or choose **Save Markdown**. Bluefold does not send it anywhere. The export includes aggregate counts, coverage, limits, comparable measurements and reasons. It omits project and version identifiers, case names, user text, answers and notes. Check the figures for sensitivity before sharing.
+
+**Blocked** flags confirmed failures such as a regression, a remaining candidate error, a missed goal or a limit overrun. **Incomplete evidence** means a claim cannot be established, for example when references differ, checks are missing or data is simulated. **Ready for human review** still requires a decision. For repeated workflows the table compares one attempt, and the summary also checks all candidate executions against the applied limits. Missing usage stays unknown.
+
 ### Test a prompt
 
-For a saved **Prompt** plan on a regression case, choose **Verify change → Test prompt**. Choose **This case only** or **Full baseline (up to 12)**. The baseline must contain either all sample cases or all real cases. Enter a new **Candidate version**. Review the message and selected agent, check the consent box, and choose **Run prompt trial**. All selected inputs share one request.
+To compare a candidate directly with recorded answers in a single request, open a saved **Prompt** plan on a regression case and choose **Verify change → Test prompt**. Choose **This case only** or **Full baseline (up to 12)**. The baseline must contain either all sample cases or all real cases. Enter a new **Candidate version**. Review the message and selected agent, check the consent box, and choose **Run prompt trial**. All selected inputs share one request.
 
 The request includes the proposed instruction and task inputs. Reference answers, previous responses, and runtime logs stay out. Bluefold scores the replies locally and records a new answer-only version. This tests text responses. It cannot verify tool use, production side effects, or execution costs. For that evidence, rerun the full agent in a test environment and [import its traces](#bring-a-real-trace).
 
@@ -128,6 +244,8 @@ The handoff checks overlapping case names and normalized inputs across active tr
 
 ## Storage and platforms
 
-Structural records, user-entered labels, change plans, decisions, and agent reviews live in `eval/traces.sqlite3` under the project. They are local and unencrypted. Source logs stay where you put them. Deleting a trace also removes decisions linked to it. Independent exports, trained runs and backups remain. Keep all of these files private.
+Structural records, user-entered labels, change plans, experiment instructions and answers, decisions, and agent reviews live in `eval/traces.sqlite3` under the project. They are local and unencrypted. Source logs stay where you put them. Deleting a trace also removes decisions linked to it.
+
+Deleting the source trace removes the experiment record, including the saved current and candidate instructions. The generated answer-only traces remain in the project. Delete those separately to remove their task inputs, references and answers. Independent exports, trained runs and backups remain. Keep all of these files private.
 
 Native Windows supports local trace import, monitoring, checks, labels, answer-file comparisons and training file preparation. Use [WSL 2](desktop.md#windows) for model execution, training, agent analysis, and prompt tests. Open the same project folder through the appropriate path for each environment.

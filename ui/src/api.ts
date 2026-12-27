@@ -36,7 +36,7 @@ type Loaded<T> = { data: T | undefined; problem: Problem | null; reload: () => v
  */
 export function useCall<T>(name: string | null, args: object = {}, every?: number | ((data: T | undefined) => number | undefined)): Loaded<T> {
   // Do not retain case labels, agent messages or large trace bodies after closing the view.
-  const cache = !["trace", "trace_message", "regression_suite", "agent_scorecard", "paper_library", "read_paper", "iterations", "diagnosis_preview", "prompt_preview"].includes(name ?? "")
+  const cache = !["decision_report", "workflow_stability", "workflows", "workflow_preview", "preview_session", "discover_sessions", "traces", "trace", "monitor_insights", "trace_message", "regression_suite", "agent_scorecard", "paper_library", "read_paper", "iterations", "diagnosis_preview", "prompt_preview", "draft_preview", "experiment_preview", "experiment_result", "prompt_experiments"].includes(name ?? "")
   const key = name && `${name} ${JSON.stringify(args)}`
   const [state, setState] = useState<{ key: string | null; data: T | undefined; problem: Problem | null }>({ key, data: key ? kept.get(key) as T : undefined, problem: null })
   const pace = useRef(every)
@@ -145,7 +145,7 @@ export type Choices = {
   usage: { plan: string | null; windows: Window[] } | null; usageNote: string | null; usageLink: string | null; usageAt: string | null
 }
 export type Spent = { questions: number; uncounted: number; inputTokens: number; outputTokens: number }
-export type Use = "improve" | "analysis" | "review" | "trial" | "research" | "test"
+export type Use = "improve" | "analysis" | "review" | "draft" | "trial" | "research" | "test"
 export type Questions = { days: number; agents: (Spent & { agent: string; name: string; lastAt: string; models: (Spent & { model: string | null })[]; uses: (Spent & { use: Use | null })[] })[] }
 /** `questions`, `model` and a session's `model`, `effort` and `spent` are missing in older sessions. */
 export type Round = { n: number; at: string; reason: string; changed: Record<string, number> | null; run: string | null; stopped: boolean; inputTokens: number | null; outputTokens: number | null; questions?: number; model?: string | null }

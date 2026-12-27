@@ -33,7 +33,7 @@ try {
   page.on("pageerror", e => errors.push(e.message))
   const local = new Set([
     "platform", "projects", "tasks", "runs", "agent_preference", "make_project", "example_traces",
-    "traces", "trace", "agent_scorecard", "plan_trace_change", "record_iteration", "iterations", "delete_iteration"
+    "traces", "monitor_insights", "prompt_experiments", "trace", "agent_scorecard", "plan_trace_change", "record_iteration", "iterations", "delete_iteration"
   ])
   await page.route("**/*", route => {
     const url = new URL(route.request().url())

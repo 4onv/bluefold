@@ -52,9 +52,12 @@ def store(project, *, writing=False):
                 file.chmod(0o600)
                 db.execute("BEGIN IMMEDIATE")
                 db.execute("CREATE TABLE IF NOT EXISTS traces (id TEXT PRIMARY KEY, summary TEXT, record TEXT)")
+                db.execute("""CREATE TABLE IF NOT EXISTS session_imports (
+                    provider TEXT, snapshot TEXT, trace TEXT UNIQUE, PRIMARY KEY (provider, snapshot))""")
                 db.execute("CREATE TABLE IF NOT EXISTS exported (question TEXT PRIMARY KEY)")
                 db.execute("""CREATE TABLE IF NOT EXISTS iterations (
                     id TEXT PRIMARY KEY, source TEXT NOT NULL, candidate TEXT NOT NULL, record TEXT NOT NULL)""")
+                db.execute("CREATE TABLE IF NOT EXISTS experiments (id TEXT PRIMARY KEY, source TEXT NOT NULL, record TEXT NOT NULL)")
             else:
                 db.execute("BEGIN")  # compare both versions in one read snapshot
             yield db
@@ -84,7 +87,7 @@ def make(parsed, name, version, example=False):
 def save(project, parsed, name, version):
     t = make(parsed, name, version)
     with store(project, writing=True) as db:
-        return persist(db, t)
+        return _with_findings(persist(db, t))
 
 
 def listing(project):
@@ -102,15 +105,23 @@ def read(db, id, revision=...):
     return t
 
 
+def _with_findings(trace):
+    # Compute on read so existing records get the same checks without changing their revision.
+    from .local_checks import findings
+    return {**trace, "findings": findings(trace)}
+
+
 def get(project, id):
     with store(project) as db:
-        return read(db, id)
+        return _with_findings(read(db, id))
 
 
 def remove(project, id, revision):
     with store(project, writing=True) as db:
         read(db, id, revision)
         db.execute("DELETE FROM iterations WHERE source=? OR candidate=?", (id, id))
+        db.execute("DELETE FROM session_imports WHERE trace=?", (id,))
+        db.execute("DELETE FROM experiments WHERE source=?", (id,))
         db.execute("DELETE FROM traces WHERE id=?", (id,))
     return {"removed": True}
 
@@ -125,10 +136,10 @@ def question(prompt):
     return data.parse(dict(prompt=prompt)).key
 
 
-def records(db, use=None, version=None, *, labelled=False):
+def records(db, use=None, version=None, *, labelled=False, summaries=False):
     if not db:
         return
-    query = "SELECT record FROM traces"
+    query = "SELECT summary FROM traces" if summaries else "SELECT record FROM traces"
     conditions, values = [], []
     for k, v in (("use", use), ("version", version)):
         if v is not None:
@@ -151,6 +162,8 @@ def label(project, id, revision, prompt, expected, actual, use):
         raise Problem("Enter a task input and an expected answer first")
     with store(project, writing=True) as db:
         t = read(db, id, revision)
+        if t.get("workflowId"):
+            raise Problem("Workflow results are read-only. Edit the original case and run it again.")
         if use != "none":
             key = question(prompt)
             if use == "regression" and db.execute("SELECT 1 FROM exported WHERE question=?", (key,)).fetchone():
@@ -178,7 +191,7 @@ def label(project, id, revision, prompt, expected, actual, use):
                     t["trialEdited"] = True
                     t["notes"].append("This answer was edited after a text-only prompt trial. No original agent tools were replayed.")
         t.update(prompt=prompt, expected=expected, actual=actual, use=use, outcome=outcome(expected, actual), review=None)
-        return persist(db, t)
+        return _with_findings(persist(db, t))
 
 
 def clear_change(trace):
@@ -230,7 +243,7 @@ def plan_change(project, id, revision, kind, note, target="", paper_id="", metri
             t.update(changeKind=kind, changeNote=note, changeMetric=metric, changeTarget=target, changePaper=paper)
             if threshold is not None:
                 t["changeThreshold"] = threshold
-        return persist(db, t)
+        return _with_findings(persist(db, t))
 
 
 def review(project, id, revision, agent, model, preview, effort=None):
@@ -244,12 +257,12 @@ def review(project, id, revision, agent, model, preview, effort=None):
     with store(project, writing=True) as db:
         t = read(db, id, revision)
         t["review"] = dict(**answer, agent=agent, model=model, at=now())
-        return persist(db, t)
+        return _with_findings(persist(db, t))
 
 
-def regression(db, version):
+def regression(db, version, *, summaries=False):
     version = field(version, 40, "a version")
-    return {t["name"]: t for t in records(db, "regression", version)}
+    return {t["name"]: t for t in records(db, "regression", version, summaries=summaries)}
 
 
 def compare(project, before, after):
@@ -282,6 +295,27 @@ def comparison(db, before, after, plan_id=None):
         else:
             change = "fixed" if y["outcome"] == "pass" else "regressed"
         rows.append(dict(name=name, before=x and summary(x), after=y and summary(y), change=change))
+    if plan:
+        # An untouched candidate row alone cannot establish the integrity of a paired run.
+        from .experiment_results import require_candidate
+
+        trial = next((t for t in b.values() if t.get("experimentId")), None)
+        if trial:
+            try:
+                require_candidate(db, trial)
+            except Problem:
+                for row in rows:
+                    if row["after"]:
+                        row["after"]["experimentStale"] = True
+    if plan and any(t.get("workflowId") for t in b.values()):
+        from .workflows import require_current
+
+        try:
+            require_current(db, plan, next(iter(b.values())))
+        except Problem:
+            for row in rows:
+                if row["after"]:
+                    row["after"]["experimentStale"] = True
     return rows, plan
 
 
@@ -318,6 +352,27 @@ def _answer_evidence(row):
     return evidence
 
 
+def save_answer(db, old, version, row, *, simulation=False, trial_source=None, experiment=None):
+    """Persist one answer in the caller's transaction. Trial metadata is assigned locally."""
+    actual = field(row.get("response"), 16000, "the observed answer", multiline=True, optional=True)
+    evidence = _answer_evidence(row)
+    note = "Any measurements or external check shown came with the answer." if evidence else "Answer only."
+    if simulation:
+        note = "Prompt trial. Text-only simulation using a proposed instruction. No original agent tools were replayed."
+        evidence["promptTrial"] = True
+        if trial_source:
+            evidence.update(trialSource=trial_source[0], trialRevision=trial_source[1])
+    if experiment:
+        evidence.update(experimentId=experiment[0], experimentArm=experiment[1])
+        note = f"Paired prompt experiment ({experiment[1]}). Text-only simulation. No original agent tools were replayed."
+    event = dict(kind="message", status="unknown", label="Recorded answer", startMs=None, durationMs=None, parent=None)
+    t = make(dict(source="bluefold", status="unknown", inputTokens=None, outputTokens=None, durationMs=None,
+                  events=[event], notes=[note + " No runtime events were recorded."]), old["name"], version, old["example"])
+    t.update(use="regression", prompt=old["prompt"], expected=old["expected"], actual=actual, outcome=outcome(old["expected"], actual),
+             answerOnly=True, **evidence)
+    return persist(db, t)
+
+
 def score(project, baseline, version, stamp, answers, *, simulation=False, trial_source=None):
     """Score only supplied outputs. Never execute recorded actions."""
     version = field(version, 40, "a new version")
@@ -336,20 +391,7 @@ def score(project, baseline, version, stamp, answers, *, simulation=False, trial
                 raise Problem("Each answer needs a unique case ID from this baseline")
             seen.add(name)
             old = cases[name]
-            actual = field(row.get("response"), 16000, "the observed answer", multiline=True, optional=True)
-            evidence = _answer_evidence(row)
-            note = "Any measurements or external check shown came with the answer." if evidence else "Answer only."
-            if simulation:
-                note = "Prompt trial. Text-only simulation using a proposed instruction. No original agent tools were replayed."
-                evidence["promptTrial"] = True
-                if trial_source:
-                    evidence.update(trialSource=trial_source[0], trialRevision=trial_source[1])
-            event = dict(kind="message", status="unknown", label="Recorded answer", startMs=None, durationMs=None, parent=None)
-            t = make(dict(source="bluefold", status="unknown", inputTokens=None, outputTokens=None, durationMs=None,
-                          events=[event], notes=[note + " No runtime events were recorded."]), name, version, old["example"])
-            t.update(use="regression", prompt=old["prompt"], expected=old["expected"], actual=actual, outcome=outcome(old["expected"], actual),
-                     answerOnly=True, **evidence)
-            persist(db, t)
+            save_answer(db, old, version, row, simulation=simulation, trial_source=trial_source)
     return dict(version=version, scored=len(seen), missing=len(cases) - len(seen))
 
 

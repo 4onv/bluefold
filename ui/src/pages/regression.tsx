@@ -14,12 +14,14 @@ import { cn } from "@/lib/utils"
 import { count, shortModel } from "@/lib/words"
 import { RepeatTrials } from "@/pages/repeat-trials"
 import { noLimits, Scorecard, ScoringRules, type Limits, type Pair, type Report } from "@/parts/agent-scorecard"
+import { DecisionReport } from "@/parts/decision-report"
 import { readAnswers } from "@/parts/eval-files"
 import type { Iteration } from "@/parts/iteration"
 import { IterationCheckpoint, IterationSaved } from "@/parts/iteration-checkpoint"
 import { Panel, ProblemNote, TaskLine } from "@/parts/state"
 import { SuiteSummary } from "@/parts/suite-result"
 import { changeKinds, taskOutcome, type Trace, type TraceSummary } from "@/parts/trace"
+import { WorkflowStability } from "@/parts/workflow-stability"
 import { useNativeWindows } from "@/platform"
 import { at, useRoute } from "@/route"
 
@@ -260,7 +262,7 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
   // A scored trial links to the requested version. Otherwise prefer a result for the same case.
   const requested = useRoute()[2]
   const alternatives = source ? cases.filter(t => t.name === source.name && t.version !== source.version && t.example === source.example) : []
-  const matching = alternatives.find(t => t.version === requested) ?? alternatives.find(t => taskOutcome(t) !== "unknown") ?? alternatives[0]
+  const matching = alternatives.find(t => t.version === requested) ?? alternatives.find(t => t.experimentArm !== "control" && taskOutcome(t) !== "unknown") ?? alternatives[0]
   const [recorded, setRecorded] = useState<Iteration | null>(null)
   const saved = (entry: Iteration) => { setRecorded(entry); reload() }
   const [selection, setSelection] = useState<string[]>([])
@@ -292,6 +294,8 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
     <div className="grid w-full min-w-0 gap-5">
       <PageHeader title="Regression"
         actions={before && <>
+          {after && comparison.data && !comparison.problem && <DecisionReport key={comparison.data.stamp} disabled={pendingRules}
+            args={{ project, before, after, plan_id, stamp: comparison.data.stamp, ...limits }} />}
           <Button variant="ghost" onClick={() => setRepeating(true)}>Check repeatability</Button>
           <Button onClick={() => setBaseline(before)}><Play aria-hidden="true" />Score a new version</Button>
         </>} />
@@ -309,6 +313,8 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
             <Button size="icon" variant="ghost" className="h-field" aria-label="Swap versions" onClick={() => select(after, before)}><ArrowLeftRight aria-hidden="true" /></Button>
             <Version label="Candidate" version={after} versions={versions} onChange={v => select(v === before ? after : before, v)} />
           </div>
+          {cases.some(t => t.version === after && (t.workflowAttempts ?? 1) > 1) &&
+            <WorkflowStability sample={cases.some(t => t.version === after && !!t.samplePolicy)} key={revision} project={project} version={after} select={v => select(before, v)} />}
           <ScoringRules limits={limits} onApply={setLimits} changed={pendingRules} setChanged={setPendingRules} />
           {recorded && recorded.source.id === source?.id && recorded.source.version === before && recorded.candidate.version === after ?
             <IterationSaved entry={recorded} /> :

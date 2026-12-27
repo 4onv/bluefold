@@ -10,7 +10,7 @@ export const stages = [
   { id: "verify", title: "Verify", icon: CircleCheck, topic: "agent regression testing", goal: "How do I verify a gain on held-out tasks and detect regressions?" },
   { id: "repeat", title: "Repeat", icon: RotateCcw, topic: "continual evaluation", goal: "Which failure should I target next and how do I keep past fixes?" },
 ]
-export const stageFor = (id: string | undefined) => stages.find(s => s.id === id || s.id === "improve" && id === "test") ?? stages[0]
+export const stageFor = (id: string | undefined) => stages.find(s => s.id === id || s.id === "verify" && id === "workflow" || s.id === "improve" && (id === "test" || id === "experiment" || id === "results")) ?? stages[0]
 export const cycleLink = (stage: string, trace?: string) => trace ? at("cycle", stage, trace) : at("cycle", stage)
 export const nextCase = (traces: TraceSummary[]) => traces.find(t => t.changeKind) ??
   traces.find(t => !t.answerOnly && taskOutcome(t) === "fail") ?? traces.find(t => taskOutcome(t) === "fail") ?? traces[0]

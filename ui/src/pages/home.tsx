@@ -1,8 +1,7 @@
 import { useState } from "react"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Assistant, type ResearchAction } from "@/parts/assistance"
-import { cycleLink, stages } from "@/parts/cycle"
-import { ArrowUpRight, BookOpen, ChartNoAxesCombined, FolderOpen, FolderPlus, Layers, Upload, type LucideIcon } from "lucide-react"
+import { ArrowUpRight, BookOpen, ChartNoAxesCombined, FolderOpen, FolderPlus, Layers, Plug, Upload, type LucideIcon } from "lucide-react"
 import { call, going, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { ago } from "@/lib/words"
@@ -95,16 +94,16 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
         <SegmentedControlItem value="agent">Agent</SegmentedControlItem>
       </SegmentedControl>}
     </div>
-    <nav aria-label="Improvement cycle" className="flex min-w-0 flex-wrap items-center justify-between gap-x-1 gap-y-2 border-y border-border py-3">
-      {stages.map(({ title, id, icon: Icon }) => <a key={id} href={cycleLink(id)}
-        className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-xm focus-ring hover:bg-control-hover">
-        <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />{title}
-      </a>)}
-    </nav>
-    {mode === "agent" && !windows ? <Assistant project={project} traces={traces ?? []} research={research} /> :
-    <div className="grid min-w-0 gap-6 sm:grid-cols-2 sm:gap-9">
+    {mode === "agent" && !windows ? <>
+      <div className="border-t border-border pt-2">
+        <Launch icon={Plug} page="connect" title="Connect an agent" detail="Bring in local Codex or Claude Code sessions for review." />
+      </div>
+      <Assistant project={project} traces={traces ?? []} research={research} />
+    </> :
+    <div className="grid min-w-0 gap-6 border-t border-border pt-5 sm:grid-cols-2 sm:gap-9">
       <section className="grid min-w-0 content-start">
         <h2 className="mb-1 text-xs font-medium text-muted-foreground">Start</h2>
+        <Launch icon={Plug} page="connect" title="Connect an agent" detail="Explore local Codex or Claude Code sessions." />
         <Launch icon={ChartNoAxesCombined} page="eval" title="Evaluate an agent" detail="Find failures and compare versions." shortcut={shortcut(1)} />
         <Launch icon={Layers} page="runs" title={windows ? "Prepare a training run" : "Train a model"} detail={windows ? "Prepare data and compare results." : "Fine-tune and test on held-out cases."} shortcut={shortcut(2)} />
         <Launch icon={BookOpen} page="research" title="Find research papers" detail="Explore ideas for your next experiment." shortcut={shortcut(3)} />
@@ -128,7 +127,7 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
           <Launch icon={Upload} page="import" title="Import a trace…" />
           {!windows && <p className="mt-3 break-words text-xs leading-5 text-muted-foreground">
             {agent.preference && !agent.stale ? "Work manually or ask " + agent.title + " to review a trace or suggest a training plan." :
-              <>Work manually or <a href={at("agents")} className="underline underline-offset-2 focus-ring">connect your own agent</a> for reviews and training plans.</>}
+              <>Work manually or <a href={at("agents")} className="underline underline-offset-2 focus-ring">choose an assistant</a> for reviews and training plans.</>}
           </p>}
         </>}
       </section>
@@ -138,7 +137,7 @@ export function HomePage({ research, project, runs, onProject, onSample, desktop
     {(next || (!recent.length && !problem && (!project || traces))) && <section className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
       <div className="min-w-0 flex-1 basis-52">
         <h2 className="text-xm font-medium">{next?.title ?? "Why did the refund agent fail?"}</h2>
-        <p className="mt-0.5 text-xs leading-5 break-words text-muted-foreground">{next?.detail ?? "Explore eight simulated cases in a separate local project."}</p>
+        <p className="mt-0.5 text-xs leading-5 break-words text-muted-foreground">{next?.detail ?? "Open the sample, then choose Try a fix to test eight cases offline."}</p>
       </div>
       {next ? <Button variant="outline" size="sm" asChild><a href={next.href}>{next.action}<ArrowUpRight aria-hidden="true" /></a></Button>
         : <Button size="sm" variant="outline" loading={sample.going} onClick={investigate}>Open sample project</Button>}

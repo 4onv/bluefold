@@ -50,6 +50,8 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
   const goal = plan.changeMetric ?? "correctness"
   if (before.example !== after.example) return <p className="text-muted-foreground">Choose two sample results or two real results to record a decision.</p>
   if (before.revision !== plan.revision) return <p className="text-muted-foreground">The plan changed. Reload this comparison before deciding.</p>
+  if (after.experimentArm === "control") return <p className="text-muted-foreground">The control did not use the proposed instruction. Choose the experiment candidate to review this change.</p>
+  if (after.experimentStale) return <p className="text-muted-foreground">This experiment changed. Run a new comparison before deciding.</p>
   if (after.trialSource && after.trialEdited) {
     return <p className="text-muted-foreground">This trial was edited. Test the prompt again before deciding.</p>
   }
@@ -72,7 +74,8 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
     })
   }}>
     <div className="grid gap-1.5 text-xs text-muted-foreground">
-      {goal === "reliability" && <p>One attempt per version cannot establish reliability. Use Check repeatability for repeated trials.</p>}
+      {(after.workflowAttempts ?? 1) > 1 && <p className="font-medium">This score and decision cover attempt {after.workflowAttempt} of {after.workflowAttempts}. Check the full report before deciding.</p>}
+      {goal === "reliability" && !after.workflowAttempts && <p>One attempt per version cannot establish reliability. Use Check repeatability for repeated trials.</p>}
       <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
         {(Object.keys(resources) as Resource[]).sort((a, b) => Number(b === goal) - Number(a === goal)).map(metric =>
           <ResourceChange key={metric} metric={metric} before={before} after={after} goal={metric === goal} />)}

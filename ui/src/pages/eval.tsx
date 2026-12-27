@@ -1,18 +1,18 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { call, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dropzone, DropzoneDescription, DropzoneHeader, DropzoneTitle, DropzoneTrigger } from "@/components/ui/dropzone"
 import { Input } from "@/components/ui/input"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Stat, StatLabel, StatValue } from "@/components/ui/stat"
+import { Insights, type Comparison } from "@/parts/insights"
 import { ago, count } from "@/lib/words"
 import { LivePage } from "@/pages/live"
 import { RegressionPage } from "@/pages/regression"
 import { TracePage } from "@/pages/trace"
 import { ExamplesPage, type Handoff } from "@/pages/examples"
 import { ProblemNote } from "@/parts/state"
-import { changeKinds, elapsed, Overview, sourceName, StatusBadge, taskOutcome, tokens, type Snapshot, type TraceSummary } from "@/parts/trace"
+import { changeKinds, elapsed, Overview, sourceName, StatusBadge, taskOutcome, type Snapshot, type TraceSummary } from "@/parts/trace"
 import { Timeline } from "@/parts/trace-timeline"
 import { at, go } from "@/route"
 
@@ -32,7 +32,7 @@ function ImportPage({ project, ensureProject, onSaved }: Connection) {
     })
   }
   return <div className="mx-auto grid min-w-0 w-full max-w-3xl gap-5">
-    <PageHeader title="Import a trace" description="Preview one run locally. Bluefold saves event types, timing, status and token counts. It leaves out messages, commands and original IDs." />
+    <PageHeader title="Import a trace" description="Preview one run locally. Bluefold saves event types, timing, status, token counts and reported costs. It leaves out messages, commands and original IDs." />
     <Dropzone inputLabel="Runtime log" disabled={action.going} onFiles={([file]) => open(file)}
       className="min-h-0 items-start gap-3 rounded-lg border border-border bg-transparent p-4 text-left sm:flex-row sm:items-center sm:justify-between">
       <DropzoneHeader className="items-start">
@@ -72,65 +72,64 @@ function ImportPage({ project, ensureProject, onSaved }: Connection) {
   </div>
 }
 
-function Metrics({ traces }: { traces: TraceSummary[] }) {
-  const scored = traces.filter(t => taskOutcome(t) !== "unknown")
-  const durations = traces.flatMap(t => t.durationMs == null ? [] : [t.durationMs]).sort((a, b) => a - b)
-  const usage = traces.flatMap(t => tokens(t) ?? [])
-  const tools = traces.reduce((n, t) => n + t.toolCalls, 0)
-  const stats = [
-    ["Tasks passed", traces.length ? `${scored.filter(t => taskOutcome(t) === "pass").length} / ${traces.length}` : "—", scored.length < traces.length ? `${traces.length - scored.length} unverified` : ""],
-    ["Tool errors", tools ? `${traces.reduce((n, t) => n + t.toolErrors, 0)} / ${tools}` : "—", ""],
-    ["P95 duration", elapsed(durations[Math.ceil(durations.length * .95) - 1]), durations.length < traces.length ? count(durations.length, "timed trace") : ""],
-    ["Total tokens", usage.length ? usage.reduce((n, x) => n + x, 0).toLocaleString("en") : "—", usage.length < traces.length ? `${usage.length} with usage` : ""],
-  ]
-  return <div className="grid grid-cols-2 gap-x-4 gap-y-3 border-y border-border py-3 @lg:grid-cols-4">
-    {stats.map(([label, value, caption]) => <Stat key={label} className="min-w-0 gap-0.5">
-      <StatLabel className="font-normal">{label}</StatLabel>
-      <StatValue className="text-sm [overflow-wrap:anywhere]">{value}</StatValue>
-      {caption && <span className="text-xm text-muted-foreground">{caption}</span>}
-    </Stat>)}
-  </div>
-}
+const defaults = { search: "", source: "", filter: "all", version: "", open: "" }
+type Filters = typeof defaults & { comparison?: Comparison }
 
-function Monitor({ traces, sample }: { traces: TraceSummary[]; sample: () => Promise<void> }) {
-  const [search, setSearch] = useState("")
-  const [filter, setFilter] = useState("all")
-  const [version, setVersion] = useState("")
+function Monitor({ project, sample, filters, update }: {
+  project: string | null; sample: () => Promise<void>
+  filters: Filters; update: (next: Filters) => void
+}) {
+  const { search, source, filter, version, open } = filters
+  const change = (next: Partial<Filters>) => update({ ...filters, open: "", comparison: undefined, ...next })
   const [limit, setLimit] = useState(50)
   const action = useAction()
+  // Fetch current revisions when returning from a trace, including after deletion.
+  const { data, problem } = useCall<TraceSummary[]>(project ? "traces" : null, { project }, 5000)
+  if (problem) return <ProblemNote problem={problem} />
+  if (project && !data) return <p className="text-sm text-muted-foreground">Loading traces…</p>
+  const traces = data ?? []
+  const sources = [...new Set(traces.map(t => t.source))]
   const versions = [...new Set(traces.map(t => t.version))]
   const visible = traces.filter(t => (filter === "all" || filter === taskOutcome(t) || filter === "tools" && t.toolErrors ||
     filter === "runtime" && t.status === "error" || filter === "planned" && t.changeKind) &&
-    (!version || t.version === version) && [t.name, t.version, sourceName[t.source]].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
+    (!source || t.source === source) && (!version || t.version === version) && [t.name, t.version, sourceName[t.source]].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
   const examplesOnly = traces.length > 0 && traces.every(t => t.example)
   return <div className="@container grid min-w-0 w-full gap-5">
     <PageHeader title="Agent monitor" className="items-center" description={examplesOnly ? "Sample data from a simulated refund agent" : undefined} actions={<>
       {traces.length > 0 && <Button variant="ghost" asChild><a href={at("regression")}>Compare versions</a></Button>}
       <Button variant="ghost" asChild><a href={at("live")}>Live trace</a></Button>
-      <Button asChild><a href={at("import")}>Import trace</a></Button>
+      <Button variant="ghost" asChild><a href={at("import")}>Import trace</a></Button>
+      <Button asChild><a href={at("connect")}>Connect an agent</a></Button>
     </>} />
     {!traces.length ? <section className="grid justify-items-start gap-2 border-t border-border pt-5">
       <h2 className="text-sm font-medium">No traces yet</h2>
-      <p className="max-w-prose text-sm text-pretty text-muted-foreground">Import a Codex, Claude Code or OpenTelemetry log to inspect each step and check the result. You can preview it without creating a project.</p>
+      <p className="max-w-prose text-sm text-pretty text-muted-foreground">Connect to local Codex or Claude Code sessions, or import a trace file. You can preview the steps before creating a project.</p>
       <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xm">
         <Button variant="link" loading={action.going} onClick={() => void action.run(sample)}>Open sample project</Button>
         <span className="text-muted-foreground">Creates a separate project with eight simulated refund cases.</span>
       </div>
       <ProblemNote problem={action.problem} />
     </section> : <>
-      <Metrics traces={visible} />
+      <div role="group" aria-label="Monitor filters" className="flex min-w-0 flex-wrap items-center gap-2">
+        {(sources.length > 1 || source) && <Select value={source || " "} onValueChange={v => change({ source: v.trim() })}>
+          <SelectTrigger aria-label="Trace source" size="sm" className="max-w-44"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value=" ">All sources</SelectItem>{sources.map(v => <SelectItem key={v} value={v}>{sourceName[v]}</SelectItem>)}</SelectContent>
+        </Select>}
+        <Input type="search" size="sm" className="w-40 max-w-full" aria-label="Search traces" placeholder="Search traces" value={search} onChange={e => change({ search: e.target.value })} />
+        <Select value={version || " "} onValueChange={v => change({ version: v.trim() })}>
+          <SelectTrigger aria-label="Trace version" size="sm" className="max-w-40"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value=" ">All versions</SelectItem>{versions.map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={filter} onValueChange={filter => change({ filter })}>
+          <SelectTrigger size="sm" aria-label="Filter traces"><SelectValue /></SelectTrigger>
+          <SelectContent>{Object.entries({ all: "All results", fail: "Failed tasks", unknown: "Unverified", pass: "Passed tasks", tools: "Tool errors", runtime: "Runtime errors", planned: "Planned changes" }).map(([k, v]) => <SelectItem value={k} key={k}>{v}</SelectItem>)}</SelectContent>
+        </Select>
+        {(source || version || search || filter !== "all") && <Button variant="ghost" size="xs" onClick={() => update(defaults)}>Clear filters</Button>}
+        {visible.length > 100 && <span className="ml-auto text-xs text-muted-foreground">Analyzing the latest 100 of {visible.length} matches</span>}
+      </div>
+      {project && visible.length > 0 && <Insights project={project} traces={visible} open={open} onOpen={(open, comparison) => change({ open, comparison })} />}
       <section className="grid min-w-0 gap-3">
-        <SectionHeader className="items-center" title={`Traces · ${visible.length}`} actions={<>
-          <Input type="search" size="sm" className="w-40 max-w-full" aria-label="Search traces" placeholder="Search traces" value={search} onChange={e => setSearch(e.target.value)} />
-          <Select value={version || " "} onValueChange={v => setVersion(v.trim())}>
-            <SelectTrigger aria-label="Trace version" size="sm" className="max-w-40"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value=" ">All versions</SelectItem>{versions.map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent>
-          </Select>
-          <Select value={filter} onValueChange={setFilter}>
-            <SelectTrigger size="sm" aria-label="Filter traces"><SelectValue /></SelectTrigger>
-            <SelectContent>{Object.entries({ all: "All results", fail: "Failed tasks", unknown: "Unverified", pass: "Passed tasks", tools: "Tool errors", runtime: "Runtime errors", planned: "Planned changes" }).map(([k, v]) => <SelectItem value={k} key={k}>{v}</SelectItem>)}</SelectContent>
-          </Select>
-        </>} />
+        <SectionHeader title={`Traces · ${visible.length}`} />
         <div className="divide-y divide-border border-y border-border text-xm text-muted-foreground [--columns:minmax(0,1fr)_5rem_7rem_5.5rem_5rem]">
           <div className="hidden grid-cols-(--columns) gap-3 px-1 py-2 @xl:grid">
             <span>Case</span><span>Version</span><span>Activity</span><span className="text-right">Duration</span><span className="text-right">Result</span>
@@ -164,21 +163,25 @@ function Monitor({ traces, sample }: { traces: TraceSummary[]; sample: () => Pro
 export function EvalPage({ page, detail, project, runs, refresh, handoff }: {
   page: string; detail?: string; project: string | null; runs: Run[]; refresh: () => void; handoff: (data: Handoff) => void
 }) {
-  const { data, reload, problem } = useCall<TraceSummary[]>(project ? "traces" : null, { project }, page === "eval" && !detail ? 5000 : undefined)
+  // Keep a comparison intact when inspecting a finding and returning to Monitor.
+  const [filters, setFilters] = useState<Filters>(defaults)
+  useEffect(() => { if (page !== "eval") setFilters(defaults) }, [page])
+  const needsList = page === "examples" || page === "regression"
+  const { data, reload, problem } = useCall<TraceSummary[]>(project && needsList ? "traces" : null, { project })
   const newProject = async (name: string) => (await call<Project>("make_project", { name: `${name} ${crypto.randomUUID().slice(0, 6)}` })).folder
   const connection = { project, ensureProject: async () => project ?? await newProject("Agent eval"), onSaved: (id: string) => { refresh(); reload(); go("eval", id) } }
   if (page === "import") return <ImportPage {...connection} />
   if (page === "live") return <LivePage {...connection} />
-  if (project && page === "eval" && detail) return <TracePage key={detail} project={project} id={detail} onChange={reload} />
+  if (project && page === "eval" && detail) return <TracePage key={detail} project={project} id={detail} comparison={filters.comparison} onChange={reload} />
   if (problem) return <ProblemNote problem={problem} />
-  if (project && !data) return <p className="text-sm text-muted-foreground">Loading traces…</p>
+  if (project && needsList && !data) return <p className="text-sm text-muted-foreground">Loading traces…</p>
   if (page === "examples") return <ExamplesPage traces={data ?? []} project={project} handoff={handoff} />
   if (page === "regression" && project) {
     const changeId = detail?.startsWith("case-") ? detail.slice(5) : undefined
     return <RegressionPage key={detail} changeId={changeId} selectedRun={changeId ? undefined : detail} project={project} runs={runs} traces={data ?? []} reload={reload} />
   }
   if (page === "regression") return <PageHeader title="Regression" description="Import a trace and label its expected answer, or start with the sample project." actions={<Button asChild><a href={at("eval")}>Open monitor</a></Button>} />
-  return <Monitor traces={data ?? []} sample={async () => {
+  return <Monitor project={project} filters={filters} update={setFilters} sample={async () => {
     const project = await newProject("Refund example")
     await call("example_traces", { project })
     refresh(); go("eval")

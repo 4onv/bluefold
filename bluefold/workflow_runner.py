@@ -1,0 +1,166 @@
+"""Run a trusted, explicitly configured workflow once. This is not a sandbox."""
+
+import contextlib
+import json
+import os
+import re
+import selectors
+import signal
+import stat
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import platforms, traces
+from .engine import Problem
+from .engine.files import digest, home
+
+TIMEOUT = 60
+MAX_BYTES = 128 * 1024
+_FIELDS = {"response", "inputTokens", "outputTokens", "costUsd", "toolCalls", "toolErrors", "verdict"}
+
+
+def _unique(items):
+    obj = dict(items)
+    if len(obj) != len(items):
+        raise ValueError
+    return obj
+
+
+def _parse(raw):
+    obj = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+    if not isinstance(obj, dict):
+        raise ValueError
+    return obj
+
+
+def _load():
+    path = home() / "workflows.json"
+    try:
+        if path.is_symlink():
+            raise ValueError
+        flags = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with open(path, "rb", opener=lambda path, mode: os.open(path, mode | flags)) as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise ValueError
+            raw = stream.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            raise ValueError
+        runners = {}
+        for key, entry in _parse(raw).items():
+            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}", key) or not isinstance(entry, dict) or set(entry) != {"name", "command"}:
+                raise ValueError
+            name, command = entry["name"], entry["command"]
+            if not isinstance(name, str) or not name.strip() or not name.isprintable() or len(name) > 100:
+                raise ValueError
+            if (not isinstance(command, list) or not command or
+                    not all(isinstance(arg, str) and "\0" not in arg for arg in command) or
+                    not Path(command[0]).is_absolute()):
+                raise ValueError
+            for arg in command:
+                arg.encode("utf-8")
+            runners[key] = Runner(key, name, tuple(command))
+        return runners
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, RecursionError):
+        raise Problem("Check workflows.json. Each workflow needs an ID, a name and a command list starting with an absolute executable path.") from None
+
+
+def workflows():
+    """Listing a workflow never starts a program or exposes its command."""
+    return [dict(id=r.id, name=r.name) for r in _load().values()]
+
+
+def configured(id):
+    runner = _load().get(id) if isinstance(id, str) else None
+    if runner is None:
+        raise Problem("Select a workflow from your workflows.json file.", "not_found")
+    return runner
+
+
+def _execute(command, payload, folder, check):
+    # The executable is trusted. Limit what it receives by default, including
+    # inherited credentials, and never put a task in the process argument list.
+    env = {"PATH": os.defpath, "HOME": folder, "TMPDIR": folder, "LANG": "C.UTF-8", "PYTHONUTF8": "1"}
+    with tempfile.TemporaryFile() as given, selectors.DefaultSelector() as selector:
+        given.write(payload)
+        given.seek(0)
+        start = time.monotonic()
+        with subprocess.Popen(command, stdin=given, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              cwd=folder, env=env, start_new_session=True, shell=False) as child:
+            try:
+                selector.register(child.stdout, selectors.EVENT_READ)
+                output = bytearray()
+                eof = False
+                while True:
+                    if check is not None:
+                        check()
+                    remaining = TIMEOUT - (time.monotonic() - start)
+                    if remaining <= 0:
+                        raise Problem("The workflow timed out. Check it before running another case.", "too_long")
+                    wait = min(remaining, 0.2) if check is not None else remaining
+                    if eof:
+                        # A program can close stdout and continue running.
+                        try:
+                            if child.wait(timeout=wait) != 0:
+                                raise Problem("The workflow exited unsuccessfully. Check it locally.", "agent_failed")
+                            return output, (time.monotonic() - start) * 1000
+                        except subprocess.TimeoutExpired:
+                            continue
+                    if selector.select(wait):
+                        block = os.read(child.stdout.fileno(), 16384)
+                        eof = not block
+                        output.extend(block)
+                        if len(output) > MAX_BYTES:
+                            raise Problem("Workflow output exceeds 128 KiB.", "agent_reply")
+            finally:
+                # A helper may still hold stdout even if the parent has exited.
+                if child.returncode is None:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(child.pid, signal.SIGKILL)
+
+
+def _validated(output, elapsed):
+    try:
+        result = _parse(output)
+        if result.keys() - _FIELDS or any(value is None for value in result.values()):
+            raise ValueError
+        response = traces.field(result.get("response"), 16000, "a response", multiline=True)
+        calls, errors = result.get("toolCalls", 0), result.get("toolErrors", 0)
+        if type(calls) is not int or type(errors) is not int or not 0 <= errors <= calls < 2**53:
+            raise ValueError
+        return dict(response=response, durationMs=elapsed, toolCalls=calls, toolErrors=errors, **traces._answer_evidence(result))
+    except (ValueError, Problem, RecursionError):
+        raise Problem("The workflow must return one JSON object with a nonempty response and valid measurements.", "agent_reply") from None
+
+
+@dataclass(frozen=True, slots=True)
+class Runner:
+    id: str
+    name: str
+    _command: tuple[str, ...] = field(repr=False)
+
+    @property
+    def stamp(self):
+        return digest([self.id, self.name, self._command])
+
+    def run(self, task, instruction, *, check=None):
+        """Execute a fresh process for one case. No reference or previous answer is supplied."""
+        if platforms.WINDOWS:
+            raise Problem("Open Bluefold in WSL 2 to run a local workflow.", "not_supported")
+        if check is not None:
+            check()
+        if configured(self.id) != self:
+            raise Problem("Your workflow changed. Preview it again before running.", "not_ready")
+        payload = json.dumps(dict(task=traces.field(task, 16000, "a task", multiline=True),
+                                  instruction=traces.field(instruction, 2000, "an instruction", optional=True, multiline=True)),
+                             ensure_ascii=False).encode("utf-8") + b"\n"
+        try:
+            with tempfile.TemporaryDirectory(prefix="bluefold-workflow-") as folder:
+                output, elapsed = _execute(self._command, payload, folder, check)
+        except (OSError, ValueError):
+            raise Problem("Cannot start or complete this workflow. Check its command and permissions.", "agent_failed") from None
+        return _validated(output, elapsed)

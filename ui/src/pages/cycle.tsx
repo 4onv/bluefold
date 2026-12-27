@@ -8,11 +8,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { shortModel } from "@/lib/words"
 import { Assistant, PromptTrial, type ResearchAction } from "@/parts/assistance"
 import { cycleLink, nextCase, stageFor, stages } from "@/parts/cycle"
+import { LocalChecks } from "@/parts/local-checks"
 import { ProblemNote } from "@/parts/state"
 import { suiteGoalLabel } from "@/parts/suite-goal"
 import { changeKinds, changeMetrics, elapsed, StatusBadge, taskOutcome, tokens, type Trace, type TraceSummary } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
-import { at, go } from "@/route"
+import { at, go, useRoute } from "@/route"
+import { ExperimentResults } from "./experiment-results"
+import { Experiments, PromptExperiment } from "./prompt-experiment"
+import { Workflow } from "./workflow"
 import { History, ModelHistory } from "./history"
 import { RepeatTrials } from "./repeat-trials"
 
@@ -88,20 +92,10 @@ function Evaluate({ project, rows, trace }: { project: string; rows: TraceSummar
 function Diagnose({ project, trace, rows, research }: { project: string; trace: Trace; rows: TraceSummary[]; research: ResearchAction }) {
   const [assisted, toggle] = useState(false)
   const windows = useNativeWindows()
-  const events = trace.events.flatMap((e, i) => e.status === "error" ? [{ ...e, index: i + 1 }] : [])
-  const mismatch = taskOutcome(trace) === "fail"
-  const lastTool = trace.events.filter(e => e.kind === "tool").at(-1)
-  const next = lastTool?.status === "error" ? "tools" : trace.events.some(e => e.kind === "retrieval" && e.status === "error") ? "context" : "prompt"
   return <>
     <section className="grid min-w-0 gap-3 text-xm">
       <SectionHeader title="Local checks" actions={<StatusBadge task value={taskOutcome(trace)} />} />
-      <p>{trace.answerOnly ? "Only the answer is available. Import a trace to inspect the steps." :
-        lastTool?.status === "error" ? "The last tool call failed. Check which evidence the agent used to produce its answer." :
-        events.length ? "An error occurred before the final step. Check whether later steps recovered the missing information." :
-        "No step reports an error. Check the instructions and the information available to the model."}
-        {mismatch && (trace.verdict === "fail" ? " An external check failed." : " The response differs from the reference.")}</p>
-      {events.length > 0 && <ol className="divide-y divide-border border-y border-border">{events.slice(0, 6).map(e =>
-        <li className="flex items-baseline gap-4 py-2" key={e.index}><span className="text-muted-foreground">Step {e.index}</span><span className="flex-1 [overflow-wrap:anywhere]">{e.label}</span><span>{elapsed(e.durationMs)}</span></li>)}</ol>}
+      <LocalChecks trace={trace} />
       {trace.expected && <div className="grid min-w-0 grid-cols-2 gap-4 [overflow-wrap:anywhere]">
         {[["Expected", trace.expected], ["Observed", trace.actual]].map(([key, text]) => <div key={key}>
           <h3 className="mb-1 text-xs text-muted-foreground">{key}</h3><p className="max-h-40 overflow-auto whitespace-pre-wrap">{text || "No answer"}</p>
@@ -116,7 +110,6 @@ function Diagnose({ project, trace, rows, research }: { project: string; trace: 
         actions={<Button variant="outline" size="sm" aria-expanded={assisted} onClick={() => toggle(!assisted)}>{assisted ? "Close analysis" : "Analyze traces"}</Button>} />
       {assisted && <Assistant project={project} traces={rows} focused={trace.id} research={research} initialVersion={rows.some(t => !t.answerOnly && t.version === trace.version) ? trace.version : ""} />}
     </div>}
-    {!trace.changeKind && <p className="text-xs text-muted-foreground">One place to start · <a className="underline underline-offset-2" href={at("eval", trace.id, "plan", next)}>{changeKinds[next]}</a></p>}
   </>
 }
 
@@ -132,6 +125,7 @@ function PlanSummary({ trace }: { trace: Trace }) {
     <Actions><Link href={at("eval", trace.id, "plan")}>Edit change</Link>
       {trace.use === "regression" ? <>
         {trace.changeKind === "prompt" && !windows && <Link href={cycleLink("test", trace.id)}>Test prompt</Link>}
+        {!windows && <Link href={cycleLink("workflow", trace.id)}>Run workflow</Link>}
         <Link primary href={at("regression", "case-" + trace.id)}>Verify change</Link>
       </> : <Link href={at("eval", trace.id)}>{trace.use === "train" ? "Review training label" : "Label for regression"}</Link>}
     </Actions>
@@ -155,6 +149,15 @@ function CaseStage({ stage, project, trace, rows, research }: { stage: string; p
   </>
   return <>
     <PlanSummary trace={trace} />
+    {!windows && trace.use === "regression" && (!trace.changeKind || trace.changeKind === "prompt") &&
+      <SectionHeader className="items-center" title="Compare two prompts"
+        description="Write a candidate or draft one with your agent. Test both instructions on the same cases."
+        actions={<Link primary href={cycleLink("experiment", trace.id)}>Prompt experiment</Link>} />}
+    {!windows && trace.use === "none" && (!trace.changeKind || trace.changeKind === "prompt") &&
+      <SectionHeader className="items-center" title="Compare two prompts"
+        description="Add a task input and expected answer to test two instructions on this case."
+        actions={<Link href={at("eval", trace.id, "experiment")}>Label for experiment</Link>} />}
+    <Experiments project={project} trace={trace} />
     {!trace.changeKind && <section className="grid min-w-0 gap-2">
       <SectionHeader title="What would you change?" description="Pick one variable. Set a target before testing the change." />
       <ul className="divide-y divide-border border-y border-border">
@@ -208,13 +211,22 @@ type Props = { project: string | null; runs: Run[]; stage: string; focus?: strin
 export function CyclePage({ project, runs, stage, focus, research }: Props) {
   const { data, problem } = useCall<TraceSummary[]>(project ? "traces" : null, { project })
   const rows = data ?? []
+  const extra = useRoute()[3]
   const info = stageFor(stage)
   const model = stage !== "test" && (focus?.startsWith("run:") || (!focus && !rows.length && runs.length > 0))
   const run = runs.find(r => r.run === focus?.slice(4)) ?? runs[0]
   const picked = rows.find(t => t.id === focus) ?? (!focus || model ? nextCase(rows) : undefined)
-  const details = !!picked && !model && ["diagnose", "improve", "verify", "test"].includes(stage)
+  const details = !!picked && !model && ["diagnose", "improve", "verify", "test", "experiment", "workflow"].includes(stage)
   const trace = useCall<Trace>(details ? "trace" : null, { project, id: picked?.id })
   const current = model ? "run:" + (run?.run ?? "") : picked?.id
+  if (project && stage === "results" && focus && extra) return <ExperimentResults project={project} source={focus} id={extra} />
+  if (project && (stage === "experiment" || stage === "workflow")) {
+    if (problem || trace.problem) return <ProblemNote problem={problem ?? trace.problem} />
+    if (data && !picked) return <p className="text-xm">Choose a saved regression case in Improve.</p>
+    if (stage === "workflow") return trace.data ? <Workflow project={project} trace={trace.data} /> : <p role="status">Loading workflow…</p>
+    return trace.data ? <PromptExperiment project={project} trace={trace.data} rows={rows} finding={extra} />
+      : <p role="status" className="text-xm">Loading experiment…</p>
+  }
   const index = stages.indexOf(info)
   const next = stages[(index + 1) % stages.length]
   const matching = picked ? rows.filter(t => t.version === picked.version && t.example === picked.example) : []
