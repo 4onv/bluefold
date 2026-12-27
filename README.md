@@ -1,16 +1,16 @@
 # Bluefold
 
-**An agent for AI engineers and researchers.**
+**Build better agents and models.**
 
-Find where your agent fails, try a change, and check whether it holds up on the same tasks. Compare prompts, trace tool calls, or fine-tune a model. Turn a paper into a test you can repeat.
+Bluefold is an open-source desktop app for finding failures in your agent and checking whether a change actually helped. Run the same tasks again and see exactly what improved, what regressed and what still needs evidence.
 
-Choose **Manual** to work without an assistant. In **Agent** mode, use [Codex, Claude Code or a local model](#your-agent-your-own-sign-in) or [connect a remote GPU](docs/remote-gpu.md). You review proposed changes and approve the inputs for prompt tests and repeated workflows.
-
-| Start with a question | Try it in Bluefold |
+| Start with your agent | First step |
 | --- | --- |
-| Which idea from a paper is worth testing? | [Find a paper](docs/research.md#find-something-worth-testing), save it to your library, then [attach its citation to a plan](docs/eval.md#plan-and-verify-a-change). Pick one metric and a target. |
-| Did a prompt change fix the failure? | [Inspect a session](docs/eval.md#connect-an-agent), [compare two prompts](docs/eval.md#compare-two-prompts) on the same tasks, then [repeat a test workflow](docs/eval.md#repeat-a-workflow) to check tool use. |
-| Does fine-tuning help on new examples? | [Train a small model](#try-fine-tuning) and compare its answers on held-out questions and reworded examples. |
+| You already have test results | [Import a labelled JSONL run](docs/eval.md#start-with-your-own-results) to find failing cases. Save the inputs and rerun them with your own agent. |
+| You have a trace or a local session | [Inspect tool errors and retries](docs/eval.md#connect-an-agent). Compare the result with the task requirement. |
+| You have a change to test | [Compare two prompts](docs/eval.md#compare-two-prompts) or [run your test workflow](docs/eval.md#run-a-workflow) repeatedly. Check whether each fix holds and previous passes survive. |
+
+Work locally in **Manual** mode. For help diagnosing a trace or drafting a change, choose [Codex, Claude Code or your own model](#your-agent-your-own-sign-in) and review the request before sending it.
 
 [Website](https://bluefold-ai.github.io/bluefold/) · [Paper to experiment](https://bluefold-ai.github.io/bluefold/paper/) · [Agent evaluation demo](https://bluefold-ai.github.io/bluefold/#stability) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Community](https://bluefold-ai.github.io/bluefold/community/) · [Pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Contribute](CONTRIBUTING.md)
 
@@ -36,27 +36,9 @@ Windows supports local evaluation in native mode. For agent calls and training o
 
 ## Start
 
-### From paper to experiment
-
-**[Can five answers beat one?](https://bluefold-ai.github.io/bluefold/paper/)** Try the idea behind [self-consistency](https://arxiv.org/abs/2203.11171v4) on 16 math problems. Your browser replays recorded Qwen2.5 1.5B Instruct answers. Change the vote size, inspect a question and save the report. No account or model download required.
-
-[![Bluefold compares greedy decoding and a five-sample vote on the same math problems](site/paper/share.png)](https://bluefold-ai.github.io/bluefold/paper/)
-
-The vote improved exact matches from **3/16 to 8/16** at **4.9×** the token use. Four of the five fixes started with an unparsed answer. [Inspect the one numerical correction](https://bluefold-ai.github.io/bluefold/paper/?k=5&q=Q02) or [replay the study in Bluefold](examples/paper-to-experiment/README.md). [Watch the walkthrough](https://bluefold-ai.github.io/bluefold/paper/walkthrough.mp4).
-
-**Have a GPU server?** [Run the 16 questions remotely](examples/paper-to-experiment/README.md#run-on-a-remote-gpu) and choose **Load recording** in the browser demo. You can inspect the results without uploading the file.
-
-**Explore a research question.** In **Research**, choose **Agent reliability** and **Search**, or look up a paper by arXiv ID. Save a paper and record one hypothesis in your notes. With **Use agent** enabled, you can ask for a proposed experiment based on the abstract. Check the original paper before you [design the comparison](docs/research.md#from-a-paper-to-an-experiment).
-
-### Your agent passed once. Will it pass again?
-
-[Try the refund agent in your browser](https://bluefold-ai.github.io/bluefold/#stability) without installing anything. With **Retry once**, all eight simulated refunds pass on the first run. On the second, the agent reports two refunds as settled after the retry times out. Switch to **Return unknown** and compare the results. [What would you test next?](https://github.com/bluefold-ai/bluefold/issues/1)
-
-**[Reproduce the browser demo offline](docs/eval.md#try-a-fix-offline).** Choose **Open sample project → Try a fix → Retry once → Run sample**. Across three runs, 22 of 24 checks pass, but only 6 of 8 cases pass every time. Open **Review report** to see why Bluefold blocks the change and save a Markdown summary. The simulation runs offline on all three platforms.
-
-![Two inconsistent cases across three simulated refund runs](site/assets/stability.png)
-
 ### Test your own agent
+
+**Have results from your own test harness?** In this source build, choose **Home → Import agent results**. Start with [these three tasks](examples/agent-eval/baseline.jsonl), open the first failure and compare it with a passing task. [Follow the walkthrough](docs/eval.md#start-with-your-own-results) to catch a regression even when the score goes up.
 
 [Configure a test workflow](docs/eval.md#run-a-workflow). Approve the inputs and repeat count before anything runs. Use a test environment where calls can safely be repeated. On Windows, use WSL 2 for external workflows.
 
@@ -80,18 +62,36 @@ To check tool use or execution costs, [run the full agent](docs/eval.md#keep-a-r
 
 [Inspect the traces](docs/eval.md#try-an-investigation) · [Test cost and repeatability](examples/agent-eval/README.md) · [Follow a live trace](docs/trace-watch.md)
 
+### Your agent passed once. Will it pass again?
+
+[Try the refund agent in your browser](https://bluefold-ai.github.io/bluefold/#stability) without installing anything. With **Retry once**, all eight simulated refunds pass on the first run. On the second, the agent reports two refunds as settled after the retry times out. Switch to **Return unknown** and compare the results. [What would you test next?](https://github.com/bluefold-ai/bluefold/issues/1)
+
+**[Reproduce the browser demo offline](docs/eval.md#try-a-fix-offline).** Choose **Open sample project → Try a fix → Retry once → Run sample**. Across three runs, 22 of 24 checks pass, but only 6 of 8 cases pass every time. Open **Review report** to see why Bluefold blocks the change and save a Markdown summary. The simulation runs offline on all three platforms.
+
+![Two inconsistent cases across three simulated refund runs](site/assets/stability.png)
+
+### From paper to experiment
+
+**[Can five answers beat one?](https://bluefold-ai.github.io/bluefold/paper/)** Try the idea behind [self-consistency](https://arxiv.org/abs/2203.11171v4) on 16 math problems. Your browser replays recorded Qwen2.5 1.5B Instruct answers. Change the vote size, inspect a question and save the report. No account or model download required.
+
+[![Bluefold compares greedy decoding and a five-sample vote on the same math problems](site/paper/share.png)](https://bluefold-ai.github.io/bluefold/paper/)
+
+The vote improved exact matches from **3/16 to 8/16** at **4.9×** the token use. Four of the five fixes started with an unparsed answer. [Inspect the one numerical correction](https://bluefold-ai.github.io/bluefold/paper/?k=5&q=Q02) or [replay the study in Bluefold](examples/paper-to-experiment/README.md). [Watch the walkthrough](https://bluefold-ai.github.io/bluefold/paper/walkthrough.mp4).
+
+**Have a GPU server?** [Run the 16 questions remotely](examples/paper-to-experiment/README.md#run-on-a-remote-gpu) and choose **Load recording** in the browser demo. You can inspect the results without uploading the file.
+
+**Explore a research question.** In **Research**, choose **Agent reliability** and **Search**, or look up a paper by arXiv ID. Save a paper and record one hypothesis in your notes. With **Use agent** enabled, you can ask for a proposed experiment based on the abstract. Check the original paper before you [design the comparison](docs/research.md#from-a-paper-to-an-experiment).
+
 ## How it works
 
-Open **Improvement** in the sidebar. Choose any stage to pick up where you left off.
+Open **Improvement** in the sidebar. Under **Evidence**, use **Observe** to inspect activity and **Repeat** to revisit decisions.
 
 | Stage | What to do |
 | --- | --- |
-| **Observe** | [Find local sessions](docs/eval.md#connect-an-agent), [import an exported trace](docs/eval.md#bring-a-real-trace), or [follow a live log](docs/trace-watch.md). |
 | **Evaluate** | Compare answers on matched tasks. Check [latency, cost, and repeatability](docs/eval.md#evaluate-an-agent-under-limits). |
 | **Diagnose** | [Explore findings in Monitor](docs/eval.md#understand-your-traces) or [ask your own agent](docs/eval.md#ask-your-own-agent) to identify patterns across recent traces. |
 | **Improve** | [Compare two prompts](docs/eval.md#compare-two-prompts) or [plan a change](docs/eval.md#plan-and-verify-a-change) to a tool, memory, workflow, or model. Attach a [saved paper](docs/research.md) or [fine-tune on separate examples](docs/eval.md#send-corrections-to-train). |
 | **Verify** | Check for regressions and bring back results from your test environment. [Check a suite goal](docs/eval.md#check-a-suite-goal) for pass rate, P95 duration, tokens per pass, or cost per pass. |
-| **Repeat** | Review the saved scores, limits, and decision. Open a new failure in **Diagnose** or plan your next change. |
 
 ### Work manually or with your own agent
 

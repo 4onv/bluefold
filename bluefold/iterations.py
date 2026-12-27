@@ -3,10 +3,10 @@
 import json
 import uuid
 
-from . import agent_metrics, experiment_results, traces, workflows
+from . import agent_metrics, decision_report, experiment_results, traces, workflows
+from .agent_run import review_stamp
 from .engine import Problem
 from .engine.files import now
-from .repeats import judge
 
 
 def _value(trace, metric, outcome):
@@ -22,8 +22,8 @@ def _value(trace, metric, outcome):
     return None
 
 
-def _side(trace, metric):
-    outcome = judge(trace["outcome"], trace.get("verdict"))
+def _side(trace, metric, require_check=False):
+    outcome = agent_metrics.checked_outcome(trace, require_check)
     if outcome == "unknown":
         raise Problem("Verify both task results before recording a decision")
     # Keep a small allowlist. Never copy answers, event data, reviews or a candidate's plan.
@@ -38,18 +38,24 @@ def _side(trace, metric):
 
 def _snapshot(db, source, candidate, stamp, deadline_ms, budget_usd, require_checks):
     pairs, plan = traces.comparison(db, source["version"], candidate["version"], source["id"])
-    report = agent_metrics.scorecard(pairs, plan, deadline_ms, budget_usd, require_checks)
+    context = decision_report.workflow_context(db, pairs, plan)
+    _, _, cohort = context
+    report = decision_report.assessed_scorecard(pairs, plan, context, deadline_ms, budget_usd, require_checks)
     if stamp != report["stamp"]:
         raise Problem("The suite or scoring rules changed. Reload the comparison before deciding.", "not_ready")
     focus = next(row for row in pairs if row["name"] == source["name"])
     if focus["change"] == "unknown":
         raise Problem("Verify both task results under the selected scoring rules before recording a decision")
     # Save aggregates and a few links, never other case names, answers or task text.
-    snapshot = {k: report[k] for k in ("cases", "excluded", "fixed", "regressed", "unknown", "limits", "goal") if k in report}
+    keys = ("cases", "excluded", "fixed", "regressed", "unknown", "limits", "goal", "checkGaps", "evidence")
+    snapshot = {k: report[k] for k in keys if k in report}
     for side in ("before", "after"):
         snapshot[side] = {k: report[side][k] for k in (
             "pass", "withinBudget", "budgetUnknown", "tokensPerPass", "costPerPass", "p95Ms", "elapsedCount",
         )}
+    if report["evidence"]["status"] == "review":
+        matched = [p[side] for p in pairs for side in ("before", "after") if p[side]]
+        snapshot["reviewStamp"] = review_stamp([*matched, *cohort], closing=source["id"])
     snapshot["regressions"] = [dict(id=p["after"]["id"], revision=p["after"]["revision"])
                                for p in pairs if p["change"] == "regressed"][:5]
     return snapshot
@@ -84,7 +90,8 @@ def record(project, id, revision, candidate_id, candidate_revision, decision, no
 
         # Plans saved before metrics were introduced default to correctness.
         metric = source.get("changeMetric", "correctness")
-        entry = dict(id=uuid.uuid4().hex, createdAt=now(), source=_side(source, metric), candidate=_side(candidate, metric),
+        entry = dict(id=uuid.uuid4().hex, createdAt=now(), source=_side(source, metric),
+                     candidate=_side(candidate, metric, require_check=source.get("verdict") is not None),
                      kind=source["changeKind"], proposal=source["changeNote"], metric=metric,
                      target=source.get("changeTarget", ""), paper=source.get("changePaper"), decision=decision, note=note)
         if stamp is not None:

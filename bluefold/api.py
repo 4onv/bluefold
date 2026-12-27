@@ -51,10 +51,10 @@ __all__ = [
     "client_preferences", "set_client_preferences",
     "agent_preference", "set_agent_preference", "add_model_server", "forget_model_server", "model_servers",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
-    "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
+    "import_agent_run", "case_contrast", "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
     "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
     "draft_preview", "draft_prompt", "experiment_preview", "run_experiment", "prompt_experiments", "experiment_result",
-    "discover_sessions", "preview_session", "import_sessions",
+    "discover_sessions", "preview_session", "import_sessions", "link_trace",
     "preview_trace", "import_trace", "poll_trace", "save_trace_snapshot", "traces", "monitor_insights", "trace", "example_traces", "remove_trace", "label_trace", "trace_message", "review_trace", "compare_traces", "regression_suite", "score_traces", "trace_training_data",
     *engine.__all__, "add_computer", "agent_choices", "agent_questions", "agents", "begin", "carry_on", "computers", "endpoint", "find_file", "forget_computer", "forget_project", "improve", "improvements", "keep_log", "look_at_computer", "make_project", "merge", "merged", "message_to_agent",
     "open_project", "pack", "platform", "projects", "read_log", "sample", "sent_to_agent", "split", "test_agent", "unpack", "verdict", "verdicts", "write_log",
@@ -480,11 +480,19 @@ def preview_session(provider, session):
 
 
 @call
-def import_sessions(provider, sessions, version="Local", project=None, new_project=None, name=None):
+def import_sessions(provider, sessions, version="Local", project=None, new_project=None, name=None, baseline=None, observed=""):
     """Import structural traces from one source project into one local destination."""
     from .connect import import_selected
 
-    return import_selected(provider, sessions, version, project, new_project, name)
+    return import_selected(provider, sessions, version, project, new_project, name, baseline, observed)
+
+
+@call
+def link_trace(project, id, revision, baseline, observed="", version=None):
+    """Match one imported runtime trace to an explicitly selected regression case."""
+    from .connect import link_saved
+
+    return link_saved(project, id, revision, baseline, observed, version)
 
 
 @call
@@ -515,8 +523,13 @@ def save_trace_snapshot(project, path, cursor, name, version):
 
 
 @call
-def traces(project):
-    return _traces.listing(project)
+def traces(project, include_decisions=False):
+    rows = _traces.listing(project)
+    if include_decisions and rows:
+        from .agent_run import mark_reviewed
+
+        mark_reviewed(rows, _iterations.listing(project))
+    return rows
 
 
 @call
@@ -607,11 +620,9 @@ def compare_traces(project, before, after):
 @call
 def agent_scorecard(project, before, after, deadline_ms=None, budget_usd=None, require_checks=False, plan_id=None):
     """Use one snapshot for both the rates and their linked cases. Never replay an agent."""
-    from . import agent_metrics
+    from . import decision_report as reviews
 
-    with _traces.store(project) as db:
-        pairs, plan = _traces.comparison(db, before, after, plan_id)
-    return agent_metrics.scorecard(pairs, plan, deadline_ms, budget_usd, require_checks)
+    return reviews.preview(project, before, after, plan_id, deadline_ms, budget_usd, require_checks)
 
 
 @call
@@ -631,7 +642,23 @@ def trace_reliability(project, baseline, stamp, trials, k, require_checks=False)
         cases = _traces.regression(db, baseline)
         if not cases or stamp != _traces.suite_stamp(cases):
             raise Problem("The baseline changed. Load the cases again before checking trials.")
-        return repeats.summarize({name: t["expected"] for name, t in cases.items()}, trials, k, require_checks)
+        return repeats.summarize({name: t["expected"] for name, t in cases.items()}, trials, k, require_checks, cases=cases)
+
+
+@call
+def import_agent_run(project, version, answers):
+    """Save a labelled baseline from an agent's own results in one local transaction."""
+    from .agent_run import import_run
+
+    return import_run(project, version, answers)
+
+
+@call
+def case_contrast(project, id, revision):
+    """Show where the same response was right on a different input in this baseline."""
+    from .agent_run import contrast
+
+    return contrast(project, id, revision)
 
 
 @call

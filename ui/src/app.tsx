@@ -13,7 +13,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { count } from "@/lib/words"
 import { AgentsPage } from "@/pages/agents"
 import { CyclePage } from "@/pages/cycle"
-import { cycleLink, stageFor, stages } from "@/parts/cycle"
+import { cycleLink, primaryStages, stageFor, supportingStages } from "@/parts/cycle"
 import type { ResearchAction, ResearchLaunch } from "@/parts/assistance"
 import { ConnectPage } from "@/pages/connect"
 import { EvalPage } from "@/pages/eval"
@@ -166,8 +166,8 @@ function Activity({ runs }: { runs: Run[] }) {
   return training ? <a href={at("runs", training.run)} className={look + " focus-ring hover:text-foreground"}>{inner}</a> : <div className={look}>{inner}</div>
 }
 
-const evalPages = ["connect", "eval", "live", "import", "regression", "examples"]
-const pages: Record<string, string> = { home: "Home", connect: "Connect an agent", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
+const evalPages = ["connect", "eval", "baseline", "live", "import", "regression", "examples"]
+const pages: Record<string, string> = { home: "Home", baseline: "Import agent results", connect: "Connect an agent", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
 
 export function App() {
   const route = useRoute()
@@ -216,7 +216,7 @@ export function App() {
   if (platformProblem || (problem && !projects)) return <main className="mx-auto grid min-h-dvh max-w-lg place-items-center p-6"><ProblemNote problem={platformProblem ?? problem} className="w-full" /></main>
   if (!projects || !platform) return null
 
-  const item = (id: string, label: string, icon: React.ReactNode, badge?: number) => <SidebarItem label={label} icon={icon} href={at(id)} active={page === id || id === "runs" && page === "new" || id === "eval" && (page === "import" || page === "connect")} badge={badge || undefined} />
+  const item = (id: string, label: string, icon: React.ReactNode, badge?: number) => <SidebarItem label={label} icon={icon} href={at(id)} active={page === id || id === "runs" && page === "new" || id === "eval" && (page === "import" || page === "connect" || page === "baseline")} badge={badge || undefined} />
   const shared = project ? { project, runs: runs ?? [] } : null
 
   return (
@@ -242,13 +242,14 @@ export function App() {
             <SidebarNav aria-label="Workspace" className="-mx-2 gap-2 px-2 pt-0">
               <SidebarGroup>
                 {item("home", "Home", <House aria-hidden="true" />)}
-                {item("research", "Research", <BookOpen aria-hidden="true" />)}
               </SidebarGroup>
               <SidebarGroup label="Improvement">
-                {stages.map(({ id, title, icon: Icon }) =>
+                {primaryStages.map(({ id, title, icon: Icon }) =>
                   <SidebarItem key={id} label={title} icon={<Icon aria-hidden="true" />} href={cycleLink(id, cycleFocus)} active={page === "cycle" && stageFor(detail).id === id} />)}
               </SidebarGroup>
               <SidebarGroup label="Evidence">
+                {supportingStages.map(({ id, title, icon: Icon }) =>
+                  <SidebarItem key={id} label={title} icon={<Icon aria-hidden="true" />} href={cycleLink(id, cycleFocus)} active={page === "cycle" && stageFor(detail).id === id} />)}
                 {item("eval", "Monitor", <ChartNoAxesCombined aria-hidden="true" />)}
                 {item("live", "Live trace", <Radio aria-hidden="true" />)}
                 {item("regression", "Regression", <ClipboardCheck aria-hidden="true" />)}
@@ -261,6 +262,7 @@ export function App() {
                 {item("watch", "Watch", <Watching aria-hidden="true" />)}
               </SidebarGroup>
               <SidebarGroup label="Workspace">
+                {item("research", "Research", <BookOpen aria-hidden="true" />)}
                 {item("tools", "Tools", <Package aria-hidden="true" />)}
                 {!windows && item("models", "Models", <HardDrive aria-hidden="true" />)}
                 {!windows && item("agents", "Agents", <Bot aria-hidden="true" />)}

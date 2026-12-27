@@ -2,6 +2,7 @@
 
 from . import agent_metrics, traces
 from .engine import Problem
+from .engine.files import digest
 
 _STATUS = {"review": "Ready for human review", "blocked": "Blocked", "incomplete": "Incomplete evidence"}
 _GOAL = {
@@ -40,6 +41,8 @@ def _assess(card, plan, stale_plan):
         gaps.append("No comparable cases. Record both versions on the same tasks.")
     if card["excluded"]:
         gaps.append("Some cases are missing or differ in input, reference answer or origin.")
+    if card["checkGaps"]:
+        gaps.append("The candidate is missing external checks used by the baseline or another attempt. Rerun those checks.")
     if card["unknown"]:
         gaps.append("Verify the unknown task outcomes in both versions.")
     if limits["require_checks"] and any(s["externalChecks"] < n for s in sides):
@@ -139,28 +142,29 @@ def _markdown(card, status, reasons):
     return "\n".join(lines) + "\n"
 
 
-def report(project, before, after, plan_id=None, deadline_ms=None, budget_usd=None, require_checks=False, stamp=None):
-    """Use one current scorecard and never serialize raw rows, user-supplied text or identifiers."""
-    with traces.store(project) as db:
-        try:
-            pairs, plan = traces.comparison(db, before, after, plan_id)
-        except Problem as error:
-            if error.code != "not_ready" or plan_id is None:
-                raise
-            # A removed plan must not silently turn into a successful unplanned comparison.
-            pairs, plan = traces.comparison(db, before, after)
-        stale = (plan_id is not None and plan is None) or _workflow_stale(db, pairs, plan)
-        repeated = next((r["after"] for r in pairs if r["after"] and r["after"].get("workflowAttempts", 1) > 1), None)
-        cohort = []
-        if repeated and not stale:
-            cohort = [t for t in traces.records(db, "regression", summaries=True) if t.get("workflowId") == repeated["workflowId"]]
-    card = agent_metrics.scorecard(pairs, plan, deadline_ms, budget_usd, require_checks)
-    if stamp is not None and stamp != card["stamp"]:
-        raise Problem("The comparison changed. Reload the scorecard before exporting.", "not_ready")
+def workflow_context(db, pairs, plan, *, missing_plan=False):
+    """Collect related attempts under the same database snapshot as the selected pair."""
+    stale = missing_plan or _workflow_stale(db, pairs, plan)
+    repeated = next((r["after"] for r in pairs if r["after"] and r["after"].get("workflowAttempts", 1) > 1), None)
+    cohort = []
+    if repeated and not stale:
+        cohort = [t for t in traces.records(db, "regression", summaries=True) if t.get("workflowId") == repeated["workflowId"]]
+    return stale, repeated, cohort
+
+
+def assessed_scorecard(pairs, plan, context, deadline_ms, budget_usd, require_checks):
+    """Use the same evidence for the preview, saved decision and aggregate export."""
+    stale, repeated, cohort = context
+    checked = {t["name"] for t in cohort if t.get("verdict") is not None}
+    card = agent_metrics.scorecard(pairs, plan, deadline_ms, budget_usd, require_checks, checked_cases=checked)
     status, reasons = _assess(card, plan, stale)
+    evidence = {}
     if cohort:
-        judged = [agent_metrics._check(t, deadline_ms, budget_usd, require_checks) for t in cohort]
+        checked.update(p["name"] for p in pairs if p["before"] and p["before"].get("verdict") is not None)
+        judged = [agent_metrics._check(t, deadline_ms, budget_usd, require_checks or t["name"] in checked) for t in cohort]
         passed = sum(check["budget"] == "pass" for check in judged)
+        evidence["repeats"] = dict(attempts=repeated["workflowAttempts"], selected=repeated["workflowAttempt"],
+                                   passed=passed, total=len(cohort))
         reasons.append(f"Across all {repeated['workflowAttempts']} attempts, {passed} of {len(cohort)} executions passed within limits.")
         if any(check["budget"] == "fail" for check in judged):
             status = "blocked"
@@ -169,6 +173,32 @@ def report(project, before, after, plan_id=None, deadline_ms=None, budget_usd=No
             if status == "review":
                 status = "incomplete"
             reasons.insert(0, "Some repeated executions lack required evidence.")
+    evidence.update(status=status, reasons=reasons)
+    card["evidence"] = evidence
+    # Changing another attempt must invalidate a pending decision, even if its score stayed the same.
+    card["stamp"] = digest([card["stamp"], evidence, sorted((t["id"], t["revision"]) for t in cohort)])
+    return card
+
+
+def preview(project, before, after, plan_id, deadline_ms, budget_usd, require_checks, *, allow_missing_plan=False):
+    with traces.store(project) as db:
+        try:
+            pairs, plan = traces.comparison(db, before, after, plan_id)
+        except Problem as error:
+            if not allow_missing_plan or error.code != "not_ready" or plan_id is None:
+                raise
+            # A removed plan must not silently turn into a successful unplanned comparison.
+            pairs, plan = traces.comparison(db, before, after)
+        context = workflow_context(db, pairs, plan, missing_plan=plan_id is not None and plan is None)
+    return assessed_scorecard(pairs, plan, context, deadline_ms, budget_usd, require_checks)
+
+
+def report(project, before, after, plan_id=None, deadline_ms=None, budget_usd=None, require_checks=False, stamp=None):
+    """Use one current scorecard and never serialize raw rows, user-supplied text or identifiers."""
+    card = preview(project, before, after, plan_id, deadline_ms, budget_usd, require_checks, allow_missing_plan=True)
+    if stamp is not None and stamp != card["stamp"]:
+        raise Problem("The comparison changed. Reload the scorecard before exporting.", "not_ready")
+    status, reasons = card["evidence"]["status"], card["evidence"]["reasons"]
     return dict(status=status, reasons=reasons, markdown=_markdown(card, status, reasons),
                 cases=card["cases"], excluded=card["excluded"], fixed=card["fixed"],
                 regressed=card["regressed"], unknown=card["unknown"])

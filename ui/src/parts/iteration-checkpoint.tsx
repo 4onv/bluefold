@@ -74,7 +74,9 @@ export function IterationCheckpoint({ project, plan, before, after, report, save
     })
   }}>
     <div className="grid gap-1.5 text-xs text-muted-foreground">
-      {(after.workflowAttempts ?? 1) > 1 && <p className="font-medium">This score and decision cover attempt {after.workflowAttempt} of {after.workflowAttempts}. Check the full report before deciding.</p>}
+      {!after.trialSource && !confirmed && <p>Confirm that this version tested your proposal. Matching answers alone cannot establish that.</p>}
+      {decision === "keep" && report.evidence?.status !== "review" &&
+        <p className="text-warning">Keep records your judgment. Unresolved checks stay in the decision history.</p>}
       {goal === "reliability" && !after.workflowAttempts && <p>One attempt per version cannot establish reliability. Use Check repeatability for repeated trials.</p>}
       <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
         {(Object.keys(resources) as Resource[]).sort((a, b) => Number(b === goal) - Number(a === goal)).map(metric =>

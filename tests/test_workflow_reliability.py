@@ -60,6 +60,8 @@ def test_reordered_cases_and_same_denominator_for_all_rates():
 def test_external_checks_override_success_but_cannot_erase_a_known_failure():
     attempts = run(A=["pass", "pass"], B=["fail", "fail"], C=["pass", "pass"])
     attempts[0][0]["verdict"] = "fail"
+    attempts[1][0]["verdict"] = "pass"
+    attempts[0][2]["verdict"] = "pass"
     attempts[0][1]["verdict"] = "pass"
     attempts[1][1]["verdict"] = "unknown"
     attempts[1][2]["verdict"] = "unknown"
@@ -67,7 +69,19 @@ def test_external_checks_override_success_but_cannot_erase_a_known_failure():
     assert (report["eligible"], report["unstable"], report["unscored"]) == (2, 1, 1)
     assert report["passAt1"] == .25 and report["passAtK"] == .5 and report["passAllK"] == 0
     assert [row["outcomes"] for row in report["rows"]] == [["fail", "pass"], ["fail", "fail"], ["pass", "unknown"]]
-    assert report["metrics"]["externalChecks"] == 2
+    assert report["metrics"]["externalChecks"] == 4
+
+
+def test_one_omitted_check_cannot_establish_repeatability():
+    attempts = run(A=["pass", "pass"], B=["fail", "pass"], C=["pass", "pass"])
+    attempts[1][0]["verdict"] = "pass"
+    attempts[1][1]["verdict"] = "pass"
+    report = summarize(attempts, baseline_checks={"C"})
+    assert report["eligible"] == report["unstable"] == 1
+    assert report["passAllK"] == 0
+    assert report["metrics"]["unverified"] == 3
+    rows = {r["name"]: r["outcomes"] for r in report["rows"]}
+    assert rows == {"A": ["unknown", "pass"], "B": ["fail", "pass"], "C": ["unknown", "unknown"]}
 
 
 def test_incomplete_usage_and_no_eligible_cases_do_not_produce_zero_rates():

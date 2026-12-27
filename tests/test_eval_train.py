@@ -29,7 +29,8 @@ def test_train_from_eval_and_score_the_same_cases_before_and_after(place, base, 
         task = api.ask(questions=suite["inputs"], project=place, run=run, base=original)
         result = api.task(task["id"], wait=20)
         assert result["state"] == "done", result
-        answers = [{"id": a["id"], "response": a["response"]} for a in result["result"]["answers"]]
+        answers = [dict(id=a["id"], response=a["response"], capped=a["capped"], inputTokens=a["inputTokens"],
+                        outputTokens=a["tokens"], generationMs=a["ms"]) for a in result["result"]["answers"]]
         scored = api.score_traces(place, "v1", version, suite["stamp"], answers)
         assert scored == {"version": version, "scored": 2, "missing": 0}
         assert api.regression_suite(place, version)["inputs"] == suite["inputs"]
@@ -38,3 +39,8 @@ def test_train_from_eval_and_score_the_same_cases_before_and_after(place, base, 
     pairs = api.compare_traces(place, "original", "trained")
     assert {p["name"]: p["change"] for p in pairs} == {"case-B": "fixed", "case-A": "regressed"}
     assert all(p["after"]["toolCalls"] == 0 and p["after"]["status"] == "unknown" for p in pairs)
+    for pair in pairs:
+        for side in ("before", "after"):
+            trace = pair[side]
+            assert trace["capped"] is False and (trace["inputTokens"], trace["outputTokens"]) == (2, 1)
+            assert trace["generationMs"] == 10 and trace["durationMs"] is None

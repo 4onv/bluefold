@@ -8,11 +8,15 @@ from .engine.files import digest
 from .repeats import judge
 
 
-def _check(trace, deadline_ms, budget_usd, require_checks):
+def checked_outcome(trace, require_checks=False):
     verdict = trace.get("verdict")
     if require_checks and verdict is None:
         verdict = "unknown"
-    outcome = judge(trace["outcome"], verdict)
+    return judge(trace["outcome"], verdict)
+
+
+def _check(trace, deadline_ms, budget_usd, require_checks):
+    outcome = checked_outcome(trace, require_checks)
     budget = outcome
     for field, limit in (("durationMs", deadline_ms), ("costUsd", budget_usd)):
         if limit is None or budget == "fail":
@@ -51,13 +55,13 @@ def _side(traces, checks):
     }
 
 
-def measurements(traces):
+def measurements(traces, *, checked_cases=()):
     """Use the same pass and resource accounting for Monitor and regression comparisons."""
-    side = _side(traces, [_check(t, None, None, False) for t in traces])
+    side = _side(traces, [_check(t, None, None, t.get("name") in checked_cases) for t in traces])
     return {k: v for k, v in side.items() if k not in ("withinBudget", "budgetUnknown")}
 
 
-def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False):
+def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False, *, checked_cases=()):
     """Assess rows from traces.compare. Keep unknown outcomes for coverage and cost.
 
     Deadlines and dollar caps are inclusive per request. They filter observed results
@@ -69,9 +73,15 @@ def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False):
 
     pairs = [r for r in rows if r["change"] not in ("missing", "changed")]
     assessed = []
+    gaps = 0
     for pair in pairs:
         before = _check(pair["before"], deadline_ms, budget_usd, require_checks)
-        after = _check(pair["after"], deadline_ms, budget_usd, require_checks)
+        # A candidate must still satisfy the baseline's checks. New checks on
+        # the candidate can expose a regression even if the baseline had none.
+        checked = pair["before"].get("verdict") is not None or pair["name"] in checked_cases
+        if pair["after"].get("checkMissing") or (checked and pair["after"].get("verdict") is None):
+            gaps += 1
+        after = _check(pair["after"], deadline_ms, budget_usd, require_checks or checked)
         if "unknown" in (before["outcome"], after["outcome"]):
             change = "unknown"
         elif before["outcome"] == after["outcome"]:
@@ -80,7 +90,7 @@ def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False):
             change = "fixed" if after["outcome"] == "pass" else "regressed"
         assessed.append(dict(name=pair["name"], before=before, after=after, change=change))
     changes = Counter(r["change"] for r in assessed)
-    result = dict(cases=len(pairs), excluded=len(rows) - len(pairs), rows=assessed,
+    result = dict(cases=len(pairs), excluded=len(rows) - len(pairs), rows=assessed, checkGaps=gaps,
                   fixed=changes["fixed"], regressed=changes["regressed"],
                   unchanged=changes["same"], unknown=changes["unknown"])
     for side in ("before", "after"):
@@ -126,11 +136,11 @@ def _goal(report, plan):
     return dict(**goal, status=status, reason=reason)
 
 
-def scorecard(pairs, plan, deadline_ms, budget_usd, require_checks):
+def scorecard(pairs, plan, deadline_ms, budget_usd, require_checks, *, checked_cases=()):
     """Use the same scoring path for an interactive preview and the final decision."""
     if type(require_checks) is not bool:
         raise Problem("Choose whether to require external checks")
-    result = summarize(pairs, deadline_ms, budget_usd, require_checks=require_checks)
+    result = summarize(pairs, deadline_ms, budget_usd, require_checks=require_checks, checked_cases=checked_cases)
     checks = {row["name"]: row for row in result["rows"]}
     for pair in pairs:
         if row := checks.get(pair["name"]):

@@ -7,6 +7,7 @@ import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Insights, type Comparison } from "@/parts/insights"
 import { ago, count } from "@/lib/words"
+import { BaselinePage } from "@/pages/baseline"
 import { LivePage } from "@/pages/live"
 import { RegressionPage } from "@/pages/regression"
 import { TracePage } from "@/pages/trace"
@@ -99,6 +100,7 @@ function Monitor({ project, sample, filters, update }: {
       {traces.length > 0 && <Button variant="ghost" asChild><a href={at("regression")}>Compare versions</a></Button>}
       <Button variant="ghost" asChild><a href={at("live")}>Live trace</a></Button>
       <Button variant="ghost" asChild><a href={at("import")}>Import trace</a></Button>
+      <Button variant="ghost" asChild><a href={at("baseline")}>Import results</a></Button>
       <Button asChild><a href={at("connect")}>Connect an agent</a></Button>
     </>} />
     {!traces.length ? <section className="grid justify-items-start gap-2 border-t border-border pt-5">
@@ -170,6 +172,7 @@ export function EvalPage({ page, detail, project, runs, refresh, handoff }: {
   const { data, reload, problem } = useCall<TraceSummary[]>(project && needsList ? "traces" : null, { project })
   const newProject = async (name: string) => (await call<Project>("make_project", { name: `${name} ${crypto.randomUUID().slice(0, 6)}` })).folder
   const connection = { project, ensureProject: async () => project ?? await newProject("Agent eval"), onSaved: (id: string) => { refresh(); reload(); go("eval", id) } }
+  if (page === "baseline") return <BaselinePage {...connection} onSaved={id => { refresh(); go("cycle", "evaluate", id) }} />
   if (page === "import") return <ImportPage {...connection} />
   if (page === "live") return <LivePage {...connection} />
   if (project && page === "eval" && detail) return <TracePage key={detail} project={project} id={detail} comparison={filters.comparison} onChange={reload} />

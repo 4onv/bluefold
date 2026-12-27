@@ -4,7 +4,8 @@ import { cycleLink } from "@/parts/cycle"
 import { suiteGoalLabel, type SuiteGoal } from "@/parts/suite-goal"
 import { elapsed, type TraceSummary } from "@/parts/trace"
 
-const status = { met: "Suite goal met", missed: "Suite goal missed", incomplete: "Insufficient evidence" }
+const status = { met: "Metric target met", missed: "Suite goal missed", incomplete: "Insufficient evidence" }
+const guidance = { review: "Ready for human review", blocked: "Blocked", incomplete: "Incomplete evidence" }
 const why = {
   coverage: "Match and verify every case in both versions.",
   measurements: "Both versions need complete measurements and a defined metric.",
@@ -22,13 +23,30 @@ function Goal({ goal }: { goal: SuiteGoal }) {
     (goal.metric === "correctness" ? "passed" : value < 0 ? "increase" : "reduction")
   return <div className="grid min-w-0 gap-1">
     <p className="text-xm">
-      <span className={goal.status === "met" ? "font-medium text-success" : goal.status === "missed" ? "font-medium text-destructive" : "font-medium text-foreground"}>
+      <span className={goal.status === "missed" ? "font-medium text-destructive" : "font-medium text-foreground"}>
         {status[goal.status]}
       </span>
       {actual && <span className="text-foreground"> · {actual}</span>}
       {why[goal.reason] && <> · {why[goal.reason]}</>}
     </p>
     <p>Required · {suiteGoalLabel(goal.metric, goal.threshold)}</p>
+  </div>
+}
+
+export function EvidenceSummary({ evidence, saved }: { evidence: SuiteResult["evidence"]; saved: boolean }) {
+  if (!evidence) return saved ? <p className="text-xs text-muted-foreground">No evidence review was saved with this decision.</p> : null
+  const { status, reasons, repeats } = evidence
+  const color = status === "blocked" ? "text-destructive" : status === "incomplete" ? "text-warning" : "text-foreground"
+  return <div className="grid gap-1">
+    <p><span className={"font-medium text-xm " + color}>{guidance[status]}</span>
+      {saved && " at decision time"}
+      {repeats && <> · {repeats.passed}/{repeats.total} executions passed within limits across {repeats.attempts} attempts</>}</p>
+    <p>{reasons[0]}</p>
+    {reasons.length > 1 && <details>
+      <summary className="w-fit cursor-pointer hover:text-foreground">More review notes</summary>
+      <ul className="mt-1 grid list-disc gap-1 pl-4">{reasons.slice(1).map(note => <li key={note}>{note}</li>)}</ul>
+    </details>}
+    {repeats && <p className="mt-1 font-medium text-foreground">Selected attempt {repeats.selected} of {repeats.attempts}</p>}
   </div>
 }
 
@@ -41,6 +59,7 @@ export function SuiteSummary({ result, regressions, saved = false }: {
     limits.budget_usd != null && "$" + number(limits.budget_usd),
   ].filter(Boolean)
   return <div className="grid min-w-0 gap-1.5 text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
+    <EvidenceSummary evidence={result.evidence} saved={saved} />
     {goal && <Goal goal={goal} />}
     <p><span className="font-medium text-foreground">{before.pass}/{cases} → {after.pass}/{cases} passed</span>
       {" · "}{result.fixed} fixed · <span className={result.regressed ? "text-destructive" : undefined}>{count(result.regressed, "regression")}</span>

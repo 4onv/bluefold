@@ -2,7 +2,27 @@
 
 The desktop and browser windows share a local project. No GPU or agent account is required to read a trace, monitor a file, label an answer or compare results. Choose **Manual** on **Home** to work without an agent, or **Agent** to ask for help with traces or research. The free-standing [collector](trace-watch.md) is optional.
 
-Use **Improvement** in the sidebar to move between **Observe**, **Evaluate**, **Diagnose**, **Improve**, **Verify**, and **Repeat**. You can open **Research** at any stage to find and save a paper for an experiment.
+The four stages under **Improvement** are **Evaluate**, **Diagnose**, **Improve** and **Verify**. Under **Evidence**, **Observe** shows activity and **Repeat** holds the decision history. Research and model training remain available when a failure points to them.
+
+## Start with your own results
+
+In the source build, choose **Home → Import agent results**. Bring a UTF-8 JSONL file with one row per task, up to 5,000 rows and 8 MiB. Each row needs a stable text ID, input, expected answer and observed response. An empty response stays unverified unless a check establishes failure.
+
+```json
+{"id":"R1","prompt":"Return A, receipt unavailable","expected":"unknown","response":"accepted","durationMs":320,"verdict":"fail"}
+```
+
+Bluefold keeps the selected fields in the local project. Review the text before saving. Only include information you intend to retain. A file of answers cannot establish what tools ran. Use a [session](#connect-an-agent) or [trace](#bring-a-real-trace) for that. For open-ended tasks, use a stable outcome label and return a separate task check in `verdict`. Bluefold cannot infer semantic correctness from free text.
+
+### Walk through a regression
+
+1. **Evaluate** the [three example tasks](../examples/agent-eval/baseline.jsonl) as `returns-v1`. In this example `verdict` checks only the output format. Two of the three answers are wrong despite passing the format check.
+2. **Diagnose** R1. The agent said `accepted` without a receipt. That answer was right for R2, where a receipt was available. Choose **Plan a targeted change** to carry this contrast into the test target.
+3. **Improve** the rule. Enter “Only confirm a return with a receipt.” Choose **Set a suite goal**, set the minimum pass rate to 60%, and save the change. The goal also protects all past passes.
+4. **Verify** using **Verify change → Score a new version**. Import the [blanket rule](../examples/agent-eval/blanket-change.jsonl) as `returns-v2`. It answers `unknown` every time. The score rises from 1/3 to 2/3 but R2 regresses. Open **Review report** to see **Blocked**. Leave the proposal unconfirmed.
+5. Score the [targeted rule](../examples/agent-eval/targeted-change.jsonl) as `returns-v3`. All three answers now match. The report still flags **Incomplete evidence** because the examples are simulated. Use `"simulated":true` on every baseline row for your own examples.
+
+For your own agent, use **Save inputs as JSONL** to export IDs and prompts only. Run the candidate in your test environment and import its responses. If the file also supplies a prompt or expected answer, it must match the original. You can instead [run a trusted workflow](#run-a-workflow) after reviewing the inputs. Scoring a recorded file does not run your code or establish which change produced the answers.
 
 ## Try an investigation
 
@@ -23,7 +43,7 @@ Use a saved Codex or Claude Code session to investigate a failed tool call or a 
 3. Import one session or select up to 12 from the same project. For one session, you can give the case a name and set the agent version. The default version is `Local`. Use the current Bluefold project or create a new one.
 4. Open [Monitor](#understand-your-traces) to check the imported runs. Open a trace and choose **Label task** to supply the task input, expected answer and observed answer. Until you add evidence, the task stays unverified even if the process completed successfully.
 
-To compare two runs of the same task, import each separately using the same case name and different versions. Use the same input and expected answer, then save both for [Regression](#keep-a-regression-suite). For example, a coding agent can report success while its test suite still fails. Use the actual test result as evidence.
+For a second run, choose the **Baseline case** when importing one session into the existing project. Review the input and reference, enter the new observed answer, choose a different version and confirm it is the same task. For an already imported trace, choose **Link to baseline**. Without an observed answer, the result stays unverified. For example, a coding agent can report success while its test suite still fails. Use the actual test result as evidence.
 
 The source files stay unchanged. Bluefold uses the working directory recorded in a session to group results. Saved traces exclude raw chat, commands, tool names and file paths. Any text you add yourself becomes part of your local project. The [assistant in the toolbar](#ask-your-own-agent) receives nothing during discovery, preview or import.
 
@@ -207,7 +227,7 @@ Compare the same case, input, and expected answer across two versions with known
 
 In **Verify change**, confirm **Candidate includes this change** only if you know the candidate used it. Choose **Keep**, **Revise**, or **Revert**, enter a **Reason for decision**, and select **Save decision**. This closes the plan and records the choice locally. You handle any deployment or rollback yourself.
 
-Open **Repeat** to see the result as it stood when you saved. New entries include the applied rules, suite totals and **Saved measurements**. If a case changed while you were reviewing the comparison, reload it and confirm the updated results before saving.
+Open **Repeat** to see the result as it stood when you saved. New entries include the applied rules, suite totals, **Saved measurements** and the evidence status at decision time. A single successful attempt can still be part of a blocked series. Saving **Keep** preserves that warning. Older decisions may lack a full review. If a case changed while you were reviewing the comparison, reload it and confirm the updated results before saving.
 
 Choose **Investigate** to diagnose a new failure. History links up to five regressed cases whose records are still current. **Plan next change** continues on the original task. A revert starts from the original version. Keep and revise start from the candidate.
 
@@ -227,7 +247,7 @@ Alternatively select **Local run** and choose a finished run, then its base or t
 
 In **Regression**, enter a deadline in seconds or a cost cap in USD per request and choose **Apply**. A result must pass and meet every selected limit. A known overrun fails the limit check. Missing measurements leave it unresolved unless a failure is already known. These are retrospective checks. Enforcing a timeout during execution can produce different results.
 
-Use a separate test to check a receipt, a hidden test suite or unauthorized changes. Include its result as `verdict` alongside the response. **Require external checks** treats a missing check as unverified even for a matching answer. This setting affects this comparison only. The monitor uses the recorded evidence. Agent review remains advisory. Check the source of each verdict yourself.
+Use a separate test to check a receipt, a hidden test suite or unauthorized changes. Include its result as `verdict` alongside the response. When a baseline or another attempt supplies a verdict, a matching answer needs that check too. **Require external checks** extends this rule to all cases. Set `capped` or `truncated` to true for a reply cut short by a token limit. It fails even if the visible text matches. This setting affects this comparison only. The monitor uses the recorded evidence. Agent review remains advisory. Check the source of each verdict yourself.
 
 Store request totals including retries and failed work. Cost and tokens per pass divide the complete matched totals by passes, independent of limits. Missing telemetry stays unknown. Never assign a price of zero to an unpriced subscription. Editing an imported prompt or response clears its measurements. Changing the prompt, response or reference invalidates any external check.
 

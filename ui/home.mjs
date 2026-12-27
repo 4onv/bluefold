@@ -44,7 +44,7 @@ try {
     if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: true })
   }
   await page.goto(address)
-  await page.getByText("An agent for AI engineers and researchers.").waitFor()
+  await page.getByText("Find where your agent fails and verify the fix.").waitFor()
   await button("Open sample project").waitFor()
   await shot("welcome")
   await page.getByRole("link", { name: /^Find research papers/ }).click()
@@ -65,7 +65,7 @@ try {
   await link("Verify change").click()
   const verification = page.getByRole("region", { name: "Verify change" })
   await verification.getByText(idea).waitFor()
-  await verification.getByText("Fixed", { exact: true }).waitFor()
+  await verification.getByText("Recorded comparison · Plan unverified", { exact: true }).waitFor()
   await shot("verified")
   await page.setViewportSize({ width: 390, height: 800 })
   await page.goto(new URL("/#/home", address).href)

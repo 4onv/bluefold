@@ -59,7 +59,7 @@ def run_workflow(project, id, revision, workflow, version, stamp, approved, atte
                        total=packet["count"] * attempts, unit="calls")
 
 
-def _save(db, old, answer, version, metadata):
+def _save(db, old, answer, version, metadata, *, sibling_check=False):
     duration = answer["durationMs"]
     events = [dict(kind="agent", label="Workflow process", startMs=0, durationMs=duration, parent=None, status="ok")]
     # Aggregate tool counters have no order or timestamps. Do not synthesize spans.
@@ -70,6 +70,9 @@ def _save(db, old, answer, version, metadata):
         data.update(durationMs=None, notes=["Simulated lookup counts. No provider, real tool, timing or cost measurements."])
     data.update(traces._answer_evidence(answer))
     row = traces.make(data, old["name"], version, old["example"])
+    if "verdict" not in row and (old.get("verdict") is not None or sibling_check):
+        # The check remains unresolved in Monitor and when this version becomes a new baseline.
+        row.update(verdict="unknown", checkMissing=True)
     actual = answer["response"]
     row.update(use="regression", prompt=old["prompt"], expected=old["expected"], actual=actual,
                outcome=traces.outcome(old["expected"], actual), toolCalls=answer["toolCalls"],
@@ -97,13 +100,14 @@ def work(task, project, id, revision, workflow, version, stamp, attempts=1):
             answers.append(runner.run(prompt, packet["instruction"], check=task.check))
         batches.append(answers)
     run = uuid.uuid4().hex
+    checked = {index for batch in batches for index, answer in enumerate(batch) if answer.get("verdict") is not None}
     with traces.store(project, writing=True) as db:
         verified(db)
         for i, (name, answers) in enumerate(zip(packet["versions"], batches, strict=True), 1):
             meta = dict(workflowId=run, workflowAttempt=i, workflowAttempts=attempts, workflowCases=len(cases),
                         workflowBaseline=traces.suite_stamp(cases), trialSource=id, trialRevision=revision)
-            for old, answer in zip(cases.values(), answers, strict=True):
-                _save(db, old, answer, name, meta)
+            for index, (old, answer) in enumerate(zip(cases.values(), answers, strict=True)):
+                _save(db, old, answer, name, meta, sibling_check=index in checked)
         task.check()
     task.tell(done=len(cases) * attempts, at_once=True)
     return dict(workflowId=run, scored=len(cases) * attempts, version=version, versions=packet["versions"])
@@ -114,13 +118,22 @@ def _cohort(db, row):
     if type(count) is not int or not 2 <= count <= 5:
         raise Problem("Choose a workflow with repeated attempts.")
     groups = [[] for _ in range(count)]
+    baseline_version = None
     for item in traces.records(db, "regression", summaries=True):
+        if item["id"] == row.get("trialSource"):
+            baseline_version = item["version"]
         if item.get("workflowId") == row["workflowId"]:
             index = item.get("workflowAttempt")
             if type(index) is not int or not 1 <= index <= count:
                 raise Problem("The workflow attempt numbers changed.")
             groups[index - 1].append(traces.read(db, item["id"], item["revision"]))
-    report = workflow_reliability.summarize(groups)
+    # Older workflows did not persist the check requirement. Use the original baseline only if it is intact.
+    checked = set()
+    if baseline_version:
+        baseline = traces.regression(db, baseline_version, summaries=True)
+        if traces.suite_stamp(baseline) == row.get("workflowBaseline"):
+            checked.update(name for name, t in baseline.items() if t.get("verdict") is not None)
+    report = workflow_reliability.summarize(groups, baseline_checks=checked)
     versions = [group[0]["version"] for group in groups]
     if any(len(traces.regression(db, v, summaries=True)) != report["cases"] for v in versions):
         raise Problem("The repeated versions contain unrelated cases. Run the workflow again.")

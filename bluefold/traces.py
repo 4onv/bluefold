@@ -50,7 +50,7 @@ def store(project, *, writing=False):
             db.execute("PRAGMA secure_delete=ON")
             if writing:
                 file.chmod(0o600)
-                db.execute("BEGIN IMMEDIATE")
+                # Keep an empty, readable schema even if the first batch is rejected.
                 db.execute("CREATE TABLE IF NOT EXISTS traces (id TEXT PRIMARY KEY, summary TEXT, record TEXT)")
                 db.execute("""CREATE TABLE IF NOT EXISTS session_imports (
                     provider TEXT, snapshot TEXT, trace TEXT UNIQUE, PRIMARY KEY (provider, snapshot))""")
@@ -58,6 +58,7 @@ def store(project, *, writing=False):
                 db.execute("""CREATE TABLE IF NOT EXISTS iterations (
                     id TEXT PRIMARY KEY, source TEXT NOT NULL, candidate TEXT NOT NULL, record TEXT NOT NULL)""")
                 db.execute("CREATE TABLE IF NOT EXISTS experiments (id TEXT PRIMARY KEY, source TEXT NOT NULL, record TEXT NOT NULL)")
+                db.execute("BEGIN IMMEDIATE")
             else:
                 db.execute("BEGIN")  # compare both versions in one read snapshot
             yield db
@@ -108,6 +109,8 @@ def read(db, id, revision=...):
 def _with_findings(trace):
     # Compute on read so existing records get the same checks without changing their revision.
     from .local_checks import findings
+    if trace.get("generationMs") is not None:
+        trace = {**trace, "notes": [*trace["notes"], f"Model generation only · {trace['generationMs']} ms. This excludes other request work."]}
     return {**trace, "findings": findings(trace)}
 
 
@@ -126,7 +129,10 @@ def remove(project, id, revision):
     return {"removed": True}
 
 
-def outcome(expected, actual):
+def outcome(expected, actual, *, capped=False):
+    if expected and capped:
+        # A prefix may match the reference even though generation did not finish.
+        return "fail"
     if not expected or not actual:
         return "unknown"
     return "pass" if expected == actual else "fail"
@@ -153,6 +159,23 @@ def records(db, use=None, version=None, *, labelled=False, summaries=False):
         yield json.loads(row)
 
 
+def check_label(db, t, prompt, use):
+    if use != "none":
+        key = question(prompt)
+        if use == "regression" and db.execute("SELECT 1 FROM exported WHERE question=?", (key,)).fetchone():
+            raise Problem("This input has already been sent to Train. Use a different question for regression.")
+        for old in records(db, labelled=True):
+            if old["id"] == t["id"] or old["use"] == "none":
+                continue
+            same = old["name"] == t["name"]
+            if use != old["use"] and (same or question(old["prompt"]) == key):
+                raise Problem("A case or input cannot be in both training and regression. Check the existing labels.")
+            if same and use == "regression" and t["version"] == old["version"]:
+                raise Problem("This case has a regression check for this version already")
+            if use == "train" and question(old["prompt"]) == key:
+                raise Problem("This input is already in the training set")
+
+
 def label(project, id, revision, prompt, expected, actual, use):
     if use not in ("none", "train", "regression"):
         raise Problem("Choose investigation, regression or training")
@@ -164,20 +187,7 @@ def label(project, id, revision, prompt, expected, actual, use):
         t = read(db, id, revision)
         if t.get("workflowId"):
             raise Problem("Workflow results are read-only. Edit the original case and run it again.")
-        if use != "none":
-            key = question(prompt)
-            if use == "regression" and db.execute("SELECT 1 FROM exported WHERE question=?", (key,)).fetchone():
-                raise Problem("This input has already been sent to Train. Use a different question for regression.")
-            for old in records(db, labelled=True):
-                if old["id"] == id or old["use"] == "none":
-                    continue
-                same = old["name"] == t["name"]
-                if use != old["use"] and (same or question(old["prompt"]) == key):
-                    raise Problem("A case or input cannot be in both training and regression. Check the existing labels.")
-                if same and use == "regression" and t["version"] == old["version"]:
-                    raise Problem("This case has a regression check for this version already")
-                if use == "train" and question(old["prompt"]) == key:
-                    raise Problem("This input is already in the training set")
+        check_label(db, t, prompt, use)
         if t.get("answerOnly"):
             changed_run = (prompt, actual) != (t["prompt"], t["actual"])
             if "verdict" in t and (changed_run or expected != t["expected"]):
@@ -186,11 +196,12 @@ def label(project, id, revision, prompt, expected, actual, use):
             if changed_run:
                 t.update(durationMs=None, inputTokens=None, outputTokens=None)
                 t.pop("costUsd", None)
+                t.pop("generationMs", None)
                 t["notes"] = ["The input or response changed. Original measurements and checks no longer apply. No runtime events were recorded."]
                 if t.get("promptTrial"):
                     t["trialEdited"] = True
                     t["notes"].append("This answer was edited after a text-only prompt trial. No original agent tools were replayed.")
-        t.update(prompt=prompt, expected=expected, actual=actual, use=use, outcome=outcome(expected, actual), review=None)
+        t.update(prompt=prompt, expected=expected, actual=actual, use=use, outcome=outcome(expected, actual, capped=t.get("capped")), review=None)
         return _with_findings(persist(db, t))
 
 
@@ -332,10 +343,35 @@ def suite(project, version):
                 stamp=suite_stamp(cases))
 
 
+def check_reference(row, old):
+    """If a results file repeats the input or answer key, bind it to the selected case."""
+    if "simulated" in row and row["simulated"] is not old["example"]:
+        raise Problem("The supplied simulated flag differs from the baseline. Keep sample results separate.")
+    for key in ("prompt", "expected"):
+        if key in row and field(row[key], 16000, key, multiline=True) != old[key]:
+            raise Problem(f"The supplied {key} differs from the baseline. Check the case IDs and version.")
+
+
+def answer_capped(row):
+    """Normalize the two supported JSONL spellings without guessing from the response text."""
+    flag = None
+    for key in ("capped", "truncated"):
+        if key in row:
+            if type(row[key]) is not bool:
+                raise Problem(f"Give {key} as true or false, or omit it")
+            if flag is not None and flag != row[key]:
+                raise Problem("Use matching values for capped and truncated")
+            flag = row[key]
+    return flag
+
+
 def _answer_evidence(row):
-    """Keep only the reported measurements and external check. Neither determines the exact match."""
+    """Keep only explicit completion flags, measurements and external checks."""
     evidence = {}
-    for key in ("durationMs", "inputTokens", "outputTokens", "costUsd"):
+    capped = answer_capped(row)
+    if capped is not None:
+        evidence["capped"] = capped
+    for key in ("durationMs", "generationMs", "inputTokens", "outputTokens", "costUsd"):
         value = row.get(key)
         if value is None:
             continue
@@ -357,6 +393,9 @@ def save_answer(db, old, version, row, *, simulation=False, trial_source=None, e
     actual = field(row.get("response"), 16000, "the observed answer", multiline=True, optional=True)
     evidence = _answer_evidence(row)
     note = "Any measurements or external check shown came with the answer." if evidence else "Answer only."
+    if old.get("verdict") is not None and "verdict" not in evidence:
+        evidence.update(verdict="unknown", checkMissing=True)
+        note = "The baseline had an external check. This answer is missing its verdict."
     if simulation:
         note = "Prompt trial. Text-only simulation using a proposed instruction. No original agent tools were replayed."
         evidence["promptTrial"] = True
@@ -368,7 +407,8 @@ def save_answer(db, old, version, row, *, simulation=False, trial_source=None, e
     event = dict(kind="message", status="unknown", label="Recorded answer", startMs=None, durationMs=None, parent=None)
     t = make(dict(source="bluefold", status="unknown", inputTokens=None, outputTokens=None, durationMs=None,
                   events=[event], notes=[note + " No runtime events were recorded."]), old["name"], version, old["example"])
-    t.update(use="regression", prompt=old["prompt"], expected=old["expected"], actual=actual, outcome=outcome(old["expected"], actual),
+    t.update(use="regression", prompt=old["prompt"], expected=old["expected"], actual=actual,
+             outcome=outcome(old["expected"], actual, capped=evidence.get("capped")),
              answerOnly=True, **evidence)
     return persist(db, t)
 
@@ -391,6 +431,7 @@ def score(project, baseline, version, stamp, answers, *, simulation=False, trial
                 raise Problem("Each answer needs a unique case ID from this baseline")
             seen.add(name)
             old = cases[name]
+            check_reference(row, old)
             save_answer(db, old, version, row, simulation=simulation, trial_source=trial_source)
     return dict(version=version, scored=len(seen), missing=len(cases) - len(seen))
 
@@ -406,7 +447,7 @@ def training(project, method, ids):
             t = read(db, item.get("id"), item["revision"])
             if t["use"] != "train":
                 raise Problem("Only reviewed training examples can go to Train")
-            if method == "dpo" and t["outcome"] != "fail":
+            if method == "dpo" and outcome(t["expected"], t["actual"]) != "fail":
                 raise Problem("DPO needs a different, rejected answer for every input")
             pair = dict(chosen=t["expected"], rejected=t["actual"]) if method == "dpo" else dict(response=t["expected"])
             rows.append(dict(id=t["id"], prompt=t["prompt"], **pair))

@@ -31,8 +31,13 @@ def test_offline_exercise(tmp_path, monkeypatch, rule):
         api.try_refund_fix(tmp_path, t["id"], plan["revision"], rule)
     first = next(r for r in api.traces(tmp_path) if r["name"] == "RF-018" and r["version"] == job["version"])
     card = api.agent_scorecard(tmp_path, "1.7", job["version"], plan_id=t["id"])
-    api.record_iteration(tmp_path, t["id"], plan["revision"], first["id"], first["revision"],
-                         "revise", "Check real runs.", stamp=card["stamp"])
+    assert card["goal"]["status"] == "met" and not card["regressed"]
+    assert card["evidence"]["status"] == report["status"]
+    assert card["evidence"]["reasons"] == report["reasons"]
+    assert card["evidence"]["repeats"] == dict(selected=1, attempts=3, total=24, passed=22 if rule == "retry" else 24)
+    saved = api.record_iteration(tmp_path, t["id"], plan["revision"], first["id"], first["revision"],
+                                 "revise", "Check real runs.", stamp=card["stamp"])
+    assert saved["suite"]["evidence"] == api.iterations(tmp_path)[0]["suite"]["evidence"] == card["evidence"]
     plan = api.trace(tmp_path, t["id"])
     assert api.try_refund_fix(tmp_path, t["id"], plan["revision"], rule)["version"] == "Sample fix 2"
 

@@ -33,7 +33,7 @@ try {
   page.on("pageerror", e => errors.push(e.message))
   const local = new Set([
     "platform", "projects", "tasks", "runs", "agent_preference", "client_preferences", "make_project", "example_traces",
-    "traces", "monitor_insights", "prompt_experiments", "trace", "agent_scorecard", "plan_trace_change", "record_iteration", "iterations", "delete_iteration"
+    "traces", "case_contrast", "monitor_insights", "prompt_experiments", "trace", "agent_scorecard", "plan_trace_change", "record_iteration", "iterations", "delete_iteration"
   ])
   await page.route("**/*", route => {
     const url = new URL(route.request().url())
@@ -110,8 +110,9 @@ try {
   await link("Verify change").click()
   await page.waitForURL("**/#/regression/case-" + original)
   const verification = page.getByRole("region", { name: "Verify change" })
-  await verification.getByText("Fixed", { exact: true }).waitFor()
+  await verification.getByText("Recorded comparison · Plan unverified", { exact: true }).waitFor()
   await field("Candidate includes this change").waitFor()
+  await verification.getByText("Blocked", { exact: true }).waitFor()
   const summary = await verification.innerText()
   for (const value of [idea, target, "1.7 · Fail", "1.8 · Pass", "2 fixed", "1 regression",
     "Suite goal missed", "87.5% passed", "6/8 → 7/8 passed", "Investigate RF-012"]) assert.ok(summary.includes(value), value)
@@ -140,6 +141,7 @@ try {
   await see(reason)
   await page.reload()
   await see("RF-018 · Keep")
+  await see("Blocked")
   await see("Correctness · Fail → Pass")
   for (const text of [idea, target, reason]) await see(text)
   await see("Suite goal missed")

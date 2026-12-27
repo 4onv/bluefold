@@ -8,7 +8,7 @@ import { ago } from "@/lib/words"
 import { cycleLink } from "@/parts/cycle"
 import { decisionLabels, formatIterationValue, type Iteration } from "@/parts/iteration"
 import { ProblemNote } from "@/parts/state"
-import { SuiteSummary } from "@/parts/suite-result"
+import { EvidenceSummary, SuiteSummary } from "@/parts/suite-result"
 import { changeKinds, changeMetrics, type TraceSummary } from "@/parts/trace"
 import type { ResearchAction } from "@/parts/assistance"
 import { at } from "@/route"
@@ -30,7 +30,7 @@ export function History({ project, research, traces }: { project: string; resear
       const compare = [source, candidate].map(s => formatIterationValue(metric, s.value))
       // Saving clears the original plan, advancing its revision once.
       const changed = [source, candidate].some(s => traces.find(t => t.id === s.id)?.revision !== s.revision + Number(s === source))
-      const regressions = row.suite?.regressions.flatMap(ref =>
+      const regressions = row.suite?.regressions?.flatMap(ref =>
         traces.find(t => t.id === ref.id && t.revision === ref.revision) ?? []) ?? []
       return <article className="grid min-w-0 gap-3 border-t border-border py-4 [overflow-wrap:anywhere]" key={row.id}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -43,7 +43,7 @@ export function History({ project, research, traces }: { project: string; resear
           {metric !== "correctness" && <span>Task · {source.outcome} → {candidate.outcome}</span>}
           {source.example && <span>Sample</span>}{candidate.promptTrial && <span>{candidate.trialEdited ? "Edited trial" : "Text-only trial"}</span>}
         </div>
-        {row.suite && <SuiteSummary result={row.suite} regressions={regressions} saved />}
+        {row.suite ? <SuiteSummary result={row.suite} regressions={regressions} saved /> : <EvidenceSummary evidence={undefined} saved />}
         <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[8rem_minmax(0,1fr)]">
           <dt className="text-muted-foreground">{changeKinds[row.kind]}</dt><dd className="whitespace-pre-wrap">{row.proposal}</dd>
           {row.target && <><dt className="text-muted-foreground">Target</dt><dd>{row.target}</dd></>}

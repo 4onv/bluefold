@@ -19,14 +19,14 @@ import { readAnswers } from "@/parts/eval-files"
 import type { Iteration } from "@/parts/iteration"
 import { IterationCheckpoint, IterationSaved } from "@/parts/iteration-checkpoint"
 import { Panel, ProblemNote, TaskLine } from "@/parts/state"
-import { SuiteSummary } from "@/parts/suite-result"
+import { EvidenceSummary, SuiteSummary } from "@/parts/suite-result"
 import { changeKinds, taskOutcome, type Trace, type TraceSummary } from "@/parts/trace"
 import { WorkflowStability } from "@/parts/workflow-stability"
 import { useNativeWindows } from "@/platform"
 import { at, useRoute } from "@/route"
 
 type Suite = { stamp: string; inputs: { id: string; prompt: string }[] }
-type Answer = { id: string; response: string }
+type Answer = { id: string; response: string; capped: boolean; inputTokens: number; tokens: number; ms: number }
 type Score = { version: string; scored: number; missing: number }
 type Props = { changeId?: string; selectedRun?: string; project: string; runs: Run[]; traces: TraceSummary[]; reload: () => void }
 
@@ -45,6 +45,8 @@ function ResultLink({ trace }: { trace: Pair["before"] }) {
     </a>
     {result === "pass" && trace.budget === "fail" && <span className="text-xs text-destructive">Over limit</span>}
     {result === "pass" && trace.budget === "unknown" && <span className="text-xs text-muted-foreground">Limit unknown</span>}
+    {trace.checkMissing && <span className="text-xs text-warning">Check missing</span>}
+    {trace.capped && <span className="text-xs text-destructive">Truncated</span>}
     {trace.verdict === "fail" && <span className="text-xs text-destructive">Check failed</span>}
   </div>
 }
@@ -63,12 +65,16 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
   const windows = useNativeWindows()
   const pair = report?.rows.find(p => p.name === source.name)
   const reviewing = source.changeKind && data?.changeKind && !problem && baseline === source.version
+  const trial = pair?.after
+  const linked = trial?.trialSource === source.id && trial.trialRevision === source.revision &&
+    !trial.trialEdited && !trial.experimentStale && trial.experimentArm !== "control"
   const result = (t: NonNullable<Pair["before"]>) => outcomes[t.checked ?? taskOutcome(t)]
   return <section aria-label="Verify change" className="grid min-w-0 gap-1.5 border-y border-border py-3 text-xm [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="min-w-0 text-sm font-medium">{source.name} · {source.changeKind ? changeKinds[source.changeKind] + " change" : "Case comparison"}</h2>
       <div className="flex flex-wrap items-center gap-3">
         <Button asChild variant="link" size="sm"><a href={at("eval", source.id)}>View original trace</a></Button>
+        {!windows && reviewing && <Button asChild variant="outline" size="sm"><a href={at("cycle", "workflow", source.id)}>Run workflow</a></Button>}
         {!windows && source.changeKind === "prompt" && <Button asChild variant="outline" size="sm"><a href={at("cycle", "test", source.id)}>Test prompt</a></Button>}
       </div>
     </div>
@@ -77,6 +83,11 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
       <div className="grid min-w-0 content-start gap-1.5">
         {data?.changeNote && <p className="max-h-32 overflow-auto whitespace-pre-wrap">{data.changeNote}</p>}
         {data?.changeTarget && <p className="text-xs whitespace-pre-wrap text-muted-foreground">Target · {data.changeTarget}</p>}
+        {reviewing && trial && <div className="grid gap-1 text-xs text-muted-foreground">
+          {linked ? <span>{trial.promptTrial ? "Prompt simulation" : trial.samplePolicy ? "Sample workflow" : "Workflow"} · Plan revision {source.revision}</span>
+            : <><strong className="font-medium text-foreground">Recorded comparison · Plan unverified</strong>
+              <span>These results have no verified link to this plan. Score a new version or confirm which change the candidate used.</span></>}
+        </div>}
         {restore && baseline !== source.version ? <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
           This change was planned for {source.version}.
           <Button size="sm" variant="link" onClick={restore}>Restore baseline</Button>
@@ -87,7 +98,8 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
           <span>{baseline} · {result(pair.before)}</span><span aria-hidden="true">→</span>
           <a className="rounded-sm underline underline-offset-2 focus-ring" href={at("eval", pair.after.id)}>{pair.after.version} · {result(pair.after)}</a>
           {pair.after.promptTrial && <span>{pair.after.trialEdited ? "Edited trial" : "Text-only trial"}</span>}
-          {pair.before.example === pair.after.example && <Change change={pair.change} />}
+          {pair.before.example === pair.after.example && (reviewing && pair.change === "fixed"
+            ? <span>{linked ? "Passed this attempt" : "Recorded improvement"}</span> : <Change change={pair.change} />)}
           {pair.change === "changed" && <span>Input, expected answer or sample origin differs. Excluded from scoring.</span>}
         </div>}
       </div>
@@ -175,11 +187,14 @@ function NewVersion({ project, selectedRun, baseline, versions, runs, onClose, o
     for (;;) {
       const state = await call<Task<{ answers: Answer[] }>>("task", { id: pending.id, wait: 2 })
       setTask(state)
-      if (state.state === "done") return state.result!.answers.map(({ id, response }) => ({ id, response }))
+      // The local model times generation only. Keep request latency unknown.
+      if (state.state === "done") return state.result!.answers.map(({ id, response, capped, inputTokens, tokens, ms }) =>
+        ({ id, response, capped, inputTokens, outputTokens: tokens, generationMs: ms }))
       if (ended(state.state)) throw new Problem(state.reason, state.code ?? "tool_failed", state.detail, state.link)
     }
   }
 
+  const inputs = suite?.inputs.map(q => JSON.stringify(q)).join("\n") ?? ""
   const ready = suite && version.trim() && !duplicate && (local ? available.some(r => r.run === run) : !!file)
   return (
     <Dialog open onOpenChange={open => { if (!open && !act.going) onClose() }}>
@@ -193,7 +208,15 @@ function NewVersion({ project, selectedRun, baseline, versions, runs, onClose, o
         <ProblemNote problem={loadProblem} />
         {!suite && !loadProblem && <p className="text-sm text-muted-foreground" role="status">Loading cases…</p>}
         {suite && <>
-          <CodeBlock title={`${count(suite.inputs.length, "input")} · JSONL`} label="Inputs as JSONL" code={suite.inputs.map(q => JSON.stringify(q)).join("\n")} wrap className="[--code-height:9rem]" />
+          <CodeBlock title={`${count(suite.inputs.length, "input")} · JSONL`} label="Inputs as JSONL" code={inputs} wrap className="[--code-height:9rem]" />
+          <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => {
+            const url = URL.createObjectURL(new Blob([inputs + "\n"], { type: "application/x-ndjson" }))
+            const a = document.createElement("a")
+            a.href = url
+            a.download = "bluefold-inputs.jsonl"
+            a.click()
+            setTimeout(() => URL.revokeObjectURL(url), 30000)
+          }}>Save inputs as JSONL</Button>
           <Field>
             <FieldLabel htmlFor="score-version">New version</FieldLabel>
             <Input id="score-version" value={version} maxLength={40} placeholder="Version or run name" disabled={act.going} aria-invalid={duplicate} onChange={e => setVersion(e.target.value)} />
@@ -216,12 +239,12 @@ function NewVersion({ project, selectedRun, baseline, versions, runs, onClose, o
             <FieldDescription>Asking loads the selected model on this computer for up to five idle minutes. It answers the inputs directly, without the original agent or its tools.</FieldDescription>
           </Field> : <Field>
             <FieldLabel htmlFor="score-file">Answers file</FieldLabel>
-            <FieldDescription>Return one JSON object per case. Missing cases stay out of both scores. Include any measured totals and test verdicts you want to keep.</FieldDescription>
+            <FieldDescription>Run your agent on these inputs. Return one JSON object per case with the same ID. Missing cases stay out of both scores.</FieldDescription>
             <code className="text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{JSON.stringify({ id: suite.inputs[0].id, response: "..." })}</code>
             <details className="text-xm">
             <summary className="cursor-pointer text-muted-foreground">Optional measurements and checks</summary>
             <p className="mt-2">Use durationMs, inputTokens, outputTokens and costUsd for the entire request, including retries. Omit unavailable measurements.</p>
-            <p className="mt-2">Set verdict to pass, fail or unknown from an independent test. Fail overrides an exact answer match. Unknown marks missing evidence. Omit verdict for exact match only.</p>
+            <p className="mt-2">Set verdict to pass, fail or unknown from an independent test. Fail overrides an exact answer match. Unknown marks missing evidence. Include any checks used in the baseline. Mark a truncated response with capped set to true.</p>
           </details>
           <Input id="score-file" type="file" accept=".jsonl,.ndjson" disabled={act.going} onChange={e => { setFile(e.target.files?.[0] ?? null); act.clear() }} />
             {windows && <FieldDescription>To test a locally trained model, open Bluefold in WSL2.</FieldDescription>}
@@ -262,7 +285,9 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
   // A scored trial links to the requested version. Otherwise prefer a result for the same case.
   const requested = useRoute()[2]
   const alternatives = source ? cases.filter(t => t.name === source.name && t.version !== source.version && t.example === source.example) : []
-  const matching = alternatives.find(t => t.version === requested) ?? alternatives.find(t => t.experimentArm !== "control" && taskOutcome(t) !== "unknown") ?? alternatives[0]
+  const matching = alternatives.find(t => t.version === requested) ??
+    alternatives.find(t => t.trialSource === source?.id && t.trialRevision === source?.revision && !t.trialEdited && t.experimentArm !== "control") ??
+    alternatives.find(t => t.experimentArm !== "control" && taskOutcome(t) !== "unknown") ?? alternatives[0]
   const [recorded, setRecorded] = useState<Iteration | null>(null)
   const saved = (entry: Iteration) => { setRecorded(entry); reload() }
   const [selection, setSelection] = useState<string[]>([])
@@ -299,6 +324,7 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
           <Button variant="ghost" onClick={() => setRepeating(true)}>Check repeatability</Button>
           <Button onClick={() => setBaseline(before)}><Play aria-hidden="true" />Score a new version</Button>
         </>} />
+      {before && !source && !changeId && <p className="text-xs text-muted-foreground">Comparing saved results. To review a specific plan, open it in <a className="underline focus-ring" href={at("cycle", "verify")}>Verify</a>.</p>}
       {changeId && !source && <p className="text-xm text-muted-foreground">This trace is no longer in the regression suite. Showing the current suite.</p>}
       {!before ? (
         <Panel title="Start with one labelled case" description="Open a trace, enter its input and expected answer, and save it for regression. You can then score another version on the same inputs.">
@@ -323,6 +349,7 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
               report={comparison.data} saved={saved} restore={() => select(source.version, matching?.version ?? "")} />}
           <ProblemNote problem={comparison.problem} />
           {comparison.data && !comparison.problem ? <>
+            {!plan_id && <div className="text-xm text-muted-foreground"><EvidenceSummary evidence={comparison.data.evidence} saved={false} /></div>}
             <Scorecard report={comparison.data} limits={limits} />
             <Comparison key={JSON.stringify([before, after])} rows={comparison.data.rows} />
           </> : !comparison.problem && <p role="status" className="text-sm text-muted-foreground">Comparing cases…</p>}

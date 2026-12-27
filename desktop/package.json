@@ -2,7 +2,7 @@
   "name": "bluefold-desktop",
   "version": "0.1.3",
   "private": true,
-  "description": "An agent for AI engineers and researchers. Explore papers, run experiments, evaluate agents and fine-tune models in one open-source workspace.",
+  "description": "Evaluate your own agent, diagnose failures, and verify changes on the same tasks. An open-source desktop app for improving agents and models.",
   "main": "main.cjs",
   "author": "Bluefold",
   "license": "Apache-2.0",

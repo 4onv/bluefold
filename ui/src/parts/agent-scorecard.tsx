@@ -15,9 +15,15 @@ export type Report = {
   before: Metrics; after: Metrics; cases: number; excluded: number; unknown: number
   fixed: number; regressed: number; unchanged: number; rows: Pair[]
   stamp: string; limits: Limits; goal?: SuiteGoal
+  checkGaps?: number
+  evidence?: {
+    status: "blocked" | "incomplete" | "review"
+    reasons: string[]
+    repeats?: { attempts: number; selected: number; passed: number; total: number }
+  }
 }
 type SavedMetrics = Pick<Metrics, "pass" | "withinBudget" | "budgetUnknown" | "tokensPerPass" | "costPerPass" | "p95Ms" | "elapsedCount">
-export type SuiteResult = Pick<Report, "cases" | "excluded" | "unknown" | "fixed" | "regressed" | "limits" | "goal"> & {
+export type SuiteResult = Pick<Report, "cases" | "excluded" | "unknown" | "fixed" | "regressed" | "limits" | "goal" | "checkGaps" | "evidence"> & {
   before: SavedMetrics; after: SavedMetrics
 }
 export type Limits = { deadline_ms: number | null; budget_usd: number | null; require_checks: boolean }
@@ -71,6 +77,7 @@ export function Scorecard({ report, limits }: { report: Report; limits: Limits }
         {report.unknown > 0 && ` · ${report.unknown} unresolved`}</p>
     </div>
     {excluded > 0 && <p className="text-sm text-warning">Partial comparison. {excluded} of {report.rows.length} cases are missing or changed and excluded from both columns.</p>}
+    {!!report.checkGaps && <p className="text-sm text-warning">Missing external checks on {report.checkGaps} of {n} matched cases. Rerun the checks used on the baseline or another attempt.</p>}
     {n > 0 && <>
       <table aria-label="Agent metrics" className="w-full table-fixed text-right text-sm tabular-nums [overflow-wrap:anywhere]">
         <thead><tr className="border-b border-border text-xs text-muted-foreground">
@@ -88,7 +95,7 @@ export function Scorecard({ report, limits }: { report: Report; limits: Limits }
         </tbody>
       </table>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        {limits.require_checks ? "A pass requires both an exact match and an external pass." : "An exact match passes unless an external check fails or is unresolved."}
+        {limits.require_checks ? "A pass requires both an exact match and an external pass." : "A pass requires an exact match and any external checks used for that case."}
         {" "}Unverified cases stay in the denominator.
         {caps.length > 0 && " Limits apply to recorded results."}
       </p>

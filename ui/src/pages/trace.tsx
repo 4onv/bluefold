@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { ArrowRight, Bot, Check, CircleAlert, PencilLine, Trash2 } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
+import { LinkBaseline } from "@/parts/baseline-link"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -101,7 +102,7 @@ function Findings({ trace, selected, jump }: { trace: Trace; selected?: Finding;
 export function TracePage({ project, id, comparison, onChange }: { project: string; id: string; comparison?: Comparison; onChange: () => void }) {
   const windows = useNativeWindows()
   const { data: trace, problem, reload } = useCall<Trace>("trace", { project, id })
-  const [dialog, setDialog] = useState<"label" | "agent" | "remove" | "plan" | "regression" | null>(null)
+  const [dialog, setDialog] = useState<"label" | "agent" | "remove" | "plan" | "regression" | "link" | null>(null)
   const [, , intent, target, step] = useRoute()
   const code = intent === "finding" ? target : undefined
   const linked = trace?.findings.find(f => f.code === code)
@@ -182,6 +183,9 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
     </section>}
     <section className="grid gap-4 border-t border-border pt-5">
       <SectionHeader title="Task evidence" description="Exact match ignores outer whitespace. Imported external checks also affect task status." actions={<>
+        {!trace.example && !trace.answerOnly && !trace.workflowId && !trace.changeKind && !trace.review &&
+          trace.source !== "bluefold" && trace.use !== "train" &&
+          <Button variant="outline" size="sm" onClick={() => setDialog("link")}>Link to baseline</Button>}
         {trace.use === "none" ? <Badge variant="outline">Investigation only</Badge>
           : <Button asChild variant="outline" size="sm"><a href={at(trace.use === "train" ? "examples" : "regression")}>{destinations[trace.use]}<ArrowRight /></a></Button>}
       </>} />
@@ -195,6 +199,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
     <Dialog open={!!dialog && dialog !== "plan"} onOpenChange={open => { if (!open) close() }}>
       <DialogContent>
         {dialog === "agent" && <Review {...editor} />}
+        {dialog === "link" && <LinkBaseline {...editor} />}
         {(dialog === "label" || dialog === "regression") && <Label {...editor} forRegression={dialog === "regression"} forExperiment={intent === "experiment" && !windows} />}
         {dialog === "remove" && <>
           <DialogHeader><DialogTitle>Delete this trace?</DialogTitle><DialogDescription>Removes this trace, its plan, reviews, linked decisions and experiments started from it. Other answer traces and exported files stay in place.{trace.experimentId && " Deleting this answer invalidates its paired comparison."}</DialogDescription></DialogHeader>

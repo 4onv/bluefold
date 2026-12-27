@@ -58,7 +58,7 @@ export function RepeatTrials({ project, baseline, strict, close }: { project: st
         </DialogHeader>
         <Field>
           <FieldLabel htmlFor="trial-file">Trials file</FieldLabel>
-          <FieldDescription>One JSON object per line. Give each attempt a unique trial ID within its case. An optional verdict adds an external check.</FieldDescription>
+          <FieldDescription>One JSON object per line. Give each attempt a unique trial ID within its case. If the baseline or any attempt has a verdict, include a verdict on every attempt for that case.</FieldDescription>
           {suite.data && <code className="text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{JSON.stringify({ id: suite.data.inputs[0].id, trial: "1", response: "..." })}</code>}
           <Input id="trial-file" type="file" accept=".jsonl,.ndjson" disabled={act.going} onChange={e => { reset(); setFile(e.target.files?.[0] ?? null) }} />
         </Field>

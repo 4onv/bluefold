@@ -118,7 +118,7 @@ def test_reduction_below_target_is_a_miss_even_without_regressions(place):
 
 
 def test_prompt_trial_cannot_meet_a_revised_plan_or_hide_an_edited_case(place):
-    source, _ = measured(place)
+    source, _ = measured(place, baseline={"verdict": None})
     active = api.plan_trace_change(place, **ref(source), kind="prompt", note="Read receipt", threshold=95)
     answers = [dict(id=name, response="PRIVATE_EXPECTED") for name in ("Refund", "PRIVATE_CASE")]
     traces.score(place, "A", "trial", api.regression_suite(place, "A")["stamp"], answers,
@@ -191,7 +191,7 @@ def test_unrelated_revision_invalidates_comparison_without_closing_plan(place, v
 
 
 def test_rules_are_bound_to_review_and_strict_unknown_cannot_be_saved(place):
-    source, candidate = measured(place, first={"verdict": None})
+    source, candidate = measured(place, baseline={"verdict": None}, first={"verdict": None})
     active = plan(place, source, None)
     regular = api.agent_scorecard(place, "A", "B")
     strict = api.agent_scorecard(place, "A", "B", require_checks=True)
@@ -205,3 +205,30 @@ def test_rules_are_bound_to_review_and_strict_unknown_cannot_be_saved(place):
         save(place, active, candidate, stamp=strict["stamp"], require_checks=True)
     assert api.iterations(place) == []
     assert "goal" not in save(place, active, candidate, stamp=regular["stamp"])["suite"]
+
+
+@pytest.mark.parametrize("verdict", ["pass", "unknown", "fail"])
+def test_dropping_a_baseline_check_cannot_earn_a_fix_or_a_decision(place, verdict):
+    source, candidate = measured(place, baseline={"response": "PRIVATE_EXPECTED", "verdict": verdict}, first={"verdict": None})
+    active = plan(place, source, None)
+    card = api.agent_scorecard(place, "A", "B", plan_id=active["id"])
+    assert card["checkGaps"] == card["after"]["unverified"] == 1
+    assert next(row["change"] for row in card["rows"] if row["name"] == source["name"]) == "unknown"
+    assert card["evidence"]["status"] == "incomplete"
+    exported = api.decision_report(place, "A", "B", plan_id=active["id"], stamp=card["stamp"])
+    assert "missing external checks" in exported["markdown"]
+    assert exported["reasons"] == card["evidence"]["reasons"]
+    for options in ({}, {"stamp": card["stamp"]}):
+        with pytest.raises(Problem, match="Verify both"):
+            save(place, active, candidate, **options)
+    assert not api.iterations(place)
+    active = plan(place, active, 100)
+    assert api.agent_scorecard(place, "A", "B", plan_id=active["id"])["goal"]["status"] == "incomplete"
+
+
+def test_dropped_check_does_not_hide_a_wrong_answer(place):
+    source, _ = measured(place, other={"response": "wrong", "verdict": None})
+    card = api.agent_scorecard(place, "A", "B", plan_id=plan(place, source, 50)["id"])
+    assert card["regressed"] == card["checkGaps"] == 1
+    assert card["goal"]["status"] == "missed"
+    assert card["evidence"]["status"] == "blocked"
