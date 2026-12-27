@@ -41,7 +41,29 @@ python examples/paper-to-experiment/replay.py ./linked-demo --save-paper
 
 [replay.py](replay.py) reconstructs a single model span per greedy answer, labels it with the reference integer, saves the change plan and scores the vote as an answer-only candidate through the [Bluefold API](../../docs/api.md#agent-eval). The spans carry the observed token counts. Runtime status, prices and elapsed times remain unknown.
 
-## Collect new answers
+## Run on a remote GPU
+
+Use a hosted model or [forward a private GPU server over SSH](../../docs/remote-gpu.md#choose-a-model-endpoint). You only need Python 3.11+ on the client. The recorder uses the standard library for remote calls. The service must accept OpenAI-compatible chat completions with a seed and return `usage.prompt_tokens` and `usage.completion_tokens`.
+
+1. Replace `team/model` with the served model ID and the URL with your server’s API base. For an SSH forward, use `http://127.0.0.1:18000/v1`. If the server requires authentication, set its token in an environment variable and pass its name via `--key-env`. Omit that flag for a server without authentication.
+2. Preview the full request count. A dry run makes no network calls and does not require a key.
+
+```sh
+python examples/paper-to-experiment/record.py team/model remote.json --base-url https://gpu.example.org/v1 --key-env BLUEFOLD_GPU_KEY --dry-run
+```
+
+3. Remove `--dry-run` to submit **128 requests**. The provider may charge for them. The server receives the system instruction, a worked example, each question, the model ID and sampling settings. Reference answers stay on the client. The default timeout is 120 seconds per request. Change it with `--timeout`.
+
+```sh
+python examples/paper-to-experiment/record.py team/model remote.json --base-url https://gpu.example.org/v1 --key-env BLUEFOLD_GPU_KEY
+```
+
+4. In the [interactive demo](https://bluefold-ai.github.io/bluefold/paper/), choose **Load recording** and select `remote.json`. The browser scores the file on this device. It accepts the original 16 questions in order, with seven samples each. Share links are disabled for imported data. Review your model ID and the results before sharing an exported report.
+5. For a desktop comparison, install Bluefold as above and run `python examples/paper-to-experiment/replay.py ./remote-demo --recording remote.json`. You can use this path with custom questions too.
+
+Each run writes a new file only after all calls succeed. If a request fails, check the connection and usage before starting over. Providers can differ in sampling defaults and seed handling. Remote results can differ from the bundled example.
+
+## Collect new answers locally
 
 [record.py](record.py) runs a local chat model. Install the optional Python binding in a compatible environment and supply a GGUF model you already have. A run makes 128 calls. Use `--gpu-layers 0` for CPU inference or `--questions PATH` for another file in the same format.
 

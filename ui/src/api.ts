@@ -133,6 +133,7 @@ export type Verdict = {
   run: string; verdict: "better" | "worse" | "uncertain"; sentence: string; questions: number; better: number; worse: number; rightBefore: number; rightAfter: number; note: string; checkedAt: string
 }
 export type Agent = {
+  managed?: boolean; address?: string; keyEnv?: string | null
   id: string; name: string; maker: string; kind: "plan" | "program" | "server"; installed: boolean; version: string | null; signedIn: boolean | null; account: string | null; tested: string | null
   plans: string | null; signIn: string | null; link: string | null; note: string | null; offline: boolean; models: string[] | null
 }

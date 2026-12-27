@@ -164,3 +164,89 @@ def test_it_plans_a_run(server, new, place, monkeypatch):
     assert task["state"] == "done", task
     assert api.runs(".")[-1]["settings"]["maxSteps"] == 4 and "The numbers:" in server.asked[-1]["body"]["messages"][1]["content"]
     assert api.improvements(".")[0]["rounds"][0]["fenced"] is None
+
+
+def test_managed_tunnel_uses_the_pinned_model(server, place, monkeypatch):
+    home = place / "home"
+    custom = home / "agents.json"
+    custom.write_text('{"lab": {"name": "Old agent", "command": ["example"]}}')
+    profile = api.add_model_server("Team GPU", server.url + "/v1/", "team/model", "BLUEFOLD_GPU_KEY")
+    agent = profile["id"]
+    assert profile["managed"] and not profile["offline"] and not profile["signedIn"]
+    assert profile["address"] == server.url + "/v1"
+    assert profile["models"] == ["team/model"]
+    with pytest.raises(Problem, match="BLUEFOLD_GPU_KEY"):
+        api.test_agent(agent)
+    monkeypatch.setenv("BLUEFOLD_GPU_KEY", "very-secret")
+    assert "BLUEFOLD_GPU_KEY" not in agents.environment()
+    assert api.model_servers()[0]["signedIn"] is None
+    assert "very-secret" not in json.dumps(api.model_servers()) + (home / "model-servers.json").read_text()
+    assert api.set_agent_preference(agent)["model"] == "team/model"
+    with pytest.raises(Problem, match="configured"):
+        api.test_agent(agent, "a-different-model")
+    with pytest.raises(Problem, match="Deselect"):
+        api.forget_model_server(agent)
+    assert not server.asked
+    assert api.test_agent(agent)["answer"] == {"ready": True}
+    request, = server.asked
+    assert request["key"] == "Bearer very-secret"
+    assert request["body"]["model"] == "team/model"
+    assert request["body"]["max_tokens"] == 256
+    assert request["path"] == "/v1/chat/completions"
+    assert request["body"]["response_format"]["type"] == "json_schema"
+    server.answer = {"ready": False}
+    with pytest.raises(Problem, match="readiness"):
+        api.test_agent(agent)
+    server.answer = "very-secret"
+    with pytest.raises(Problem) as exc:
+        api.test_agent(agent)
+    assert "very-secret" not in json.dumps(exc.value.as_dict())
+    api.set_agent_preference(None)
+    api.forget_model_server(agent)
+    assert not api.model_servers()
+    assert agents.known("lab")["name"] == "Old agent"
+    assert api.add_model_server("Team GPU", "https://lab.example.org/v1", "other")["id"] != agent
+    with pytest.raises(Problem, match="Unknown agent"):
+        api.test_agent(agent)
+
+
+def test_remote_profile_discovery_is_local(place, monkeypatch):
+    monkeypatch.setattr(agents, "talk", lambda *a, **kw: pytest.fail("unexpected model request"))
+    monkeypatch.setattr(agents, "builtins_and_custom", lambda: {})
+    profile = api.add_model_server("Lab", "https://lab.example.org/openai/v1", "lab-model")
+    assert api.agents() == [profile]
+    assert api.agent_choices(profile["id"], "all")["usual"] == "lab-model"
+    with pytest.raises(Problem, match="different server name"):
+        api.add_model_server(" LAB ", "https://new.example.org/v1", "other")
+    with pytest.raises(Problem, match="saved model server"):
+        api.forget_model_server("codex")
+
+
+@pytest.mark.parametrize("url", [
+    "http://gpu.example.org/v1", "http://localhost.example.org/v1", "http://[::1]suffix/v1",
+    "https://user:password@gpu.example.org/v1", "https://example.org?key=secret", "not a URL",
+    "https://example.org/v1#secret", "https://example.org:65536/v1", "https://example.org/v1/chat/completions",
+    "https://example.org/v1\n", "file:///v1", "http://127.0.0.1\\@gpu.example.org",
+])
+def test_reject_invalid_gpu_address(place, url):
+    with pytest.raises(Problem):
+        api.add_model_server("Server", url, "model")
+    assert not api.model_servers()
+
+
+@pytest.mark.parametrize("key", ["SECRET", "BLUEFOLD_GPU_", "bad-key", "BLUEFOLD_GPU_\n", "sk-not-a-variable"])
+def test_reject_arbitrary_key_names(place, key):
+    with pytest.raises(Problem):
+        api.add_model_server("Server", "https://lab.example.org/v1", "model", key)
+    assert not api.model_servers()
+
+
+def test_model_server_cli(place, capsys):
+    from bluefold.cli import main
+
+    assert main(["servers", "add", "Lab", "--base-url", "http://[::1]:8000/v1", "--model", "lab/v1", "--json"]) == 0
+    added = json.loads(capsys.readouterr().out)
+    assert main(["servers", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == [added]
+    assert main(["servers", "forget", added["id"]]) == 0
+    assert api.model_servers() == []

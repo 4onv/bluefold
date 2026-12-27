@@ -279,6 +279,9 @@ The toolbar shares a local preference across Eval, Train and Research. It applie
 
 | Call | Result |
 | --- | --- |
+| `model_servers()` | List managed remote model profiles without a network request. Each is an agent with `managed=true`, `address`, one model in `models`, optional `keyEnv` and `offline=false`. A missing key gives `signedIn=false`. An untested profile has `signedIn=null`. |
+| `add_model_server(name, address, model, key_env=None)` | [Save a remote model](remote-gpu.md) and return the profile. Use an HTTPS base URL or loopback HTTP with an SSH tunnel. The optional environment variable name starts with `BLUEFOLD_GPU_`. Only its name is saved. |
+| `forget_model_server(agent)` | Remove a managed profile by ID. Deselect it first. Existing entries in `agents.json` are unchanged. |
 | `agent_preference()` | The saved choice as `{agent, model, effort, earlier}` or `null` if none is set. The agent is an ID. The model and the effort are `null` when the agent uses its own. `earlier` holds the last model and effort of every agent you chose, as `{agent: {model, effort}}`. This call does not sign in or contact the provider. |
 | `set_agent_preference(agent, model=None, effort=None)` | Save a known program or server ID with an optional model and effort locally and return the saved choice. To clear the choice, call `set_agent_preference(None)`. The fixed plan is a training mode and cannot be saved as an agent. The preference contains no credentials. |
 | `agents()` | Who can plan: `{id, name, maker, kind, program, installed, version, signedIn, account, plans, signIn, offline, tested, models, link, note}`. `kind` is `plan` (the fixed plan), `program` or `server`. `account` says who pays, never a name or an address. `offline` means that nothing leaves this computer |
@@ -300,7 +303,7 @@ More agents go into `~/.bluefold/agents.json`:
 ```json
 {
   "mine": {"name": "My planner", "command": ["/path/to/program", "--option"]},
-  "server": {"name": "Our model", "address": "http://10.0.0.5:8000/v1", "model": "some/model", "key": "NAME_OF_AN_ENVIRONMENT_VARIABLE"}
+  "server": {"name": "Our model", "address": "https://gpu.example.org/v1", "model": "some/model", "key": "NAME_OF_AN_ENVIRONMENT_VARIABLE"}
 }
 ```
 

@@ -19,6 +19,7 @@ from . import endpoint as _endpoint
 from . import evals as _evals  # noqa: F401 - adds its readers to the engine's
 from . import iterations as _iterations
 from . import logs as _logs
+from . import model_servers as _model_servers
 from . import paper_agent as _paper_agent
 from . import papers as _papers
 from . import platforms as _platforms
@@ -48,7 +49,7 @@ from .workflows import run_workflow, workflow_preview, workflow_stability, workf
 __all__ = [
     "try_refund_fix", "workflows", "workflow_preview", "run_workflow", "workflow_stability",
     "client_preferences", "set_client_preferences",
-    "agent_preference", "set_agent_preference",
+    "agent_preference", "set_agent_preference", "add_model_server", "forget_model_server", "model_servers",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
     "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
     "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
@@ -355,8 +356,26 @@ def set_agent_preference(agent, model=None, effort=None):
 
 
 @call
+def model_servers():
+    """Saved remote model profiles without contacting any provider."""
+    return [_agents.show_server(id, a) for id, a in _model_servers.agents().items()]
+
+
+@call
+def add_model_server(name, address, model, key_env=None):
+    """Save an OpenAI-compatible inference endpoint. Only the environment variable name is stored."""
+    return _agents.add_server(name, address, model, key_env)
+
+
+@call
+def forget_model_server(agent):
+    """Remove one managed profile by agent ID. This leaves the server and agents.json alone."""
+    return _agents.forget_server(agent)
+
+
+@call
 def agents():
-    """Who can plan runs: the fixed plan, agents with your own sign-in, and models on this computer."""
+    """Who can plan runs, including configured local and remote models."""
     return _agents.listing()
 
 

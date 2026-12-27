@@ -264,7 +264,7 @@ def of_server(id, a):
         raise Problem(f"{a['name']} is not running", "agent_missing", detail=agents.scrub(str(e)), link=a.get("link")) from None
     listed = [model(n, default=n == (a.get("model") or names[0])) for n in names]
     return dict(NOTHING, agent=id, models=listed, usual=usual_one(listed), modelsNote=None if listed else f"{a['name']} has no model yet", modelsAt=now(), usageAt=now(),
-                usageNote="It runs on this computer, so there is no plan to use up" if agents.local(a["address"]) else "Bluefold cannot see what this server counts")  # fmt: skip
+                usageNote="It runs on this computer, so there is no plan to use up" if agents.local(a["address"]) and not a.get("managed") else "Bluefold cannot see what this server counts")  # fmt: skip
 
 
 def usual_one(listed):

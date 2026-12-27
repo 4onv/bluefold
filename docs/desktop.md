@@ -10,6 +10,8 @@
 
 **Start with a paper.** Open **Research** to [search for papers](research.md#find-something-worth-testing) or look one up by arXiv ID. Save a paper and write down one change you could test. You can [attach the citation](eval.md#plan-and-verify-a-change) to an evaluation plan. Research never starts a run.
 
+**Use a remote GPU.** In the source build, choose **Agents → Remote GPU → Add model server** for inference. Choose **Computers** to train over SSH. [Set up a remote connection](remote-gpu.md).
+
 **Start with an agent run.** [Try a simulated failure in your browser](https://bluefold-ai.github.io/bluefold/#stability) or inspect your own work in the app. For a recent session on this computer, choose **Home → Connect an agent**, select **Codex** or **Claude Code**, then choose **Find sessions**. Pick a project, preview the steps and import up to 12 sessions. [See where Bluefold looks and what it saves](eval.md#connect-an-agent).
 
 Open **Monitor** and [select a finding](eval.md#understand-your-traces) to see which traces need attention. For a failed tool call, open the trace and check whether a retry succeeded. You can do this offline without asking an agent for help.

@@ -130,6 +130,31 @@ def cmd_agent_usage(a):
     table(rows, [("Agent", lambda r: r["agent"]), ("Model", lambda r: r["model"] or "default"), ("Requests", lambda r: r["questions"]), ("Tokens", tokens)])
 
 
+def cmd_servers(a):
+    if a.action == "forget":
+        if not a.name:
+            raise Problem("Give the agent ID from bluefold servers")
+        api.forget_model_server(a.name)
+        return show_json({"forgotten": a.name}) if a.json else print("Removed the saved connection.")
+    if a.action == "add":
+        if not a.name or not a.base_url or not a.model:
+            raise Problem("Give a server name, --base-url and --model")
+        row = api.add_model_server(a.name, a.base_url, a.model, a.key_env)
+        if a.json:
+            return show_json(row)
+        rows = [row]
+    else:
+        rows = api.model_servers()
+        if a.json:
+            return show_json(rows)
+    if not rows:
+        return print("No saved model servers. Use bluefold servers add --help to connect one.")
+    table(rows, [("Agent ID", lambda r: r["id"]), ("Name", lambda r: r["name"]),
+                 ("Model", lambda r: r["models"][0]), ("Base URL", lambda r: r["address"]),
+                 ("Key variable", lambda r: r["keyEnv"]), ("Status", lambda r: r["note"] or "Configured")])
+    print(f"To send a test request, run bluefold agents test {rows[0]['id']}")
+
+
 def cmd_agents(a):
     if a.action == "usage":
         return cmd_agent_usage(a)
@@ -368,7 +393,13 @@ def parser():
     s.add_argument("folder", nargs="?", default="sample")
     s.add_argument("--start", action="store_true", help="install a tool and download a small model if they are missing, then train")
     s.add_argument("--tool", choices=[k for k, t in TOOLS.items() if t["label"] == RUNS])
-    s = add("agents", cmd_agents, "who can plan runs: a fixed plan, your own coding agent, or a model on this computer")
+    s = add("servers", cmd_servers, "manage remote GPU model servers without sending requests")
+    s.add_argument("action", nargs="?", choices=["list", "add", "forget"], default="list")
+    s.add_argument("name", nargs="?", help="display name to add, or agent ID to forget")
+    s.add_argument("--base-url", help="HTTPS API base or local SSH forward, including /v1")
+    s.add_argument("--model", help="model ID on the server")
+    s.add_argument("--key-env", help="optional environment variable name beginning with BLUEFOLD_GPU_")
+    s = add("agents", cmd_agents, "plan runs with a fixed plan, a coding agent, or a local or remote model")
     s.add_argument("action", nargs="?", choices=["list", "models", "usage", "test"], default="list", help="models: which ones it offers. usage: how much of your plan is used. Both ask the agent's own program")
     s.add_argument("agent", nargs="?")
     s.add_argument("--model", help="a model of that agent, by its own name")

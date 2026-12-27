@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import programs, spent
+from . import model_servers, programs, spent
 from .engine import Problem, models
 from .engine.files import home, locked, read_json, write_json
 
@@ -48,7 +48,7 @@ def text_of(*command, timeout=20):
 
 
 def environment():
-    return {k: v for k, v in os.environ.items() if not SESSION.fullmatch(k)}
+    return {k: v for k, v in os.environ.items() if not SESSION.fullmatch(k) and not k.startswith("BLUEFOLD_GPU_")}
 
 
 # Who is signed in: (yes, no or None for unknown; which plan or account pays). Never an address or a name.
@@ -275,11 +275,15 @@ def key_of(a):
         raise Problem(f"{a['name']} needs an https address, because a key goes along")
     if not (key := os.environ.get(a["key"], "").strip()):
         raise Problem(f"{a['name']} needs a key. Put it into {a['key']} before you start Bluefold", "agent_signed_out")
+    if a.get("managed") and (not key.isascii() or not key.isprintable() or " " in key):
+        raise Problem(f"Check the API key in {a['key']} before starting Bluefold", "agent_signed_out")
     return key
 
 
 def served(a, seconds=2):
     """The names of the models a server has on this computer. Raises OSError or ValueError when it is not there."""
+    if a.get("managed"):
+        return [a["model"]]  # The user supplied an exact model. No discovery or /models permission needed.
     if a["style"] == "ollama":
         found = [m["name"] for m in talk(a["address"] + "/api/tags", seconds=seconds)["models"] if not m.get("remote_host") and not m.get("remote_model")]
     else:
@@ -291,7 +295,7 @@ def ask_server(a, prompt, schema, model, check, seconds, *, role=ROLE):
     """(answer, tokens in, tokens out, model)"""
     name, address = a["name"], a["address"]
     model = model or a.get("model")
-    if local(address) or not model:
+    if (local(address) and not a.get("managed")) or not model:
         try:
             have = served(a, 5)
         except (OSError, ValueError, KeyError, TypeError) as e:
@@ -309,27 +313,41 @@ def ask_server(a, prompt, schema, model, check, seconds, *, role=ROLE):
         address, body = address + "/api/chat", dict(model=model, messages=said, stream=False, format=schema, options=dict(num_ctx=room, num_predict=LONGEST_ANSWER))
     else:
         form = dict(type="json_schema", json_schema=dict(name="answer", strict=True, schema=schema))
-        address, body = address + "/chat/completions", dict(model=model, messages=said, stream=False, max_tokens=LONGEST_ANSWER, response_format=form)
+        limit = 256 if a.get("managed") and schema is HELLO else LONGEST_ANSWER
+        address, body = address + "/chat/completions", dict(model=model, messages=said, stream=False, max_tokens=limit, response_format=form)
     key = key_of(a)
     try:
         found = next(models.aside(types.SimpleNamespace(check=check), lambda: iter([talk(address, body, key, seconds)])))
     except urllib.error.HTTPError as e:
-        with contextlib.suppress(OSError):
-            text = e.read(5000).decode(errors="replace")
+        text = ""
+        if not a.get("managed"):
+            with contextlib.suppress(OSError):
+                text = e.read(5000).decode(errors="replace")
+        e.close()
         if e.code in (401, 403):
             raise Problem(f"{name} refused the key", "agent_signed_out", detail=scrub(text)) from None
         raise Problem(f"{name} answered with error {e.code}", "agent_limit" if e.code == 429 else "agent_failed", detail=scrub(text)) from None
     except TimeoutError:
         raise Problem(f"{name} did not answer within {round(seconds / 60)} minutes", "agent_failed") from None
     except (OSError, ValueError) as e:
+        if a.get("managed"):
+            raise Problem(f"Could not reach {name}. Check the base URL, TLS certificate or SSH tunnel.", "agent_failed") from None
         raise Problem(f"{name} could not answer", "agent_failed", detail=scrub(str(e))) from None
     try:
         if a["style"] == "ollama":
             return found_json(found["message"]["content"]), found.get("prompt_eval_count"), found.get("eval_count"), model
         used = found.get("usage") or {}
-        return found_json(found["choices"][0]["message"]["content"]), used.get("prompt_tokens"), used.get("completion_tokens"), model
-    except (KeyError, IndexError, TypeError):
+        answer = found_json(found["choices"][0]["message"]["content"])
+        tokens_in, tokens_out = used.get("prompt_tokens"), used.get("completion_tokens")
+    except (KeyError, IndexError, TypeError, AttributeError, Problem) as e:
+        if a.get("managed"):
+            raise Problem(f"{name} must return a JSON object in the chat completion. Check structured output support.", "agent_reply") from None
+        if isinstance(e, Problem):
+            raise
         raise Problem(f"{name} gave an answer Bluefold does not understand", "agent_failed", detail=scrub(json.dumps(found)[:1500])) from None
+    if a.get("managed") and schema is HELLO and answer.get("ready") is not True:
+        raise Problem("The server answered but did not confirm readiness. Check structured output support.", "agent_reply")
+    return answer, tokens_in, tokens_out, model
 
 
 def own():
@@ -359,9 +377,27 @@ def own():
     return result
 
 
-def every():
+def builtins_and_custom():
     ollama = {**SERVERS["ollama"], "address": ollama_address(os.environ["OLLAMA_HOST"])} if os.environ.get("OLLAMA_HOST", "").strip() else SERVERS["ollama"]
     return {FIXED: dict(name="Fixed plan", maker="Bluefold"), **AGENTS, **SERVERS, "ollama": ollama, **own()}
+
+
+def every():
+    existing, remote = builtins_and_custom(), model_servers.agents()
+    if existing.keys() & remote.keys():
+        raise Problem("A custom agent ID conflicts with a remote server. Rename it in agents.json.")
+    return {**existing, **remote}
+
+
+def add_server(name, address, model, key_env):
+    return look(model_servers.add(name, address, model, key_env, builtins_and_custom()))
+
+
+def forget_server(agent):
+    with locked(home() / ".agent-preference.lock"):
+        if (preference() or {}).get("agent") == agent:
+            raise Problem("Deselect the server before forgetting it")
+        model_servers.forget(agent)
 
 
 def _preference(agent, model, effort):
@@ -403,7 +439,6 @@ def set_preference(agent, model=None, effort=None):
     choice = None
     if agent is not None:
         choice = _preference(agent, model, effort)
-        wanted(agent, model, effort)
     elif model is not None or effort is not None:
         raise Problem("Choose an agent before choosing a model")
     path = home() / "agent-preference.json"
@@ -411,6 +446,9 @@ def set_preference(agent, model=None, effort=None):
         if choice is None:
             path.unlink(missing_ok=True)
         else:
+            a = wanted(agent, model, effort)
+            if a.get("managed"):
+                choice["model"] = model = a["model"]
             choice["earlier"] = {**(preference() or {"earlier": {}})["earlier"], agent: {"model": model, "effort": effort}}
             write_json(path, choice)
             path.chmod(0o600)
@@ -429,12 +467,26 @@ def shown(id, a, kind, **more):
                      link=a.get("link"), note=None, offline=True, models=None), **more)  # fmt: skip
 
 
+def show_server(id, a):
+    # Even a loopback SSH tunnel can send prompts off this device.
+    try:
+        key_of(a)
+        note = None
+    except Problem as e:
+        note = str(e)
+    return shown(id, a, "server", managed=True, address=a["address"], models=[a["model"]],
+                 offline=False, keyEnv=a["key"], signedIn=False if note else None,
+                 note=note, account="your server", plans="a model server")
+
+
 def look(id):
     """What is on this computer, without asking the agent anything."""
     a = known(id)
     if id == FIXED:
         return shown(id, a, "plan", account="nobody, it is part of Bluefold", tested="yes", plans="every computer, also without internet",
                      note="No AI. It changes one setting at a time, starting from the best run so far.")  # fmt: skip
+    if a.get("managed"):
+        return show_server(id, a)
     if "address" in a:
         here = local(a["address"])
         try:
@@ -506,6 +558,8 @@ def wanted(id, model=None, effort=None):
         raise Problem("The fixed plan has no model", "not_supported")
     if model is not None and (not isinstance(model, str) or not model.strip() or model.startswith("-") or not model.isprintable()):
         raise Problem("Choose a model by name")
+    if a.get("managed") and model is not None and model != a["model"]:
+        raise Problem("Choose the model configured for this server")
     if effort is not None and effort not in LEVELS:
         raise Problem(f"The effort must be one of: {', '.join(LEVELS)}")
     if effort and not a.get("effort"):

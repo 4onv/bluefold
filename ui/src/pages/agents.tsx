@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ago, count, uses } from "@/lib/words"
 import { named, PlanUsage, unread, usual } from "@/parts/agent-choice"
 import { readyAgent, useAgentChoice } from "@/parts/agent-switcher"
+import { RemoteGPU } from "@/parts/remote-gpu"
 import { ProblemNote } from "@/parts/state"
 
 type Answer = { seconds: number; model: string | null }
@@ -48,19 +49,20 @@ function AgentRow({ a, onAsked }: { a: Agent; onAsked: () => void }) {
 
 const example = `{
   "my-agent": { "name": "My agent", "command": ["my-agent", "--print"] },
-  "my-server": { "name": "My server", "address": "http://192.168.1.20:8000/v1", "model": "my-model", "key": "MY_SERVER_KEY" }
+  "my-server": { "name": "My server", "address": "https://gpu.example.org/v1", "model": "my-model", "key": "MY_SERVER_KEY" }
 }`
 
 export function AgentsPage() {
   const { agents, discover, error: problem, busy, readings } = useAgentChoice(true)
   const { data: questions, reload } = useCall<Questions>("agent_questions")
   const row = (a: Agent) => <AgentRow key={a.id} a={a} onAsked={reload} />
-  const offline = agents?.filter(a => a.offline) ?? [], signed = agents?.filter(a => !a.offline) ?? []
+  const offline = agents?.filter(a => a.offline) ?? [], signed = agents?.filter(a => !a.offline && !a.managed) ?? []
   return (
     <div className="grid gap-6">
       <PageHeader title="Agents" description="Select an agent for new requests in Research, Eval and Train. Active jobs keep their original agent." actions={<Button size="sm" variant="ghost" disabled={busy} onClick={() => discover(true)}><RotateCw aria-hidden="true" />Look again</Button>} />
       <ProblemNote problem={problem} />
       {!agents && !problem && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />Looking for agents and models on this computer</p>}
+      <RemoteGPU servers={agents?.filter(a => a.managed) ?? []} onAsked={reload} />
       {agents && <>
         <section className="grid gap-2"><SectionHeader title="Local" /><ul className="divide-y divide-border border-y border-border">{offline.map(row)}</ul></section>
         <section className="grid gap-2"><SectionHeader title="Your own sign-in" description="Sign in through the provider’s app or CLI. Your provider may charge for requests." /><ul className="divide-y divide-border border-y border-border">{signed.map(row)}</ul></section>

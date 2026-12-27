@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { PageHeader } from "@/components/ui/page-header"
 import { ago, size } from "@/lib/words"
 import { Panel, ProblemNote } from "@/parts/state"
+import { at } from "@/route"
 
 function Row({ c, onChange }: { c: Computer; onChange: () => void }) {
   const act = useAction()
@@ -35,7 +36,7 @@ export function ComputersPage() {
   const act = useAction()
   return (
     <div className="grid gap-8">
-      <PageHeader title="Computers" description="Train on a computer of your own that has a graphics card: a machine under your desk, a server at work, or one you rent. Bluefold provides none." />
+      <PageHeader title="Computers" description={<>Train over SSH on a GPU machine you own or rent. To use a remote model for inference, <a href={at("agents")} className="underline underline-offset-2 focus-ring">add a model server in Agents</a>.</>} />
       {(computers?.length ?? 0) > 0 && <ul className="divide-y divide-border border-y border-border">{computers!.map(c => <Row key={c.name} c={c} onChange={reload} />)}</ul>}
       <Panel title="Connect one" description="Bluefold uses the ssh on this computer, with your own keys and settings. It never asks for a password. If this works in a terminal, it works here: ssh user@computer">
         <form className="grid gap-4" onSubmit={e => { e.preventDefault(); void act.run(async () => { await call("add_computer", { name: name.trim(), host: host.trim() }); setName(""); setHost(""); reload() }) }}>

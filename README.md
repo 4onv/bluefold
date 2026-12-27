@@ -4,7 +4,7 @@
 
 Research ideas, run experiments, evaluate agents, and fine-tune models in one open-source workspace.
 
-Work in **Manual** mode without an assistant, or use **Agent** mode with your own [Codex, Claude Code, or local model](#your-agent-your-own-sign-in). You review proposed changes and approve the inputs for prompt tests and repeated workflows.
+Choose **Manual** to work without an assistant. In **Agent** mode, use [Codex, Claude Code or a local model](#your-agent-your-own-sign-in) or [connect a remote GPU](docs/remote-gpu.md). You review proposed changes and approve the inputs for prompt tests and repeated workflows.
 
 | Start with a question | Try it in Bluefold |
 | --- | --- |
@@ -41,6 +41,8 @@ Windows supports local evaluation in native mode. For agent calls and training o
 [![Bluefold compares greedy decoding and a five-sample vote on the same math problems](site/paper/share.png)](https://bluefold-ai.github.io/bluefold/paper/)
 
 The vote improved exact matches from **3/16 to 8/16** at **4.9×** the token use. Four of the five fixes started with an unparsed answer. [Inspect the one numerical correction](https://bluefold-ai.github.io/bluefold/paper/?k=5&q=Q02) or [replay the study in Bluefold](examples/paper-to-experiment/README.md). [Watch the walkthrough](https://bluefold-ai.github.io/bluefold/paper/walkthrough.mp4).
+
+**Have a GPU server?** [Run the 16 questions remotely](examples/paper-to-experiment/README.md#run-on-a-remote-gpu) and choose **Load recording** in the browser demo. You can inspect the results without uploading the file.
 
 **Explore a research question.** In **Research**, choose **Agent reliability** and **Search**, or look up a paper by arXiv ID. Save a paper and record one hypothesis in your notes. With **Use agent** enabled, you can ask for a proposed experiment based on the abstract. Check the original paper before you [design the comparison](docs/research.md#from-a-paper-to-an-experiment).
 
@@ -156,6 +158,7 @@ Write a prompt locally or [ask an agent for a draft](docs/eval.md#compare-two-pr
 | Ollama | a model you downloaded with it | | yes |
 | llama.cpp | a model you downloaded | | yes |
 | LM Studio | a model you downloaded | | no |
+| Remote GPU server (source build) | [Add a model server](docs/remote-gpu.md) in **Agents** | Optional key from an environment variable | no |
 | Any other program or OpenAI-compatible server | a line in `~/.bluefold/agents.json` | | no |
 
 ```sh
@@ -202,6 +205,7 @@ Training, planning with the fixed plan or a model on your computer, the last che
 | You check for desktop updates or enable daily checks | GitHub | A request for the latest stable release and its signed manifest. Selecting **Update** requests the appropriate file. |
 | You install a tool | PyPI, and GitHub if a matching Python is missing | the names of the packages |
 | You download a model | Hugging Face, or the address in `HF_ENDPOINT` | the model's name, and the Hugging Face login of this computer if there is one |
+| You test or use a remote GPU profile | Your model endpoint, including through an SSH tunnel | A connection test or the prompt and inputs for the requested task. The paper recorder sends the questions and a worked example. |
 | You start an agent that runs in the cloud | its maker, through its own program | training summaries, approved trace reviews or analyses, prompt tests with task inputs, or research questions and [public paper metadata](docs/research.md) |
 | You search or look up a paper | arXiv, with Hugging Face Papers as a fallback | the search keywords or arXiv ID |
 | You download article text or follow an original paper link | arXiv | the arXiv ID, through Bluefold for text or your browser for a link |
@@ -220,6 +224,8 @@ bluefold pack /Volumes/USB/bluefold-kit --tool mlx-lm --model HuggingFaceTB/Smol
 Then copy the folder over and run `sh install.sh` in it. It needs no internet, no Python and no uv there. A drive formatted as FAT32 cannot hold files over 4 GB. exFAT can. ms-swift cannot go into a kit, because some of its packages exist only as source code. Once installed, it works without internet like the others.
 
 ## A graphics card of your own
+
+[Connect a remote model for inference](docs/remote-gpu.md) in **Agents**. For training, use **Computers** and select the SSH host when you create a run.
 
 ```sh
 bluefold computers add mybox me@192.168.1.20
