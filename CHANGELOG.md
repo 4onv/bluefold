@@ -1,8 +1,16 @@
 # Changes
 
-## Next version
+## 0.1.2
 
-- **Personalize Bluefold.** Open [Settings](docs/desktop.md#settings) with the toolbar gear, **⌘,** or **Ctrl+,**. Pick fonts, text size and appearance, choose an agent, configure workflow defaults and control recent activity. The desktop installer also adds update controls to Settings.
+- **Open [Settings](docs/desktop.md#settings) anywhere.** Use the gear in the toolbar, **⌘,** on macOS or **Ctrl+,** on Windows and Linux. Press **Esc** to return to your work.
+- **Adjust the interface.** Preview light, dark or system appearance, pick interface and code fonts, change text size and reduce motion. Choose the launch page, Home mode, Research tab and sidebar layout. Bluefold remembers your preferences locally.
+- **Choose an agent.** Select your agent, model and reasoning effort where available. The toolbar uses the same choices for new requests. Running jobs keep their original settings.
+- **Set workflow defaults.** Adjust live trace and log refresh intervals, the training method and the number of verification attempts. Review each new workflow before it runs.
+- **Control recent activity.** Hide recent activity on Home or clear the Watch list and stop remembering log paths.
+
+On 0.0.1 or later, use **Bluefold → Check for Updates… → Update**. The full 0.1.2 installer also adds **Bluefold → Settings…** and update controls inside Settings. On earlier desktop shells, manage updates in the existing Bluefold menu. Automatic checks remain opt-in.
+
+From the previous 0.2.0–0.6.0 series, [install 0.1.2 manually once](docs/desktop.md#updating-bluefold).
 
 ## 0.1.1
 
