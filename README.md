@@ -4,7 +4,9 @@
 
 Find a failure in a trace, test one change, and decide what to keep. Work locally in **Manual** mode or ask your own Codex, Claude Code, or local model for help in **Agent** mode. Training is optional.
 
-[Try the interactive demo](https://bluefold-ai.github.io/bluefold/#example) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Contribute](CONTRIBUTING.md)
+[Try the interactive demo](https://bluefold-ai.github.io/bluefold/#example) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Community](#community) · [Contribute](CONTRIBUTING.md)
+
+**Would you ship the new refund agent?** [Review the demo in five minutes](https://github.com/bluefold-ai/bluefold/issues/1) or [pick a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22). No GPU or agent account needed.
 
 ## Download Bluefold 0.0.2
 
@@ -233,9 +235,18 @@ If something here does not work for you, please open an issue. The output of the
 
 Uninstall the desktop app with your operating system, or use `uv tool uninstall bluefold` for a CLI installation. Keep your projects and `~/.bluefold` if you plan to use them again. See [where the desktop app stores files](docs/desktop.md#local-files).
 
+## Community
+
+Help us catch mistakes that a higher score can hide. [Read the community roadmap](ROADMAP.md) to see what needs testing.
+
+- **Try the demo.** [Compare the eight simulated refunds](https://bluefold-ai.github.io/bluefold/#example), then [share your release decision](https://github.com/bluefold-ai/bluefold/issues/1). You can do this in a browser.
+- **Bring a case.** [Describe a failure](https://github.com/bluefold-ai/bluefold/issues/new?template=case.yml) with invented data and one check that would catch it. Keep private prompts and raw logs out of public issues.
+- **Contribute code.** [Choose a first issue](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22), comment before you start and follow the [setup and review guide](CONTRIBUTING.md).
+- **Test a setup.** [Report what worked or failed](https://github.com/bluefold-ai/bluefold/issues/new?template=compatibility.yml) on your hardware.
+
 ## Work on it
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). All calls are described in [docs/api.md](docs/api.md), and the reasons behind the design in [docs/design.md](docs/design.md).
+See the [Python API](docs/api.md), [design notes](docs/design.md) and [how to review or maintain an area](CONTRIBUTING.md#from-a-first-pull-request-to-reviewing-changes). [Report a bug](https://github.com/bluefold-ai/bluefold/issues/new?template=bug.yml) or [report a vulnerability privately](SECURITY.md).
 
 ## Licence
 

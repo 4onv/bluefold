@@ -1,21 +1,40 @@
 # Working on Bluefold
 
-Help people see whether a change to their agent or model worked. You can start with the [eight simulated refund cases](examples/agent-eval/README.md) on a laptop, without a GPU or an agent account.
+Would you ship an agent that fixes two cases but breaks a third? [Try the eight simulated refunds in your browser](https://bluefold-ai.github.io/bluefold/#example). Select **RF-012**, then set **Deadline** to **2 s**. Which result would change your decision? [Share your verdict on GitHub](https://github.com/bluefold-ai/bluefold/issues/1) without installing anything.
+
+[Good first issues](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Help wanted](https://github.com/bluefold-ai/bluefold/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) · [Roadmap](ROADMAP.md) · [Development setup](#set-up)
 
 ## Pick a first contribution
 
-- **Check a score.** Try the two-second deadline in the [sample investigation](README.md#start). If a result looks wrong, [open an issue](https://github.com/bluefold-ai/bluefold/issues/new) with the Bluefold version, operating system, steps, and expected and observed scores.
-- **Support a trace format.** Compare the [accepted trace formats](docs/eval.md#bring-a-real-trace) with a small, safe example from your tool. Include a test for a successful retry or a failed tool call. See [the trace reader](bluefold/trace_readers.py) and [its tests](tests/test_trace_readers.py).
-- **Check a training setup.** Pick a combination from [testing and limitations](README.md#tested-and-not-tested). Report the hardware, software versions, settings, and results on public or synthetic examples. A failed run is useful too.
+- **[Share a case](https://github.com/bluefold-ai/bluefold/issues/new?template=case.yml).** Describe a task, what changed, and which check would catch a mistake. Use a made-up example. For instance, RF-012 has a receipt confirming settlement, yet the new agent says `unknown`. The [sample results](examples/agent-eval/README.md) show how to check both the answer and the time it took.
+- **Add a test.** Compare the [web and desktop scores](tests/test_site.py) or check how the [trace reader](bluefold/trace_readers.py) handles a failed call followed by a successful retry. See the [reader tests](tests/test_trace_readers.py) and [supported formats](docs/eval.md#bring-a-real-trace).
+- **[Check a training setup](https://github.com/bluefold-ai/bluefold/issues/new?template=compatibility.yml).** Pick a combination from [testing and limitations](README.md#tested-and-not-tested). Report the hardware, software versions, settings, and results on public or synthetic examples. A failed run is useful too.
 
-Remove account details, tokens, prompts, private paths, and customer data from public reports. Use [private vulnerability reporting](#security-problems) for security issues.
+Look for an [existing issue](https://github.com/bluefold-ai/bluefold/issues) to comment on or [open a new one](https://github.com/bluefold-ai/bluefold/issues/new/choose). Keep raw logs, account details, tokens, private prompts, local paths and customer data out of public reports. Use [private vulnerability reporting](#security-problems) for security issues.
+
+## From a first pull request to reviewing changes
+
+1. **Choose one task.** Check the issue for work in progress. Comment with the case you plan to cover. For a new integration or a scoring change, describe the expected behavior and a small example before writing the full patch.
+2. **Open a draft pull request.** Fork the repository and work on a branch. Link the issue, show what happens before and after, and list the checks you ran. If you get stuck, share the smallest example and the question blocking you.
+3. **Review another case.** Reproduce it independently. Leave a comment describing the result, the environment and anything you could not verify. Anyone can help with this.
+4. **Offer to maintain an area.** If you keep coming back to the same examples, trace format or platform, propose a scope in an issue. Agree with the maintainers on which reports to triage, tests to look after and changes to review. Maintainers handle merges and releases.
+
+When reviewing a change, explain which behavior you checked and how to reproduce it. Distinguish a required fix from a suggestion. Credit people who supplied examples or verified results, with their permission. See our [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Set up
 
-You need [uv](https://docs.astral.sh/uv/), and Node 22 or newer if you change the window.
+From the root of your fork, use [uv](https://docs.astral.sh/uv/) with Python 3.11 or newer. Use Node 22.12 or newer to build the window. The website demo test needs Node 22 or newer. These checks run without a GPU or an agent account.
 
 ```sh
-uv venv && uv pip install -e ".[dev]"
+uv venv
+uv pip install -e ".[dev]"
+.venv/bin/pytest -q tests/test_trace_readers.py
+.venv/bin/pytest -q -rs tests/test_site.py    # the demo comparison skips if Node is missing
+```
+
+On Windows, use `.venv\Scripts\pytest.exe` and `.venv\Scripts\ruff.exe` for pytest and Ruff. For the full Python suite and style checks, run the following from the repository root.
+
+```sh
 .venv/bin/pytest -n 4          # about two minutes. No model, no network and no account is used
 .venv/bin/ruff check .
 ```
@@ -49,6 +68,7 @@ Run these checks in `ui/` with the same Playwright setup. They use isolated proj
 
 | Command | Coverage |
 | --- | --- |
+| `node home.mjs` | Sample project, saved plan, paired verification and narrow Home layout |
 | `node cycle.mjs` | Suite goals, scoring limits, saved decisions and follow-up diagnosis |
 | `node assistant.mjs` | Agent consent, editable proposals, prompt trials and research handoff |
 | `node eval.mjs` | Trace redaction, regression scoring, DPO handoff, and responsive layouts |
@@ -97,7 +117,7 @@ This exercises extraction and startup using simulated WSL kernel and path inform
 
 ## Security problems
 
-Please do not write them into a public issue. Use "Report a vulnerability" on the repository's Security page, so that only the maintainers can read it.
+Use [private vulnerability reporting](SECURITY.md) for security problems. Leave sensitive details out of public issues and pull requests.
 
 ## Rules
 

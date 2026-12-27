@@ -1,0 +1,25 @@
+name: Share an agent failure case
+description: Propose a small example that catches a mistake a score could hide.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Start with an invented example like the [refund demo](https://bluefold-ai.github.io/bluefold/#example). No code or installation needed.
+
+        This issue will be public. Keep real logs, private prompts, credentials and customer data out of it.
+        [Report security problems privately](https://github.com/bluefold-ai/bluefold/security/advisories/new).
+  - type: textarea
+    id: scenario
+    attributes:
+      label: What should the agent do, and where does it go wrong?
+      placeholder: A refund agent should say “unknown” when both lookups fail. After a change, it also says “unknown” when a receipt confirms payment.
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: What check would catch the mistake?
+      description: Give one input and the result you would accept. A sentence is enough.
+      placeholder: With a receipt marked “settled”, the answer must be “settled” even if the first lookup failed.
+    validations:
+      required: true

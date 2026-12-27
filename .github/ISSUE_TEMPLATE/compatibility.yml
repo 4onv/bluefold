@@ -1,0 +1,31 @@
+name: Report a compatibility test
+description: Share a working setup or a failed run on your hardware.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        See [what has been tested](https://github.com/bluefold-ai/bluefold#tested-and-not-tested). Both successes and failures help.
+
+        This report will be public. Use public or synthetic examples. Omit raw logs, account details, private paths, credentials and customer data.
+        [Report security problems privately](https://github.com/bluefold-ai/bluefold/security/advisories/new).
+  - type: textarea
+    id: system
+    attributes:
+      label: What did you run it on?
+      description: Include the Bluefold version, operating system, CPU or GPU and relevant tool versions. Mention WSL or SSH if used.
+    validations:
+      required: true
+  - type: textarea
+    id: experiment
+    attributes:
+      label: What did you try?
+      description: Describe the steps and settings. For training, include the public model name and example dataset.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: How far did you get?
+      description: Say what worked, where the run stopped and how you checked the result.
+    validations:
+      required: true
