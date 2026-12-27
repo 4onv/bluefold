@@ -6,7 +6,7 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
-      arm_runner:
+      mac_runner:
         description: Internal single-platform build (leave empty for all clients)
         type: string
         required: false
@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}-${{ inputs.arm_runner && github.run_id || 'all' }}
+  group: desktop-${{ github.ref }}-${{ inputs.mac_runner && github.run_id || 'all' }}
   cancel-in-progress: true
 
 env:
@@ -31,7 +31,7 @@ env:
 
 jobs:
   wsl:
-    if: ${{ !inputs.arm_runner }}
+    if: ${{ !inputs.mac_runner }}
     runs-on: ubuntu-22.04
     timeout-minutes: 12
     steps:
@@ -49,7 +49,7 @@ jobs:
           retention-days: 2
 
   windows-tests:
-    if: ${{ !inputs.arm_runner }}
+    if: ${{ !inputs.mac_runner }}
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
@@ -67,17 +67,9 @@ jobs:
           python -m pytest -q tests/test_platforms.py tests/test_session_reader.py tests/test_session_discovery.py tests/test_connect.py tests/test_insights.py tests/test_local_checks.py
 
   # Only Windows ships the WSL archive. The other platforms can begin immediately.
-  native:
-    if: ${{ !inputs.arm_runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15-intel
-            artifact: client-mac-intel
-          - os: ubuntu-22.04
-            artifact: client-linux
-    runs-on: ${{ matrix.os }}
+  linux:
+    if: ${{ !inputs.mac_runner }}
+    runs-on: ubuntu-22.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -85,10 +77,10 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/package-desktop
         with:
-          artifact: ${{ matrix.artifact }}
+          artifact: client-linux
 
   windows:
-    if: ${{ !inputs.arm_runner }}
+    if: ${{ !inputs.mac_runner }}
     needs: [wsl, windows-tests]
     runs-on: windows-2025
     timeout-minutes: 25
@@ -104,8 +96,16 @@ jobs:
         with:
           artifact: client-windows
 
-  arm64:
-    if: ${{ !inputs.arm_runner }}
+  mac:
+    if: ${{ !inputs.mac_runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            artifact: client-mac-arm64
+          - arch: x64
+            artifact: client-mac-intel
     runs-on: ubuntu-latest
     timeout-minutes: 32
     permissions:
@@ -116,45 +116,47 @@ jobs:
         with:
           persist-credentials: false
       - id: worker
-        name: Select an available Apple silicon runner
-        run: python3 checks/arm_runner.py
+        name: Select an available Mac runner
+        run: python3 checks/mac_runner.py ${{ matrix.arch }}
         env:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/download-artifact@v8
         with:
-          name: client-mac-arm64
+          name: ${{ matrix.artifact }}
           run-id: ${{ steps.worker.outputs.run_id }}
           github-token: ${{ github.token }}
           path: incoming
       - uses: actions/upload-artifact@v7
         with:
-          name: client-mac-arm64
-          path: incoming/*-mac-arm64.dmg
+          name: ${{ matrix.artifact }}
+          path: incoming/*-mac-${{ matrix.arch }}.dmg
           if-no-files-found: error
           compression-level: 0
           retention-days: 2
 
-  apple-worker:
-    name: Apple silicon on ${{ inputs.arm_runner }}
-    if: github.event_name == 'workflow_dispatch' && (inputs.arm_runner == 'macos-15' || inputs.arm_runner == 'macos-26')
-    runs-on: ${{ inputs.arm_runner || 'macos-15' }}
+  mac-worker:
+    name: Build on ${{ inputs.mac_runner }}
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      contains(fromJSON('["macos-15","macos-26","macos-15-intel","macos-26-intel"]'), inputs.mac_runner)
+    runs-on: ${{ inputs.mac_runner || 'macos-15' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: test "$(uname -m)" = arm64
+      - run: test "$(uname -m)" = "${{ endsWith(inputs.mac_runner, '-intel') && 'x86_64' || 'arm64' }}"
       - uses: ./.github/actions/package-desktop
         with:
-          artifact: client-mac-arm64
+          artifact: ${{ endsWith(inputs.mac_runner, '-intel') && 'client-mac-intel' || 'client-mac-arm64' }}
 
   stage:
     # A reusable workflow sees the caller's push or dispatch event.
     if: >-
-      github.repository == 'bluefold-ai/bluefold' && !inputs.arm_runner &&
+      github.repository == 'bluefold-ai/bluefold' && !inputs.mac_runner &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/desktop-clients' && !github.event.deleted) ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.stage))
-    needs: [native, windows, arm64]
+    needs: [linux, windows, mac]
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:

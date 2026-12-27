@@ -118,8 +118,13 @@ const command = process.argv[2]
 function prepareMain() {
   if (process.env.GITHUB_REPOSITORY !== repo) return false
   if (read("CHANGELOG.md").match(/^## (.+)$/m)?.[1] !== version) return false
-  const latest = api("releases/latest").tag_name
-  return newer(version, latest.slice(1)) && !api("releases?per_page=100").some(r => r.tag_name === tag)
+  try {
+    const latest = api("releases/latest").tag_name
+    return newer(version, latest.slice(1)) && !api("releases?per_page=100").some(r => r.tag_name === tag)
+  } catch {
+    console.log("::warning::Cannot query releases. Running checks now. The tag will build fresh packages.")
+    return false
+  }
 }
 
 if (command === "validate") {

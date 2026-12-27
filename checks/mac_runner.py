@@ -1,13 +1,15 @@
-"""Build one Apple silicon installer, switching pools only when no runner starts."""
+"""Send a second Mac build request only if the first pool has no runners."""
 
 import json
 import os
 import subprocess
+import sys
 import time
 
 REPO = "bluefold-ai/bluefold"
 WORKFLOW = ".github/workflows/desktop.yml"
 QUEUE_LIMIT = 120
+POOLS = {"arm64": ("macos-15", "macos-26"), "x64": ("macos-15-intel", "macos-26-intel")}
 
 
 def api(path, body=None):
@@ -27,7 +29,7 @@ def api(path, body=None):
 
 def dispatch(image):
     result = api("workflows/desktop.yml/dispatches", {
-        "ref": os.environ["GITHUB_REF_NAME"], "inputs": {"arm_runner": image},
+        "ref": os.environ["GITHUB_REF_NAME"], "inputs": {"mac_runner": image},
     })
     run = int(result["workflow_run_id"])
     print(f"{image}: https://github.com/{REPO}/actions/runs/{run}", flush=True)
@@ -41,36 +43,44 @@ def state(run, image):
             or info["head_branch"] != os.environ["GITHUB_REF_NAME"]):
         raise ValueError("Worker must build this exact ref, workflow and commit.")
     jobs = api(f"runs/{run}/jobs?per_page=100")["jobs"]
-    worker = next((job for job in jobs if job["name"] == f"Apple silicon on {image}"), None)
+    worker = next((job for job in jobs if job["name"] == f"Build on {image}"), None)
     if info["status"] == "completed":
         if info["conclusion"] != "success" or not worker or worker["conclusion"] != "success":
-            raise ValueError(f"Apple silicon build {run} did not pass. Inspect the worker before retrying.")
+            raise ValueError(f"Mac build {run} did not pass. Inspect the worker before retrying.")
         return "ok"
     return "running" if worker and (worker["runner_name"] or worker["steps"]) else "waiting"
 
 
-def build():
-    image = "macos-15"
-    run = dispatch(image)
+def build(arch):
+    primary, backup = POOLS[arch]
+    runs = {primary: dispatch(primary)}
     started = time.monotonic()
-    assigned = False
     while True:
-        status = state(run, image)
-        if status == "ok":
-            return run
-        assigned |= status == "running"
-        if not assigned and image == "macos-15" and time.monotonic() - started >= QUEUE_LIMIT:
-            # Only this child run is cancelled. A failed build, smoke test or
-            # operator cancellation must never be interpreted as a slow queue.
-            print("No Apple silicon runner after 120s. Trying macos-26.", flush=True)
-            api(f"runs/{run}/cancel", {})
-            image = "macos-26"
-            run = dispatch(image)
-        else:
-            time.sleep(10)
+        current = {image: state(run, image) for image, run in runs.items()}
+        assigned = [image for image, status in current.items() if status != "waiting"]
+        if not assigned and backup not in runs and time.monotonic() - started >= QUEUE_LIMIT:
+            print(f"No runner on {primary} after {QUEUE_LIMIT}s. Also requesting {backup}.", flush=True)
+            runs[backup] = dispatch(backup)
+            continue
+        # Keep the first pool in line until a runner actually starts. Never
+        # cancel a running build to bypass failed tests. If both start together,
+        # require both to pass and consistently choose the primary artifact.
+        if len(assigned) == 1 and len(runs) == 2:
+            other = next(image for image in runs if image not in assigned)
+            if state(runs[other], other) == "waiting":
+                try:
+                    api(f"runs/{runs[other]}/cancel", {})
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    if state(runs[other], other) == "waiting":
+                        raise
+                else:
+                    del runs[other]
+        if all(current[image] == "ok" for image in runs):
+            return next(iter(runs.values()))
+        time.sleep(10)
 
 
 if __name__ == "__main__":
-    run_id = build()
+    run_id = build(sys.argv[1])
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         print(f"run_id={run_id}", file=output)

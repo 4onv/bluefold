@@ -1,5 +1,5 @@
 name: Release
-run-name: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && 'Main checks and release preparation' || format('Release · {0}', github.ref_name) }}
+run-name: ${{ inputs.reuse && 'Rehearse package reuse' || github.ref == 'refs/heads/main' && github.event_name == 'push' && 'Main checks and release preparation' || format('Release · {0}', github.ref_name) }}
 
 on:
   push:

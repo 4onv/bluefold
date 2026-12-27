@@ -14,6 +14,16 @@ The published packages come from `npm run build:release`. A plain `npm run build
 
 Use the same stable `X.Y.Z` for the Python package, desktop package and lockfile. The release tag must be `vX.Y.Z`. Never replace a published release with a different build at the same version.
 
+## Prepare the release candidate
+
+Push the reviewed version bump and a final `## X.Y.Z` changelog heading to `main` together. The [Release workflow](../.github/workflows/release.yml) runs the main checks once. When this version is newer than the latest public release and has no existing draft, it also prepares all five installers and the wheel in parallel with those checks. Other main commits still run the checks. Pull requests run [Checks](../.github/workflows/checks.yml) without release permissions.
+
+Windows waits for its native tests and the WSL runtime. Both Mac architectures and Linux can start independently. A Mac request that waits 120 seconds without a runner also tries the other hosted image for the same architecture. The first assignment wins. The coordinator cancels only an unassigned request. If both machines start, both must pass. A failed test stops the release. See the linked **Desktop clients** runs for individual Mac logs.
+
+The build caches downloads by platform, architecture and dependency inputs. It checks the pinned Python archive digest on every use. Each build still makes a fresh runtime and tests the actual installers. The service keeps release artifacts for two days.
+
+To rehearse without creating a draft, manually run **Release** on a branch with the finalized version. After it succeeds, run it again on that same commit with **Rehearse promotion** selected. The second run rechecks package bytes against the first run’s checksums. If no eligible source is available, it builds fresh packages. Only a successful build on `main` at the exact tagged commit can supply a real release.
+
 ## Release from the signing Mac
 
 After the reviewed version bump reaches `main`, start from a clean checkout of that commit. Use Python 3.11+, Node 24, Git, and GitHub CLI authenticated for this repository. The release tool uses the existing local signing key at `~/.config/bluefold-release/updates-v1.pem`. Keep that file outside the checkout, readable only by its owner. Never add the key to Actions, an artifact or Git.
@@ -26,12 +36,11 @@ python3 checks/publish.py v0.0.3
 
 This command publishes publicly. It pushes a new lightweight tag at the exact commit on `origin/main` and waits up to one hour. Keep the terminal open and let the release finish before advancing main again.
 
-1. The [Release workflow](../.github/workflows/release.yml) checks the tag and package versions. It runs the Python suites, UI tests and desktop builds on GitHub. A manual **Run workflow** on a branch checks the same packages without creating a release. If GitHub cannot allocate hosted runners, the local command retries unfinished jobs up to twice within its one-hour window. A busy temporary Mac disk image gets one packaging retry. Test failures stop the release.
-2. Actions checks the five installers and wheel, uploads a separate checksum artifact and stages the files in a draft. The signing key stays on the Mac.
-3. The local command checks the run, commit, tag, artifact digest, draft and six package digests. It signs the update, verifies the signature, uploads it and rechecks the draft before publishing. Keep the release commit and signing machine trusted. The command executes the signing tool from your checkout.
-4. The command deploys the tagged `site/` tree and [checks the anonymous downloads and live site](../checks/verify_release.py). A post-publication failure leaves the public release in place.
+1. The release tag must point at the current commit on `main`. The workflow waits up to 12 minutes for a matching main build. If its checks, packages or provenance cannot be verified, it runs the full tests and build. The draft job recomputes all six hashes before attaching any files.
+2. The signing Mac checks the independent checksum artifact from the tag run, the draft, all sizes and digests. It signs the manifest offline, verifies the signature, uploads it and checks the uploaded files again before making the release public. The signing key stays on the Mac.
+3. The publisher deploys the tagged `site/` tree to `gh-pages`. It starts [two read-only checks](../.github/workflows/verify-release.yml) on the release tag. One downloads all eight public assets anonymously and verifies their sizes, hashes and signed manifest. The other checks the live website and installer links. A post-publication failure leaves the release online.
 
-A plain tag push ends at the draft. To finish that draft, or resume a stopped release with the same commit and tag, use `python3 checks/publish.py v0.0.3 --resume`. The checksums artifact expires after one day. If it expires, recover the trusted build records before signing. Fix any build or asset mismatch before retrying. Never retag a published version.
+A plain tag push stops at the draft. To finish it or reconnect after an interruption, use `python3 checks/publish.py v0.0.3 --resume` with the actual tag. A resumed publisher checks for the same verification run by tag, commit and Pages revision. Add `--verify-locally` to do the full public download on the signing Mac instead. If the checksum artifact has expired, recover trusted build records before signing. Never retag a published version.
 
 ## Manual recovery
 

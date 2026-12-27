@@ -63,6 +63,9 @@ def discover(branch):
             and r["event"] in ("push", "workflow_dispatch") and r["head_branch"] == branch and r["head_sha"] == sha
             and r["repository"]["id"] == r["head_repository"]["id"] == repo_id
             and r["repository"]["full_name"] == r["head_repository"]["full_name"] == repo
+            # A successful promotion rehearsal copies only the checksums. The original run owns the installers.
+            and not (r["event"] == "workflow_dispatch" and r.get("display_title") == "Rehearse package reuse"
+                     and r["status"] == "completed" and r["conclusion"] == "success")
         ]
         if not candidates:
             return ""

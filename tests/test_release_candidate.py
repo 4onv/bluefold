@@ -128,3 +128,26 @@ def test_a_newer_failed_build_blocks_reuse_of_old_artifacts(release, monkeypatch
 
     monkeypatch.setattr(candidate, "api", runs_only)
     assert not candidate.discover("main")
+
+
+@pytest.mark.parametrize(("change", "expected"), [
+    ({}, "17"),
+    (dict(conclusion="failure"), ""),
+    (dict(conclusion="cancelled"), ""),
+    (dict(event="push"), ""),
+    (dict(display_title="Rehearse package reuse again"), ""),
+])
+def test_only_successful_manual_rehearsals_leave_the_original_candidate_visible(release, monkeypatch, change, expected):
+    build = release[0]
+    rehearsal = build | dict(id=18, event="workflow_dispatch", display_title="Rehearse package reuse") | change
+    api = candidate.api
+
+    def responses(endpoint):
+        if endpoint.startswith("workflows/release.yml/runs?"):
+            return {"workflow_runs": [rehearsal, build]}
+        if endpoint.startswith("runs/18/jobs?"):
+            return {"jobs": [], "total_count": 0}
+        return api(endpoint)
+
+    monkeypatch.setattr(candidate, "api", responses)
+    assert candidate.discover("main") == expected
