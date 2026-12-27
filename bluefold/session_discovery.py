@@ -9,6 +9,7 @@ from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from . import platforms
 from .engine import Problem
 from .session_reader import read_session, session_project
 
@@ -71,10 +72,19 @@ def _snapshot(root, parts, info):
 
         check()
         with open(name, "rb", opener=lambda name, mode: os.open(name, mode | flags, dir_fd=fd)) as source:
-            if _identity(os.fstat(source.fileno())) != expected:
+            handle = os.fstat(source.fileno())
+            opened = _identity(handle)
+            # Windows path stat can report creation time as ctime while the
+            # handle reports change time. Compare each ctime with its own API.
+            if platforms.WINDOWS:
+                same = (opened[:-1] == expected[:-1] and
+                        getattr(handle, "st_birthtime_ns", None) == getattr(info, "st_birthtime_ns", None))
+            else:
+                same = opened == expected
+            if not same:
                 raise OSError
             yield source
-            if _identity(os.fstat(source.fileno())) != expected:
+            if _identity(os.fstat(source.fileno())) != opened:
                 raise OSError
         check()
 

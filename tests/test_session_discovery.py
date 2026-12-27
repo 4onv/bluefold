@@ -231,3 +231,36 @@ def test_no_remote_or_relative_config_paths(root, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", root)
     with pytest.raises(Problem, match="absolute local"):
         discovery.discover("codex")
+
+
+@pytest.mark.parametrize("mutation", [None, "st_ino", "st_size", "st_mtime_ns", "st_birthtime_ns", "during_read"])
+def test_windows_path_and_handle_ctime_are_independent(home, monkeypatch, mutation):
+    """Keep cross-API identity checks and full same-handle stability checks."""
+    from types import SimpleNamespace
+
+    path = _file(home / ".codex", "codex")
+    previous = path.stat()
+    original = os.fstat
+    reads = 0
+
+    def handle_stat(fd):
+        nonlocal reads
+        s = original(fd)
+        if not os.path.samestat(previous, s):
+            return s
+        reads += 1
+        fields = {k: getattr(s, k) for k in dir(s) if k.startswith("st_")}
+        fields["st_ctime_ns"] += 5000000
+        if mutation == "during_read":
+            fields["st_ctime_ns"] += reads
+        elif mutation is not None:
+            fields[mutation] = (fields.get(mutation) or 0) + 1
+        return SimpleNamespace(**fields)
+
+    monkeypatch.setattr(discovery.platforms, "WINDOWS", True)
+    monkeypatch.setattr(os, "fstat", handle_stat)
+    result = discovery.discover("codex")
+    assert len(result["sessions"]) == int(mutation is None)
+    assert result["skipped"] == int(mutation is not None)
+    if mutation is None:
+        assert discovery.load_session("codex", result["sessions"][0]["id"])["status"] == "ok"
