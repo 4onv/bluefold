@@ -42,12 +42,16 @@ def test_cannot_sign_a_different_draft_or_accept_a_changed_manifest():
     signed = b"local manifest"
     asset = dict(name=publish.MANIFEST, digest="sha256:" + hashlib.sha256(signed).hexdigest(),
                  size=len(signed), state="uploaded")
-    draft = dict(draft=True, prerelease=False, tag_name=TAG, target_commitish=SHA, assets=[asset])
-    assert publish.inspect_draft(draft, TAG, SHA, signed) == ([], True)
+    sums = dict(name="SHA256SUMS")
+    draft = dict(draft=True, prerelease=False, tag_name=TAG, target_commitish=SHA, assets=[sums, asset])
+    assert publish.inspect_draft(draft, TAG, SHA, signed) == ([sums], True)
     for change in [dict(draft=False), dict(prerelease=True), dict(tag_name="v1.2.4"),
-                   dict(target_commitish="main"), dict(assets=[asset, asset]), dict(assets=[asset | dict(state="new")])]:
+                   dict(target_commitish="main"), dict(assets=[sums, asset, asset]), dict(assets=[sums, asset | dict(state="new")])]:
         with pytest.raises(ValueError):
             publish.inspect_draft(draft | change, TAG, SHA, signed)
+    for assets in [[], [asset], [sums, sums, asset]]:
+        with pytest.raises(ValueError, match="SHA256SUMS"):
+            publish.inspect_draft(draft | dict(assets=assets), TAG, SHA, signed)
     with pytest.raises(ValueError):
         publish.inspect_draft(draft, TAG, SHA, b"other")
 
@@ -65,7 +69,7 @@ def test_build_must_be_a_successful_push_of_the_intended_tag(monkeypatch):
 
 def test_verified_signature_precedes_publication_and_upload_is_checked(monkeypatch):
     calls = []
-    draft = dict(draft=True, prerelease=False, tag_name=TAG, target_commitish=SHA, assets=[])
+    draft = dict(draft=True, prerelease=False, tag_name=TAG, target_commitish=SHA, assets=[dict(name="SHA256SUMS")])
     monkeypatch.setattr(publish, "check_ref", lambda tag, sha: None)
     monkeypatch.setattr(publish, "checksums", lambda run_id, sha: b"trusted")
     monkeypatch.setattr(publish, "api", lambda path: {"tag_name": "v1.2.2"} if path == "releases/latest" else draft)

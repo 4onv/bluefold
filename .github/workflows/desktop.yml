@@ -77,12 +77,29 @@ jobs:
           path: desktop
       - name: Build Python runtime
         run: python desktop/runtime.py desktop/runtime
-      - name: Build desktop packages
+      - name: Install and test the desktop shell
         working-directory: desktop
         run: |
           npm ci --no-audit --no-fund
           npm test
-          npm run build
+      - name: Build Windows or Linux packages
+        if: runner.os != 'macOS'
+        working-directory: desktop
+        run: npm run build
+      - name: Build macOS disk image
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/bluefold-dmg.log"
+          if ! npm run build 2>&1 | tee "$log"; then
+            # Hosted runners can briefly hold the temporary DMG open after packaging.
+            grep -Eq 'DMGError: Unable to detach device cleanly: hdiutil: .*Resource busy' "$log" || exit 1
+            echo "::warning::Temporary DMG in use. Retrying packaging once in 15 seconds."
+            sleep 15
+            npm run build
+          fi
       - name: Test macOS disk image or Windows installation
         if: runner.os != 'Linux'
         run: python desktop/smoke.py

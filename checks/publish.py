@@ -110,6 +110,7 @@ def inspect_draft(release, tag, sha, signed=None):
                 and asset["digest"] == "sha256:" + hashlib.sha256(signed).hexdigest(),
                 "The existing update manifest differs from the verified build")
         found = True
+    require(sum(a["name"] == "SHA256SUMS" for a in packages) == 1, "Expected exactly one SHA256SUMS in the draft")
     return packages, found
 
 
