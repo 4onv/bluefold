@@ -3,18 +3,24 @@ const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
 const { start } = require("./backend.cjs")
+const { identity } = require("./channel.cjs")
 const { UpdateStore, UpdateController } = require("./updates.cjs")
 
 const testing = process.argv.includes("--bluefold-smoke")
 const mac = process.platform === "darwin"
 const windows = process.platform === "win32"
 const wsl = windows && process.argv.includes("--bluefold-wsl")
+const { release, name, profile, home } = identity(app.isPackaged)
 const resources = app.isPackaged ? process.resourcesPath : __dirname
 let main, backend, updates, store, boot, current, closing = false
 if (testing) {
   app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "bluefold-test-")))
   app.disableHardwareAcceleration()
+} else if (!release && !app.commandLine.hasSwitch("user-data-dir")) {
+  // The single-instance lock is in this folder too, so set it before asking for the lock.
+  app.setPath("userData", path.join(app.getPath("appData"), profile))
 }
+if (!release) app.setName(name)
 
 function progress(stage) {
   if (testing) fs.appendFileSync(path.join(app.getPath("userData"), "smoke.log"), stage + "\n")
@@ -27,7 +33,7 @@ async function failure(error) {
   const hint = wsl ? "Make sure your default WSL 2 distribution is installed, runs on x86-64 and supports localhost forwarding. Reopen Bluefold to use Windows mode.\n\n" : ""
   const message = hint + String(error.message).replace(/key=[^\s]+/g, "key=[redacted]").slice(0, 1200)
   if (testing) { progress(message); console.error(message) }
-  else dialog.showErrorBox("Bluefold could not connect to its local service", message)
+  else dialog.showErrorBox(name + " could not connect to its local service", message)
   app.exit(1)
 }
 
@@ -95,13 +101,15 @@ function updateUI() {
 function menu() {
   const items = [
     { role: "about" },
-    { type: "separator" },
+    { type: "separator" }
+  ]
+  if (updates) items.push(
     { id: "check-updates", label: "Check for Updates…", click: () => updates.check() },
     { id: "cancel-update", label: "Cancel Update", visible: false, click: () => updates.cancel() },
     { label: "Automatically Check for Updates", type: "checkbox", checked: !!store.state.automatic,
       click(item) { item.checked = updates.automatic(item.checked) } },
     { type: "separator" }
-  ]
+  )
   if (windows) items.push({
     label: wsl ? "Restart in Windows" : "Restart with WSL 2",
     click() {
@@ -112,7 +120,7 @@ function menu() {
   if (mac) items.push({ role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" })
   items.push({ role: "quit" })
   return Menu.buildFromTemplate([
-    { label: "Bluefold", submenu: items },
+    { label: name, submenu: items },
     { role: "editMenu" },
     { label: "View", submenu: [
       ...(mac ? [
@@ -136,9 +144,10 @@ function menu() {
 
 async function open() {
   progress("Starting backend")
-  store = new UpdateStore(path.join(app.getPath("userData"), "updates"), app.getVersion(),
+  // A published update would replace the code under test with the released one.
+  if (release) store = new UpdateStore(path.join(app.getPath("userData"), "updates"), app.getVersion(),
     fs.readFileSync(path.join(__dirname, "update-public.pem"), "utf8"))
-  boot = store.boot()
+  boot = store?.boot() || {}
   current = boot.update?.version || app.getVersion()
   const about = { applicationVersion: current, version: current }
   if (mac) {
@@ -147,12 +156,12 @@ async function open() {
     about.credits = "Running from\n" + location
   }
   app.setAboutPanelOptions(about)
-  backend = start(resources, wsl, current, failure, boot.update)
+  backend = start(resources, wsl, current, failure, boot.update, home)
   const url = await backend.ready
   progress("Local service ready")
   main = new BrowserWindow({
     width: testing && (windows || !app.isPackaged) ? 900 : 1250, height: 820, minWidth: 790, minHeight: 560,
-    show: false, title: "Bluefold",
+    show: false, title: name,
     // Without an explicit background color, Electron reveals the native material
     // behind the transparent sidebar and toolbar while retaining normal resizing.
     ...(mac ? {
@@ -184,12 +193,13 @@ async function open() {
     url: url.origin, name: "bluefold_" + url.port, value: url.searchParams.get("key"),
     path: "/", httpOnly: true, sameSite: "strict"
   })
-  updates = new UpdateController(store, current, updateUI())
+  if (store) updates = new UpdateController(store, current, updateUI())
   Menu.setApplicationMenu(menu())
   main.on("closed", () => app.quit())
-  if (wsl) main.on("page-title-updated", (event, title) => {
+  const suffix = (release ? "" : " (Dev)") + (wsl ? " (WSL 2)" : "")
+  if (suffix) main.on("page-title-updated", (event, title) => {
     event.preventDefault()
-    main.setTitle(title + " (WSL 2)")
+    main.setTitle(title + suffix)
   })
   // On WSL the forwarding service can take a moment to see a new port.
   for (let i = 0; ; i++) {
@@ -215,7 +225,7 @@ async function open() {
   if (!testing) {
     main.show()
     if (boot.rejected) updates.ui.error("A saved update failed verification. Bluefold has opened the last working version.")
-    if (app.isPackaged) updates.schedule()
+    updates?.schedule()
     return
   }
   progress("Page loaded")
@@ -254,8 +264,8 @@ async function open() {
       status.platform !== (wsl ? "linux" : { win32: "windows", linux: "linux", darwin: "macos" }[process.platform])) {
     throw Error("Unexpected desktop state: " + JSON.stringify(status))
   }
-  fs.writeFileSync(path.join(app.getPath("userData"), "smoke.json"), JSON.stringify(status))
-  console.log("Bluefold desktop ready", status)
+  fs.writeFileSync(path.join(app.getPath("userData"), "smoke.json"), JSON.stringify({ ...status, release }))
+  console.log(name + " desktop ready", status)
   app.quit()
 }
 

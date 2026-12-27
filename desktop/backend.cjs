@@ -47,7 +47,7 @@ function nvmAgentPaths(root) {
       ["codex", "claude"].some(name => fs.existsSync(path.join(bin, name))))
 }
 
-function command(resources, wsl, update) {
+function command(resources, wsl, update, own) {
   // Read through Electron's asar support. The sidecar cannot open files inside it.
   const launch = update ? [
     fs.readFileSync(path.join(__dirname, "launch-update.py"), "utf8").replaceAll("\r\n", "\n"),
@@ -56,12 +56,17 @@ function command(resources, wsl, update) {
   const home = os.homedir()
   const env = { ...process.env }
   for (const key of ["PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "ELECTRON_RUN_AS_NODE", "NODE_OPTIONS"]) delete env[key]
+  // Both apps would otherwise find each other's service in window.json. With the
+  // same version, one of them would show the other's window.
+  if (own && !wsl) env.BLUEFOLD_HOME ||= path.join(home, own)
   if (wsl) {
+    // Windows variables do not reach the distribution, which has its own home folder.
+    const place = own ? `export BLUEFOLD_HOME="\${BLUEFOLD_HOME:-$HOME/${own}}"\n` : ""
     const archive = path.join(resources, "linux-runtime.tar.gz")
     const digest = crypto.createHash("sha256").update(fs.readFileSync(archive)).digest("hex")
     return {
       exe: path.join(process.env.SystemRoot, "System32", "wsl.exe"), env,
-      args: ["--cd", "~", "--exec", "/bin/sh", "-c", fs.readFileSync(path.join(__dirname, "wsl.sh"), "utf8").replaceAll("\r\n", "\n"), "bluefold", archive, digest, ...launch]
+      args: ["--cd", "~", "--exec", "/bin/sh", "-c", place + fs.readFileSync(path.join(__dirname, "wsl.sh"), "utf8").replaceAll("\r\n", "\n"), "bluefold", archive, digest, ...launch]
     }
   }
   const windows = process.platform === "win32"
@@ -87,8 +92,8 @@ function command(resources, wsl, update) {
   }
 }
 
-function start(resources, wsl, version, disconnected, update) {
-  const { exe, args, env } = command(resources, wsl, update)
+function start(resources, wsl, version, disconnected, update, own) {
+  const { exe, args, env } = command(resources, wsl, update, own)
   const child = spawn(exe, args, { cwd: os.homedir(), env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
   let closed = false, owned = false, errorText = "", stopping
   const finished = new Promise(resolve => child.once("close", resolve))

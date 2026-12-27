@@ -4,7 +4,7 @@ const path = require("node:path")
 module.exports = async function includeRuntime(context) {
   const platform = context.electronPlatformName
   const resources = path.join(context.appOutDir,
-    platform === "darwin" ? "Bluefold.app/Contents/Resources" : "resources")
+    platform === "darwin" ? context.packager.appInfo.productFilename + ".app/Contents/Resources" : "resources")
   // Copy the complete runtime, including Python symlinks and third-party licenses.
   // electron-builder's default file filters exclude some Python files.
   const runtime = path.join(__dirname, "runtime")
