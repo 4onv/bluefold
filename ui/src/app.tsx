@@ -1,7 +1,10 @@
 import { Activity as RetainedView, lazy, Suspense, useEffect, useState } from "react"
-import { Check, ChevronDown, ChevronRight, ChartNoAxesColumn, Settings, FolderOpen, FolderPlus } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, Gauge, Settings, FolderOpen, FolderPlus } from "lucide-react"
 import { over, going, useAction, useCall, call, type Project, type Run, type Task, ended } from "@/api"
+import { Popover } from "radix-ui"
 import { Button } from "@/components/ui/button"
+import { menuPanel } from "@/components/ui/menu-styles"
+import { Spinner } from "@/components/ui/spinner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
@@ -48,7 +51,7 @@ const ToolsPage = lazy(() => import("@/pages/tools"))
 const desktop = navigator.userAgent.includes("BluefoldDesktop/")
 const macWindow = desktop && navigator.userAgent.includes("Macintosh")
 
-const UsagePage = lazy(() => import("@/pages/usage").then(m => ({ default: m.UsagePage })))
+const Usage = lazy(() => import("@/parts/usage"))
 
 function NavigationToggle() {
   const { mobile, open, setOpen, collapsed, setCollapsed } = useSidebar()
@@ -158,8 +161,24 @@ function Activity({ runs }: { runs: Run[] }) {
   return training ? <a href={at("runs", training.run)} className={look + " focus-ring hover:text-foreground"}>{inner}</a> : <div className={look}>{inner}</div>
 }
 
+function UsageButton({ project }: { project: string | null }) {
+  return <Popover.Root>
+    <Popover.Trigger asChild>
+      <Button size="icon" variant="ghost" aria-label="Usage" title="Usage" className="size-8 text-muted-foreground hover:text-foreground pointer-coarse:size-11">
+        <Gauge aria-hidden="true" className="size-4" />
+      </Button>
+    </Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content aria-label="Usage" side="top" sideOffset={5} collisionPadding={8}
+        className={cn(menuPanel, "max-h-[min(24rem,var(--radix-popover-content-available-height))] w-[19rem] max-w-[calc(100vw-1rem)] origin-(--radix-popover-content-transform-origin) overscroll-contain text-xm")}>
+        <Suspense fallback={<Spinner className="m-2" />}><Usage key={project} project={project} /></Suspense>
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>
+}
+
 const evalPages = ["connect", "eval", "baseline", "live", "import", "regression", "examples"]
-const pages: Record<string, string> = { usage: "Usage", home: "Home", experiments: "Experiments", inference: "Inference", benchmark: "Inference benchmark", baseline: "Import agent results", connect: "Connect an agent", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", "training-compare": "Compare runs", "training-review": "Training review", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
+const pages: Record<string, string> = { home: "Home", experiments: "Experiments", inference: "Inference", benchmark: "Inference benchmark", baseline: "Import agent results", connect: "Connect an agent", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", "training-compare": "Compare runs", "training-review": "Training review", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
 
 export function App() {
   const route = useRoute()
@@ -174,12 +193,12 @@ export function App() {
   const [visitedResearch, setVisitedResearch] = useState(false)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
   const [pending, setPending] = useState<{ folder: string; id?: string; from: string } | null>(null)
-  const requested = route[0] ?? startPage
-  const page = windows && ![...evalPages, "cycle", "home", "experiments", "inference", "benchmark", "research", "runs", "watch", "compare", "training-compare", "training-review", "tools", "prepare", "usage"].includes(requested) ? "runs" : requested
+  const requested = route[0] === "usage" ? "home" : route[0] ?? startPage
+  const page = windows && ![...evalPages, "cycle", "home", "experiments", "inference", "benchmark", "research", "runs", "watch", "compare", "training-compare", "training-review", "tools", "prepare"].includes(requested) ? "runs" : requested
   const detail = page === requested ? route[1] : undefined
   const workspace = useWorkspace(page, route)
   const nextPage = page === "cycle" ? "home" : evalPages.includes(page) ? "eval"
-    : ["home", "usage", "research", "compare", "prepare", "new", "improve", "experiments", "inference", "benchmark", "training-compare", "training-review"].includes(page) ? page : "runs"
+    : ["home", "research", "compare", "prepare", "new", "improve", "experiments", "inference", "benchmark", "training-compare", "training-review"].includes(page) ? page : "runs"
   const next = page === "benchmark" && detail === "optimize" ? [nextPage, detail] : [nextPage]
   const { data: projects, problem, reload } = useCall<Project[]>("projects")
   const project = projects?.[0]?.folder ?? null
@@ -234,12 +253,11 @@ export function App() {
             <WorkspaceNav workspace={workspace} page={page} detail={detail} focus={cycleFocus} runs={runs?.length ?? 0} />
             <SidebarFooter>
               {!windows && <Activity runs={runs ?? []} />}
-              <ul className="flex justify-between gap-0.5 border-t border-sidebar-border pt-1.5 group-data-collapsed/sidebar:flex-col">
-                <SidebarItem label="Settings" icon={<Settings aria-hidden="true" />} aria-haspopup="dialog"
+              <ul className="flex items-center justify-between gap-0.5 border-t border-sidebar-border pt-1.5 group-data-collapsed/sidebar:flex-col">
+                <SidebarItem id="settings-trigger" label="Settings" icon={<Settings aria-hidden="true" />} aria-haspopup="dialog"
                   aria-keyshortcuts={navigator.userAgent.includes("Macintosh") ? "Meta+," : "Control+,"}
                   className="gap-1.5 px-1.5 group-data-collapsed/sidebar:px-2" onClick={() => setSettings(true)} />
-                <SidebarItem label="Usage" icon={<ChartNoAxesColumn aria-hidden="true" />} active={page === "usage"}
-                  className="gap-1.5 px-1.5 group-data-collapsed/sidebar:px-2" href={at("usage")} />
+                <li><UsageButton project={project} /></li>
               </ul>
             </SidebarFooter>
           </Sidebar>
@@ -251,7 +269,6 @@ export function App() {
                   <ResearchPage project={project} intent={researchIntent?.project === project ? researchIntent.intent : undefined} />
                 </RetainedView>}
                 {page === "research" ? null
-                  : page === "usage" ? <UsagePage key={project} project={project} />
                   : page === "cycle" ? <CyclePage key={JSON.stringify([project, detail, route[2], route[3]])} stage={detail === "workflow" || detail === "test" || detail === "experiment" || detail === "results" ? detail : stageFor(detail).id} focus={route[2]} project={project} runs={runs ?? []} research={research} />
                   : page === "experiments" ? <ExperimentsPage key={project} project={project} scope={workspaceId(detail) ?? "all"} focus={route[2]} />
                   : page === "training-compare" || page === "training-review" ? <TrainingComparisonPage key={JSON.stringify([project, page, detail, route[2]])} project={project} runs={runs ?? []} candidate={page === "training-compare" ? detail : undefined} baseline={route[2]} reviewId={page === "training-review" ? detail : undefined} />

@@ -6,7 +6,6 @@ import { CodeBlock } from "@/components/ui/code-block"
 import { CopyButton } from "@/components/ui/copy-button"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Spinner } from "@/components/ui/spinner"
-import { at } from "@/route"
 import { count } from "@/lib/words"
 import { named, PlanUsage, unread, usual } from "@/parts/agent-choice"
 import { readyAgent, useAgentChoice } from "@/parts/agent-switcher"
@@ -61,7 +60,7 @@ export default function AgentsPage() {
   const offline = providers.filter(a => a.offline), signed = providers.filter(a => !a.offline)
   return (
     <div className="mx-auto grid min-w-0 max-w-workspace gap-6">
-      <PageHeader title="Agents" description="Manage connections and choose a default for new tasks." actions={<><Button size="sm" variant="ghost" asChild><a href={at("usage")}>View usage</a></Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => discover(true)}><RotateCw aria-hidden="true" />Refresh agents</Button></>} />
+      <PageHeader title="Agents" description="Manage connections and choose a default for new tasks." actions={<Button size="sm" variant="ghost" disabled={busy} onClick={() => discover(true)}><RotateCw aria-hidden="true" />Refresh agents</Button>} />
       <ProblemNote problem={problem} />
       {!agents && !problem && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />Looking for agents and models on this computer</p>}
       {signed.length > 0 && <section className="grid gap-2"><SectionHeader title="Your accounts" description="Sign in through the provider’s app or CLI. Usage charges may apply." /><ul className="divide-y divide-border border-t border-border">{signed.map(row)}</ul></section>}

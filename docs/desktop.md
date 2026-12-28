@@ -149,11 +149,14 @@ For example, ask Codex to review a trace, then switch to Claude Code to study a 
 
 ### Usage
 
-Choose **Usage** at the bottom of the sidebar. In a narrow window, open the sidebar first.
+Click the **Usage** icon beside **Settings** at the bottom of the sidebar. The popover shows saved plan limits and reset times, including activity outside Bluefold. Switching accounts here leaves your task and default agent unchanged.
 
-- **Plan limits** shows cached subscription readings and reset times, including activity outside Bluefold. Use **Find agents** to check availability, then refresh a program to update its limits. See [what each agent reports](../README.md#choose-a-model-and-check-your-usage).
-- **This project** counts saved traces and inference requests separately. Examples and prompt trials are excluded from trace totals. Benchmark totals include measured sample workloads, use saved rates and exclude warmups. Partial counts show how many records contributed. Missing amounts appear as **Not reported**.
-- **Requests from Bluefold** counts assistant calls across projects on this computer over 7, 30 or 90 days. It reports tokens when available. Subscription charges are not estimated.
+If the list is empty, choose **Find agents**. Refresh the selected account for a new reading. See [what each agent reports](../README.md#choose-a-model-and-check-your-usage).
+
+Open either view in the popover without leaving your work.
+
+- **Project usage** shows tokens and costs for saved traces and inference requests separately. Trace totals exclude examples and prompt trials. Benchmarks include measured sample workloads, use saved rates and exclude warmups. Partial totals show how many records contributed. Missing amounts appear as **Not reported**.
+- **Request history** counts assistant calls across projects on this computer over 7, 30 or 90 days. It shows reported tokens without estimating subscription charges.
 
 ### Settings
 

@@ -149,7 +149,7 @@ try {
   assert.equal(await page.locator("header").getByRole("button", { name: /Switch agent|Appearance|Settings/ }).count(), 0)
   await button("Open sidebar").click()
   const footer = page.locator('[data-slot="sidebar-footer"]')
-  await footer.getByRole("link", { name: "Usage" }).waitFor()
+  await footer.getByRole("button", { name: "Usage" }).waitFor()
   await footer.getByRole("button", { name: "Settings" }).click()
   await panel.waitFor()
   await footer.waitFor({state: "detached"})

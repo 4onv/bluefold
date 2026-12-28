@@ -31,7 +31,8 @@ try {
   page.setDefaultTimeout(12000)
   page.on("pageerror", e => errors.push(e.message))
   let populated = false, windows = false, expired = true, discoveries = 0
-  const refreshes = []
+  let overviews = 0, projectReads = 0, offline = false, free = false
+  const refreshes = [], histories = []
   const plans = {
     claude: { name: "Claude Code", plan: "Claude Max", used: 16 },
     codex: { name: "Codex", plan: "Plus", used: 31 },
@@ -55,6 +56,7 @@ try {
       const { agent, refresh } = request.postDataJSON()
       if (windows) errors.push(agent)
       if (refresh) refreshes.push([agent, refresh])
+      if (refresh && offline) return route.fulfill({ status: 503, json: { error: "Provider offline", code: "offline" } })
       if (!refresh && !populated) return reply(null)
       const { plan, used } = plans[agent]
       return reply({
@@ -65,12 +67,18 @@ try {
         ] },
       })
     }
+    if (url.pathname === "/api/usage_overview") {
+      overviews++
+      if (request.postDataJSON().project) projectReads++
+    }
+    if (url.pathname === "/api/agent_questions") histories.push(request.postDataJSON().days)
+    if (url.pathname === "/api/set_agent_preference") errors.push("Changed default")
     if (populated && url.pathname === "/api/usage_overview") {
-      assert.ok(request.postDataJSON().project)
+      if (!request.postDataJSON().project) return reply({ cachedAgents: ["claude", "codex"], project: null })
       return reply({
         cachedAgents: ["claude", "codex"],
         project: {
-          traces: { count: 30, tokenCount: 28, totalTokens: 36987, costCount: 0, totalCostUsd: null },
+          traces: free ? { count: 1, tokenCount: 1, totalTokens: 0, costCount: 1, totalCostUsd: 0 } : { count: 30, tokenCount: 28, totalTokens: 36987, costCount: 0, totalCostUsd: null },
           inference: { count: 24, tokenCount: 24, totalTokens: 14500, costCount: 18, totalCostUsd: 0.014 },
         },
       })
@@ -84,75 +92,166 @@ try {
     }
     return route.continue()
   })
-  const nav = name => page.locator("aside").getByRole("link", { name, exact: true })
   const button = name => page.getByRole("button", { name, exact: true })
-  const text = value => page.getByText(value, { exact: true })
+  const menu = page.getByRole("dialog", { name: "Usage", exact: true })
+  const text = value => menu.getByText(value, { exact: true })
+  const open = async () => {
+    await button("Usage").click()
+    await menu.waitFor()
+  }
+  const close = async () => {
+    await page.keyboard.press("Escape")
+    await menu.waitFor({ state: "detached" })
+    assert.ok(await button("Usage").evaluate(el => el === document.activeElement))
+  }
   const shot = async name => {
     await page.evaluate(() => document.fonts.ready)
+    if (screens) await page.screenshot({ path: join(screens, name + ".png"), animations: "disabled" })
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name)
-    if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: true, animations: "disabled" })
+    if (await menu.isVisible()) assert.ok(await menu.evaluate(el => {
+      const r = el.getBoundingClientRect()
+      return r.x >= 0 && r.right <= innerWidth && r.y >= 0 && r.bottom <= innerHeight && el.scrollWidth <= el.clientWidth
+    }), name)
   }
   await page.goto(address)
-  await nav("Usage").click()
-  await text("Open a project to see trace and inference costs.").waitFor()
-  await text("No agent requests in the last 30 days.").waitFor()
+  await button("Usage").waitFor()
+  assert.equal(await button("Usage").innerText(), "")
+  assert.equal(await page.locator('a[href*="/usage"]').count(), 0)
+  assert.equal(overviews, 0)
+  assert.deepEqual(histories, [])
+  await open()
+  await text("No saved limits").waitFor()
   assert.equal(discoveries, 0)
   await shot("empty")
+  await button("Project usage").click()
+  await text("Open a project to see tokens and costs.").waitFor()
+  await button("Back to usage").click()
+  await button("Request history").click()
+  await text("No agent requests in the last 30 days.").waitFor()
+  await button("Back to usage").click()
   await button("Find agents").click()
-  await button("Check Claude Code usage").waitFor()
+  await button("Refresh Claude Code usage").waitFor()
   assert.equal(discoveries, 1)
   assert.deepEqual(refreshes, [])
-  await button("Check Claude Code usage").click()
+  await button("Refresh Claude Code usage").click()
   await text("16% used").waitFor()
   assert.deepEqual(refreshes, [["claude", "usage"]])
-  await nav("Home").click()
+  await close()
   await button("Open sample project").click()
   await button("Try a fix").waitFor()
-  await nav("Usage").click()
+  await open()
+  await button("Project usage").click()
   await text("No measured traces or inference requests yet.").waitFor()
+  await close()
 
-  // Reload without any discovered programs. Only cached plan data should be read.
+  // Opening and inspecting usage must not navigate away or discard a draft.
   populated = true
+  await page.goto(new URL("/#/live", address).href)
   await page.reload()
-  await text("Reset since then. Refresh to see the new number").waitFor()
-  assert.equal(await page.getByRole("progressbar").count(), 3)
+  const path = page.getByLabel("Log file path")
+  await path.fill("/test/unsaved")
+  const addressBefore = page.url()
+  const scans = projectReads, reads = histories.length, before = overviews
+  await shot("sidebar")
+  await open()
+  await text("16% used").waitFor()
+  assert.equal(overviews, before + 1)
+  assert.equal(projectReads, scans)
+  assert.equal(histories.length, reads)
+  assert.equal(await menu.getByRole("progressbar").count(), 2)
   assert.equal(discoveries, 1)
+  assert.deepEqual(refreshes, [["claude", "usage"]])
+  await shot("usage")
+  assert.ok((await menu.boundingBox()).height < 260)
+  await menu.getByRole("combobox", { name: "Usage account" }).click()
+  await shot("accounts")
+  await page.getByRole("option", { name: "Codex" }).click()
+  await text("Reset · Refresh to update").waitFor()
+  await shot("expired")
+  assert.equal(await menu.getByRole("progressbar").count(), 1)
   assert.deepEqual(refreshes, [["claude", "usage"]])
   expired = false
   await button("Refresh Codex usage").click()
   await text("86% used").waitFor()
   assert.deepEqual(refreshes, [["claude", "usage"], ["codex", "usage"]])
-  const table = name => page.getByRole("table", { name, exact: true })
-  const summary = await table("Project usage").innerText()
-  assert.match(summary, /36,987.*?From 28 of 30.*?Not reported/s)
-  assert.match(summary, /14,500.*?\$0\.014.*?From 18 of 24/s)
-  const history = await table("Agent requests").innerText()
-  assert.match(history, /Claude Code.*?4,602.*?From 10 of 12/s)
-  assert.match(history, /Codex.*?Not reported/s)
-  assert.match(history, /Total.*?15.*?4,602.*?From 10 of 15/s)
-  await shot("usage")
-  await text("Request details").click()
+  await button("Project usage").click()
+  await text("Agent traces").waitFor()
+  assert.equal(projectReads, scans + 1)
+  assert.equal(histories.length, reads)
+  assert.match(await menu.innerText(), /36,987.*?28 of 30.*?Not reported/s)
+  assert.match(await menu.innerText(), /14,500.*?\$0\.014.*?18 of 24/s)
+  await shot("project")
+  await button("Back to usage").click()
+  await text("86% used").waitFor()
+  await page.waitForFunction(() => document.activeElement?.textContent === "Project usage")
+  await button("Request history").click()
+  await text("15 requests").waitFor()
+  assert.match(await menu.innerText(), /4,602.*?10 of 15/s)
+  await menu.locator("summary").filter({ hasText: "Claude Code" }).click()
   await text("4,102 in · 500 out").waitFor()
   await text("Trace reviews · 12").waitFor()
-  await page.getByRole("radio", { name: "7 days" }).click()
+  assert.match(await menu.innerText(), /Opus 5.6.*?4,602.*?10 of 12/s)
+  await shot("history")
+  await menu.locator("summary").filter({ hasText: "Codex" }).click()
+  await text("Not reported").waitFor()
+  await menu.getByRole("radio", { name: "7 days" }).click()
   await text("No agent requests in the last 7 days.").waitFor()
-  await page.getByRole("radio", { name: "90 days" }).click()
-  await table("Agent requests").waitFor()
+  await menu.getByRole("radio", { name: "90 days" }).click()
+  await text("15 requests").waitFor()
+  assert.deepEqual(histories.slice(reads), [30, 7, 90])
+  await close()
+  assert.equal(page.url(), addressBefore)
+  assert.equal(await path.inputValue(), "/test/unsaved")
   await page.emulateMedia({ colorScheme: "dark" })
   await page.waitForSelector("html.dark")
+  await button("Toggle sidebar").click()
+  await page.waitForSelector("aside[data-collapsed]")
+  await open()
+  await text("16% used").waitFor()
   await shot("usage-dark")
-  await page.setViewportSize({ width: 320, height: 750 })
+  offline = true
+  await button("Refresh Claude Code usage").click()
+  await text("Provider offline").waitFor()
+  await text("16% used").waitFor()
+  offline = false
+  await path.click()
+  await menu.waitFor({state:"detached"})
+  await page.setViewportSize({ width: 320, height: 480 })
+  await button("Open sidebar").click()
+  await open()
+  await text("16% used").waitFor()
   await shot("usage-narrow")
+  await menu.getByRole("combobox").click()
+  await page.getByRole("option", { name: "Codex" }).click()
+  await text("86% used").waitFor()
+  await button("Request history").click()
+  await text("15 requests").waitFor()
+  await shot("history-narrow")
+  await menu.locator("summary").first().click()
+  await menu.locator("summary").last().click()
+  await text("Not reported").scrollIntoViewIfNeeded()
+  await shot("expanded-narrow")
+  await button("Back to usage").click()
+  await text("86% used").waitFor()
+  await close()
+  await page.keyboard.press("Escape")
+  await button("Open sidebar").waitFor()
+  assert.equal(await path.inputValue(), "/test/unsaved")
   await page.setViewportSize({ width: 1250, height: 820 })
   windows = true
+  free = true
   await page.reload()
+  await open()
   await text("Restart with WSL 2 to check subscription limits.").waitFor()
-  await table("Project usage").waitFor()
+  await button("Project usage").click()
+  await text("Agent traces").waitFor()
+  await text("$0").waitFor()
+  await text("0").waitFor()
   assert.equal(await button("Find agents").count(), 0)
   assert.equal(discoveries, 1)
-  assert.equal(refreshes.length, 2)
+  assert.deepEqual(refreshes, [["claude", "usage"], ["codex", "usage"], ["claude", "usage"]])
   assert.deepEqual(errors, [])
-  console.log("Usage page, explicit quota refresh, project coverage and request history passed.")
+  console.log("Usage popover, focus, draft, explicit refresh, project coverage and request history passed.")
 } catch (e) {
   if (page) console.error((await page.locator("body").innerText()).slice(-1100))
   throw e

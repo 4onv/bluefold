@@ -265,7 +265,7 @@ export function SettingsDialog({ open, setOpen }: { open: boolean; setOpen: (ope
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogContent className="settings-dialog" showCloseButton={false} onCloseAutoFocus={event => {
       event.preventDefault()
-      const source = document.querySelector<HTMLElement>('[data-slot="sidebar-footer"] button[aria-haspopup="dialog"]')
+      const source = document.getElementById("settings-trigger")
       const menu = document.querySelector<HTMLElement>('[data-slot="sidebar-trigger"][aria-label="Open sidebar"]')
       const target = returnTo.current?.isConnected ? returnTo.current : source ?? menu
       returnTo.current = null

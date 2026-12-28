@@ -190,35 +190,40 @@ export function UsageLine({ agent, choices, model }: { agent: string; choices: C
 }
 
 /** How much of the plan is used, in the agent's own numbers, and when each limit starts again. */
-export function PlanUsage({ agent, reading, model, onAgain, className, columns, showAgent }: { agent: string; reading: Reading; model: string | null; onAgain?: () => void; className?: string; columns?: boolean; showAgent?: boolean }) {
+export function PlanUsage({ agent, reading, model, onAgain, className, columns }: { agent: string; reading: Reading; model: string | null; onAgain?: () => void; className?: string; columns?: boolean }) {
   const now = useNow()
   const { data: choices, asking, problem } = reading
   const retry = onAgain && <Button type="button" size="icon-xs" variant="ghost" aria-label={`Refresh ${agent} usage`} title="Refresh usage" disabled={asking} onClick={onAgain}><RotateCw aria-hidden="true" className={cn(asking && "motion-safe:animate-spin")} /></Button>
-  if (problem && !asking) return <p role="status" className={cn("flex items-start gap-2 text-xs text-pretty text-muted-foreground", className)}><span className="min-w-0 flex-1 py-0.5 [overflow-wrap:anywhere]">{showAgent && <strong className="mr-2 font-medium text-foreground">{agent}</strong>}{problem.message}</span>{retry}</p>
-  if (!choices) return asking ? <p role="status" className={cn("flex items-center gap-2 text-xs text-muted-foreground", className)}><Spinner />{showAgent ? `Checking ${agent} usage…` : "Checking models and usage…"}</p> : null
+  if (problem && !asking) return <p role="status" className={cn("flex items-start gap-2 text-xs text-pretty text-muted-foreground", className)}><span className="min-w-0 flex-1 py-0.5 [overflow-wrap:anywhere]">{problem.message}</span>{retry}</p>
+  if (!choices) return asking ? <p role="status" className={cn("flex items-center gap-2 text-xs text-muted-foreground", className)}><Spinner />Checking models and usage…</p> : null
   return (
     <div className={cn("grid gap-2.5", className)}>
       <div className="flex min-h-6 items-center gap-2 text-xm">
-        {showAgent ? <h3 className="min-w-0 truncate font-medium" title={[agent, choices.usage?.plan].filter(Boolean).join(" · ")}>
-          {agent}{choices.usage?.plan && <span className="ml-2 text-xs font-normal text-muted-foreground">{choices.usage.plan}</span>}
-        </h3>
-          : <span className="min-w-0 truncate font-medium">{choices.usage?.plan ? `${choices.usage.plan} plan` : "Your plan"}</span>}
+        <span className="min-w-0 truncate font-medium">{choices.usage?.plan ? `${choices.usage.plan} plan` : "Your plan"}</span>
         {choices.usageAt && <span className="ml-auto shrink-0 text-xs text-muted-foreground" title={moment(choices.usageAt)}>{asking ? "Updating…" : <><span className="max-sm:sr-only">Updated </span>{ago(choices.usageAt, now)}</>}</span>}
         {retry}
       </div>
-      {!!choices.usage?.windows.length && (
-        <ul className={cn("grid gap-3", columns && "gap-x-8 sm:grid-cols-2")}>
-          {limits(choices, model, now).map(l => (
-            <li key={l.name} className="grid min-w-0 content-start gap-1 text-xs">
-              <span className="flex items-baseline justify-between gap-3"><span className="truncate">{l.name}</span><span className={cn("shrink-0 tabular-nums", l.tone ? tones[l.tone] : "text-muted-foreground")}>{l.again ? "Not known" : `${Math.round(l.used)}% used`}</span></span>
-              {!l.again && <Progress aria-label={`${l.name}: how much is used`} value={l.used} className={cn(l.tone && bars[l.tone])} />}
-              {l.resetsAt && <span className="text-muted-foreground" title={moment(l.resetsAt)}>{l.again ? "Reset since then. Refresh to see the new number" : `Resets in ${until(l.resetsAt, now)}`}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {choices.usageNote && <p className="max-w-[72ch] text-xs text-pretty text-muted-foreground">{choices.usageNote}.{choices.usageLink && <> <a href={choices.usageLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-sm whitespace-nowrap underline underline-offset-2 focus-ring">Open account page<ExternalLink aria-hidden="true" className="size-3" /></a></>}</p>}
+      <PlanLimits choices={choices} model={model} now={now} columns={columns} />
       <Warning agent={agent} choices={choices} model={model} now={now} />
     </div>
   )
+}
+
+/** A reset invalidates the old reading. Don't draw an empty bar for an unknown balance. */
+export function PlanLimits({ choices, model, now, columns }: { choices: Choices; model: string | null; now: number; columns?: boolean }) {
+  return <>
+    {!!choices.usage?.windows.length && <ul className={cn("grid gap-3", columns && "gap-x-8 sm:grid-cols-2")}>
+      {limits(choices, model, now).map(l => (
+        <li key={l.name} className="grid min-w-0 content-start gap-1 text-xs">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="min-w-0 truncate" title={l.name}>{l.name}</span>
+            {l.resetsAt && <span className="text-muted-foreground" title={moment(l.resetsAt)}>{l.again ? "Reset · Refresh to update" : `Resets in ${until(l.resetsAt, now)}`}</span>}
+            {!l.again && <span className={cn("ml-auto tabular-nums", l.tone && tones[l.tone])}>{Math.round(l.used)}% used</span>}
+          </div>
+          {!l.again && <Progress aria-label={`${l.name}: how much is used`} value={l.used} className={cn("h-[3px]", l.tone && bars[l.tone])} />}
+        </li>
+      ))}
+    </ul>}
+    {choices.usageNote && <p className="max-w-[72ch] text-xs text-pretty text-muted-foreground">{choices.usageNote}.{choices.usageLink && <> <a href={choices.usageLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-sm whitespace-nowrap underline underline-offset-2 focus-ring">Open account page<ExternalLink aria-hidden="true" className="size-3" /></a></>}</p>}
+  </>
 }

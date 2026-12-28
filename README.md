@@ -152,7 +152,7 @@ Open [Settings](docs/desktop.md#settings) from the bottom of the sidebar or pres
 
 Use **Manual** for local checks. After a local training run finishes, **Post-training → Plan runs** offers **Fixed plan**. Use **Post-training → Watch** to follow logs, including jobs you started elsewhere.
 
-On **Home**, choose **Agent** to **Analyze traces** or **Find research**. On Windows, first choose **Bluefold → Restart with WSL 2**. Try “How often did tasks fail even when the runtime reported success?” Preview the request and approve what goes to the selected agent. Review its evidence and edit the proposed change before saving. Use the picker beside the send button to select an assistant for this task. Open [Usage](#choose-a-model-and-check-your-usage) in the sidebar for plan limits and token counts. [See what your agent receives](#your-agent-your-own-sign-in).
+On **Home**, choose **Agent** to **Analyze traces** or **Find research**. On Windows, first choose **Bluefold → Restart with WSL 2**. Try “How often did tasks fail even when the runtime reported success?” Preview the request and approve what goes to the selected agent. Review its evidence and edit the proposed change before saving. Use the picker beside the send button to select an assistant for this task. Click the [Usage](#choose-a-model-and-check-your-usage) icon beside **Settings** for plan limits and token counts. [See what your agent receives](#your-agent-your-own-sign-in).
 
 ![Choosing a reviewer for one sample trace with model, effort and simulated plan limits](docs/pictures/switch-agent.png)
 
@@ -245,7 +245,7 @@ Bluefold starts the program you installed, exactly as its maker ships it, and th
 
 ### Choose a model and check your usage
 
-The task picker lists supported models and effort levels. Open **Usage** at the bottom of the sidebar to check plan limits and reset times. Opening this page only reads local records. Choose a refresh button to ask the corresponding program for a new reading.
+The task picker lists supported models and effort levels. Click the **Usage** icon beside **Settings** to check saved plan limits and reset times without leaving your work. Switching accounts in the popover leaves your task and default agent unchanged. If the list is empty, choose **Find agents**. Refresh the selected account for a new reading.
 
 | Agent | Models | Effort | Plan usage |
 | --- | --- | --- | --- |
@@ -257,7 +257,7 @@ The task picker lists supported models and effort levels. Open **Usage** at the 
 
 Bluefold never reads your sign-in to get these numbers, and no request goes to a model. It keeps the last answer on this computer and shows it at once. It asks again when you choose an agent or open a form for a request, but only if the usage is older than five minutes or the models are older than a day. After each request it checks the usage. It does not ask when you start the app.
 
-**Usage** separates three kinds of records. Subscription limits include other apps on the account. Project totals show tokens and costs from saved traces and measured inference requests, with coverage for missing values. The 7, 30 and 90 day views count Bluefold’s own assistant requests across projects on this computer. Bluefold does not infer a provider bill from token counts.
+Plan limits include other apps on the account. In the same popover, open [**Project usage**](docs/desktop.md#usage) for token and cost totals with reporting coverage, or **Request history** for assistant calls across projects on this computer over 7, 30 or 90 days. Bluefold does not infer a provider bill from token counts.
 
 ## Without internet
 
@@ -274,7 +274,7 @@ Training, planning with the fixed plan or a model on your computer, the last che
 | You search or look up a paper | arXiv, with Hugging Face Papers as a fallback | the search keywords or arXiv ID |
 | You load or refresh the latest papers and posts | Hugging Face Papers and [the public feeds of 23 blogs](docs/research.md#follow-papers-and-blogs) | the version of Bluefold |
 | You read a paper’s PDF or a blog post, or follow an original link | arXiv, or the blog and the servers of its pictures | the arXiv ID or the address of the post, through Bluefold for reading or your browser for a link |
-| You check available assistants in Settings or a task picker | your programs and configured model servers | sign-in and model availability requests |
+| You check available assistants in Settings, a task picker or **Usage → Find agents** | your programs and configured model servers | sign-in and model availability requests |
 | You choose an agent, open a form for a request, send the request, refresh the usage, or run `bluefold agents models` or `usage` | its maker, through its own program | a request for its list of models and the usage of your plan. Nothing from your project |
 | You train on a computer of your own | that computer, with SSH | the run's folder with your training and practice rows, and the test questions for the last check. That computer then gets the tool and the model itself |
 
