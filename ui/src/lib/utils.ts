@@ -6,7 +6,7 @@ import { extendTailwindMerge } from "tailwind-merge"
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
-      text: ["2xs", "xm"],
+      text: ["2xs", "xm", "page", "section"],
       spacing: ["control-xs", "control-sm", "control-md", "control-lg", "field", "menu-item", "panel", "stack"],
       shadow: ["card", "raised", "popover", "dialog", "toast"],
     },

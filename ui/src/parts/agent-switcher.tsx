@@ -152,12 +152,12 @@ export function AgentSwitcher() {
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger asChild>
       <button type="button" aria-label="Switch agent" title={description}
-        className="flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xm focus-ring hover:bg-control-hover data-[state=open]:bg-control-hover">
+        className="flex size-8 shrink-0 items-center justify-center gap-1.5 rounded-md text-xm sm:w-auto sm:px-2 focus-ring hover:bg-control-hover data-[state=open]:bg-control-hover">
         <Bot className="size-4 text-muted-foreground" aria-hidden="true" />
         <span className="hidden max-w-36 truncate sm:block">{preference || windows ? title : "Choose agent"}</span>
         {names.model && <span className="hidden max-w-36 truncate text-muted-foreground md:block">{names.model}</span>}
-        {limit && !stale && <Percent limit={limit} className={cn(!limit.tone && "hidden md:block")} />}
-        <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground" />
+        {limit && !stale && <Percent limit={limit} className={limit.tone ? "hidden sm:block" : "hidden md:block"} />}
+        <ChevronDown aria-hidden="true" className="hidden size-3.5 text-muted-foreground sm:block" />
       </button>
     </Popover.Trigger>
     <Popover.Portal>

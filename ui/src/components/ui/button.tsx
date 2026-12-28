@@ -10,11 +10,11 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-pressed data-[state=open]:bg-primary-pressed data-[state=on]:bg-primary-pressed disabled:bg-primary-disabled disabled:text-primary-disabled-foreground",
+          "bg-action text-white hover:bg-action-hover active:bg-action-hover data-[state=open]:bg-action-hover data-[state=on]:bg-action-hover disabled:bg-primary-disabled disabled:text-primary-disabled-foreground",
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive-hover active:bg-destructive-pressed data-[state=open]:bg-destructive-pressed disabled:opacity-50",
         outline:
-          "border border-outline-border bg-background bg-clip-padding text-foreground hover:border-outline-border-hover hover:bg-control-hover active:border-outline-border-hover active:bg-control-pressed data-[state=open]:border-outline-border-hover data-[state=open]:bg-control-hover data-[state=on]:border-foreground data-[state=on]:bg-control-pressed aria-pressed:border-foreground aria-pressed:bg-control-pressed disabled:text-subtle-foreground",
+          "border border-transparent bg-transparent text-action-ink hover:bg-ghost-hover active:bg-ghost-pressed data-[state=open]:bg-ghost-hover data-[state=on]:border-action-ink data-[state=on]:bg-control-pressed aria-pressed:border-action-ink aria-pressed:bg-control-pressed disabled:text-subtle-foreground",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary-hover active:bg-secondary-pressed data-[state=open]:bg-secondary-pressed data-[state=on]:bg-secondary-pressed disabled:text-subtle-foreground",
         ghost:

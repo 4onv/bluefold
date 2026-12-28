@@ -33,7 +33,7 @@ type ToggleKey = "sidebarCollapsed" | "showRecent" | "rememberLogs" | "reduceMot
 function Toggle({ name, label, description }: { name: ToggleKey; label: string; description?: string }) {
   const { prefs, update } = usePreferences()
   const id = useId()
-  return <div className="flex items-center justify-between gap-4 py-3">
+  return <div className="flex items-center justify-between gap-4 py-2.5">
     <div className="grid gap-1">
       <label className="cursor-pointer text-xm font-medium" htmlFor={id}>{label}</label>
       {description && <p id={id + "-hint"} className={hint}>{description}</p>}
@@ -212,7 +212,7 @@ function SettingsPanel({ close }: { close: () => void }) {
   const [section, setSection] = useState("Appearance")
   return <Tabs.Root value={section} onValueChange={setSection} orientation={compact ? "horizontal" : "vertical"} className="settings-layout">
     <div className="settings-nav">
-      <DialogTitle className="px-2.5 text-[15px] font-semibold">Settings</DialogTitle>
+      <DialogTitle className="px-2.5 text-[.9375rem] font-semibold">Settings</DialogTitle>
       <DialogDescription className="sr-only">Manage local preferences, agents and desktop updates.</DialogDescription>
       <Tabs.List aria-label="Settings sections" className="settings-tabs">
         {sections.map(([name, Icon]) => <Tabs.Trigger className="focus-ring-inset" value={name} key={name}>
@@ -223,7 +223,7 @@ function SettingsPanel({ close }: { close: () => void }) {
     </div>
     <div className="flex min-h-0 min-w-0 flex-col">
       <header className="settings-header">
-        <h2 className="text-[15px] font-semibold">{section}</h2>
+        <h2 className="text-[.9375rem] font-semibold">{section}</h2>
         <div className="ml-auto text-xs text-muted-foreground" role="status">{saving && "Saving…"}</div>
         <DialogClose asChild><Button aria-label="Close" variant="ghost" size="icon-sm"><X aria-hidden="true" /></Button></DialogClose>
       </header>

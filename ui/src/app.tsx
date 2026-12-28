@@ -137,8 +137,8 @@ function ProjectMenu({ projects, onChange, onProject, next }: { projects: Projec
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button type="button" title="Switch project" className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 text-left text-sm font-semibold focus-ring hover:bg-control-hover data-[state=open]:bg-control-hover">
-            <span className="max-w-64 truncate">{current?.name ?? "Projects"}</span>
+          <button type="button" title="Switch project" className="flex h-8 min-w-0 items-center gap-1 rounded-md px-1 sm:gap-1.5 sm:px-2 text-left text-sm font-medium focus-ring hover:bg-control-hover data-[state=open]:bg-control-hover">
+            <span className="max-w-64 truncate" title={current?.name}>{current?.name ?? "Projects"}</span>
             <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
           </button>
         </DropdownMenuTrigger>
@@ -169,12 +169,12 @@ function Activity({ runs }: { runs: Run[] }) {
   const far = training ? training.step !== null && training.totalSteps ? `${training.step} of ${count(training.totalSteps, "step")}` : "Loading the model" : amount(task!)
   const inner = (
     <>
-      <span className="flex items-baseline justify-between gap-2 text-xm font-medium"><span className="truncate">{what}</span></span>
+      <span className="flex min-w-0 items-baseline justify-between gap-2 text-xm font-medium"><span title={what} className="truncate">{what}</span></span>
       <Progress aria-label={what} value={done !== null && total ? done : undefined} max={total ?? undefined} />
       {far && <span className="truncate text-xs text-muted-foreground tabular-nums">{far}</span>}
     </>
   )
-  const look = "grid gap-1.5 border-t border-border px-2 pt-3 group-data-collapsed/sidebar:hidden"
+  const look = "grid min-w-0 grid-cols-1 gap-1.5 border-t border-border px-2 pt-3 group-data-collapsed/sidebar:hidden"
   return training ? <a href={at("runs", training.run)} className={look + " focus-ring hover:text-foreground"}>{inner}</a> : <div className={look}>{inner}</div>
 }
 
@@ -237,16 +237,16 @@ export function App() {
     <NativeWindows value={windows}>
       <AgentProvider>
       <TooltipProvider><SidebarProvider collapsed={collapsed} onCollapsedChange={sidebarCollapsed => update({ sidebarCollapsed })}>
-        <header className="workspace-bar sticky top-0 z-30 flex items-center gap-1 pr-2.5" data-mac={macWindow || undefined} data-compact={collapsed || undefined}>
+        <header className="workspace-bar sticky top-0 z-30 flex items-center pr-1 sm:gap-1 sm:pr-2.5" data-mac={macWindow || undefined} data-compact={collapsed || undefined}>
           <div className="sidebar-cap"><NavigationToggle /></div>
           <ProjectMenu projects={projects} onChange={reload} onProject={setDialog} next={next} />
           {(breadcrumb || page === "new") && <nav aria-label="Where you are" className="hidden min-w-0 items-center gap-1 text-xm text-muted-foreground sm:flex">
             <ChevronRight aria-hidden="true" className="size-3 shrink-0" />
-            <a href={at(page === "new" ? "runs" : page)} className="shrink-0 rounded-sm px-1 py-1.5 font-medium focus-ring hover:text-foreground">{pages[page === "new" ? "runs" : page]}</a>
+            <a href={at(page === "new" ? "runs" : page)} className="min-w-0 truncate rounded-sm px-1 py-1.5 font-medium focus-ring hover:text-foreground">{pages[page === "new" ? "runs" : page]}</a>
             <ChevronRight aria-hidden="true" className="hidden size-3 shrink-0 sm:block" />
             <span aria-current="page" className="hidden truncate px-1 sm:block">{breadcrumb ?? "New run"}</span>
           </nav>}
-          <div className="min-w-2 flex-1" />
+          <div className="flex-1 sm:min-w-2" />
           <AgentSwitcher />
           <Theme />
           <SettingsButton />
@@ -258,7 +258,7 @@ export function App() {
           </Sidebar>
           <div className="workspace-pane min-w-0 flex-1 bg-background">
             {/* A PDF takes the whole pane. Research stays in the page when it is hidden, so only its own page may ask for that. */}
-            <main className={cn("mx-auto w-full max-w-5xl px-4 py-5 sm:px-7", page === "research" && "has-data-[pane=full]:max-w-none has-data-[pane=full]:p-0")}>
+            <main className={cn("mx-auto w-full max-w-5xl px-4 py-5 sm:px-7 sm:pt-6.5", page === "research" && "has-data-[pane=full]:max-w-none has-data-[pane=full]:p-0")}>
               <Suspense fallback={<p role="status" className="text-xm text-muted-foreground">Loading…</p>}>
                 {(visitedResearch || page === "research") && <RetainedView mode={page === "research" ? "visible" : "hidden"}>
                   <ResearchPage project={project} intent={researchIntent?.project === project ? researchIntent.intent : undefined} />

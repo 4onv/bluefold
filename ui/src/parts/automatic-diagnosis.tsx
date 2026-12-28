@@ -51,19 +51,36 @@ function OtherCases({ peers, pattern, rows, version }: { peers: Peers; pattern: 
   </>
 }
 
+function Answers({ trace }: { trace: Trace }) {
+  if (!trace.expected) return null
+  const matched = trace.expected === trace.actual
+  const answers = matched ? [["Expected and observed", trace.expected]] : [["Expected", trace.expected], ["Observed", trace.actual]]
+  return <dl className="flex min-w-0 flex-wrap gap-x-12 gap-y-2 [overflow-wrap:anywhere]">
+    {answers.map(([name, answer], i) => <div key={name} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3">
+      <dt className={label}>{name}</dt>
+      <dd className={"max-h-40 overflow-auto whitespace-pre-wrap text-section font-medium" +
+        (i === 1 && trace.outcome === "fail" && !trace.capped ? " text-destructive" : "")}>{answer || "No answer"}</dd>
+    </div>)}
+  </dl>
+}
+
 export function AutomaticDiagnosis({ project, trace, rows }: Props) {
   const { data, problem, reload } = useCall<Diagnosis>("automatic_diagnosis", { project, id: trace.id, revision: trace.revision })
   const [planning, plan] = useState(false)
-  if (problem) return <ProblemNote problem={problem}><Button size="sm" variant="outline" onClick={reload}>Retry diagnosis</Button></ProblemNote>
-  if (!data) return <p role="status" className="text-xm text-muted-foreground">Checking local evidence…</p>
+  if (problem || !data) return <>
+    {problem ? <ProblemNote problem={problem}><Button size="sm" variant="outline" onClick={reload}>Retry diagnosis</Button></ProblemNote>
+      : <p role="status" className="text-xm text-muted-foreground">Checking local evidence…</p>}
+    <Answers trace={trace} />
+  </>
   const { peers, patternLabel, recorded, comparisonGap, retests, proposal, action } = data
   const match = rows.find(t => t.id === (recorded ?? comparisonGap)?.id)
-  return <section aria-label="Automatic diagnosis" className="grid min-w-0 gap-2.5 border-t border-border pt-3 text-xm [overflow-wrap:anywhere]">
-    <SectionHeader title={data.title} className="items-center gap-y-1" actions={<>
+  return <section aria-label="Automatic diagnosis" className="grid min-w-0 gap-4 border-t border-border pt-4 text-xm [overflow-wrap:anywhere]">
+    <SectionHeader title={data.title} className="items-center gap-y-1 [&_h2]:text-base" actions={<>
       <span className="text-xs text-muted-foreground">Automatic diagnosis · Local</span>
       <Button size="icon-xs" variant="ghost" aria-label="Refresh diagnosis" title="Refresh diagnosis" onClick={reload}><RefreshCw /></Button>
     </>} />
-    <dl className="grid min-w-0 gap-x-4 gap-y-1 leading-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-y-2 max-sm:[&>dt:not(:first-child)]:mt-1.5">
+    <Answers trace={trace} />
+    <dl className="grid min-w-0 gap-x-5 gap-y-1 leading-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-y-2.5 max-sm:[&>dt:not(:first-child)]:mt-1.5">
       <dt className={label}>Evidence</dt>
       <dd>{data.observations.join(" ")}
         {!!data.steps.length && <div className="mt-1 flex flex-wrap gap-x-3 text-xs">
@@ -91,7 +108,7 @@ export function AutomaticDiagnosis({ project, trace, rows }: Props) {
       {data.hypothesis && <><dt className={label}>Hypothesis</dt><dd>{data.hypothesis}</dd></>}
       <dt className={label}>Next check</dt>
       <dd>{retests.nextCheck ?? data.nextCheck}
-        {trace.use === "regression" && <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        {trace.use === "regression" && <div className="mt-4 flex flex-wrap items-center gap-2">
           {proposal && <Button size="sm" onClick={() => plan(true)}>Review suggested change</Button>}
           {action === "verify" && <Button size="sm" asChild><a href={at("regression", "case-" + trace.id)}>Verify full suite</a></Button>}
           {action === "improve" && <Button size="sm" variant="outline" asChild><a href={cycleLink("improve", trace.id)}>Review saved change</a></Button>}

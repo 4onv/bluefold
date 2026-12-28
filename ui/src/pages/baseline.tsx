@@ -45,7 +45,7 @@ export default function BaselinePage({ inference, project, ensureProject, onSave
       setRows(answers)
     })
   }
-  return <div className="mx-auto grid w-full min-w-0 max-w-3xl gap-5 text-xm">
+  return <div className="mx-auto grid w-full min-w-0 max-w-workspace gap-5 text-xm">
     {inference ? <PageHeader title="Import inference results"
       description="Import one version at a time. Keep the same IDs, inputs and expected answers across versions."
       actions={<Button asChild variant="ghost"><a href={at("inference")}>Back to comparison</a></Button>} /> :

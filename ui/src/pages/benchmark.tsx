@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { ArrowLeftRight, ArrowRight, FolderOpen, FolderPlus, Square, Trash2 } from "lucide-react"
+import { ArrowLeftRight, ArrowRight, ChevronRight, FolderOpen, FolderPlus, Square, Trash2 } from "lucide-react"
 import { call, ended, useAction, useCall } from "@/api"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
@@ -46,7 +46,7 @@ const sides = ["before", "after"] as const
 const section = "grid min-w-0 gap-3 border-t border-border pt-4"
 const field = "grid min-w-0 gap-1.5 text-xs text-muted-foreground"
 const columns = "grid min-w-0 grid-cols-1 gap-x-7 gap-y-4 sm:grid-cols-2"
-const link = "rounded-sm underline underline-offset-2 focus-ring hover:text-foreground"
+const link = "rounded-sm text-action-ink underline-offset-2 focus-ring hover:underline"
 
 function Endpoint({ title, side, options, update, optimize }: {
   title: string; side: Side; options: Options; update: (patch: Partial<Side>) => void; optimize: boolean
@@ -61,8 +61,8 @@ function Endpoint({ title, side, options, update, optimize }: {
   function choose(value: string) {
     replace(value.startsWith("ssh/") ? { computer: value.slice(4), port: 8000, model: "" } : { server: value.slice(7) })
   }
-  return <section className="grid min-w-0 content-start gap-3">
-    <h3 className="font-medium">{title}</h3>
+  return <section className="col-span-full grid min-w-0 grid-cols-1 items-start gap-2 @2xl:grid-cols-subgrid @2xl:gap-x-4">
+    <h3 className="flex items-center font-medium @2xl:min-h-control-md">{title}</h3>
     <div className={field}>
       <Select value={server ? "server/" + server.id : machine ? "ssh/" + machine.name : ""} onValueChange={choose}>
         <SelectTrigger aria-label={title + " endpoint"} className="min-w-0 text-foreground"><SelectValue placeholder="Choose endpoint" /></SelectTrigger>
@@ -78,15 +78,15 @@ function Endpoint({ title, side, options, update, optimize }: {
       {server && <p>{server.address}{!server.ready && " · Missing key variable"}</p>}
       {machine && <p>{machine.host}{machine.cards.length > 0 && " · " + machine.cards.map(c => c.name).join(", ")}</p>}
     </div>
-    <div className={"grid min-w-0 items-end gap-3 " + (optimize ? "grid-cols-3" : "grid-cols-2")}>
+    <div className={"grid min-w-0 items-end gap-3 @2xl:contents @2xl:[&>label>span]:sr-only " + (optimize ? "grid-cols-3" : "grid-cols-2")}>
       <Numeric prefix={title} label="Output limit" min={1} max={4096} value={side.maxTokens} set={maxTokens => update({ maxTokens })} />
       <Numeric prefix={title} label="Temperature" max={2} step="any" value={side.temperature} set={temperature => update({ temperature })} />
-      {optimize && <label className={field}>Quantization
+      {optimize && <label className={field}><span>Quantization</span>
         <Input size="sm" aria-label={title + " quantization"} maxLength={48} placeholder="Optional" spellCheck={false}
           value={side.quantization ?? ""} onChange={e => update({ quantization: e.target.value })} />
       </label>}
     </div>
-    {ssh && <div className="grid min-w-0 gap-3">
+    {ssh && <div className="grid min-w-0 gap-3 @2xl:col-start-2 @2xl:col-end-[-1] @2xl:grid-cols-[3fr_2fr]">
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_6rem] gap-3">
         <label className={field}>Model ID
           <Input size="sm" className="text-foreground" required aria-label={title + " model ID"} maxLength={256} spellCheck={false}
@@ -230,7 +230,7 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
   if (preview) return <Review project={project} config={preview.config} preview={preview.packet} edit={() => { show(undefined); window.scrollTo(0, 0) }} />
   return <>
     <PageHeader title={plan ? "Inference optimization" : "Inference benchmark"} description={plan ?
-      "Test both endpoints across loads and find the best measured configuration within your limits." :
+      "Compare two endpoints at several concurrency levels." :
       "Compare two models or serving configurations on the same prompts."}
       actions={<>
         <Button variant="ghost" size="sm" asChild><a href={at("inference")}>Back to inference</a></Button>
@@ -238,60 +238,71 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
           <a href={at("benchmark", "optimize")}>Optimize</a>}</Button>
       </>} />
     <form onSubmit={e => { e.preventDefault(); previewRequests() }} autoComplete="off" className="grid min-w-0 grid-cols-1 gap-5">
-      {plan && <fieldset className={section} disabled={action.going}>
+      {plan && <fieldset className="grid min-w-0 gap-3" disabled={action.going}>
         <OptimizationSetup plan={plan} update={changePlan} hosts={hosts} />
       </fieldset>}
       <fieldset className={section} disabled={action.going}>
         <SectionHeader title="Endpoints" actions={<Button variant="ghost" size="sm" type="button"
           onClick={() => update({ before: after, after: before })}><ArrowLeftRight />Swap endpoints</Button>} />
-        <div className={columns}>{sides.map(k => <Endpoint key={k} title={titles[k]} options={options} side={config[k]} optimize={!!plan} update={patch => change(k, patch)} />)}</div>
+        <div className={"grid min-w-0 grid-cols-1 gap-4 @2xl:gap-y-2 " + (plan ?
+          "@2xl:grid-cols-[6rem_minmax(0,2fr)_repeat(3,minmax(0,1fr))]" :
+          "@2xl:grid-cols-[6rem_minmax(0,2fr)_repeat(2,minmax(0,1fr))]")}>
+          <div aria-hidden className="col-span-full hidden grid-cols-subgrid gap-4 text-xs text-muted-foreground @2xl:grid">
+            <span className="col-start-2">Server</span><span>Output limit</span><span>Temperature</span>{plan && <span>Quantization</span>}
+          </div>
+          {sides.map(k => <Endpoint key={k} title={titles[k]} options={options} side={config[k]} optimize={!!plan} update={patch => change(k, patch)} />)}
+        </div>
         {missing && <p className="text-warning">An endpoint is missing or unavailable. Choose a configured endpoint for each side.</p>}
         {ssh && <p className="text-xs text-muted-foreground">Bluefold opens a temporary SSH tunnel to a running chat server on the remote computer. Enter only the name of a local key variable. Never paste a secret.</p>}
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <a className={link} href={at("agents")}>Add model server</a>
           <a className={link} href={at("computers")}>Connect SSH computer</a>
-          <span>Output limits are in tokens.</span>
-          {plan && <span>Quantization labels describe the models already deployed.</span>}
+          <span>Output limits use tokens.</span>
+          {plan && <span>Quantization labels describe existing deployments.</span>}
         </div>
-        <details>
-          <summary className="w-fit cursor-pointer rounded-sm focus-ring">Serving details</summary>
-          <p className="my-2 text-xs text-muted-foreground">Optional notes stay in this project. Record the GPU, model revision or cache settings. Leave out credentials.</p>
-          <div className={columns}>{sides.map(k => <label key={k} className={field}>{titles[k]}
-            <Input size="sm" className="text-foreground" aria-label={titles[k] + " serving note"} maxLength={240}
-              value={config[k].servingNote ?? ""} onChange={e => change(k, { servingNote: e.target.value })} />
-          </label>)}</div>
-        </details>
-        <details>
-          <summary className="w-fit cursor-pointer rounded-sm focus-ring">{plan ? "Pricing" : "Token pricing"}</summary>
-          <p className="my-2 text-xs text-muted-foreground">{plan ?
-            "Enter USD per host hour or both prices per million tokens. Hourly estimates use active batch time. Clear a value to change pricing methods." :
-            "Optional USD per million tokens. Enter both prices for an endpoint or leave both blank."} Changing a model or endpoint clears its prices.</p>
-          <div className={columns}>{sides.map(k => <div key={k} className={"grid items-end gap-3 " + (plan ? "grid-cols-3" : "grid-cols-2")}>
-            <h3 className="col-span-full font-medium">{titles[k]}</h3>
-            {plan && <Numeric prefix={titles[k]} label="Hourly price" step="any" max={1000000} optional value={config[k].hourlyPrice}
-              disabled={config[k].inputPrice != null || config[k].outputPrice != null}
-              set={n => change(k, { hourlyPrice: Number.isFinite(n) ? n : null })} />}
-            <Numeric prefix={titles[k]} label="Input price" disabled={config[k].hourlyPrice != null} step="any" max={1000000} optional value={config[k].inputPrice}
-              set={n => change(k, { inputPrice: Number.isFinite(n) ? n : null })} />
-            <Numeric prefix={titles[k]} label="Output price" disabled={config[k].hourlyPrice != null} step="any" max={1000000} optional value={config[k].outputPrice}
-              set={n => change(k, { outputPrice: Number.isFinite(n) ? n : null })} />
-          </div>)}</div>
-        </details>
+        <div className="flex min-w-0 flex-wrap gap-x-6 gap-y-3 [&>details]:min-w-0 [&>details[open]]:w-full">
+          <details>
+            <summary className="w-fit cursor-pointer rounded-sm focus-ring">Serving details</summary>
+            <p className="my-2 text-xs text-muted-foreground">Optional notes stay in this project. Record the GPU, model revision or cache settings. Leave out credentials.</p>
+            <div className={columns}>{sides.map(k => <label key={k} className={field}>{titles[k]}
+              <Input size="sm" className="text-foreground" aria-label={titles[k] + " serving note"} maxLength={240}
+                value={config[k].servingNote ?? ""} onChange={e => change(k, { servingNote: e.target.value })} />
+            </label>)}</div>
+          </details>
+          <details>
+            <summary className="w-fit cursor-pointer rounded-sm focus-ring">{plan ? "Pricing" : "Token pricing"}</summary>
+            <p className="my-2 text-xs text-muted-foreground">{plan ?
+              "Enter USD per host hour or both prices per million tokens. Hourly estimates use active batch time. Clear a value to change pricing methods." :
+              "Optional USD per million tokens. Enter both prices for an endpoint or leave both blank."} Changing a model or endpoint clears its prices.</p>
+            <div className={columns}>{sides.map(k => <div key={k} className={"grid items-end gap-3 " + (plan ? "grid-cols-3" : "grid-cols-2")}>
+              <h3 className="col-span-full font-medium">{titles[k]}</h3>
+              {plan && <Numeric prefix={titles[k]} label="Hourly price" step="any" max={1000000} optional value={config[k].hourlyPrice}
+                disabled={config[k].inputPrice != null || config[k].outputPrice != null}
+                set={n => change(k, { hourlyPrice: Number.isFinite(n) ? n : null })} />}
+              <Numeric prefix={titles[k]} label="Input price" disabled={config[k].hourlyPrice != null} step="any" max={1000000} optional value={config[k].inputPrice}
+                set={n => change(k, { inputPrice: Number.isFinite(n) ? n : null })} />
+              <Numeric prefix={titles[k]} label="Output price" disabled={config[k].hourlyPrice != null} step="any" max={1000000} optional value={config[k].outputPrice}
+                set={n => change(k, { outputPrice: Number.isFinite(n) ? n : null })} />
+            </div>)}</div>
+          </details>
+        </div>
         {partial && <p className="text-warning">Fill in the missing input or output price under {plan ? "Pricing" : "Token pricing"}.</p>}
         {invalidPrice && <p className="text-warning">Enter a positive hourly price under Pricing.</p>}
         {needPrices && !partial && <p className="text-warning">Enter prices for both endpoints under Pricing to compare cost per pass.</p>}
       </fieldset>
       <fieldset className={section} disabled={action.going}>
-        <SectionHeader title="Workload" />
-        <Select disabled={action.going} value={version == null ? "example" : selected ? "version/" + version : ""} onValueChange={v => update({ version: v === "example" ? null : v.slice(8) })}>
-          <SelectTrigger aria-label="Workload" className="min-w-0"><SelectValue placeholder="Choose a workload" /></SelectTrigger>
-          <SelectContent position="popper" className="max-w-[min(36rem,85vw)]">
-            <SelectItem value="example">Refund example · 8 synthetic cases</SelectItem>
-            {options.versions.map(v => <SelectItem key={v.version} value={"version/" + v.version}>
-              <span className="truncate">{v.version} · {count(v.cases, "case")}{v.sample && " · Sample"}</span>
-            </SelectItem>)}
-          </SelectContent>
-        </Select>
+        <div className="grid min-w-0 items-center gap-2 @sm:grid-cols-[auto_minmax(0,1fr)] @sm:gap-6">
+          <h2 className="text-section font-semibold">Workload</h2>
+          <Select disabled={action.going} value={version == null ? "example" : selected ? "version/" + version : ""} onValueChange={v => update({ version: v === "example" ? null : v.slice(8) })}>
+            <SelectTrigger aria-label="Workload" className="min-w-0"><SelectValue placeholder="Choose a workload" /></SelectTrigger>
+            <SelectContent position="popper" className="max-w-[min(36rem,85vw)]">
+              <SelectItem value="example">Refund example · 8 synthetic cases</SelectItem>
+              {options.versions.map(v => <SelectItem key={v.version} value={"version/" + v.version}>
+                <span className="truncate">{v.version} · {count(v.cases, "case")}{v.sample && " · Sample"}</span>
+              </SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
         {!samples && <p className="text-warning">This workload is unavailable. Choose another to continue.</p>}
         <div className={"grid items-end gap-y-3 " + (plan ? "gap-x-7 sm:grid-cols-2" : "gap-x-3 grid-cols-2 sm:grid-cols-4")}>
           {plan && <LevelButtons plan={plan} update={changePlan} samples={samples} />}
@@ -302,7 +313,7 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
             <Numeric label="Timeout" min={5} max={120} value={timeout} set={timeout => update({ timeout })} />
           </div>
         </div>
-        <p className="text-xs text-muted-foreground">Repeats apply to each case. Warmup requests are per endpoint{plan && " at each level"}. Timeout is in seconds per request.</p>
+        <p className="text-xs text-muted-foreground">Repeats per case · Warmup per endpoint{plan && " and level"} · Timeout in seconds per request</p>
         {invalidLevels && <p className="text-warning">Choose at least two levels within the workload size. Each level needs that many distinct cases.</p>}
         {over && <p className="text-warning">Use at most 100 cases and 500 requests including warmups.</p>}
         {same && <p>Both sides use the same settings. This tests repeatability.</p>}
@@ -345,6 +356,7 @@ function Saved({ project, id }: { project: string; id: string }) {
   const { data, problem, reload } = useCall<Result>("benchmark_result", { project, id }, r => r && ended(r.state) ? undefined : 1000)
   const action = useAction()
   const [stopping, stop] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
   if (problem) return <ProblemNote problem={problem}><Button variant="outline" size="sm" onClick={reload}>Refresh</Button></ProblemNote>
   if (!data) return <p role="status">Loading benchmark…</p>
   const active = !ended(data.state)
@@ -366,8 +378,12 @@ function Saved({ project, id }: { project: string; id: string }) {
   return <>
     <PageHeader title={active ? (optimizing ? "Running optimization" : "Running benchmark") :
       (optimizing ? "Optimization results" : "Benchmark results")}
-      description={(data.config.version ?? "Refund example") + " · " + count(data.names.length, "case") + " · " + new Date(data.createdAt).toLocaleString("en")}
+      description={(data.config.version ?? "Refund example") + " · " + count(data.names.length, data.config.version == null ? "synthetic case" : "case") + " · " + new Date(data.createdAt).toLocaleString("en")}
       actions={<>
+        {!active && <Button size="sm" variant="ghost" aria-expanded={showSettings} aria-controls="benchmark-settings"
+          onClick={() => setShowSettings(!showSettings)}>
+          <ChevronRight aria-hidden className={showSettings ? "rotate-90" : undefined} />Run settings
+        </Button>}
         <Button size="sm" variant="ghost" asChild><a href={at("experiments", "inference")}>All experiments</a></Button>
         {!windows && !active && <Button size="sm" variant="outline" asChild><a href={at("benchmark", "copy", id)}>Run again</a></Button>}
       </>} />
@@ -385,13 +401,8 @@ function Saved({ project, id }: { project: string; id: string }) {
     </> : <>
       {data.state !== "done" && <p className="text-warning">{data.state === "cancelled" ? "Cancelled" : "Failed"} · {data.reason}</p>}
       {data.stale && <p className="text-warning">The source cases changed or are unavailable. These results describe the earlier workload. Run again to review current inputs.</p>}
-      <div className="grid min-w-0 gap-2">
-        <details>
-          <summary className="w-fit cursor-pointer rounded-sm focus-ring">Run settings · {data.before.name} → {data.after.name}</summary>
-          <div className="mt-3"><Settings config={data.config} data={data} /></div>
-        </details>
-        {data.warnings.map(note => <p className="text-xs text-muted-foreground" key={note}>{note}</p>)}
-      </div>
+      <div id="benchmark-settings" hidden={!showSettings}><Settings config={data.config} data={data} /></div>
+      {!!data.warnings.length && <p className="text-xs leading-5 text-muted-foreground">{data.warnings.join(" ")}</p>}
       {data.optimization ? <OptimizationResults project={project} id={id} data={data.optimization} names={data.names}
         repeats={data.config.repeats} before={data.before.model} after={data.after.model} stale={data.stale} /> :
         data.summary && <BenchmarkResults project={project} id={id} summary={data.summary} names={data.names}
@@ -416,7 +427,7 @@ function Saved({ project, id }: { project: string; id: string }) {
 export default function BenchmarkPage({ project, id, copyId, onProject, optimize = false }: Props) {
   const windows = useNativeWindows()
   const title = optimize ? "Inference optimization" : "Inference benchmark"
-  return <div className="mx-auto grid w-full min-w-0 max-w-[53rem] grid-cols-1 gap-5 pb-6 text-xm [overflow-wrap:anywhere]">
+  return <div className="@container mx-auto grid w-full min-w-0 max-w-workspace grid-cols-1 gap-4 pb-6 text-xm [overflow-wrap:anywhere]">
     {!project ? <PageHeader title={title} description="Open a project to keep benchmark settings, measurements and replies together."
       actions={onProject && <>
         <Button onClick={() => onProject("new")}><FolderPlus />New project</Button>

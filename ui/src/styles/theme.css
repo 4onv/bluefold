@@ -22,7 +22,12 @@
   --text-sm--line-height: 1.25rem;
   --text-base: 1rem;
   --text-base--line-height: 1.5rem;
-  --text-lg: var(--text-section);
+  --container-workspace: 57rem;
+  --text-page: var(--text-page-title);
+  --text-page--line-height: 1.5rem;
+  --text-section: var(--text-section-title);
+  --text-section--line-height: 1.25rem;
+  --text-lg: var(--text-page-title);
   --text-lg--line-height: 1.625rem;
   --text-xl: 1.25rem;
   --text-xl--line-height: 1.75rem;
@@ -34,6 +39,9 @@
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-action-ink: var(--action-ink);
   --color-strong-foreground: var(--strong-foreground);
   --color-surface: var(--surface);
   --color-surface-foreground: var(--surface-foreground);
@@ -163,7 +171,7 @@
   --animate-progress-sweep: progress-sweep var(--duration-sweep) ease-in-out infinite;
 }
 
-/* Keyboard focus: a 1.5px ring in the text color, separated from the control by the page color. */
+/* Keyboard focus: a 1.5px ring in the theme focus color, separated from the control by the page color. */
 @utility focus-ring {
   &:focus-visible {
     outline: 2px solid transparent;

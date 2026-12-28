@@ -49,7 +49,7 @@ export default function ExperimentResults({ project, source, id }: { project: st
   const report = data?.source === source ? data : undefined
   const rows = report ? [...report.rows].sort((a, b) => Object.keys(titles).indexOf(a.change) - Object.keys(titles).indexOf(b.change)) : []
   const change = report ? report.candidatePass - report.controlPass : 0
-  return <div className="mx-auto grid w-full min-w-0 max-w-[53rem] gap-5 pb-6 text-xm [overflow-wrap:anywhere]">
+  return <div className="mx-auto grid w-full min-w-0 max-w-workspace gap-5 pb-6 text-xm [overflow-wrap:anywhere]">
     <PageHeader title="Experiment results" description={report && `${report.version} · ${[report.agent, report.model, named(report).effort].filter(Boolean).join(" · ")} · ${new Date(report.createdAt).toLocaleString()}`}
       actions={<Button asChild size="sm" variant="ghost"><a href={at("cycle", "improve", source)}>Back to Improve</a></Button>} />
     <ProblemNote problem={problem} />

@@ -199,7 +199,7 @@ export function ConnectPage(props: Props & { onCreated: () => void }) {
     setData(undefined)
     setData(await call<Discovery>("discover_sessions", { provider, project: props.project?.folder }))
   })
-  return <div className="@container mx-auto grid w-full max-w-4xl min-w-0 gap-4">
+  return <div className="@container mx-auto grid w-full max-w-workspace min-w-0 gap-4">
     <PageHeader title="Connect an agent" description="Run a local app with tracing, receive an export, or inspect a coding session." actions={
       <Button size="sm" variant="ghost" asChild><a href={at("eval")}><ArrowLeft />Monitor</a></Button>} />
     <AgentConnection {...props} />

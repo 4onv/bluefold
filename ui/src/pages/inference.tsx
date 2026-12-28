@@ -77,7 +77,7 @@ function Measurements({ data }: { data: Result }) {
         <tr><th scope="col" className="w-[31%] py-2 text-left font-medium">Measure</th>
           {["Baseline", "Candidate", "Change"].map(label => <th scope="col" key={label} className="pl-1 font-medium">{label}</th>)}</tr>
       </thead>
-      <tbody className="divide-y divide-border border-y border-border">
+      <tbody className="border-y border-border [&>tr:hover]:bg-muted/50">
         {row(data.pooled ? "Attempts passed" : "Tasks passed", "passed", null)}
         {row("P95 duration", "p95Ms", "elapsedCount", time)}
         {!!(a.generationCount || b.generationCount) && row("P95 generation", "generationP95Ms", "generationCount", time)}
@@ -186,15 +186,17 @@ function RecentBenchmarks({ project }: { project: string }) {
   if (!data?.length) return null
   return <section className="grid min-w-0 grid-cols-1 gap-2">
     <SectionHeader title="Recent benchmarks" />
-    <div className="divide-y divide-border border-t border-border">
+    <div className="divide-y divide-border">
       {data.map(row => <a key={row.id} href={at("benchmark", row.id)}
-        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-sm py-2 focus-ring hover:bg-muted/50 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-        <div className="min-w-0">
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-sm py-2 focus-ring hover:bg-muted/50 @xl:grid-cols-[minmax(0,1fr)_auto_auto]">
+        <div className="grid min-w-0 items-baseline gap-x-4 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <p className="truncate font-medium" title={row.title}>{row.title}</p>
-          <p className="truncate text-xs text-muted-foreground">{row.subtitle} · {new Date(row.updatedAt).toLocaleString("en")}</p>
+          <p className="truncate text-xs text-muted-foreground" title={row.subtitle + " · " + new Date(row.updatedAt).toLocaleString("en")}>
+            {row.subtitle} · {new Date(row.updatedAt).toLocaleString("en")}
+          </p>
         </div>
         <span className={row.status === "attention" ? "text-xs text-warning" : "text-xs text-muted-foreground"}>{row.detail}</span>
-        <ChevronRight className="col-start-2 row-span-2 row-start-1 size-3.5 text-muted-foreground sm:col-start-3 sm:row-span-1" aria-hidden />
+        <ChevronRight className="col-start-2 row-span-2 row-start-1 size-3.5 text-muted-foreground @xl:col-start-3 @xl:row-span-1" aria-hidden />
       </a>)}
     </div>
   </section>
@@ -215,7 +217,7 @@ function Choose({ project }: { project: string | null }) {
       <Button size="sm" variant="ghost" asChild><a href={at("experiments", "inference")}>All experiments</a></Button>
       <Button size="sm" variant="outline" asChild><a href={at("baseline", "inference")}>Import results</a></Button>
       {!windows && <Button size="sm" variant="outline" asChild><a href={at("benchmark", "optimize")}>Optimize inference</a></Button>}
-      {!windows && <Button size="sm" asChild><a href={at("benchmark")}>New benchmark</a></Button>}
+      {!windows && <Button size="sm" variant={versions.length ? "outline" : "default"} asChild><a href={at("benchmark")}>New benchmark</a></Button>}
     </>} />
     {project && prefs.showRecent && <RecentBenchmarks project={project} />}
     {project && versions.length > 0 && <SectionHeader title="Recorded results" />}
@@ -225,11 +227,11 @@ function Choose({ project }: { project: string | null }) {
       To compare <strong>{waiting.version}</strong>, import a second {waiting.sample ? "sample" : "recorded"} version.
     </p>}
     {project && versions.length > 0 ? <Comparison key={project} project={project} versions={versions} /> :
-      (!project || data) && <section className="grid gap-2 border-t border-border pt-4">
+      (!project || data) && <section className="grid gap-2 pt-2">
         {!windows && <>
           <SectionHeader title="Benchmark a model server" />
-          <p>Choose a saved endpoint or an SSH computer running a model. Try eight sample cases or use a recorded regression suite.</p>
-          <p className="mb-2 border-b border-border pb-4 text-muted-foreground">Use Optimize inference to test several concurrency levels and find a configuration that meets your quality and latency goals.</p>
+          <p>Test a saved endpoint or SSH server with eight sample cases or your regression suite.</p>
+          <p className="mb-4 text-muted-foreground">Optimize inference compares multiple loads against your quality and latency limits.</p>
         </>}
         <SectionHeader title={recorded.length ? "Add another version" : "Compare recorded results"} />
         <p>{recorded.length ? "Import a JSONL file for the next run" : "Import two JSONL files"} with the same case IDs, inputs and expected answers. Give each run a different version name.</p>
@@ -264,7 +266,7 @@ function Saved({ project, id }: { project: string | null; id: string }) {
 }
 
 export default function InferencePage({ project, id }: { project: string | null; id?: string }) {
-  return <div className="mx-auto grid min-w-0 max-w-[53rem] grid-cols-1 gap-5 text-xm [overflow-wrap:anywhere]">
+  return <div className="@container mx-auto grid min-w-0 max-w-workspace grid-cols-1 gap-5 text-xm [overflow-wrap:anywhere]">
     {id ? <Saved project={project} id={id} /> : <Choose project={project} />}
   </div>
 }

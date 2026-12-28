@@ -34,7 +34,8 @@
   --text-caption: 0.75rem;
   --text-label: 0.8125rem;
   --text-body: 0.875rem;
-  --text-section: 1.125rem;
+  --text-page-title: 1.125rem;
+  --text-section-title: .875rem;
   --text-title: 1.75rem;
   --text-display: clamp(1.75rem, 2.4vw, 2.25rem);
   --tracking-caption: 0.0025em;
@@ -94,9 +95,9 @@
   --primary-disabled: var(--neutral-400);
   --primary-disabled-foreground: var(--neutral-100);
 
-  --success: #15803d;
+  --success: #14663a;
   --success-surface: #f0fdf4;
-  --warning: #b45309;
+  --warning: #93450b;
   --warning-surface: #fffbeb;
   /* red-700: 6.5:1 on white and 5.9:1 on the danger surface (red-600 was 4.4:1 there). */
   --destructive: #b91c1c;

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import type { ReactNode } from "react"
 import { ArrowUpRight, ChevronRight } from "lucide-react"
 import { useCall } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -29,8 +29,7 @@ const usd = (v: number) => v > 0 && v < .0001 ? "<$0.0001" : v.toLocaleString("e
   style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4
 })
 
-function Efficiency({ report }: { report: Report }) {
-  const [more, setMore] = useState(false)
+function Efficiency({ report, more }: { report: Report; more: boolean }) {
   const { metrics: m, count: n } = report
   const scored = m.pass + m.fail
   const stats = [
@@ -42,16 +41,11 @@ function Efficiency({ report }: { report: Report }) {
     ["Cost per pass", m.costPerPass == null ? "—" : usd(m.costPerPass),
       m.totalCostUsd == null ? `${m.costCount} of ${n} reported` : `${usd(m.totalCostUsd)} total`],
   ]
-  return <section className="grid min-w-0 gap-2">
-    <SectionHeader className="items-center" title="Efficiency" actions={
-      <Button variant="ghost" size="xs" aria-expanded={more} className="text-muted-foreground" onClick={() => setMore(!more)}>
-        How it’s measured <ChevronRight className={cn("size-3.5", more && "rotate-90")} />
-      </Button>
-    } />
-    <div className="grid grid-cols-2 gap-x-3 gap-y-3 border-y border-border py-3 @lg:grid-cols-3 @2xl:grid-cols-5">
+  return <section aria-label="Efficiency" className="grid min-w-0 gap-3 border-b border-border pt-1 pb-4">
+    <div className="grid grid-cols-2 gap-x-3 gap-y-3 @lg:grid-cols-3 @2xl:grid-cols-5">
       {stats.map(([label, value, caption]) => <Stat key={label} className="min-w-0 gap-0.5">
-        <StatLabel className="font-normal">{label}</StatLabel>
-        <StatValue className="text-[16px] [overflow-wrap:anywhere]">{value}</StatValue>
+        <StatLabel className="text-xs font-normal">{label}</StatLabel>
+        <StatValue className="text-xl leading-7 tracking-tight [overflow-wrap:anywhere]">{value}</StatValue>
         <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{caption}</span>
       </Stat>)}
     </div>
@@ -74,15 +68,15 @@ function Issues({ report, traces, open, onOpen }: {
       <span className="text-xs text-muted-foreground">Local checks · {affected.size} of {report.count} flagged</span>
     } />
     {!affected.size && <p className="text-xm text-muted-foreground">No issues found in the recorded data.{report.metrics.unverified > 0 && " Label the expected and observed answers to check task success."}</p>}
-    <ul className="min-w-0 divide-y divide-border text-xm">
+    <ul className="grid min-w-0 gap-x-10 text-xm @2xl:grid-cols-2">
       {report.findings.map(({ code, title, cases }) => {
         const active = open === code
-        return <li key={code}>
-          <button type="button" className="flex w-full items-center gap-2 rounded-sm px-1 py-2 text-left focus-ring hover:bg-muted/70"
+        return <li key={code} className={cn("min-w-0", active && "col-span-full")}>
+          <button type="button" className="flex w-full items-center gap-2 rounded-sm py-1.5 text-left focus-ring hover:bg-muted/70"
             aria-expanded={active} onClick={() => onOpen(active ? "" : code)}>
             <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground", active && "rotate-90")} />
             <span className="flex-1">{title}</span>
-            <span className="text-muted-foreground tabular-nums">{count(cases.length, "trace")}</span>
+            <span className="text-xs text-muted-foreground tabular-nums">{count(cases.length, "trace")}</span>
           </button>
           {active && <div className="grid min-w-0 gap-1 pb-2 pl-6">
             <p className="text-muted-foreground">{cases[0].nextCheck}</p>
@@ -109,32 +103,39 @@ function Issues({ report, traces, open, onOpen }: {
   </section>
 }
 
-export function Insights({ project, traces, open, onOpen }: {
-  project: string; traces: TraceSummary[]; open: string; onOpen: Open
+export function Insights({ project, traces, open, onOpen, measurements, children }: {
+  project: string | null; traces: TraceSummary[]; open: string; onOpen: Open; measurements: boolean; children: ReactNode
 }) {
   const selection = traces.slice(0, 100).map(({ id, revision }) => ({ id, revision }))
-  const { data, problem, reload } = useCall<Report>("monitor_insights", { project, selection })
-  if (problem) return <ProblemNote problem={problem}><Button variant="outline" size="sm" onClick={reload}>Retry</Button></ProblemNote>
-  if (!data) return <p role="status" className="text-xm text-muted-foreground">Checking traces locally…</p>
+  const { data, problem, reload } = useCall<Report>(project && selection.length ? "monitor_insights" : null, { project, selection })
   return <>
-    <Efficiency report={data} />
-    {!!data.harness?.length && <details className="min-w-0 text-xm">
-      <summary className="w-fit cursor-pointer rounded-sm font-medium focus-ring">Harness diagnostics · {count(data.harness.length, "pattern")}</summary>
-      <p className="mt-1 text-xs text-muted-foreground">Across the selected traces. Inspect each run before deciding whether the work was necessary.</p>
-      {data.harness.map(group => <details key={group.code} className="mt-2 min-w-0">
-        <summary className="w-fit cursor-pointer rounded-sm focus-ring">{group.title} · {count(group.cases.length, "trace")}</summary>
-        <div className="mt-1 grid max-h-60 min-w-0 gap-1 overflow-auto">
-          {group.cases.map(row => {
-            const trace = selection.findIndex(item => item.id === row.id)
-            if (trace < 0) return null
-            return <a key={row.id} href={at("cycle", "diagnose", row.id)} className="grid min-w-0 gap-1 rounded-sm px-2 py-1.5 focus-ring hover:bg-muted">
-              <span className="truncate font-medium">{traces[trace].name} · {traces[trace].version}</span>
-              <span className="text-muted-foreground">{row.detail}</span>
-            </a>
-          })}
-        </div>
-      </details>)}
-    </details>}
-    <Issues report={data} traces={traces.slice(0, 100)} open={open} onOpen={onOpen} />
+    {problem ? <ProblemNote problem={problem}><Button variant="outline" size="sm" onClick={reload}>Retry</Button></ProblemNote>
+      : data ? <>
+        <Efficiency report={data} more={measurements} />
+        <Issues report={data} traces={traces.slice(0, 100)} open={open} onOpen={onOpen} />
+      </> : !!selection.length && <p role="status" className="text-xm text-muted-foreground">Checking traces locally…</p>}
+    <section className="grid min-w-0 gap-2">
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-2">
+        <h2 className="text-section font-semibold">Traces · {traces.length}</h2>
+        {!!data?.harness?.length && <details className="min-w-0 text-xm open:basis-full">
+          <summary className="w-fit cursor-pointer rounded-sm text-xs text-muted-foreground focus-ring hover:text-foreground">Harness diagnostics · {count(data.harness.length, "pattern")}</summary>
+          <p className="mt-1 text-xs text-muted-foreground">Across the selected traces. Inspect each run before deciding whether the work was necessary.</p>
+          {data.harness.map(group => <details key={group.code} className="mt-2 min-w-0">
+            <summary className="w-fit cursor-pointer rounded-sm focus-ring">{group.title} · {count(group.cases.length, "trace")}</summary>
+            <div className="mt-1 grid max-h-60 min-w-0 gap-1 overflow-auto">
+              {group.cases.map(row => {
+                const trace = selection.findIndex(item => item.id === row.id)
+                if (trace < 0) return null
+                return <a key={row.id} href={at("cycle", "diagnose", row.id)} className="grid min-w-0 gap-1 rounded-sm px-2 py-1.5 focus-ring hover:bg-muted">
+                  <span className="truncate font-medium">{traces[trace].name} · {traces[trace].version}</span>
+                  <span className="text-muted-foreground">{row.detail}</span>
+                </a>
+              })}
+            </div>
+          </details>)}
+        </details>}
+      </div>
+      {children}
+    </section>
   </>
 }

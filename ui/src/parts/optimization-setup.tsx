@@ -1,4 +1,3 @@
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
@@ -32,7 +31,7 @@ export function Numeric({ label, prefix, value, set, min = 0, max, step = 1, opt
   label: string; prefix?: string; value?: number | null; set: (n: number) => void
   min?: number; max: number; step?: number | "any"; optional?: boolean; disabled?: boolean; placeholder?: string
 }) {
-  return <label className={field}>{label}
+  return <label className={field}><span>{label}</span>
     <Input type="number" size="sm" inputMode={step === 1 ? "numeric" : "decimal"} aria-label={prefix ? prefix + " " + label.toLowerCase() : label}
       className="text-foreground tabular-nums disabled:opacity-40" min={min} max={max} step={step} required={!optional}
       disabled={disabled} placeholder={placeholder ?? (optional ? "Unknown" : undefined)}
@@ -44,13 +43,13 @@ export function LevelButtons({ plan, samples, update }: { plan: Plan; samples?: 
   const { levels } = plan
   return <div className={field}>
     Concurrency levels
-    <div role="group" aria-label="Concurrency levels" className="grid grid-cols-8 gap-1">
+    <div role="group" aria-label="Concurrency levels" className="grid min-h-control-md grid-cols-8 gap-0.5 rounded-(--radius-button) bg-segment-track p-0.5">
       {[1, 2, 3, 4, 5, 6, 7, 8].map(n => {
         const active = levels.includes(n)
-        return <Button key={n} size="sm" variant="outline" type="button" aria-label={"Concurrency " + n} aria-pressed={active}
+        return <button key={n} type="button" aria-label={"Concurrency " + n} aria-pressed={active}
           disabled={!active && n > (samples ?? 0)}
-          className="min-w-0 px-0 tabular-nums aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-chart-4/60 aria-pressed:font-semibold aria-pressed:text-chart-4 disabled:opacity-40"
-          onClick={() => update({ ...plan, levels: active ? levels.filter(k => k !== n) : [...levels, n].sort((a, b) => a - b) })}>{n}</Button>
+          className="min-h-6 min-w-0 rounded-sm text-xm tabular-nums focus-ring enabled:hover:bg-control-hover aria-pressed:bg-background aria-pressed:font-semibold aria-pressed:text-action-ink aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-action-ink/35 disabled:opacity-40"
+          onClick={() => update({ ...plan, levels: active ? levels.filter(k => k !== n) : [...levels, n].sort((a, b) => a - b) })}>{n}</button>
       })}
     </div>
   </div>
@@ -65,8 +64,9 @@ export function OptimizationSetup({ plan, hosts = [], update, reviewOnly = false
       set={value => change({ [key]: Number.isFinite(value) ? value : null })} />
   }
   return <>
-    <div className="grid min-w-0 items-end gap-x-7 gap-y-3 sm:grid-cols-2">
-      <div className={field}>Optimization goal
+    <div className={"grid min-w-0 grid-cols-2 items-end gap-3 @3xl:gap-4 " +
+      (plan.stream ? "@3xl:grid-cols-[1.5fr_1.15fr_1fr_1fr_1.16fr]" : "@3xl:grid-cols-[1.5fr_1.15fr_1fr_1fr]")}>
+      <div className={field + " col-span-full @3xl:col-span-1"}>Optimization goal
         <Select value={plan.goal} onValueChange={goal => change({ goal: goal as Plan["goal"] })}>
           <SelectTrigger aria-label="Optimization goal" className="min-w-0 text-foreground"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -75,19 +75,17 @@ export function OptimizationSetup({ plan, hosts = [], update, reviewOnly = false
         </Select>
       </div>
       <Numeric label="Minimum pass rate (%)" max={100} step="any" value={plan.minPassRate} set={minPassRate => change({ minPassRate })} />
-    </div>
-    <p className="text-xs text-muted-foreground">A configuration must also pass every attempt the baseline passed at the lowest concurrency.</p>
-    <div className={"grid grid-cols-2 items-end gap-y-3 " + (plan.stream ? "gap-x-3 sm:grid-cols-3" : "gap-x-7")}>
       {limit("Maximum P95 (ms)", "maxP95Ms")}
       {limit("Minimum requests / s", "minRequestsPerSecond")}
       {plan.stream && limit("Maximum P95 TTFT (ms)", "maxTtftMs")}
     </div>
+    <p className="text-xs text-muted-foreground">Each configuration must keep every pass from the lowest baseline load.</p>
     {invalidLimit(plan) && <p className="text-warning">Enter positive limits or leave them blank.</p>}
     {!reviewOnly && <div className="grid min-w-0 gap-x-7 gap-y-3 sm:grid-cols-2">
       <label className="flex min-w-0 items-start gap-2">
         <input type="checkbox" className="mt-1 shrink-0" aria-label="Stream replies" checked={plan.stream}
           onChange={e => change({ stream: e.target.checked, maxTtftMs: null })} />
-        <span>Stream replies<span className="block text-xs text-muted-foreground">Measure time to first token (TTFT). Both endpoints must support streaming.</span></span>
+        <span>Stream replies<span className="block text-xs text-muted-foreground">Both endpoints must stream to measure time to first token (TTFT).</span></span>
       </label>
       <label className="flex min-w-0 items-start gap-2">
         <input type="checkbox" className="mt-1 shrink-0" aria-label="Sample NVIDIA GPUs" disabled={!hosts.length} checked={plan.gpu}

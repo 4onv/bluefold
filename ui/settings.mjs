@@ -70,6 +70,9 @@ try {
   await page.keyboard.press("Meta+Comma")
   await panel.waitFor()
   await checkWidth("appearance")
+  // Fit the standard appearance panel including its last action, without making a shorter window inaccessible.
+  assert.ok(await panel.locator('[role="tabpanel"]:not([hidden])').evaluate(n => n.scrollHeight <= n.clientHeight + 1))
+  assert.equal(await panel.locator(':focus-visible').count(), 1)
   await page.keyboard.press("ArrowDown")
   await field("Open on launch").waitFor()
   await tab("Appearance").click()
@@ -136,8 +139,17 @@ try {
   await page.goto(new URL("/#/live", address).href)
   await page.getByText(/every 5 seconds/).waitFor()
   await page.getByLabel("Log file path").fill("/test/unsaved")
-  await page.keyboard.press("Meta+Comma")
   await page.setViewportSize({ width: 320, height: 480 })
+  await button("Open sidebar").waitFor()
+  // Mac titlebar controls, a project and the three workspace actions must coexist at the largest text size.
+  await page.waitForFunction(() => {
+    const name = document.querySelector('header button[title="Switch project"] > span')
+    return name && name.clientWidth >= 48
+  })
+  for (const label of ["Switch agent", "Appearance", "Settings"]) {
+    assert.ok(await button(label).evaluate(el => el.getBoundingClientRect().right <= innerWidth), label)
+  }
+  await page.keyboard.press("Meta+Comma")
   for (const name of ["Appearance", "General", "Workflows", "Privacy", "Updates"]) {
     await tab(name).click()
     await checkWidth(name.toLowerCase() + "-narrow")

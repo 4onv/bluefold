@@ -207,7 +207,7 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
   )
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-workspace">
       <PageHeader title="New run" className="pb-4" />
       {examples}
       <Part_ title="Base model" text="Training creates a separate adapter and keeps the original model intact.">

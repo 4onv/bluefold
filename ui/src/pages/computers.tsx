@@ -35,7 +35,7 @@ export function ComputersPage() {
   const [host, setHost] = useState("")
   const act = useAction()
   return (
-    <div className="mx-auto grid min-w-0 max-w-3xl gap-6">
+    <div className="mx-auto grid min-w-0 max-w-workspace gap-6">
       <PageHeader title="Computers" description={<>Train on a remote GPU over SSH. For inference, <a href={at("agents")} className="underline underline-offset-2 focus-ring">add a model server in Agents</a>.</>} />
       {(computers?.length ?? 0) > 0 && <ul className="divide-y divide-border border-y border-border">{computers!.map(c => <Row key={c.name} c={c} onChange={reload} />)}</ul>}
       <section className="grid min-w-0 gap-4">

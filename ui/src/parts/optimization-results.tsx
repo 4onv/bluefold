@@ -46,7 +46,7 @@ function Curve({ data, current, select }: { data: Optimization; current: number;
   const high = levels[levels.length - 1].level
   const x = (n: number) => high === low ? 50 : 100 * (n - low) / (high - low)
   const y = (n: number) => peak === 0 ? 100 : 100 * (1 - n / peak)
-  return <section aria-label="Load curve" className="grid min-w-0 gap-3 border-t border-border pt-4">
+  return <section aria-label="Load curve" className="grid min-w-0 gap-2 border-t border-border pt-3">
     <SectionHeader title="Concurrency" actions={
       <SegmentedControl aria-label="Curve metric" value={metric} onValueChange={v => choose(v as Metric)}>
         {(Object.keys(metrics) as Metric[]).map(k => (k !== "first" || settings.stream) &&
@@ -64,7 +64,7 @@ function Curve({ data, current, select }: { data: Optimization; current: number;
       {metric === "first" && <span className="text-muted-foreground">P95 time to first text</span>}
     </div>
     {!values.length ? <p className="py-3 text-muted-foreground">No complete measurements for this metric.</p> :
-      <div className="relative my-3 mb-7 ml-24 mr-5 h-32 text-xs tabular-nums">
+      <div className="relative mt-3 mb-7 ml-24 mr-5 h-32 text-xs tabular-nums">
         {(peak ? [0, 50, 100] : [100]).map(t =>
           <div key={t} className="absolute inset-x-0 border-t border-border" style={{ top: t + "%" }}>
             <span className="absolute right-full -top-px mr-3 -translate-y-1/2 whitespace-nowrap text-muted-foreground">{format(peak * (1 - t / 100))}</span>
@@ -98,8 +98,10 @@ function Curve({ data, current, select }: { data: Optimization; current: number;
 }
 
 function GpuReadings({ point }: { point: Level }) {
+  const note = point.summary.before.gpu?.note
+  const sharedNote = note && note === point.summary.after.gpu?.note
   return <section className="grid gap-3 border-t border-border pt-4">
-    <SectionHeader title="GPU samples" description="Observed during active batches on each host." />
+    <SectionHeader title="GPU samples" inlineDescription description="Observed during active batches on each host." />
     <div className="grid gap-4 sm:grid-cols-2">
       {sides.map(side => {
         const samples = point.summary[side].gpu
@@ -110,11 +112,20 @@ function GpuReadings({ point }: { point: Level }) {
             <p>Peak VRAM {number(gpu.peakMemoryMiB)} / {number(gpu.totalMemoryMiB)} MiB</p>
             <p>Utilization {number(gpu.meanUtilization)}% mean · {number(gpu.peakUtilization)}% peak</p>
           </div>)}
-          <p className="mt-1 text-muted-foreground">{samples?.note ?? "No access to this host through the model API."}</p>
+          {!sharedNote && <p className="mt-1 text-muted-foreground">{samples?.note ?? "No access to this host through the model API."}</p>}
         </div>
       })}
     </div>
+    {sharedNote && <p className="text-xs text-muted-foreground">{note}</p>}
   </section>
+}
+
+function candidateLosses(levels: Level[], names: string[]) {
+  const affected = levels.filter(row => row.summary.after.lost.length)
+  if (!affected.length) return null
+  const cases = new Set(affected.flatMap(row => row.summary.after.lost.map(loss => loss.case)))
+  const subject = cases.size === 1 ? names[affected[0].summary.after.lost[0].case] : count(cases.size, "case")
+  return "Candidate lost " + subject + " across " + affected.length + " of " + count(levels.length, "load")
 }
 
 function outcome(row: Point, names: string[]) {
@@ -162,6 +173,7 @@ export function OptimizationResults({ data: original, names, stale, ...props }: 
   }
   const selection = best && levels.find(row => row.level === best.level)?.summary[best.side]
   const score = selection?.[metrics[settings.goal].field]
+  const losses = candidateLosses(levels, names)
   const reference = levels[0]?.level
   const limits = ["At least " + settings.minPassRate + "% correct",
     settings.maxP95Ms != null && "P95 ≤ " + latency(settings.maxP95Ms),
@@ -169,23 +181,27 @@ export function OptimizationResults({ data: original, names, stale, ...props }: 
     settings.minRequestsPerSecond != null && "≥ " + settings.minRequestsPerSecond + " req/s",
   ].filter(Boolean).join(" · ")
   return <>
-    <section className="grid gap-2 border-t border-border pt-4">
-      <SectionHeader title={best && selection ?
-        labels[best.side] + " at concurrency " + best.level + (score == null ? "" : " · " + metrics[settings.goal].format(score)) : "No recommendation"}
+    <section className="grid min-w-0 gap-1.5">
+      <SectionHeader className="[&_h2]:text-base" title={best && selection ?
+        labels[best.side] + " at concurrency " + best.level : "No recommendation"}
         actions={data.complete && !stale && !editing && <>
           {review && <Button variant="ghost" size="sm" onClick={() => apply()}>Restore original</Button>}
           <Button size="sm" variant="outline" onClick={() => edit(true)}>Adjust limits</Button>
         </>}
-        description={stale ? "The source changed. Run again before choosing a configuration." : data.reason} />
-      <p className="text-xs text-muted-foreground">{limits} · Preserve each pass from the baseline at concurrency {settings.levels[0]}.</p>
+        description={stale ? "The source changed. Run again before choosing a configuration." : <>
+          {score != null && <span className="text-foreground tabular-nums">{metrics[settings.goal].format(score)}{settings.goal === "cost" && " per pass"} · </span>}
+          {data.reason}
+        </>} />
+      <p className="text-xs text-muted-foreground">{limits} · Retain all baseline passes at concurrency {settings.levels[0]}.</p>
       {review && <p className="text-xs text-muted-foreground">Recalculated locally · The saved limits are unchanged.</p>}
       {editing && <ReviewLimits project={props.project} id={props.id} plan={settings} apply={apply} close={() => edit(false)} />}
-      {(names.length < 30 || props.repeats === 1) && <p className="text-xs text-muted-foreground">Limited evidence. Repeat the test on representative traffic before changing your deployment.</p>}
+      {(names.length < 30 || props.repeats === 1) && <p className="text-xs text-warning">Limited evidence. Retest on representative traffic before deployment.</p>}
     </section>
     {point && <>
       <Curve key={data.settings.goal} data={data} current={point.level} select={select} />
       <section className="grid min-w-0 grid-cols-1 gap-2">
-        <SectionHeader title="Tested configurations" description="Select a row to inspect both endpoints at that concurrency." />
+        <SectionHeader title="Tested configurations" inlineDescription description="Select a load to compare replies."
+          actions={losses && <span className="text-xs text-destructive">{losses}</span>} />
         <div className="overflow-x-auto">
           <table aria-label="Tested configurations" className="w-full min-w-[38rem] text-right text-xs tabular-nums">
             <thead className="text-muted-foreground"><tr className="border-b border-border [&>th]:pb-2 [&>th]:font-medium">
@@ -200,15 +216,17 @@ export function OptimizationResults({ data: original, names, stale, ...props }: 
               const graded = m.passed + m.failed
               const reason = outcome(m, names)
               return <tr key={side + row.level} onClick={() => select(row.level)}
-                className={cn("cursor-pointer hover:bg-muted [&>td]:py-2", side === "after" && "border-b border-border",
-                  level === row.level && "bg-muted/60")}>
-                <th scope="row" className="py-1.5 text-left font-normal">
-                  <button type="button" aria-label={"Inspect " + labels[side] + " at concurrency " + row.level}
-                    aria-pressed={level === row.level} className="inline-flex gap-1 rounded-sm text-left focus-ring">
-                    {labels[side]} · {row.level}
-                    {level === row.level && <ChevronDown className="size-3.5" aria-hidden />}
-                  </button>
-                  {m.quantization && <span className="block max-w-32 truncate text-muted-foreground" title={m.quantization}>{m.quantization}</span>}
+                className={cn("h-8.5 cursor-pointer hover:bg-muted [&>td]:py-1", side === "after" && "border-b border-border",
+                  chosen ? "bg-success/5" : level === row.level && "bg-muted/60")}>
+                <th scope="row" className="py-1 pr-2 text-left font-normal">
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    <button type="button" aria-label={"Inspect " + labels[side] + " at concurrency " + row.level}
+                      aria-pressed={level === row.level} className="inline-flex min-h-6 items-center gap-1 rounded-sm text-left focus-ring">
+                      {labels[side]} · {row.level}
+                      {level === row.level && <ChevronDown className="size-3.5" aria-hidden />}
+                    </button>
+                    {m.quantization && <span className="max-w-32 truncate text-muted-foreground" title={m.quantization}>{m.quantization}</span>}
+                  </div>
                 </th>
                 <td>{graded ? m.passed + "/" + graded : "—"}</td>
                 <td>{m.p95Ms == null ? "—" : latency(m.p95Ms)}</td>
@@ -216,13 +234,13 @@ export function OptimizationResults({ data: original, names, stale, ...props }: 
                 <td>{m.requestsPerSecond == null ? "—" : number(m.requestsPerSecond)}</td>
                 <td>{m.costPerPass == null ? "—" : usd(m.costPerPass)}</td>
                 <td className={cn("pl-3 text-left", reason && "text-warning")}>
-                  {chosen ? <span className="inline-flex items-center gap-1 font-medium"><Check className="size-3.5" aria-hidden />Recommended</span> : reason || "Meets limits"}
+                  {chosen ? <span className="inline-flex items-center gap-1 font-medium text-success"><Check className="size-3.5" aria-hidden />Recommended</span> : reason || "Meets limits"}
                 </td>
               </tr>
             }))}</tbody>
           </table>
         </div>
-        <p className="text-xs text-muted-foreground">Passed counts graded attempts. Lost passes refer to the baseline at concurrency {reference}. The comparison below uses the selected level.</p>
+        <p className="text-xs text-muted-foreground">Only graded attempts count. Lost passes refer to the baseline at concurrency {reference}. The comparison below uses the selected load.</p>
       </section>
       <SectionHeader title={"Concurrency " + level + " · Paired results"} />
       {settings.gpu && <GpuReadings point={point} />}
