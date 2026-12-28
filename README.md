@@ -1,18 +1,21 @@
-# Bluefold — An agent that builds better AI.
+# Bluefold
 
-**Build better agents. Improve models. Optimize inference.**
+**Build better agents and models. Run them more efficiently.**
 
-Bluefold is an open-source desktop app for **AI agent evaluation, LLM fine-tuning, and inference benchmarking**. Test a change on the same inputs and see which answers improved, which broke, and what each successful task cost.
+Bluefold is an open-source AI agent for AI researchers, engineers, and infrastructure teams. Debug agents, fine-tune models, and optimize inference in one workspace.
 
-[Download Bluefold](https://bluefold-ai.github.io/bluefold/#download) · [Try the browser demo](https://bluefold-ai.github.io/bluefold/#example) · [Website](https://bluefold-ai.github.io/bluefold/) · [Python API](docs/api.md) · [Community](#community)
+**[Try the browser demo](https://bluefold-ai.github.io/bluefold/#example)** · [Download Bluefold](https://bluefold-ai.github.io/bluefold/#download) · [Website](https://bluefold-ai.github.io/bluefold/) · [Python API](docs/api.md) · [Community](#community)
 
-| Where to start | First experiment |
-| --- | --- |
-| [**Agents**](#test-your-own-agent) | [Find the regression behind a higher pass rate](https://bluefold-ai.github.io/bluefold/ai-agent-evaluation/). Trace a failed tool call and test a new prompt. |
-| [**Models**](#try-fine-tuning) | [Check for overfitting in a LoRA run](https://bluefold-ai.github.io/bluefold/llm-fine-tuning/). Try fewer steps and compare answers on the same practice questions. |
-| [**Inference**](#optimize-inference) | [Benchmark two model endpoints](https://bluefold-ai.github.io/bluefold/llm-inference-benchmark/). Compare accuracy, P95 latency, throughput, and cost per successful task. |
+Would you ship a refund agent that went from **6/8 to 7/8**? Inspect the case it used to get right, then set a **2 s** deadline and see what happens to the score. The demo uses simulated refunds and needs no installation or account.
 
-Bluefold runs on macOS, Windows, and Linux. Work manually or connect [Codex, Claude Code, or a local model](#your-agent-your-own-sign-in) to investigate failures and [turn research into experiments](#from-paper-to-experiment). You review what goes to your assistant and decide which changes to keep.
+| Where to start | First experiment | Guide or demo |
+| --- | --- | --- |
+| [**Research**](#from-paper-to-experiment) | Try a paper’s voting method on 16 math problems. Do five answers improve accuracy enough to justify the extra tokens? | [Replay the experiment](https://bluefold-ai.github.io/bluefold/paper/) |
+| [**Agents**](#test-your-own-agent) | Trace a failed tool call. Test a prompt change on the failure and a case that already passed. | [AI agent evaluation](https://bluefold-ai.github.io/bluefold/ai-agent-evaluation/) |
+| [**Models**](#try-fine-tuning) | Spot overfitting in a LoRA run. Try fewer steps and compare answers on the same practice questions. | [LLM fine-tuning](https://bluefold-ai.github.io/bluefold/llm-fine-tuning/) |
+| [**Infrastructure**](#optimize-inference) | Compare latency, throughput, and cost per correct answer. Test your own endpoints in the development build. | [Inference benchmark](https://bluefold-ai.github.io/bluefold/llm-inference-benchmark/) |
+
+The desktop app runs on macOS, Windows, and Linux. Work manually or connect [Codex, Claude Code, or a local model](#your-agent-your-own-sign-in). You review what goes to your assistant and decide which changes to keep.
 
 ## Turn failures into tests
 
@@ -138,9 +141,11 @@ Start in **Agent** to investigate a failure. **Home** brings back your planned c
 
 With your own results, [compare P95 latency, tokens, and cost per pass](docs/eval.md#read-the-measurements). Failed attempts count toward the cost.
 
-The development build adds an [**Inference** workspace](docs/desktop.md#compare-inference-results). Choose **Save comparison** to keep measurements alongside your experiment.
+#### Inference workspace in the development build
 
-**Test a serving change.** In the development build, choose [**Inference → New benchmark**](docs/desktop.md#benchmark-a-model-server). Run identical prompts on two endpoints, including a [remote GPU over SSH](docs/remote-gpu.md#run-an-inference-benchmark). Inspect newly failing answers alongside P95 latency, throughput and estimated cost per pass. Review the prompts and request count before sending.
+**Compare recorded results.** [Import two versions](docs/desktop.md#compare-inference-results) to compare answers and timing without sending new requests. Choose **Save comparison** to keep the measurements alongside your experiment.
+
+**Test a serving change.** Choose [**Inference → New benchmark**](docs/desktop.md#benchmark-a-model-server). Run identical prompts on two endpoints, including a [remote GPU over SSH](docs/remote-gpu.md#run-an-inference-benchmark). Review the prompts and request count before sending. Inspect newly failing answers alongside P95 latency, throughput, and estimated cost per pass.
 
 **Find a serving configuration.** [**Inference → Optimize inference**](docs/remote-gpu.md#optimize-inference) tests several concurrency levels against the same baseline. [Inspect the results](site/assets/inference.png) for throughput, first-token latency, and new failures. Adjust your quality or latency limits locally to see which tested settings qualify without sending the requests again.
 
@@ -160,13 +165,13 @@ Bluefold sends no telemetry. You can [work offline](#without-internet) once your
 
 ### Try fine-tuning
 
-**Inspect a run without a GPU.** Choose **Post-training → Home → Analyze training → Explore example**. In this [simulated run](site/assets/training.png), validation loss starts rising after step 60 while training loss keeps falling. Would a shorter run give better answers?
+**Inspect a run without a GPU.** Choose **Home → Analyze training → Explore example**. In the development build, start in **Post-training**. In this [simulated run](site/assets/training.png), validation loss starts rising after step 60 while training loss keeps falling. Would a shorter run give better answers?
 
 **Did training help?** In the development build, [check your training data](docs/post-training.md#check-data-before-training) before starting SFT or DPO. After training, choose [**Compare runs**](docs/post-training.md#compare-practice-answers). A model going from 30/40 to 34/40 may have fixed five answers and broken one. Inspect that regression, then save a decision in **Experiments** before spending a held-out test.
 
 **Try one change.** [Open your own logs](docs/post-training.md#open-your-own-run) to inspect the recipe and replay the metrics. For eligible local Bluefold runs, choose **Plan a trial** or edit a suggestion in **Review trial**. Create a draft with one changed setting. Start training separately and compare both runs on the same practice questions. For external runs, copy the experiment plan to your trainer.
 
-On Apple silicon, Linux, or [WSL 2](docs/desktop.md#train-with-wsl-2), choose **Post-training → Runs → Train on the sample** in an empty project. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
+On Apple silicon, Linux, or [WSL 2](docs/desktop.md#train-with-wsl-2), start an empty project. Open **Train** in the desktop release or **Post-training** in the development build, then choose **Runs → Train on the sample**. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
 
 All sample messages follow the same 20 patterns. In one trial the model got all 40 test questions right, but only 13 of 20 reworded messages. Use the sample to learn the workflow.
 
@@ -364,7 +369,7 @@ Uninstall the desktop app with your operating system, or use `uv tool uninstall 
 
 ## Long-term vision
 
-**Make AI systems more capable, reliable, and efficient through continuous, verifiable improvement.**
+*An agent that builds better AI.*
 
 Today you choose the experiment and decide what to keep. Our goal is for Bluefold to use the failures and decisions in your project to recommend where to intervene next, from a tool’s retry policy to a training recipe or a model server setting. Each recommendation should come with a way to test it on your tasks.
 

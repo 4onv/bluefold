@@ -2,7 +2,7 @@
 
 **An agent that builds better AI.**
 
-[Bluefold](https://bluefold-ai.github.io/bluefold/) helps you build better agents, improve models, and optimize inference. Use the open-source desktop app to compare changes on the same tasks and keep a history of what you changed and why.
+[Bluefold](https://bluefold-ai.github.io/bluefold/) is an open-source AI agent for AI researchers, engineers, and infrastructure teams. Use the desktop app to turn papers into experiments, debug agent runs, and fine-tune models. The [development build](#benchmark-a-model-server) also lets you benchmark inference on your own endpoints.
 
 [Download Bluefold 0.1.6](https://github.com/bluefold-ai/bluefold/releases/tag/v0.1.6) for your operating system. The app includes Python, uv, and the interface.
 
