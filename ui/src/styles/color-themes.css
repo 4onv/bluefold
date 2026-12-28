@@ -14,18 +14,68 @@
   --action-hover: #075abd;
   --nav-icon: #60646c;
 }
-:root.dark, .dark .theme-swatch {
-  --background: #202022;
-  --foreground: #f1f1f3;
-  --muted-foreground: #adadb4;
-  --sidebar: #28282a;
-  --sidebar-foreground: #e1e1e4;
-  --sidebar-accent: #ffffff0d;
-  --sidebar-border: #00000036;
-  --selection-tint: #ffffff1c;
-  --action: #1063c8;
-  --action-hover: #1471df;
-  --nav-icon: #b3b5bd;
+/* Before preferences load, the root has a mode but no palette. Keep the
+   Bluefold swatch independent of the palette currently on the window. */
+:root.dark:not([data-color-theme]),
+:root.dark[data-color-theme="bluefold"],
+.dark .theme-swatch[data-color-theme="bluefold"] {
+  --background: #1c1d20;
+  --sidebar: #121418;
+  --surface: #16181c;
+  --card: #24272d;
+  --popover: #282c33;
+  --backdrop: rgb(5 7 12 / 55%);
+  --border: #b7c8e21f;
+  --sidebar-border: #b7c8e21a;
+  --foreground: #e6e9ef;
+  --strong-foreground: #f6f8fc;
+  --muted-foreground: #a8b0be;
+  --subtle-foreground: #97a1b0;
+  --sidebar-foreground: #c9d0da;
+  --nav-icon: #9da9ba;
+  --sidebar-accent: #c0d6ff12;
+  --sidebar-accent-foreground: #e5efff;
+  --selection-tint: #253c57;
+  --selection: #30547e;
+  --selection-foreground: #fff;
+  --ring: #8cbeff;
+  --action: #3572d9;
+  --action-hover: #2c66c9;
+  --accent: var(--action);
+  --accent-foreground: #fff;
+
+  /* Controls need a clearer edge than dividers, also on raised panels. */
+  --outline-border: #727c8a;
+  --outline-border-hover: #9ba9bc;
+  --button-border: var(--outline-border);
+  --button-border-hover: var(--outline-border-hover);
+  --input: var(--outline-border);
+  --input-hover: var(--outline-border-hover);
+  --input-focus: var(--ring);
+  --field-surface: var(--surface);
+  --field-hover: var(--background);
+  --control-hover: #c0d6ff14;
+  --control-pressed: #c0d6ff22;
+  --ghost-hover: var(--control-hover);
+  --ghost-pressed: var(--control-pressed);
+  --tab-active-surface: var(--selection-tint);
+  --tab-active-border: var(--ring);
+  --segment-track: var(--surface);
+  --track: #424a57;
+
+  --success: #67d6a5;
+  --warning: #f3bd6b;
+  --destructive: #ff9a9c;
+  --chart-primary: #76adff;
+  --chart-primary-fill: #203655;
+  --chart-4: var(--chart-primary);
+  --chart-success: var(--success);
+  --chart-error: #f5888e;
+  --chart-practice: #efaa61;
+  --run-1: var(--chart-primary);
+  --run-2: var(--chart-practice);
+  --run-4: #5ecfc1;
+  --run-5: #dc88ca;
 }
 
 [data-color-theme="github"] {

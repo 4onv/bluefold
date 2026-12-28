@@ -102,8 +102,13 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
 }
 [data-slot="button"][data-variant="default"]:not(:disabled) { color: white; background: var(--action); }
 [data-slot="button"][data-variant="default"]:not(:disabled):hover { background: var(--action-hover); }
-[data-slot="button"][data-variant="outline"] { border-color: var(--border); box-shadow: 0 1px 2px #00000009; }
-[data-slot="button"][data-variant="outline"]:hover { background: var(--control-hover); }
+[data-slot="button"][data-variant="outline"] { border-color: var(--button-border, var(--border)); }
+/* The keyboard focus ring uses box-shadow too. */
+[data-slot="button"][data-variant="outline"]:not(:focus-visible) { box-shadow: 0 1px 2px #00000009; }
+[data-slot="button"][data-variant="outline"]:hover {
+  background: var(--control-hover);
+  border-color: var(--button-border-hover, var(--border));
+}
 [data-slot="header-actions"] { gap: 6px; }
 :is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-radio-item"]):focus,
 [data-slot="agent-row"]:is(:hover, :focus-visible), [data-slot="model-row"][data-highlighted] {
@@ -143,8 +148,8 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
     --toolbar: rgba(255,255,255,.92);
   }
   :root.dark[data-color-theme="bluefold"]:has(.workspace-bar[data-mac]) {
-    --chrome: rgba(36,36,40,.76);
-    --toolbar: rgba(32,32,34,.94);
+    --chrome: color-mix(in srgb, var(--sidebar) 96%, transparent);
+    --toolbar: color-mix(in srgb, var(--background) 98%, transparent);
   }
   html:has(.workspace-bar[data-mac]), body:has(.workspace-bar[data-mac]), #root:has(.workspace-bar[data-mac]) { background: transparent; }
   .workspace-bar[data-mac] { background: transparent; }
@@ -285,6 +290,35 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
   box-shadow: 0 10px, 0 17px;
 }
 .theme-page::after { left: 13%; bottom: 10px; height: 8px; width: 37%; background: var(--action); }
+
+:root.dark[data-color-theme="bluefold"] {
+  :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) { background-color: var(--card); }
+  [data-slot="progress"] { --primary: var(--chart-primary); }
+  [data-slot="select-item"]:is(:hover, [data-highlighted]) :is(span, svg) { color: inherit; }
+  :is([data-slot="sidebar-item"][aria-current], .settings-tabs button[data-state="active"]) {
+    position: relative;
+    svg { color: var(--ring); }
+    &::before {
+      content: "";
+      position: absolute;
+      inset-inline-start: 0;
+      width: 2px;
+      height: 14px;
+      border-radius: 2px;
+      background: var(--ring);
+    }
+  }
+  .theme-option[data-state="checked"] .theme-swatch { outline-color: var(--ring); }
+  .settings-select { border-color: var(--outline-border); }
+  .settings-select:hover { border-color: var(--outline-border-hover); }
+  :is([data-slot="segmented-control-item"][data-state="checked"],
+      [data-slot="tabs-trigger"][data-variant="segmented"][data-state="active"],
+      [data-slot="button"][aria-pressed="true"]:is([data-variant="ghost"], [data-variant="outline"])) {
+    background-color: var(--selection-tint);
+    color: var(--sidebar-accent-foreground);
+    border-color: var(--ring);
+  }
+}
 @media (width <= 640px) {
   .settings-dialog { width: calc(100vw - 16px); height: min(610px, 100dvh - 16px); max-height: none; }
   .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }

@@ -75,6 +75,47 @@ try {
   await tab("Appearance").click()
   assert.equal(await palette("Bluefold").getAttribute("aria-checked"), "true")
   const original = await sidebarColor()
+  await page.emulateMedia({ colorScheme: "dark" })
+  await page.waitForSelector("html.dark[data-color-theme=bluefold]")
+  await checkWidth("bluefold-dark")
+  const colors = await panel.evaluate(dialog => {
+    const probe = document.createElement("span")
+    dialog.append(probe)
+    const token = name => {
+      probe.style.color = "var(--" + name + ")"
+      return getComputedStyle(probe).color
+    }
+    const select = getComputedStyle(dialog.querySelector(".settings-select"))
+    const primary = getComputedStyle(document.querySelector('main [data-variant="default"]'))
+    const result = {
+      page: getComputedStyle(document.querySelector(".workspace-pane")).backgroundColor,
+      preview: getComputedStyle(dialog.querySelector('.theme-swatch[data-color-theme="bluefold"]')).backgroundColor,
+      dialog: getComputedStyle(dialog).backgroundColor, field: select.backgroundColor, edge: select.borderTopColor,
+      button: primary.backgroundColor, label: primary.color, text: token("foreground"), muted: token("muted-foreground"),
+      focus: token("focus-color"), training: token("chart-primary"), practice: token("chart-practice"),
+    }
+    probe.remove()
+    return result
+  })
+  // The pairs below are opaque sRGB colors. Test the rendered result, not a specific palette.
+  function luminance(rgb) {
+    assert.match(rgb, /^rgb\(/)
+    const [r, g, b] = rgb.match(/\d+/g).map(s => Number(s) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
+    return .2126 * r + .7152 * g + .0722 * b
+  }
+  function contrast(a, b, minimum) {
+    const [light, dark] = [luminance(colors[a]), luminance(colors[b])].sort((x, y) => y - x)
+    assert.ok((light + .05) / (dark + .05) >= minimum, a + " against " + b)
+  }
+  assert.equal(colors.page, colors.preview)
+  assert.ok(luminance(colors.dialog) > luminance(colors.page))
+  for (const role of ["text", "muted"]) contrast(role, "dialog", 4.5)
+  contrast("label", "button", 4.5)
+  for (const role of ["edge", "focus", "training", "practice"]) contrast(role, "dialog", 3)
+  contrast("edge", "field", 3)
+  await page.emulateMedia({ colorScheme: "light" })
+  await page.waitForSelector("html:not(.dark)[data-color-theme=bluefold]")
+  assert.equal(await sidebarColor(), original)
   await palette("GitHub").click()
   const githubLight = await sidebarColor()
   assert.notEqual(githubLight, original)
@@ -83,6 +124,7 @@ try {
   await page.waitForSelector("html.dark[data-color-theme=github]")
   assert.notEqual(await sidebarColor(), githubLight)
   await checkWidth("github-dark")
+  assert.equal(await palette("Bluefold").locator(".theme-swatch").evaluate(el => getComputedStyle(el).backgroundColor), colors.page)
   await page.emulateMedia({ colorScheme: "light" })
   await page.waitForSelector("html:not(.dark)[data-color-theme=github]")
   assert.equal(await sidebarColor(), githubLight)
