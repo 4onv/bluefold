@@ -16,6 +16,7 @@ import { Stat, StatLabel, StatUnit, StatValue } from "@/components/ui/stat"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 import { count, loss, number, settingNames, shortTool, time } from "@/lib/words"
+import { RunWorkflow } from "@/parts/training-workflow"
 import { LossChart } from "@/parts/chart"
 import { Elsewhere } from "@/parts/elsewhere"
 import { asText, QuestionGrid } from "@/parts/questions"
@@ -49,7 +50,7 @@ export default function RunPage({ project, name, runs, onChange }: { project: st
           actions={!windows && <>
             {state === "ready" && run.origin === "made here" && !run.exported && <Button loading={act.going} onClick={() => act.run(async () => { await call("start", { project, run: name }); again() })}><Play aria-hidden="true" />Start training</Button>}
             {going(run.state) && <Button variant="outline" loading={act.going} onClick={() => act.run(async () => { await call("stop", { project, run: name }); again() })}><Square aria-hidden="true" />Stop</Button>}
-            {state === "finished" && run.origin === "made here" && <Button asChild variant="outline"><a href={at("improve")}><Route aria-hidden="true" />Plan better runs</a></Button>}
+            {over(run.state) && run.origin === "made here" && !run.exported && <Button asChild variant="outline"><a href={at("improve", "from", run.run)}><Route aria-hidden="true" />Plan better runs</a></Button>}
           </>}
         />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -73,6 +74,7 @@ export default function RunPage({ project, name, runs, onChange }: { project: st
         ].map((stat, i) => <div key={i} className="bg-card p-4">{stat}</div>)}
       </div>
 
+      <RunWorkflow key={[run.run, state, run.answers?.practice?.matches, run.answers?.["practice-before"]?.matches].join("/")} project={project} run={run} />
       {(metrics?.rows.length ?? 0) > 0 && <section aria-label="Loss" className="min-w-0 rounded-(--radius-panel) border border-border p-panel"><LossChart rows={metrics!.rows} total={run.totalSteps} /></section>}
 
       {!windows && state === "finished" && <Answers project={project} run={run} busy={!!mine} onChange={again} />}

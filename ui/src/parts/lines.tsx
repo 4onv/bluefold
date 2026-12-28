@@ -18,7 +18,7 @@ function between(low: number, high: number) {
 }
 
 /** One number, one line for each run. The runs keep their colours in every chart of the page. */
-export function LinesChart({ name, runs }: { name: string; runs: { name: string; colour: string; points: Point[] }[] }) {
+export function LinesChart({ name, runs, low: marker }: { name: string; low?: { step: number; value: number; colour: string }; runs: { name: string; colour: string; points: Point[] }[] }) {
   const [box, width] = useWidth()
   const [at, setAt] = useState<number | null>(null)
   const [table, setTable] = useState(false)
@@ -54,6 +54,11 @@ export function LinesChart({ name, runs }: { name: string; runs: { name: string;
           <Button size="xs" variant="ghost" aria-pressed={table} aria-label={`${table ? "Chart" : "Table"} of ${name}`} onClick={() => setTable(!table)}>{table ? "Chart" : "Table"}</Button>
         </span>
       </figcaption>
+      {runs.length > 1 && <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {runs.map(r => <li key={r.name} className="flex min-w-0 items-center gap-1.5">
+          <span className="h-0.5 w-3 shrink-0" style={{ background: r.colour }} /><span className="truncate">{r.name}</span>
+        </li>)}
+      </ul>}
       {table ? (
         <div className="h-[184px] overflow-auto">
           <Table>
@@ -77,6 +82,11 @@ export function LinesChart({ name, runs }: { name: string; runs: { name: string;
               {runs.map(r => r.points.length === 1
                 ? <circle key={r.name} cx={x(r.points[0][0])} cy={y(r.points[0][1])} r={3.5} fill={r.colour} />
                 : <path key={r.name} d={r.points.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`).join("")} fill="none" stroke={r.colour} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />)}
+              {marker && at === null && <g>
+                <line x1={x(marker.step)} x2={x(marker.step)} y1={TOP} y2={y(marker.value)} stroke={marker.colour} strokeDasharray="3 4" />
+                <circle cx={x(marker.step)} cy={y(marker.value)} r="4.5" className="stroke-card" strokeWidth={2} fill={marker.colour} />
+                <text x={x(marker.step) + (marker.step > last / 2 ? -6 : 6)} y={TOP + 10} textAnchor={marker.step > last / 2 ? "end" : "start"} className="text-2xs fill-foreground">Low · step {marker.step}</text>
+              </g>}
               {said.map(r => <circle key={r.name} cx={x(r.p[0])} cy={y(r.p[1])} r={4} fill={r.colour} className="stroke-card" strokeWidth={2} />)}
             </svg>
           )}

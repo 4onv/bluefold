@@ -107,6 +107,8 @@ Bluefold sends no telemetry. You can [work offline](#without-internet) once your
 
 ### Try fine-tuning
 
+In the development build, choose **Home → Analyze training → Explore example** to [inspect a simulated run](docs/post-training.md) without a GPU, or open your own training logs.
+
 On Apple silicon, Linux, or [WSL 2](docs/desktop.md#train-with-wsl-2), choose **Train → Runs → Train on the sample** in an empty project. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
 
 All sample messages follow the same 20 patterns. In one trial the model got all 40 test questions right, but only 13 of 20 reworded messages. Use the sample to learn the workflow.
@@ -209,7 +211,7 @@ Training, planning with the fixed plan or a model on your computer, the last che
 | You [run a local app](docs/connect.md) | Your package index and services the app uses | Missing tracing package names if downloads are enabled. Your app controls its own outbound requests. |
 | You download a model | Hugging Face, or the address in `HF_ENDPOINT` | the model's name, and the Hugging Face login of this computer if there is one |
 | You test or use a remote GPU profile | Your model endpoint, including through an SSH tunnel | A connection test or the prompt and inputs for the requested task. The paper recorder sends the questions and a worked example. |
-| You start an agent that runs in the cloud | its maker, through its own program | training summaries, approved setup summaries, trace reviews or analyses, prompt tests with task inputs, or research questions and [public paper metadata](docs/research.md) |
+| You start an agent that runs in the cloud | its maker, through its own program | training summaries including approved [post-training reviews](docs/post-training.md#optional-agent-review) in the development build, approved setup summaries, trace reviews or analyses, prompt tests with task inputs, or research questions and [public paper metadata](docs/research.md) |
 | You search or look up a paper | arXiv, with Hugging Face Papers as a fallback | the search keywords or arXiv ID |
 | You load or refresh the latest papers and posts | Hugging Face Papers and [the public feeds of 23 blogs](docs/research.md#follow-papers-and-blogs) | the version of Bluefold |
 | You read a paper’s PDF or a blog post, or follow an original link | arXiv, or the blog and the servers of its pictures | the arXiv ID or the address of the post, through Bluefold for reading or your browser for a link |

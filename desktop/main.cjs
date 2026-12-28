@@ -186,7 +186,7 @@ async function open() {
     const frame = event.senderFrame
     if (web.isDestroyed() || event.sender !== web || !frame || frame !== web.mainFrame || frame.detached ||
         frame.url.split("#", 1)[0] !== url.origin + "/") throw Error("Unavailable outside Bluefold")
-    const selection = await dialog.showOpenDialog(main, { title: "Choose your agent project", properties: ["openDirectory"] })
+    const selection = await dialog.showOpenDialog(main, { title: "Choose a project folder", properties: ["openDirectory"] })
     return selection.canceled ? null : selection.filePaths[0] ?? null
   })
   web.setUserAgent(web.getUserAgent() + " BluefoldDesktop/" + current + " BluefoldSettings/1" + (mac ? " BluefoldNativeMenu/1" : ""))

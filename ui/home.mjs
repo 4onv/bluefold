@@ -56,7 +56,7 @@ try {
   await button("Open sample project").waitFor()
   assert.deepEqual(await sidebar.getByRole("link").allTextContents(), ["Home", "Monitor", "Research", "Evaluate", "Diagnose", "Improve", "Verify"])
   for (const name of ["Evidence", "Train", "Workspace"]) assert.equal(await group(name).getAttribute("aria-expanded"), "false")
-  assert.equal(await page.locator("main").getByRole("link").count(), 3)
+  assert.equal(await page.locator("main").getByRole("link").count(), 4)
   await shot("welcome")
   await narrow("welcome-narrow")
   await page.emulateMedia({ colorScheme: "dark" })

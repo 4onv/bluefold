@@ -20,7 +20,7 @@ import { at, go } from "@/route"
 
 const live = (sessions?: Session[]) => sessions?.find(s => !ended(s.state))
 
-export default function ImprovePage({ project, runs, open, onChange }: { project: string | null; runs: Run[]; open?: string; onChange: () => void }) {
+export default function ImprovePage({ project, runs, open, from, onChange }: { project: string | null; runs: Run[]; open?: string; from?: string; onChange: () => void }) {
   const { data: sessions, reload } = useCall<Session[]>(project ? "improvements" : null, { project }, all => live(all) ? 1500 : 5000)
   if (!project) return <PageHeader title="Plan runs" description="Start with a training run, then compare settings on its practice questions."
     actions={<Button asChild><a href={at("runs")}>Train a model</a></Button>} />
@@ -36,7 +36,7 @@ export default function ImprovePage({ project, runs, open, onChange }: { project
           <p className="text-sm">{going.agentName} is planning runs from {going.startingRun}.</p>
           <Button asChild size="sm" className="w-fit"><a href={at("improve", going.id)}>Follow it</a></Button>
         </section>
-      ) : <NewSession project={project} runs={runs} onStart={id => { reload(); go("improve", id) }} />}
+      ) : <NewSession key={from} initial={from} project={project} runs={runs} onStart={id => { reload(); go("improve", id) }} />}
       {sessions.some(s => s !== going) && (
         <section className="grid gap-3">
           <SectionHeader title="Earlier" />
@@ -54,11 +54,11 @@ export default function ImprovePage({ project, runs, open, onChange }: { project
   )
 }
 
-function NewSession({ project, runs, onStart }: { project: string; runs: Run[]; onStart: (id: string) => void }) {
+function NewSession({ project, runs, onStart, initial }: { initial?: string; project: string; runs: Run[]; onStart: (id: string) => void }) {
   const { active, selected: agent } = useAgentChoice()
   const able = runs.filter(r => r.origin === "made here" && over(r.state) && !r.exported)
-  const [from, setFrom] = useState<string | null>(null)
-  const start = able.find(r => r.run === from) ?? best(able) ?? able.at(-1)
+  const [from, setFrom] = useState<string | undefined>(initial)
+  const start = from ? able.find(r => r.run === from) : best(able) ?? able.at(-1)
   const [guided, setGuided] = useState(false)
   const [many, setMany] = useState<number | null>(3)
   const [minutes, setMinutes] = useState<number | null>(60)
@@ -69,6 +69,7 @@ function NewSession({ project, runs, onStart }: { project: string; runs: Run[]; 
   const act = useAction()
   // A change of agent or model never carries over permission to share examples.
   useEffect(() => { setExamples(0) }, [guided, active?.agent, active?.model])
+  if (!start && from) return <SectionHeader title="This run is unavailable for planning" actions={<Button variant="outline" onClick={() => setFrom(undefined)}>Choose another run</Button>} />
   if (!start) return <SectionHeader className="border-t border-border pt-4" title="Start with a training run" description="Use its results to plan the next runs, with a fixed plan or your agent." actions={<Button asChild><a href={at("new")}>New run</a></Button>} />
 
   return (
@@ -78,7 +79,7 @@ function NewSession({ project, runs, onStart }: { project: string; runs: Run[]; 
       const options = guided && active
         ? { agent: active.agent, model: active.model, effort: active.effort, goal, examples: examples ?? 0 }
         : { agent: "fixed" }
-      void act.run(async () => onStart((await call<Task>("improve", { project, run: start.run, runs: many ?? 3, minutes: minutes ?? 60, ...options })).id))
+      void act.run(async () => onStart((await call<Task>("improve", { project, run: start.run, on: start.computer ?? null, runs: many ?? 3, minutes: minutes ?? 60, ...options })).id))
     }}>
       <div className="grid gap-3">
         <div role="group" aria-label="Who plans" className="flex w-fit rounded-lg bg-muted p-0.5">
@@ -96,6 +97,7 @@ function NewSession({ project, runs, onStart }: { project: string; runs: Run[]; 
         <Field><FieldLabel htmlFor="minutes">Minutes at most</FieldLabel><NumberField id="minutes" min={5} max={100000} step={5} value={minutes} onValueChange={setMinutes} /></Field>
       </div>
 
+      {start.computer && <p className="text-xm text-muted-foreground [overflow-wrap:anywhere]">Plan and train uses {start.computer} over SSH. Each job sends training data and practice examples to that computer. Final test questions stay here.</p>}
       {guided && agent && (
         <div className="grid gap-5">
           <Field><FieldLabel htmlFor="goal">What matters to you</FieldLabel><Textarea id="goal" rows={2} value={goal} onChange={e => setGoal(e.target.value)} placeholder="It mixes up billing and account questions" /><FieldDescription>Optional. Sent as you write it.</FieldDescription></Field>

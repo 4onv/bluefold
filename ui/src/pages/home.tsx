@@ -2,7 +2,7 @@ import { usePreferences } from "@/parts/preferences"
 import { useState } from "react"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Assistant, type ResearchAction } from "@/parts/assistance"
-import { ArrowRight, ChartNoAxesCombined, ChevronRight, Layers, ListChecks, Plug, Upload, type LucideIcon } from "lucide-react"
+import { Activity, ArrowRight, ChartNoAxesCombined, ChevronRight, Layers, ListChecks, Plug, Upload, type LucideIcon } from "lucide-react"
 import { call, going, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { ago } from "@/lib/words"
@@ -128,6 +128,7 @@ export function HomePage({ research, project, runs, onSample }: Props) {
       <div className={compact ? "flex flex-wrap gap-x-6 text-muted-foreground" : "grid gap-1"}>
         {!assisted && <Launch icon={ListChecks} page="baseline" title="Import agent results" detail={compact ? undefined : "Check a JSONL file against expected answers."} />}
         <Launch icon={Plug} page="connect" title="Connect an agent" detail={compact ? undefined : "Detect your app, receive traces or inspect coding sessions."} />
+        <Launch icon={Activity} page="watch" title="Analyze training" detail={compact ? undefined : "Detect a training recipe, inspect metrics and plan a trial."} />
         <Launch icon={Upload} page="import" title="Import a trace" detail={compact ? undefined : "Review tool calls, timing and errors in a runtime log."} />
       </div>
     </section>

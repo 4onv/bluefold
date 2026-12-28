@@ -245,7 +245,7 @@ def mlruns(folder):
     """A run of MLflow's file store: one file per number, with "time value step" on each line."""
     run = {}
     for file in sorted((folder / "metrics").rglob("*")):
-        if file.is_file():
+        if file.is_file() and not file.is_symlink():
             points = [line.split() for line in file.read_text(encoding="utf-8").splitlines()]
             run[file.relative_to(folder / "metrics").as_posix()] = sorted((int(p[2]) if len(p) in (3, 5) else 0, float(p[1]), int(p[0]) / 1000) for p in points if len(p) > 1)
     return run
@@ -286,23 +286,27 @@ def places(folder):
     """Every file with numbers below a folder, and the runs in MLflow's file store."""
     seen = 0
     for at, folders, files in os.walk(folder):
-        folders[:] = sorted(f for f in folders if f not in SKIP)
+        folders[:] = sorted(f for f in folders if f not in SKIP and not f.startswith("."))
         seen += 1 + len(files)
         if seen > MOST_PLACES:
             raise Problem(f"{folder} holds too many files. Give the folder with the logs")
         at = Path(at)
-        if "meta.yaml" in files and "metrics" in folders:
+        if "meta.yaml" in files and "metrics" in folders and not any(
+            (at / child).is_symlink() for child in ("meta.yaml", "metrics")
+        ):
             yield "run", at
             folders[:] = []
             continue
         for name in sorted(files):
+            if name.startswith(".") or (at / name).is_symlink():
+                continue
             if "tfevents" in name and not name.endswith(".profile-empty"):
                 yield "events", at / name
-            elif name in FILES or name == "mlflow.db" or name.endswith(".db") and at.name == "trackio":
+            elif name in FILES or name in {"metrics.csv", "training_log.jsonl", "train_metrics.jsonl", "mlflow.db"} or name.endswith(".db") and at.name == "trackio":
                 yield "file", at / name
 
 
-def read(path):
+def read(path, *, raw=False):
     """(kind, {run: {tag: [(step, value, time or None)]}}) of a file or of everything below a folder."""
     path = Path(path).expanduser().absolute()
     if not path.exists():
@@ -336,8 +340,10 @@ def read(path):
                         kinds.add(kind)
     except Problem:
         raise
-    except (OSError, ValueError, KeyError, TypeError, IndexError, struct.error, yaml.YAMLError) as e:
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError, RecursionError, struct.error, yaml.YAMLError) as e:
         raise Problem(f"{path.name} could not be read as a log", detail=f"{type(e).__name__}: {e}") from None
+    if raw:
+        return ", ".join(sorted(kinds)), runs
     runs = {name: {tag: good for tag, points in tags.items() if (good := clean(points))} for name, tags in runs.items()}
     runs = {name: tags for name, tags in runs.items() if tags}
     if not runs:
@@ -372,7 +378,11 @@ def order(tag):
 
 def show(path, tags=None):
     """For the window: every run, every name, and the points of the chosen names, or of the first six."""
-    kind, runs = read(path)
+    return display(path, *read(path), tags)
+
+
+def display(path, kind, runs, tags=None):
+    """Charts can use the same in-memory snapshot as a workflow analysis."""
     names = sorted({tag for r in runs.values() for tag in r}, key=order)
     wanted = [t for t in tags if t in names] if tags else names[:6]
     newest = {}

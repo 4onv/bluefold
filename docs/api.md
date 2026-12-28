@@ -485,3 +485,10 @@ The [connection guide](connect.md) covers what the adapter can observe. These ca
 - `receive_agent_traces(approved=False, project=None, version="Local")` starts an opt-in loopback OTLP/HTTP receiver. It returns a URL and a temporary write-only bearer key. Never put the key in an issue, transcript or application log.
 - `agent_capture()` returns the current connection or null. Read phase, snapshot, problem, rejected payload count, traceCount and saved IDs. A running Python capture can report starts before completions. The OTLP preview shows the most recently updated trace. A finished capture no longer exposes the key.
 - `stop_agent_capture(id)` stops the selected process or finishes the receiver and saves available evidence. Verify that phase is finished before starting the next connection. A stop cannot undo effects of an external program.
+
+## Post-training workflows
+
+- `training_log(path=None, run=None, tags=None, example=False)` reads the charts and one workflow from the same log snapshot. The response extends `read_log` with `focus` (the selected run name) and `workflow`. Supply the exact run name in a multi-run folder. A recipe without logs can be inspected while waiting for a trainer. Set `example=True` for the offline SFT example.
+- `training_workflow(project, run)` reads a saved job, imported metrics or a locally mirrored remote job. Both APIs return recipe hints, aggregate split sizes, practice scores, metric summaries, findings, optional review and trial details. The raw training rows, test results and model weights stay out of the report.
+- `review_training(run, stamp, agent, project=None, path=None, model=None, effort=None, approved=False)` requests advice only. Use exactly one source, the review stamp and explicit approval after showing the message. A changed summary needs fresh approval.
+- `draft_training_trial(project, run, stamp, approved=False)` applies the reviewed one-setting trial to a new local job. Use the trial stamp and explicit approval. Returns `run` and `created`. It does not start training. See the [post-training guide](post-training.md) for eligibility and comparison limits.

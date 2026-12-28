@@ -59,9 +59,16 @@ from .optimization_agent import draft_harness, harness_draft_preview
 from .preferences import client_preferences, set_client_preferences
 from .prompt_draft import draft_preview, draft_prompt
 from .refund_demo import try_refund_fix
+from .training_workflow import (
+    draft_training_trial,
+    review_training,
+    training_log,
+    training_workflow,
+)
 from .workflows import run_workflow, workflow_preview, workflow_stability, workflows
 
 __all__ = [
+    "training_log", "training_workflow", "review_training", "draft_training_trial",
     "inspect_agent_project", "setup_preview", "suggest_setup", "capture_preview", "run_agent_capture", "agent_capture", "stop_agent_capture", "receive_agent_traces",
     "harness_optimization_options", "harness_optimization_preview", "save_harness_optimization", "harness_draft_preview", "draft_harness",
     "try_refund_fix", "workflows", "workflow_preview", "run_workflow", "workflow_stability",
