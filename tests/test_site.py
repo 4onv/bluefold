@@ -86,6 +86,33 @@ def test_site_release_links():
     assert f"Desktop release · {version}" in html
 
 
+def test_workspace_tour():
+    """Keep the four desktop steps and their screenshots in sync with the README."""
+    from html.parser import HTMLParser
+
+    class Tour(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.views = {}
+
+        def handle_starttag(self, tag, attrs):
+            fields = dict(attrs)
+            if tag == "details" and "data-view" in fields:
+                self.views[fields["id"]] = fields["data-view"]
+
+    root = Path(__file__).resolve().parents[1]
+    tour = Tour()
+    tour.feed((root / "site/index.html").read_text(encoding="utf-8"))
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    steps = ["evaluate", "diagnose", "improve", "verify"]
+    assert list(tour.views)[:4] == steps
+    for step, view in tour.views.items():
+        image = f"site/assets/{view}.png"
+        assert (root / image).is_file()
+        if step in steps:
+            assert f"]({image})" in readme
+
+
 def test_community_links():
     """Check the contributor paths without contacting GitHub."""
     from html.parser import HTMLParser

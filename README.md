@@ -1,34 +1,29 @@
 # Bluefold
 
-**Build better agents and models.** Turn failures into tests, compare fixes and catch regressions in an open-source desktop app for macOS, Windows and Linux.
+**Build better agents and models.** Bluefold is an open-source desktop app for evaluating agents and fine-tuning models. Find out why a task failed and check your fix against the same test cases. Available for macOS, Windows and Linux. Bring your own Codex, Claude Code or local model when you want help.
 
-[Download Bluefold](https://bluefold-ai.github.io/bluefold/#download) · [Website](https://bluefold-ai.github.io/bluefold/) · [Start in the app](#start) · [Explore the tools](#tools) · [Python API](docs/api.md) · [Community](#community)
-
-**15-second demo** · The refund agent passed all 8 cases on its first run. Two failed on the next. [Try it in your browser](https://bluefold-ai.github.io/bluefold/#stability).
-
-<a href="https://bluefold-ai.github.io/bluefold/#stability">
-  <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="site/assets/stability.png">
-    <img src="docs/pictures/refund-replay.gif" width="800" alt="Bluefold tests a retry on eight simulated refunds. RF-013 and RF-018 fail on the second run, so the review blocks the change.">
-  </picture>
-</a>
+[Download Bluefold](https://bluefold-ai.github.io/bluefold/#download) · [Try the browser demo](https://bluefold-ai.github.io/bluefold/#example) · [Test your own agent](#test-your-own-agent) · [Website](https://bluefold-ai.github.io/bluefold/) · [Python API](docs/api.md) · [Community](#community)
 
 ## Turn failures into tests
 
-In the sample project, a refund agent reports success after both lookups fail. A new rule fixes two cases but breaks one that used to pass. The score rises from **6/8 to 7/8**. [Can you spot the regression?](https://bluefold-ai.github.io/bluefold/#example)
+A refund agent says `settled`. Both lookups failed. The runtime finished normally, but the agent gave the wrong answer. **How do you fix that without breaking refunds that have a receipt?**
 
-| What you keep | How it helps next time |
+[![Bluefold shows RF-018 with a failed task, an OK runtime and two HTTP 503 errors in the execution trace](site/assets/eval.png)](https://bluefold-ai.github.io/bluefold/#desktop)
+
+On a fresh [**Home** screen](site/assets/home.png), choose **Open sample project**. Bluefold opens RF-018 in a separate project. You can investigate all eight simulated refunds offline without a model, GPU or account.
+
+| Step | What to try |
 | --- | --- |
-| [Failure cases](docs/eval.md#connect-an-agent) | Revisit the exact tool calls and answers that led to a mistake. |
-| [Harness diagnostics](docs/eval.md#harness-diagnostics) | [Test one change](docs/eval.md#harness-optimization) to tool use, retries, context, delegation or instructions on the same tasks. |
-| [Evaluation sets](docs/eval.md#keep-a-regression-suite) | Rerun the same tasks after each change. Compare [pass rate, latency and cost per pass](docs/eval.md#check-a-suite-goal). |
-| [Improvement history](docs/eval.md#record-a-decision) | Review the results and why you kept, revised or reverted a change. Start the next experiment from a regression. |
+| [**Evaluate**](site/assets/score.png) | Open **Evaluate** in the sidebar. Version 1.7 passed 6/8 cases. With RF-018 selected, choose **Diagnose selected case**. |
+| [**Diagnose**](site/assets/diagnose.png) | Compare RF-018 with RF-011. The agent answered `settled` in both cases, but only RF-011 had a receipt. Choose **Plan a targeted change**. |
+| [**Improve**](site/assets/improve.png) | Select **Prompt** and enter “Return unknown when both refund lookups fail.” Choose **Set a suite goal**, enter **85** for **Minimum pass rate (%)** and choose **Save change**. |
+| [**Verify**](site/assets/verify.png) | Choose **Verify change**. Version 1.8 passed 7/8 cases (87.5%), yet **Suite goal missed** appears because a previously passing case failed. Select **Investigate RF-012** to see why Bluefold blocked the change. |
 
-[Compare two prompts](docs/eval.md#compare-two-prompts), [try an idea from a paper](https://bluefold-ai.github.io/bluefold/paper/) or [fine-tune a model](#try-fine-tuning).
+**The sample compares two recorded versions.** It shows how a higher score can hide a regression. Your proposed prompt still needs a [fresh experiment](docs/eval.md#compare-two-prompts). You can also [compare the eight cases in your browser](https://bluefold-ai.github.io/bluefold/#example).
 
 ## Download Bluefold 0.1.5
 
-**On 0.0.1–0.1.4?** Choose **Bluefold → Check for Updates… → Update**. On **Home**, open the offline sample or [import your agent’s results](docs/eval.md#start-with-your-own-results).
+**On 0.0.1–0.1.4?** Choose **Bluefold → Check for Updates… → Update**.
 
 **On 0.2.0–0.6.0?** We reset the version number. [Install 0.1.5 manually once](docs/desktop.md#updating-bluefold) to resume in-app updates.
 
@@ -48,39 +43,29 @@ Windows supports local evaluation in native mode. For agent calls and training o
 
 ### Test your own agent
 
-**Have results from your own test harness?** Choose **Home → Import agent results**. Start with [these three tasks](examples/agent-eval/baseline.jsonl), open the first failure and compare it with a passing task. [Follow the walkthrough](docs/eval.md#start-with-your-own-results) to catch a regression even when the score goes up.
+On **Home**, use **Manual** mode to work locally. Native Windows opens in this mode. If you already have a project open, choose **New project** from the project menu to keep your evaluation separate.
 
-[Configure a test workflow](docs/eval.md#run-a-workflow). Approve the inputs and repeat count before anything runs. Use a test environment where calls can safely be repeated. On Windows, use WSL 2 for external workflows.
+| What you have | Choose on Home | Next step |
+| --- | --- | --- |
+| Expected answers and responses | [Import agent results](docs/eval.md#start-with-your-own-results) | Choose a JSONL file, enter a baseline version and select **Evaluate baseline**. [Try three example tasks](examples/agent-eval/baseline.jsonl). |
+| Local Codex or Claude Code sessions | [Connect an agent](docs/eval.md#connect-an-agent) | Choose **Find sessions**, select a project and preview the steps before importing. |
+| A runtime log | [Import a trace](docs/eval.md#bring-a-real-trace) | Open **Monitor** to inspect tool calls and timing. For an unverified task, choose **Label task** to record expected and observed answers. |
 
-**Can you remove a retry without losing a correct answer?** Open **Diagnose → Harness diagnostics → Optimize** on a regression case. [Review one setting](docs/eval.md#harness-optimization) yourself or draft it with your agent. The [offline workflow example](docs/harness-workflows.md) shows how a higher overall score can hide a broken case.
+**Test a real change.** Save a failed case alongside one that passed. Apply the change in your own agent, rerun the original inputs and use **Verify change → Score a new version** to [compare the results](docs/eval.md#walk-through-a-regression). You can also [run a trusted test workflow](docs/eval.md#run-a-workflow) after approving the inputs and repeat count. Use WSL 2 for external workflows on Windows.
 
-**Have a Codex or Claude Code session on this computer?** Choose **Home → Connect an agent**, select the source and click **Find sessions**. Pick a project, preview the steps and import up to 12 sessions. [See the supported locations and limits](docs/eval.md#connect-an-agent).
+**Investigate retries.** On a regression trace with a suggested change, open **Diagnose → Harness diagnostics → Optimize**. [Review one setting](docs/eval.md#harness-optimization) yourself or ask your agent for a draft. [Try the offline workflow](docs/harness-workflows.md) before using your own test environment.
 
-Open **Monitor** to spot failed tool calls and unusually slow runs. Select a finding to inspect a trace. If the task is unverified, choose **Label task** and record the expected and observed answers. [These checks run locally](docs/eval.md#understand-your-traces) without an agent account.
+**Check a time limit.** In the recorded refund comparison, expand **Scoring rules**, set **Deadline (s)** to **2** and choose **Apply**. Both versions now pass only **4/8** in time. The correct answer for RF-018 took 2.75 seconds.
 
-**Compare two versions.** In a separate exercise, [compare versions 1.7 and 1.8 in your browser](https://bluefold-ai.github.io/bluefold/#example) or follow these steps offline to find the regression behind a higher score.
-
-1. On a fresh **Home** screen, choose **Open sample project**. Bluefold opens **RF-018** from version **1.7** in a separate project. Both lookups failed, yet the agent reported the refund as settled.
-2. Select **Plan a change** and choose **Prompt**. Enter “Report unknown when neither lookup returns a receipt.” With **Correctness** selected, choose **Set a suite goal**, enter **85** for **Minimum pass rate (%)**, then choose **Save change**.
-3. Choose **Verify change**. Version **1.8** improves from **6/8 to 7/8** (87.5%). Why does Bluefold show **Suite goal missed**? A suite goal also requires every previous pass to stay a pass.
-4. Expand **Scoring rules**, set **Deadline (s)** to **2** and choose **Apply**. Both versions get **4/8** right in time. The corrected answer for **RF-018** arrived after 2.75 seconds.
-5. Choose **Investigate RF-012** to see what broke. The new version says `unknown` even though the receipt confirms settlement.
-
-The original 1.7 and 1.8 sample results were recorded in advance. To run a fresh test, open [**Improve → Prompt experiment**](docs/eval.md#compare-two-prompts) on a regression case. Write a new instruction or ask your agent to draft one. After you approve both messages, Bluefold sends the same tasks with each instruction and shows which answers improved or got worse.
-
-To check tool use or execution costs, [run the full agent](docs/eval.md#keep-a-regression-suite) in your test environment. Record **Keep**, **Revise**, or **Revert** with your reasoning.
-
-![Bluefold flags a regression on RF-012 even though the new agent passes seven of eight cases](site/assets/verify.png)
-
-[Inspect the traces](docs/eval.md#try-an-investigation) · [Test cost and repeatability](examples/agent-eval/README.md) · [Follow a live trace](docs/trace-watch.md)
+[Follow a live trace](docs/trace-watch.md) · [Check efficiency and repeatability](examples/agent-eval/README.md) · [Record a decision](docs/eval.md#record-a-decision)
 
 ### Your agent passed once. Will it pass again?
 
 [Try the refund agent in your browser](https://bluefold-ai.github.io/bluefold/#stability) without installing anything. With **Retry once**, all eight simulated refunds pass on the first run. On the second, the agent reports two refunds as settled after the retry times out. Switch to **Return unknown** and compare the results. [What would you test next?](https://github.com/bluefold-ai/bluefold/issues/1)
 
-**[Reproduce the browser demo offline](docs/eval.md#try-a-fix-offline).** Choose **Open sample project → Try a fix → Retry once → Run sample**. Across three runs, 22 of 24 checks pass, but only 6 of 8 cases pass every time. Open **Review report** to see why Bluefold blocks the change and save a Markdown summary. The simulation runs offline on all three platforms.
+**[Reproduce the browser demo offline](docs/eval.md#try-a-fix-offline).** Start a fresh sample project. Before saving a plan, choose **Try a fix → Retry once → Run sample**. Across three runs, 22 of 24 checks pass, but only 6 of 8 cases pass every time. Open **Review report** to see why Bluefold blocks the change and save a Markdown summary. The simulation runs offline on all three platforms.
 
-![Two inconsistent cases across three simulated refund runs](site/assets/stability.png)
+[Watch the 15-second replay](docs/pictures/refund-replay.gif) · [See the three-run report](site/assets/stability.png)
 
 ### From paper to experiment
 
@@ -96,7 +81,7 @@ The vote improved exact matches from **3/16 to 8/16** at **4.9×** the token use
 
 ## How it works
 
-The sidebar shows four steps under **Improvement**. Expand **Evidence** to inspect logs and compare versions, **Train** for model runs or **Workspace** for tools and connections.
+Return to **Home** to pick up a planned change or review your last result. The sidebar keeps the four **Improvement** steps in view. Expand **Evidence** for logs, comparisons and [decision history](docs/eval.md#record-a-decision), **Train** for model runs or **Workspace** for [tools](#tools) and connections.
 
 | Stage | What to do |
 | --- | --- |
@@ -111,9 +96,9 @@ Use [Codex, Claude Code or a local model](#your-agent-your-own-sign-in). You can
 
 Open [Settings](docs/desktop.md#settings) with the toolbar gear, **⌘,** or **Ctrl+,** to choose fonts, a theme, an agent and workflow defaults.
 
-On **Home**, choose **Manual** to work without an agent. In **Train → Plan runs**, **Fixed plan** tries training settings locally. Use **Watch** to follow logs, including jobs you started elsewhere.
+Use **Manual** for local checks. After a local training run finishes, **Train → Plan runs** offers **Fixed plan**. Use **Train → Watch** to follow logs, including jobs you started elsewhere.
 
-Choose **Agent** to **Analyze traces** or **Find research** in plain English. Try “How often did tasks fail even when the runtime reported success?” Preview the request and approve what goes to the selected agent. Review its evidence and edit the proposed change before saving. The **Agent** menu in the toolbar sets the model and shows [how much of your plan is used](#choose-a-model-and-check-your-usage). [See what your agent receives](#your-agent-your-own-sign-in).
+On **Home**, choose **Agent** to **Analyze traces** or **Find research**. On Windows, first choose **Bluefold → Restart with WSL 2**. Try “How often did tasks fail even when the runtime reported success?” Preview the request and approve what goes to the selected agent. Review its evidence and edit the proposed change before saving. Use **Choose agent** in the toolbar to select an assistant. Its menu lets you choose a model and shows [how much of your plan is used](#choose-a-model-and-check-your-usage). [See what your agent receives](#your-agent-your-own-sign-in).
 
 ![The agent menu in a sample Eval trace with a model, an effort level and example plan limits](docs/pictures/switch-agent.png)
 
@@ -155,9 +140,9 @@ Every command after it prints the next one, too, up to the last check.
 
 **Connect an agent** reads local session files for evaluation. The toolbar selects the assistant you ask for help. You can inspect a Codex session yourself or ask Claude Code to review a summary.
 
-Sign in through the agent’s own program. Open **Agent** in the toolbar and choose the program or model server you want to use. Open the same menu under its new name to switch agents or choose **No agent** to clear the preference. Bluefold saves the agent ID with your model and effort locally. The choice applies to future requests. Running jobs keep their original settings.
+Sign in through the agent’s own program. Open **Choose agent** in the toolbar and choose the program or model server you want to use. Open the same menu under its new name to switch agents or choose **No agent** to clear the preference. Bluefold saves the agent ID with your model and effort locally. The choice applies to future requests. Running jobs keep their original settings.
 
-**Train → Plan runs** starts with **Fixed plan**. Choose **Use agent** to have the selected agent propose the next run. In **Research**, choose **Use agent** to ask for keywords or a [reading guide](docs/research.md).
+After a local training run finishes, **Train → Plan runs** starts with **Fixed plan**. Choose **Use agent** to have the selected agent propose the next run. In **Research**, choose **Use agent** to ask for keywords or a [reading guide](docs/research.md).
 
 For [trace analysis](docs/eval.md#ask-your-own-agent), preview your question and the redacted summary of up to 100 recent executions. Sign-in and model discovery may contact your configured providers.
 
@@ -174,7 +159,7 @@ Write a prompt locally or [ask an agent for a draft](docs/eval.md#compare-two-pr
 | Ollama | a model you downloaded with it | | yes |
 | llama.cpp | a model you downloaded | | yes |
 | LM Studio | a model you downloaded | | no |
-| Remote GPU server | [Add a model server](docs/remote-gpu.md) in **Agents** | Optional key from an environment variable | no |
+| Remote GPU server | [Add a model server](docs/remote-gpu.md) in **Workspace → Agents** | Optional key from an environment variable | no |
 | Any other program or OpenAI-compatible server | a line in `~/.bluefold/agents.json` | | no |
 
 ```sh
@@ -242,7 +227,7 @@ Then copy the folder over and run `sh install.sh` in it. It needs no internet, n
 
 ## A graphics card of your own
 
-[Connect a remote model for inference](docs/remote-gpu.md) in **Agents**. For training, use **Computers** and select the SSH host when you create a run.
+[Connect a remote model for inference](docs/remote-gpu.md) in **Workspace → Agents**. For training, use **Workspace → Computers** and select the SSH host when you create a run.
 
 ```sh
 bluefold computers add mybox me@192.168.1.20
@@ -260,7 +245,7 @@ We rent out no graphics cards and send you to nobody.
 
 Bluefold runs TRL, LlamaFactory, ms-swift, and MLX-LM in separate environments with pinned packages. For Axolotl and Unsloth, export a job to run on an NVIDIA computer. After training, merge the adapter into a model for local use or [serve it to evaluation tools](docs/api.md#the-address-for-other-tools).
 
-The table covers all platforms combined. Available actions depend on your operating system and hardware. See **Tools** or run `bluefold tools show NAME` for details.
+The table covers all platforms combined. Available actions depend on your operating system and hardware. See **Workspace → Tools** or run `bluefold tools show NAME` for details.
 
 | | Train | Evaluate | Watch | Data | Serve |
 | --- | --- | --- | --- | --- | --- |
