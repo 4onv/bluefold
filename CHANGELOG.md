@@ -1,5 +1,11 @@
 # Changes
 
+## Next version
+
+- **Update when you’re ready.** Check the sidebar for a new version, read the release notes and download it while you work. Choose **Later** to keep the download for your next session. Bluefold waits for you to restart or open the installer.
+
+The new [update controls](docs/desktop.md#updating-bluefold) require a full desktop installation. Existing copies use their current update prompt for this upgrade.
+
 ## 0.1.6
 
 - **Watch your agent run.** Choose [**Home → Connect an agent**](docs/connect.md) to detect a Python project and review the launch before running it, or receive OpenTelemetry traces from an instrumented app. Inspect calls, retries and timing. Label the task to check whether the agent got the answer right.

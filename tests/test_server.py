@@ -40,6 +40,17 @@ def call(window, name, key=True, body="{}", **headers):
     return code, json.loads(text)
 
 
+def test_update_training_check_is_independent_of_the_open_project(window):
+    from bluefold.engine import hold
+
+    assert call(window, "local_training_active") == (200, False)
+    with hold.computer("Run A", lambda: True, kind="run", project="project A"):
+        assert call(window, "local_training_active") == (200, True)
+    with hold.computer("Model", lambda: True, kind="loaded"):
+        assert call(window, "local_training_active") == (200, False)
+    assert call(window, "local_training_active") == (200, False)
+
+
 def test_the_key_in_the_address_becomes_a_cookie(window):
     code, _, headers = ask(window, "GET", f"/?key={window.key}", key=False)
     assert code == 303 and headers["Location"] == "/" and "HttpOnly" in headers["Set-Cookie"] and "SameSite=Strict" in headers["Set-Cookie"]

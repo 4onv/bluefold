@@ -43,6 +43,7 @@ from .diagnosis import (
 )
 from .engine import Problem
 from .engine import api as engine
+from .engine import hold as _hold
 from .engine import job as _job
 from .engine import tasks as _tasks
 from .engine.api import *  # noqa: F403 - the engine's calls are part of this list
@@ -101,7 +102,7 @@ __all__ = [
     "discover_sessions", "preview_session", "import_sessions", "link_trace",
     "preview_trace", "import_trace", "poll_trace", "save_trace_snapshot", "traces", "monitor_insights", "trace", "example_traces", "remove_trace", "label_trace", "trace_message", "review_trace", "compare_traces", "regression_suite", "score_traces", "trace_training_data",
     *engine.__all__, "add_computer", "agent_choices", "agent_questions", "agents", "begin", "carry_on", "computers", "endpoint", "find_file", "forget_computer", "forget_project", "improve", "improvements", "keep_log", "look_at_computer", "make_project", "merge", "merged", "message_to_agent",
-    "open_project", "pack", "platform", "projects", "read_log", "sample", "sent_to_agent", "split", "test_agent", "unpack", "verdict", "verdicts", "write_log",
+    "open_project", "pack", "platform", "local_training_active", "projects", "read_log", "sample", "sent_to_agent", "split", "test_agent", "unpack", "verdict", "verdicts", "write_log",
 ]  # fmt: skip
 
 
@@ -112,6 +113,12 @@ def version():
 def platform():
     """The operating system hosting the API. WSL uses the Linux backend."""
     return {"win32": "windows", "darwin": "macos"}.get(sys.platform, sys.platform)
+
+
+@call
+def local_training_active():
+    """Check the training lock across projects without exposing run or project details."""
+    return (_hold.holder() or {}).get("kind") == "run"
 
 
 # Projects

@@ -4,6 +4,7 @@
 
 - Every value in and out is plain JSON: text, numbers, true/false, lists, objects, null. Paths are text. Times are ISO text in UTC, sizes are bytes.
 - `version()` gives Bluefold's version.
+- `local_training_active()` returns true while a training run holds the local training lock in this Bluefold home, even if you switch projects.
 - Nothing is printed. Every call may be used from several threads and processes at once.
 - `project` is the path of a project folder. Installed tools and models are in `$BLUEFOLD_HOME`, or `~/.bluefold`.
 - In the engine, only `install`, `model_info` and `download` use the network.

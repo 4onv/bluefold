@@ -71,11 +71,6 @@ function updateUI() {
       menu.getMenuItemById("cancel-update").visible = !!label && cancel
       syncUpdates()
     },
-    message(message, detail, buttons = ["OK"]) {
-      return dialog.showMessageBox(main, {
-        type: "info", title: "Bluefold", message, detail, buttons, defaultId: 0, cancelId: buttons.length - 1
-      })
-    },
     error(detail) {
       if (!closing && !main.isDestroyed()) dialog.showMessageBox(main, {
         type: "warning", title: "Bluefold", message: "Update unavailable", detail
@@ -86,16 +81,17 @@ function updateUI() {
       if (installer.endsWith(".AppImage")) {
         fs.chmodSync(installer, 0o700)
         shell.showItemInFolder(installer)
-        await this.message("Your new AppImage is ready", "Quit Bluefold and move this file to your applications folder to replace the previous image.")
-        return
+        return "revealed"
       }
       // Preserve Windows' normal checks for a file received from the internet.
       if (windows) fs.writeFileSync(installer + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n")
       const error = await shell.openPath(installer)
       if (error) {
         shell.showItemInFolder(installer)
-        await this.message("Your installer is ready", "Open the verified file with your system installer to finish updating Bluefold.")
-      } else if (windows) app.quit()
+        return "revealed"
+      }
+      if (windows) app.quit()
+      return "opened"
     }
   }
 }
@@ -108,7 +104,10 @@ function menu() {
     { type: "separator" }
   ]
   if (updates) items.push(
-    { id: "check-updates", label: "Check for Updates…", click: () => updates.check() },
+    { id: "check-updates", label: "Check for Updates…", click() {
+      void updates.check()
+      syncUpdates(true)
+    } },
     { id: "cancel-update", label: "Cancel Update", visible: false, click: () => updates.cancel() },
     { id: "automatic-updates", label: "Automatically Check for Updates", type: "checkbox", checked: !!store.state.automatic,
       click(item) { updates.automatic(item.checked); syncUpdates() } },

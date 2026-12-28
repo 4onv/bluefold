@@ -11,7 +11,7 @@
     "icons": "node icons.cjs",
     "build": "npm run icons && electron-builder --publish never",
     "build:release": "npm run icons && electron-builder --config electron-builder.release.yml --publish never",
-    "test": "node --test test.cjs channel.test.cjs update-feed.test.cjs updates.test.cjs runtime-update.test.cjs sign-update.test.cjs"
+    "test": "node --test test.cjs channel.test.cjs update-feed.test.cjs updates.test.cjs update-store.test.cjs runtime-update.test.cjs sign-update.test.cjs"
   },
   "devDependencies": {
     "@resvg/resvg-js": "2.6.2",

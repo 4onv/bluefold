@@ -10,6 +10,7 @@ import { useMediaQuery } from "@/lib/use-media-query"
 import { useNativeWindows } from "@/platform"
 import { at } from "@/route"
 import { colorThemes, defaults, usePreferences, type Preferences } from "@/parts/preferences"
+import { UpdateDetails, useUpdates } from "@/parts/updates"
 import { AgentSettings } from "@/parts/settings-agents"
 
 const sections = [
@@ -152,51 +153,21 @@ function Privacy() {
   </>
 }
 
-type UpdateState = { automatic: boolean; busy: boolean }
-declare global {
-  interface Window {
-    bluefoldUpdates?: {
-      read(): Promise<UpdateState>
-      setAutomatic(value: boolean): Promise<UpdateState>
-      check(): Promise<void>
-      subscribe(listener: (state: UpdateState) => void): () => void
-    }
-  }
-}
-
 function Updates({ version }: { version?: string }) {
-  const bridge = window.bluefoldUpdates
-  const [state, setState] = useState<UpdateState>()
-  const [error, setError] = useState("")
-  const [working, setWorking] = useState(false)
+  const { bridge, state, error, request, setAutomatic, retryRead } = useUpdates()
   const desktop = navigator.userAgent.includes("BluefoldDesktop/")
   const dev = navigator.userAgent.includes("BluefoldSettings/") && !bridge
-  useEffect(() => {
-    if (!bridge) return
-    let current = true
-    const stop = bridge.subscribe(next => { current = false; setState(next); setError("") })
-    bridge.read().then(next => { if (current) setState(next) },
-      () => { if (current) setError("Could not read update settings. Reopen Settings to try again.") })
-    return () => { current = false; stop() }
-  }, [bridge])
-
-  async function request(action: () => Promise<unknown>) {
-    setWorking(true)
-    setError("")
-    try { await action() }
-    catch { setError("Could not reach the desktop updater. Try again.") }
-    finally { setWorking(false) }
-  }
-
+  const checking = state?.phase === "checking" || (!state?.phase && state?.busy)
   return <>
-    <Row label={dev ? "Bluefold Dev" : "Bluefold"} description={version && "Version " + version}>
-      {bridge ? <Button variant="outline" size="sm" disabled={working || !state || state.busy}
-        onClick={() => void request(() => bridge.check())}>{state?.busy ? "Checking…" : "Check for Updates…"}</Button>
+    <Row label={dev ? "Bluefold Dev" : "Bluefold"} description={version && "Version " + (state?.current ?? version)}>
+      {bridge ? <Button variant="outline" size="sm" disabled={(!state && !error) || state?.busy}
+        onClick={() => state ? void request(bridge.check) : void retryRead()}>{checking ? "Checking…" : !state && error ? "Retry" : "Check for Updates…"}</Button>
         : <Button asChild variant="outline" size="sm"><a href="https://github.com/bluefold-ai/bluefold/releases/latest" target="_blank" rel="noreferrer">View releases<ArrowUpRight aria-hidden="true" /></a></Button>}
     </Row>
+    {state?.phase && state.phase !== "idle" && <div className="py-3"><UpdateDetails /></div>}
     {bridge ? <Row label="Automatically check for updates" description="Check GitHub daily while Bluefold is open. You decide when to install.">
-      <Switch aria-label="Automatically check for updates" disabled={working || !state}
-        checked={state?.automatic ?? false} onCheckedChange={value => void request(async () => setState(await bridge.setAutomatic(value)))} />
+      <Switch aria-label="Automatically check for updates" disabled={!state}
+        checked={state?.automatic ?? false} onCheckedChange={setAutomatic} />
     </Row> : <p className={hint + " py-3"}>{dev ? "Automatic updates are off in development builds."
       : desktop ? "Use Bluefold → Check for Updates… in the application menu. Install the latest desktop app to manage updates here."
       : "Use the desktop app to check for updates and install them in Bluefold."}</p>}

@@ -168,8 +168,9 @@ try {
   await button("Retry").click()
   assert.equal((await saved()).fontSize, 15)
   await dismiss()
-  // New desktop shells expose native state. Other clients show a release link.
-  await page.evaluate(() => {
+  // Simulate the older preload, which is present before the app mounts.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("inline-updates")) return
     let notify
     const state = { automatic: false, busy: false }
     window.bluefoldUpdates = {
@@ -180,6 +181,7 @@ try {
     }
     window.nativeToggle = () => notify({ automatic: false, busy: false })
   })
+  await page.reload()
   await button("Settings").click()
   await tab("Updates").click()
   const automatic = toggle("Automatically check for updates")
@@ -191,6 +193,101 @@ try {
   await panel.getByRole("switch", { checked: false }).waitFor()
   await checkWidth("updates")
   await dismiss()
+  // New shells report progress without blocking a draft or moving focus.
+  await page.evaluate(() => sessionStorage.setItem("inline-updates", "yes"))
+  await page.addInitScript(() => {
+    let notify
+    const state = { current: "0.1.5", automatic: true, busy: false, phase: "idle" }
+    window.updateActions = []
+    window.updatePhase = (phase, props = {}, reveal = false) => {
+      Object.assign(state, { phase, busy: ["checking", "downloading", "applying"].includes(phase), percent: undefined }, props)
+      notify({ ...state }, reveal)
+    }
+    window.bluefoldUpdates = {
+      read: async () => ({ ...state }),
+      subscribe: listener => { notify = listener; return () => { notify = null } },
+      check: async () => window.updatePhase("checking"),
+      download: async () => { window.updateActions.push("download"); window.updatePhase("downloading", { percent: 42 }) },
+      cancel: async () => { window.updateActions.push("cancel"); window.updatePhase("available") },
+      apply: async () => { window.updateActions.push("apply"); window.updatePhase("applying") },
+    }
+  })
+  await page.reload()
+  const draft = page.getByLabel("Log file path")
+  await draft.fill("/draft/keep-editing")
+  const card = page.getByRole("dialog", { name: "Bluefold update", exact: true })
+  await page.evaluate(() => window.updatePhase("available", { version: "0.1.6", kind: "dmg", size: 173330000 }))
+  await button("Update available").waitFor()
+  assert.equal(await card.count(), 0)
+  assert.equal(await draft.evaluate(input => input === document.activeElement), true)
+  await button("Update available").click()
+  await card.getByText(/165.3 MB/).waitFor()
+  assert.ok((await card.getByRole("link", { name: "Release notes" }).getAttribute("href")).endsWith("/tag/v0.1.6"))
+  await button("Later").click()
+  await card.waitFor({ state: "detached" })
+  await button("Update available").click()
+  await button("Download").click()
+  await card.getByRole("progressbar", { name: "Update progress" }).waitFor()
+  await button("Minimize update").click()
+  await draft.fill("/draft/still-working")
+  await button("Downloading 42%").click()
+  await button("Cancel").click()
+  await button("Download").click()
+  await page.evaluate(() => window.updatePhase("ready"))
+  await button("Open installer").waitFor()
+  await shot("installer-dark")
+  await button("Later").click()
+  await page.setViewportSize({ width: 790, height: 560 })
+  await button("Update ready").click()
+  await page.evaluate(() => window.updatePhase("ready", { kind: "restart" }))
+  await button("Restart to update").waitFor()
+  if (screens) await page.waitForTimeout(240)
+  await shot("restart-compact")
+  await page.keyboard.press("Escape")
+  await card.waitFor({ state: "detached" })
+  assert.equal(await draft.inputValue(), "/draft/still-working")
+  assert.deepEqual(await page.evaluate(() => window.updateActions), ["download", "cancel", "download"])
+  await page.evaluate(() => window.updatePhase("checking", {}, true))
+  await card.getByText("Checking for updates…").waitFor()
+  await page.evaluate(() => window.updatePhase("error", { failed: "checking" }))
+  await button("Try again").click()
+  await page.evaluate(() => window.updatePhase("current"))
+  await button("Done").click()
+  await card.waitFor({ state: "detached" })
+  await button("Settings").click()
+  await tab("Updates").click()
+  await button("Check for Updates…").click()
+  await page.evaluate(() => window.updatePhase("ready", { failed: undefined, kind: "restart" }))
+  await checkWidth("updates-ready")
+  await page.setViewportSize({ width: 320, height: 480 })
+  await checkWidth("updates-ready-narrow")
+  await page.setViewportSize({ width: 790, height: 560 })
+  await page.route("**/api/local_training_active", route => route.fulfill({ json: true }), { times: 1 })
+  await button("Restart to update").click()
+  await panel.getByText(/Local training is running/).waitFor()
+  await page.evaluate(() => addEventListener("beforeunload", e => e.preventDefault(), { once: true }))
+  await button("Restart to update").click()
+  await panel.getByText(/Save or discard/).waitFor()
+  await button("Restart to update").click()
+  await panel.getByText("Verifying update…").waitFor()
+  assert.deepEqual(await page.evaluate(() => window.updateActions), ["download", "cancel", "download", "apply"])
+  await dismiss()
+  await page.setViewportSize({ width: 1180, height: 760 })
+  // A study stays mounted behind other pages. A restart needs an explicit choice.
+  await page.goto(new URL("/#/research", address).href)
+  await page.getByRole("tab", { name: "Deep research", exact: true }).click()
+  await page.getByLabel("Study question", { exact: true }).fill("How many retries help?")
+  await page.goto(new URL("/#/home", address).href)
+  await button("Open sample project").waitFor()
+  await page.evaluate(() => window.updatePhase("ready", { kind: "restart" }))
+  await button("Update ready").click()
+  await button("Restart to update").click()
+  await card.getByText(/unsaved edits/).waitFor()
+  await button("Cancel").click()
+  await button("Later").click()
+  assert.deepEqual(await page.evaluate(() => window.updateActions), ["download", "cancel", "download", "apply"])
+  await page.goto(new URL("/#/research", address).href)
+  assert.equal(await page.getByLabel("Study question", { exact: true }).inputValue(), "How many retries help?")
   // An unavailable preference store must neither show nor remove past log paths.
   await page.evaluate(() => localStorage.setItem("bluefold-logs", '["/private/hidden"]'))
   await page.route("**/api/client_preferences", route => route.fulfill({ status: 503, json: { error: "Unavailable" } }), { times: 1 })

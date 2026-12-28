@@ -30,6 +30,7 @@ import { NativeWindows, type Platform, useNativeWindows } from "@/platform"
 import { AgentProvider, AgentSwitcher } from "@/parts/agent-switcher"
 import { amount, ProblemNote } from "@/parts/state"
 import { colorThemes, usePreferences, type Preferences } from "@/parts/preferences"
+import { UpdatePill, UpdateProvider } from "@/parts/updates"
 import { SettingsButton } from "@/parts/settings"
 import { at, go, useRoute } from "@/route"
 
@@ -232,6 +233,7 @@ export function App() {
     <NativeWindows value={windows}>
       <AgentProvider>
       <TooltipProvider><SidebarProvider collapsed={collapsed} onCollapsedChange={sidebarCollapsed => update({ sidebarCollapsed })}>
+        <UpdateProvider training={!!runs?.some(run => going(run.state) && !run.computer && run.origin === "made here")}>
         <header className="workspace-bar sticky top-0 z-30 flex items-center gap-1 pr-2.5" data-mac={macWindow || undefined} data-compact={collapsed || undefined}>
           <div className="sidebar-cap"><NavigationToggle /></div>
           <ProjectMenu projects={projects} onChange={reload} onProject={setDialog} next={next} />
@@ -243,6 +245,7 @@ export function App() {
           </nav>}
           <div className="min-w-2 flex-1" />
           <AgentSwitcher />
+          <UpdatePill toolbar />
           <Theme />
           <SettingsButton />
         </header>
@@ -279,6 +282,7 @@ export function App() {
               </SidebarGroup>
             </SidebarNav>
             {!windows && <SidebarFooter><Activity runs={runs ?? []} /></SidebarFooter>}
+            <UpdatePill />
           </Sidebar>
           <div className="workspace-pane min-w-0 flex-1 bg-background">
             {/* A PDF takes the whole pane. Research stays in the page when it is hidden, so only its own page may ask for that. */}
@@ -312,6 +316,7 @@ export function App() {
         </div>
         <Toaster />
         <ProjectDialog kind={dialog} next={next} onDone={() => { setDialog(null); reload() }} />
+        </UpdateProvider>
       </SidebarProvider></TooltipProvider>
       </AgentProvider>
     </NativeWindows>
