@@ -255,9 +255,13 @@ async function open() {
       // A small screen uses a drawer. Exercise that control before checking its links.
       const opener = document.querySelector('button[aria-label="Open sidebar"]')
       if (opener?.getClientRects().length && opener.getAttribute('aria-expanded') === 'false') opener.click()
-      const nav = document.querySelector('[data-slot="sidebar-nav"]')?.innerText || ''
+      // Exercise the collapsed groups before checking their visible destinations.
+      const sidebar = document.querySelector('[data-slot="sidebar-nav"]')
+      sidebar?.querySelectorAll('[data-slot="sidebar-group"] > button[aria-expanded="false"]').forEach(button => button.click())
+      const nav = sidebar?.innerText || ''
       const title = document.querySelector('main h1')?.textContent
-      if (title && ['Research', 'Monitor', 'Regression', 'Training examples', 'Compare', 'Watch', 'Tools'].every(item => nav.includes(item)) &&
+      if (title && ['Home', 'Research', 'Monitor', 'Evaluate', 'Diagnose', 'Improve', 'Verify',
+                    'Regression', 'Training examples', 'Compare', 'Watch', 'Tools'].every(item => nav.includes(item)) &&
           (platform !== 'windows' || (title === 'Bluefold for Windows' && nav.includes('Prepare data')))) {
         const controls = navigator.windowControlsOverlay?.getTitlebarAreaRect()
         if (controls?.x) {
