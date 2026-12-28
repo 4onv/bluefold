@@ -139,25 +139,31 @@ In the development build, choose **Agent → Evidence → Regression**. Select t
 ### Switch agents
 
 1. Sign in through your agent’s own program. On Windows, [restart with WSL 2](#train-with-wsl-2) first.
-2. Open **Agent** in the toolbar and choose a signed-in program or a configured model server. Bluefold saves the agent ID with your model and effort locally. The program handles authentication.
-3. Choose a **Model** and an **Effort** in the same menu. The list comes from the agent’s own program. You can also type an ID. Each agent gets its last model back when you return to it.
-4. Open the menu under the selected agent’s name to switch, or choose **No agent** to clear the preference. The new choice applies to future requests. Existing jobs keep their original agent.
-
-The toolbar shows the agent, its model and the limit you are closest to. The menu lists every limit of your plan with the time it resets. Claude Code and Codex report them. For Cursor, the menu links to your account page. See [what each agent reports](../README.md#choose-a-model-and-check-your-usage).
+2. In **Settings → Agents**, choose a default program or model server, model and reasoning effort. A program can also accept a typed model ID. Choose **No agent** to clear the saved choice.
+3. Open a task such as **Agent review**. Select the assistant beside **Send for review**. You can change the model and reasoning effort here without changing the default for other tasks.
+4. Use **Set as default** to save the current choice for new tasks. Running jobs keep their original settings. Review the message and the recipient before sending.
 
 If an agent is missing, choose **Manage agents** to check setup. After signing in, choose **Refresh agents**. If your saved agent is unavailable, choose another explicitly.
 
 For example, ask Codex to review a trace, then switch to Claude Code to study a paper. **Post-training → Plan runs** starts with **Fixed plan**. Choose **Use agent** if you want the selected agent to propose settings. See [agent setup](../README.md#your-agent-your-own-sign-in).
 
+### Usage
+
+Choose **Usage** at the bottom of the sidebar. In a narrow window, open the sidebar first.
+
+- **Plan limits** shows cached subscription readings and reset times, including activity outside Bluefold. Use **Find agents** to check availability, then refresh a program to update its limits. See [what each agent reports](../README.md#choose-a-model-and-check-your-usage).
+- **This project** counts saved traces and inference requests separately. Examples and prompt trials are excluded from trace totals. Benchmark totals include measured sample workloads, use saved rates and exclude warmups. Partial counts show how many records contributed. Missing amounts appear as **Not reported**.
+- **Requests from Bluefold** counts assistant calls across projects on this computer over 7, 30 or 90 days. It reports tokens when available. Subscription charges are not estimated.
+
 ### Settings
 
-Choose the gear in the top right or press **⌘,** on macOS and **Ctrl+,** on Windows or Linux. Settings opens over the current page. Changes save automatically. Press **Esc** to return to your work.
+Choose **Settings** at the bottom of the sidebar or press **⌘,** on macOS and **Ctrl+,** on Windows or Linux. Settings opens over the current page. Changes save automatically. Press **Esc** to return to your work.
 
 | Section | What you can change |
 | --- | --- |
 | Appearance | Choose a color theme and a light or dark mode. Preview the interface font, text size and code font. Reduce motion across the app. A missing font uses a local fallback. |
 | General | Choose **Experiments** or another launch page. Set the Home workspace, default Agent Home mode and first Research tab. Collapse the docked sidebar or open the pages for tools, models and computers. Direct links still open the requested page. |
-| Agents | [Select an agent](#switch-agents), its model and its reasoning effort when available. Refresh the list or open **Manage agents** for setup. The toolbar always uses the same choice. |
+| Agents | [Select an agent](#switch-agents), its model and its reasoning effort when available. Refresh the list or open **Manage agents** for setup. A task can override this default. |
 | Workflows | Set refresh intervals for Live trace and Watch. Set the number of attempts for new workflow verifications and the default method for new training runs. Data sent from Eval keeps its own method. Existing plans keep their approval requirements. |
 | Privacy | Hide recent activity and suggestions on Home. Stop remembering log paths to clear the Watch shortcuts from this browser or desktop session. The log files stay on disk. |
 | Updates | See the running version. The new desktop installer adds manual and optional daily update checks here. Earlier installations can use the application menu after an in-app update. Development builds and browser sessions link to GitHub releases. |
@@ -168,7 +174,7 @@ Choose the gear in the top right or press **⌘,** on macOS and **Ctrl+,** on Wi
 
 In **Settings → Appearance**, select **Bluefold** (default), **GitHub**, **VS Code**, or **Solarized** under **Color theme**. The previews show how each palette looks in the current mode. Choose **System** to follow your device, or select **Light** or **Dark** to keep a fixed mode.
 
-The toolbar’s **Appearance** menu offers the same choices. Changing the mode keeps the selected color theme.
+Changing the mode keeps the selected color theme.
 
 | Desktop action | macOS | Windows and Linux |
 | --- | --- | --- |

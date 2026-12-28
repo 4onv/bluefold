@@ -3,7 +3,7 @@ import { ArrowLeft, ExternalLink, NotebookPen, Quote, Trash2, X } from "lucide-r
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
+import { AgentFields, useTaskAgent } from "@/parts/agent-switcher"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { ReadingPane } from "@/parts/reading-pane"
@@ -35,14 +35,10 @@ const Pdf = lazy<typeof import("@/parts/pdf").default>(() => import("@/parts/pdf
 })))
 const Article = lazy<typeof import("@/parts/post").default>(() => import("@/parts/post").catch(() => ({ default: () => <p role="alert" className="text-xm">Reload the window to read this post.</p> })))
 
-export function AgentChoice({ disabled }: { disabled: boolean }) {
-  const { active } = useAgentChoice()
-  return <div className="grid gap-2">
-    <AgentFields label="Research" disabled={disabled} />
-    <p className="text-xs leading-5 text-muted-foreground">
-      {active?.local ? "Local model." : "Your provider may charge for reviews."} Your agent gets only the topic, titles, IDs, dates and abstracts. Bluefold leaves notes, project files and full articles out of the request.
-    </p>
-  </div>
+export function ResearchNotice({ local }: { local?: boolean }) {
+  return <p className="text-xs leading-5 text-muted-foreground">
+    {local ? "Local model." : "Your provider may charge for reviews."} Your agent gets only the topic, titles, IDs, dates and abstracts. Bluefold leaves notes, project files and full articles out of the request.
+  </p>
 }
 
 export function Citation({ paper, short = false, more = [] }: { paper: Paper; short?: boolean; more?: string[] }) {
@@ -169,8 +165,8 @@ function useNotes({ kind, saved, work, refresh, leave, dropped, contents }: {
 const panel = "grid w-80 shrink-0 content-start gap-5 overflow-y-auto border-l border-border bg-background p-4 [overflow-wrap:anywhere] max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:max-w-full max-lg:shadow-dialog"
 const pane = "reading-surface flex h-[calc(100dvh-var(--bar-height))] min-w-0 flex-col"
 
-export function Reader({ paper, saved, back, refresh, save }: {
-  paper: Paper; saved?: Saved; back: () => void; refresh: () => void; save: (papers: Paper[]) => Promise<void>
+export function Reader({ project, paper, saved, back, refresh, save }: {
+  project: string | null; paper: Paper; saved?: Saved; back: () => void; refresh: () => void; save: (papers: Paper[]) => Promise<void>
 }) {
   const windows = useNativeWindows()
   const [mode, setMode] = useState<ReadingPlace["mode"]>(() => {
@@ -181,7 +177,7 @@ export function Reader({ paper, saved, back, refresh, save }: {
   const [details, setDetails] = useState(!!paper.guide && paper.ref !== saved?.ref) // a new guide is worth a look
   const [fetching, setFetching] = useState<"text" | "pdf">()
   const place = useRef(saved?.page ?? 1)
-  const { active: agent, ask } = useAgentChoice()
+  const guideTask = useTaskAgent(project ?? undefined)
   const [generated, setGenerated] = useState<Paper>()
   const [choosing, setChoosing] = useState(false)
   const [noGuide, setNoGuide] = useState(false)
@@ -242,16 +238,20 @@ export function Reader({ paper, saved, back, refresh, save }: {
     {!windows && !shown.guide && <details className="text-xm" onToggle={e => {
       setChoosing(e.currentTarget.open)
       if (e.currentTarget.open) setNoGuide(false)
+      else guideTask.reset()
     }}>
       <summary className="cursor-pointer font-medium">Create a reading guide with my agent</summary>
       <div className="mt-3 grid justify-items-start gap-2">
-        {choosing && <AgentChoice disabled={work.going} />}
-        <Button size="sm" disabled={!agent || work.going} onClick={() => void work.run(async () => {
-          const [guide] = await ask<Paper[]>("recommend_papers", { refs: [paper.ref], topic: "Practical applications to agent evaluation and model post-training" })
-          setGenerated(guide)
-          setNoGuide(!guide)
-          if (guide) window.scrollTo(0, 0)
-        })}>Review abstract</Button>
+        <ResearchNotice local={guideTask.active?.local} />
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+          {choosing && <AgentFields label="Guide" task={guideTask} disabled={work.going} />}
+          <Button size="sm" disabled={!guideTask.active || work.going} onClick={() => void work.run(async () => {
+            const [guide] = await guideTask.ask<Paper[]>("recommend_papers", { refs: [paper.ref], topic: "Practical applications to agent evaluation and model post-training" })
+            setGenerated(guide)
+            setNoGuide(!guide)
+            if (guide) window.scrollTo(0, 0)
+          })}>Review abstract</Button>
+        </div>
         {noGuide && <p>No relevant application found in this abstract.</p>}
       </div>
     </details>}

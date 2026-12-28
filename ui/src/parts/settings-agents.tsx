@@ -55,7 +55,7 @@ export function AgentSettings({ close }: { close: () => void }) {
           </SelectContent>
         </Select>
       </div>
-      <p className={hint}>New requests only. Running jobs keep their settings.</p>
+      <p className={hint}>New tasks start with this choice. You can switch for one task without changing this default.</p>
       {looking ? <p role="status" className={hint}>Checking availability…</p>
         : stale ? <p role="status" className={hint}>{title}{names.model && " · " + names.model} is unavailable. Refresh or choose another agent or model.</p>
         : agents && !ready.length && <p className={hint}>Sign in to an agent or start a model server, then refresh.</p>}

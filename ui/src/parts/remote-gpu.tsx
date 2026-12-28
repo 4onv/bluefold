@@ -56,7 +56,7 @@ function ServerForm({ close }: { close: () => void }) {
   )
 }
 
-function ServerRow({ server, onAsked }: { server: Agent; onAsked: () => void }) {
+function ServerRow({ server }: { server: Agent }) {
   const { ask, busy, choose, discover, preference } = useAgentChoice()
   const test = useAction(), forget = useAction()
   const [seconds, setSeconds] = useState<number | null>(null)
@@ -69,19 +69,19 @@ function ServerRow({ server, onAsked }: { server: Agent; onAsked: () => void }) 
     void test.run(async () => {
       const answer = await ask<{ seconds: number }>("test_agent", {}, { agent: server.id, model, effort: null })
       setSeconds(answer.seconds)
-    }).then(onAsked)
+    })
   }
   return (
     <li className="grid min-w-0 gap-x-5 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
       <div className="min-w-0 [overflow-wrap:anywhere]">
-        <div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-medium">{server.name}</h3><span className="text-xs text-muted-foreground">· {ready ? "Configured" : "Missing key"}{selected && " · Selected"}</span></div>
+        <div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-medium">{server.name}</h3><span className="text-xs text-muted-foreground">· {ready ? "Configured" : "Missing key"}{selected && " · Default"}</span></div>
         <p className="mt-1 text-xm text-muted-foreground">{model} · {server.address}{server.keyEnv && <> · <code>{server.keyEnv}</code></>}</p>
         {server.note && <p className="mt-1 text-xm text-warning">{server.note}</p>}
         {seconds !== null && <p role="status" className="mt-1 text-sm text-success">Server answered in {seconds.toFixed(1)} s.</p>}
         <ProblemNote problem={test.problem ?? forget.problem} className="mt-3" />
       </div>
       <div className="flex flex-wrap items-start gap-2">
-        <Button size="sm" variant="outline" disabled={busy || forget.going || (!selected && !ready)} onClick={() => choose(selected ? null : server)}>{selected ? "Deselect" : "Select"}</Button>
+        <Button size="sm" variant="outline" disabled={busy || forget.going || (!selected && !ready)} onClick={() => choose(selected ? null : server)}>{selected ? "Clear default" : "Set as default"}</Button>
         <Button size="sm" variant="ghost" disabled={!ready || forget.going} loading={test.going} onClick={sendTest}><PlugZap aria-hidden="true" />Test it</Button>
         <Button size="icon-sm" variant="ghost" aria-label={`Forget ${server.name}`} disabled={selected || busy || test.going} loading={forget.going} onClick={() => forget.run(async () => {
           await call("forget_model_server", { agent: server.id })
@@ -92,7 +92,7 @@ function ServerRow({ server, onAsked }: { server: Agent; onAsked: () => void }) 
   )
 }
 
-export function RemoteGPU({ servers, onAsked }: { servers: Agent[]; onAsked: () => void }) {
+export function RemoteGPU({ servers }: { servers: Agent[] }) {
   const [adding, setAdding] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   return (
@@ -102,7 +102,7 @@ export function RemoteGPU({ servers, onAsked }: { servers: Agent[]; onAsked: () 
         actions={<Button ref={trigger} size="sm" variant="outline" aria-expanded={adding} aria-controls={adding ? "server-form" : undefined} onClick={() => adding ? document.getElementById("server-name")?.focus() : setAdding(true)}><Plus aria-hidden="true" />Add model server</Button>} />
       {adding && <ServerForm close={() => { setAdding(false); trigger.current?.focus() }} />}
       {servers.length > 0 && <ul className="min-w-0 divide-y divide-border border-y border-border">
-        {servers.map(server => <ServerRow key={server.id} server={server} onAsked={onAsked} />)}
+        {servers.map(server => <ServerRow key={server.id} server={server} />)}
       </ul>}
     </section>
   )

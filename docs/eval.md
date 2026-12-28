@@ -68,7 +68,7 @@ Use a saved Codex or Claude Code session to investigate a failed tool call or a 
 
 For a second run, choose the **Baseline case** when importing one session into the existing project. Review the input and reference, enter the new observed answer, choose a different version and confirm it is the same task. For an already imported trace, choose **Link to baseline**. Without an observed answer, the result stays unverified. For example, a coding agent can report success while its test suite still fails. Use the actual test result as evidence.
 
-The source files stay unchanged. Bluefold uses the working directory recorded in a session to group results. Saved traces exclude raw chat, commands, tool names and file paths. Any text you add yourself becomes part of your local project. The [assistant in the toolbar](#ask-your-own-agent) receives nothing during discovery, preview or import.
+The source files stay unchanged. Bluefold uses the working directory recorded in a session to group results. Saved traces exclude raw chat, commands, tool names and file paths. Any text you add yourself becomes part of your local project. The [assistant you select](#ask-your-own-agent) receives nothing during discovery, preview or import.
 
 ### Where Bluefold looks
 
@@ -177,7 +177,7 @@ Filter the sample to **1.7** with all results selected. The eight runs used 5,82
 
 ## Ask your own agent
 
-Local checks run without AI. Use the toolbar to choose a signed-in agent or a model server, and its model. That selection is shared with Train and Research. Switching agents affects future requests and leaves running jobs unchanged.
+Local checks run without AI. Use the picker beside the action to choose a signed-in assistant or model server for this task. **Set as default** saves your choice for new tasks across workspaces. Running jobs keep their original settings.
 
 ### Analyze several traces
 

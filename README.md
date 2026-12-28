@@ -148,13 +148,13 @@ The development build adds an [**Inference** workspace](docs/desktop.md#compare-
 
 Use [Codex, Claude Code or a local model](#your-agent-your-own-sign-in). You can also [connect a remote GPU](docs/remote-gpu.md).
 
-Open [Settings](docs/desktop.md#settings) with the toolbar gear, **⌘,** or **Ctrl+,** to choose fonts, a theme, an agent and workflow defaults.
+Open [Settings](docs/desktop.md#settings) from the bottom of the sidebar or press **⌘,** or **Ctrl+,** to choose fonts, a theme, an agent and workflow defaults.
 
 Use **Manual** for local checks. After a local training run finishes, **Post-training → Plan runs** offers **Fixed plan**. Use **Post-training → Watch** to follow logs, including jobs you started elsewhere.
 
-On **Home**, choose **Agent** to **Analyze traces** or **Find research**. On Windows, first choose **Bluefold → Restart with WSL 2**. Try “How often did tasks fail even when the runtime reported success?” Preview the request and approve what goes to the selected agent. Review its evidence and edit the proposed change before saving. Use **Choose agent** in the toolbar to select an assistant. Its menu lets you choose a model and shows [how much of your plan is used](#choose-a-model-and-check-your-usage). [See what your agent receives](#your-agent-your-own-sign-in).
+On **Home**, choose **Agent** to **Analyze traces** or **Find research**. On Windows, first choose **Bluefold → Restart with WSL 2**. Try “How often did tasks fail even when the runtime reported success?” Preview the request and approve what goes to the selected agent. Review its evidence and edit the proposed change before saving. Use the picker beside the send button to select an assistant for this task. Open [Usage](#choose-a-model-and-check-your-usage) in the sidebar for plan limits and token counts. [See what your agent receives](#your-agent-your-own-sign-in).
 
-![The agent menu in a sample Eval trace with a model, an effort level and example plan limits](docs/pictures/switch-agent.png)
+![Choosing a reviewer for one sample trace with model, effort and simulated plan limits](docs/pictures/switch-agent.png)
 
 Bluefold sends no telemetry. You can [work offline](#without-internet) once your tools and models are installed.
 
@@ -198,9 +198,11 @@ Every command after it prints the next one, too, up to the last check.
 
 ## Your agent, your own sign-in
 
-**Connect an agent** lets you import local sessions or [capture a new run](docs/connect.md) for evaluation. The toolbar selects the assistant you ask for help. You can inspect a Codex session yourself or ask Claude Code to review a summary.
+**Connect an agent** lets you import local sessions or [capture a new run](docs/connect.md) for evaluation. Choose the reviewer separately from the agent being evaluated. You can inspect a Codex session yourself or ask Claude Code to review a summary.
 
-Sign in through the agent’s own program. Open **Choose agent** in the toolbar and choose the program or model server you want to use. Open the same menu under its new name to switch agents or choose **No agent** to clear the preference. Bluefold saves the agent ID with your model and effort locally. The choice applies to future requests. Running jobs keep their original settings.
+Sign in through your agent’s own program. In **Settings → Agents**, choose a default program or model server, model and reasoning effort. Choose **No agent** to clear the default. You can also start without a default and choose a reviewer when you need one.
+
+The picker beside a request changes the recipient for that task. Choose **Set as default** to save the selection locally for new tasks. Running jobs keep their original settings.
 
 After a local training run finishes, **Post-training → Plan runs** starts with **Fixed plan**. Choose **Use agent** to have the selected agent propose the next run. In **Research**, choose **Use agent** to ask for keywords or a [reading guide](docs/research.md).
 
@@ -243,7 +245,7 @@ Bluefold starts the program you installed, exactly as its maker ships it, and th
 
 ### Choose a model and check your usage
 
-The agent menu lists the models your agent offers and how much effort each can spend. It shows how much of your plan is used and when each limit resets. These numbers come from the agent’s own program:
+The task picker lists supported models and effort levels. Open **Usage** at the bottom of the sidebar to check plan limits and reset times. Opening this page only reads local records. Choose a refresh button to ask the corresponding program for a new reading.
 
 | Agent | Models | Effort | Plan usage |
 | --- | --- | --- | --- |
@@ -253,9 +255,9 @@ The agent menu lists the models your agent offers and how much effort each can s
 | Gemini CLI | type the ID | no | not reported |
 | Ollama, LM Studio, llama.cpp | listed | no | no plan to use up |
 
-Bluefold never reads your sign-in to get these numbers, and no request goes to a model. It keeps the last answer on this computer and shows it at once. It asks again when you choose an agent, open the agent menu or open a form for a request, but only if the usage is older than five minutes or the models are older than a day. After each request it checks the usage. It does not ask when you start the app.
+Bluefold never reads your sign-in to get these numbers, and no request goes to a model. It keeps the last answer on this computer and shows it at once. It asks again when you choose an agent or open a form for a request, but only if the usage is older than five minutes or the models are older than a day. After each request it checks the usage. It does not ask when you start the app.
 
-Next to the plan, Bluefold counts its own requests and their tokens for each agent and model. That count stays on this computer.
+**Usage** separates three kinds of records. Subscription limits include other apps on the account. Project totals show tokens and costs from saved traces and measured inference requests, with coverage for missing values. The 7, 30 and 90 day views count Bluefold’s own assistant requests across projects on this computer. Bluefold does not infer a provider bill from token counts.
 
 ## Without internet
 
@@ -272,8 +274,8 @@ Training, planning with the fixed plan or a model on your computer, the last che
 | You search or look up a paper | arXiv, with Hugging Face Papers as a fallback | the search keywords or arXiv ID |
 | You load or refresh the latest papers and posts | Hugging Face Papers and [the public feeds of 23 blogs](docs/research.md#follow-papers-and-blogs) | the version of Bluefold |
 | You read a paper’s PDF or a blog post, or follow an original link | arXiv, or the blog and the servers of its pictures | the arXiv ID or the address of the post, through Bluefold for reading or your browser for a link |
-| You check available assistants in the agent menu | your programs and configured model servers | sign-in and model availability requests |
-| You choose an agent, open the agent menu or a form for a request, send the request, refresh the usage, or run `bluefold agents models` or `usage` | its maker, through its own program | a request for its list of models and the usage of your plan. Nothing from your project |
+| You check available assistants in Settings or a task picker | your programs and configured model servers | sign-in and model availability requests |
+| You choose an agent, open a form for a request, send the request, refresh the usage, or run `bluefold agents models` or `usage` | its maker, through its own program | a request for its list of models and the usage of your plan. Nothing from your project |
 | You train on a computer of your own | that computer, with SSH | the run's folder with your training and practice rows, and the test questions for the last check. That computer then gets the tool and the model itself |
 
 Bluefold asks its training and evaluation tools to stay offline and to report nothing home. Your own apps and workflows control their network access. Commands for services such as Weights & Biases are only shown. Nothing happens until you run them yourself.

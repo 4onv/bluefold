@@ -78,8 +78,8 @@ The **Remote GPU** form is available in [Bluefold 0.1.3](https://github.com/blue
 1. If the endpoint needs a bearer token, set it in the environment that starts Bluefold. Use a dedicated variable such as `BLUEFOLD_GPU_KEY`. If using a shell, start Bluefold from that same shell. An app launched from a desktop icon might have a different environment.
 2. Open **Agents → Remote GPU → Add model server**. Enter a unique name, base URL and exact model ID. Enter the variable **name** in **Key environment variable**, or leave it blank for a server without authentication.
 3. Choose **Save server**. Bluefold stores a profile under `$BLUEFOLD_HOME/model-servers.json` (normally `~/.bluefold/model-servers.json`). It does not store the key value or send a test. **Configured** means the local settings are present. A missing key leaves the profile unavailable until you set the variable and restart.
-4. **Test it** sends a small request to check the model’s JSON response. **Select** makes it available for future requests in Research, Eval and Train. Review what you send. The server can see prompts and any task inputs or paper metadata included in the request.
-5. To change a profile, deselect it, use **Forget**, then add the replacement. Forgetting removes a local connection. It leaves the server running. Wait for active jobs using that connection to finish first.
+4. **Test it** sends a small request to check the model’s JSON response. **Set as default** makes it the default assistant for new tasks in Research, Eval and Train. Review what you send. The server can see prompts and any task inputs or paper metadata included in the request.
+5. To change a profile, choose **Clear default** if selected, use **Forget**, then add the replacement. Forgetting removes a local connection. It leaves the server running. Wait for active jobs using that connection to finish first.
 
 ### Command line
 
