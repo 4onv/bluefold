@@ -9,6 +9,7 @@ import { toast } from "@/components/ui/toast"
 import { Textarea } from "@/components/ui/textarea"
 import { ago, count } from "@/lib/words"
 import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
+import { ReadingOptions } from "@/parts/reading-tools"
 import { ChangePlan } from "@/parts/change-plan"
 import type { Paper } from "@/parts/research"
 import { ReportView, original, type ResearchReport, type SearchLog, type StudySource } from "@/parts/research-report"
@@ -186,10 +187,11 @@ export default function DeepResearch(props: Props) {
     <ProblemNote problem={action.problem ?? history.problem} />
   </>
 
-  if (report) return <div className="grid min-w-0 gap-4 text-xm [overflow-wrap:anywhere]">
+  if (report) return <div className="reading-surface mx-auto grid min-w-0 max-w-[43rem] gap-5 text-xm [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <Button size="sm" variant="ghost" disabled={busy} onClick={back}><ArrowLeft />Back to research</Button>
       <div className="flex items-center gap-1">
+        <ReadingOptions />
         <Button size="sm" variant="outline" disabled={busy} onClick={reset}>New study</Button>
         <Button size="icon-sm" variant="ghost" aria-label="Delete report" title="Delete report" disabled={busy} onClick={() => setConfirm(true)}><Trash2 /></Button>
       </div>
@@ -204,7 +206,10 @@ export default function DeepResearch(props: Props) {
       })}>Delete</Button>
     </div>}
     {progress}
-    <SectionHeader title={report.topic} description={<span className={hint}>Saved locally · {ago(report.createdAt)}</span>} />
+    <header className="grid gap-2">
+      <h1 className="reading-title">{report.topic}</h1>
+      <p className={hint}>Saved locally · {ago(report.createdAt)}</p>
+    </header>
     <ReportView report={report} read={read} onFollowUp={query => {
       if (busy) return
       back()
@@ -229,7 +234,7 @@ export default function DeepResearch(props: Props) {
       {chosen.map(row => <li key={row.ref} className="py-2"><details>
         <summary className="cursor-pointer font-medium">{row.title}</summary>
         <p className={hint}>{row.kind} · {row.id} · {row.published}</p>
-        <p className="mt-1 leading-5">{row.text}</p>
+        <p className="reading-copy mt-2">{row.text}</p>
       </details></li>)}
     </ul>
     {!windows && (agents ? <AgentFields label="Report" disabled={busy} /> : <div className="flex flex-wrap items-center gap-3">
@@ -310,7 +315,7 @@ export default function DeepResearch(props: Props) {
             disabled={busy || chosen.length >= 8 && !selected.includes(row.ref)} onChange={e => select(e.target.checked ? [...selected, row.ref] : selected.filter(r => r !== row.ref))} />
           <details>
             <summary className="cursor-pointer font-medium">{row.title}<span className={"block font-normal " + hint}>{metadata(row)} · {row.matches.join(" / ")}</span></summary>
-            <p className="mt-2 leading-5">{row.text}</p>
+            <p className="reading-copy mt-2">{row.text}</p>
             {row.kind === "paper" && <Button className="mt-2" size="xs" variant="outline" disabled={busy} onClick={() => read(row)}>Read paper</Button>}
           </details>
           {original(row) && <Button size="icon-sm" variant="ghost" asChild><a aria-label={"Open original of " + row.title} href={original(row)} target="_blank" rel="noreferrer"><ExternalLink /></a></Button>}

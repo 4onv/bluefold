@@ -32,15 +32,15 @@ def row(id,title):
 def post(n, topic, title):
     return dict(url=f"https://lab.example/{n}",title=title,source="Example lab",published=f"2026-12-{n:02d}",summary="Notes from our agent evaluation.",topics=[topic])
 def pdf():
-    # Three pages, two entries in the contents and a citation on the first page that points to the last one.
+    # Three pages (the second is landscape), two entries in the contents and a citation from the first to the last.
     # The last page has a red square, which is an image in a fax format, and a symbol whose font is not in the file.
     def stream(text): return b"<</Length %d>>stream\\n%s\\nendstream" % (len(text), text)
     def words(line): return stream(b"BT /F 18 Tf 72 700 Td (%s) Tj ET" % line)
-    def page(n, more=b""): return b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F 3 0 R/S 14 0 R>>/XObject<</I 13 0 R>>>>/Contents %d 0 R%s>>" % (n, more)
+    def page(n, more=b"", width=612): return b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 %d 792]/Resources<</Font<</F 3 0 R/S 14 0 R>>/XObject<</I 13 0 R>>>>/Contents %d 0 R%s>>" % (width, n, more)
     objects = [b"<</Type/Catalog/Pages 2 0 R/Outlines 4 0 R>>", b"<</Type/Pages/Count 3/Kids[7 0 R 9 0 R 11 0 R]>>", b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
         b"<</Count 2/First 5 0 R/Last 6 0 R>>", b"<</Title(Introduction)/Parent 4 0 R/Next 6 0 R/Dest[7 0 R/XYZ 0 792 0]>>", b"<</Title(Results)/Parent 4 0 R/Prev 5 0 R/Dest[9 0 R/XYZ 0 792 0]>>",
         page(8, b"/Annots[<</Type/Annot/Subtype/Link/Rect[72 690 300 720]/Border[0 0 0]/Dest[11 0 R/XYZ 0 792 0]>>]"), words(b"Example reliability, see [1]."),
-        page(10), words(b"Reliability results."), page(12), stream(b"BT /F 18 Tf 72 700 Td ([1] Example reference.) Tj /S 18 Tf 0 -40 Td (l) Tj ET q 1 0 0 rg 100 0 0 100 72 500 cm /I Do Q"),
+        page(10, width=1200), words(b"Reliability results."), page(12), stream(b"BT /F 18 Tf 72 700 Td ([1] Example reference.) Tj /S 18 Tf 0 -40 Td (l) Tj ET q 1 0 0 rg 100 0 0 100 72 500 cm /I Do Q"),
         b"<</Type/XObject/Subtype/Image/Width 16/Height 16/ImageMask true/Decode[1 0]/BitsPerComponent 1/Filter[/ASCIIHexDecode/CCITTFaxDecode]/DecodeParms[null<</K -1/Columns 16/Rows 16>>]/Length 11>>stream\\nFFFF001001>\\nendstream",
         b"<</Type/Font/Subtype/Type1/BaseFont/ZapfDingbats>>"]
     data, places = b"%PDF-1.7\\n", []
@@ -75,7 +75,14 @@ def picture(url):
     if url != "https://lab.example/chart.png": raise TimeoutError
     return base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), ".png"
 blogs.page, blogs.picture = once, picture
-paper_reader.fetch_text = lambda id: [dict(heading="Introduction",paragraphs=["Example article body."])]
+def article(id):
+    if id != "2402.03300v3":
+        return [dict(heading="Introduction",paragraphs=["Example article body."])]
+    paragraph = "<p>We measure success on the same tasks to see which problems were fixed and which answers regressed.</p>"
+    return paper_reader._parse(("<article><h2>Introduction</h2>" + paragraph * 25 +
+        '<h2>Evaluation method</h2><p>Check the paired observations and consider <math alttext="x^2">x</math>.</p>' +
+        paragraph * 30 + "<h2>Limitations</h2><p>Check the paired observations.</p></article>").encode())
+paper_reader.fetch_text = article
 paper_reader.fetch_pdf = lambda id: pdf()
 `
 const script = `import sys
@@ -121,6 +128,17 @@ try {
       await page.setViewportSize({ width, height: 820 })
       await page.waitForTimeout(120)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, name + " overflow " + width)
+      if (!live && width === 390 && name === "pdf") {
+        // A selection adds another action beside Notes. It must not cover the view switcher.
+        await page.locator(".pdfViewer .textLayer span").first().selectText()
+        const quote = button("Add to notes")
+        await quote.waitFor()
+        const modes = await page.getByRole("group", { name: "Paper view" }).boundingBox()
+        assert.ok(modes.x + modes.width <= (await quote.boundingBox()).x, "PDF toolbar overlap at 390px")
+        if (screens) await page.screenshot({ path: join(screens, "pdf-selected-390.png") })
+        await page.evaluate(() => document.getSelection().removeAllRanges())
+      }
+      if (screens && width === 390 && name === "pdf-notes") await page.screenshot({ path: join(screens, "pdf-notes-390.png") })
     }
   }
   await page.goto(address)
@@ -170,6 +188,9 @@ try {
     await post.locator("sup a").first().click()
     await page.waitForFunction(() => { const { top, bottom } = document.getElementById("user-content-note").getBoundingClientRect(); return top > 0 && bottom < innerHeight })
     assert.equal(page.url(), before)
+    await button("Back to passage").click()
+    await button("Contents").click()
+    await page.getByRole("menuitem", { name: "Results", exact: true }).click()
     await shot("post")
     await page.setViewportSize({ width: 390, height: 820 })
     assert.equal(await sideways(), 0)
@@ -235,11 +256,73 @@ try {
   await field("Paper search").fill("https://arxiv.org/abs/2402.03300")
   await button("Look up").click()
   await page.getByRole("button", { name: /^DeepSeekMath/ }).click()
+  if (!live) {
+    await button("Read text").click()
+    const area = page.locator(".reading-scroll")
+    await area.locator("math msup").waitFor({ state: "attached" })
+    await button("Contents").click()
+    await page.getByRole("menuitem", { name: "Evaluation method" }).click()
+    const section = area.getByRole("heading", { name: "Evaluation method" })
+    await page.waitForTimeout(180)
+    const atHeading = () => section.evaluate(el => el.getBoundingClientRect().top)
+    const offset = await atHeading()
+    assert.ok(offset > 0 && offset < 180)
+    await button("Reading appearance").click()
+    await button("Increase text size").click()
+    await page.getByRole("radio", { name: "Serif" }).click()
+    await page.keyboard.press("Escape")
+    await page.waitForTimeout(180)
+    assert.ok(Math.abs((await atHeading()) - offset) < 5)
+    assert.equal(await area.locator("p.reading-copy").first().evaluate(el => getComputedStyle(el).fontSize), "19px")
+    const headingSize = await section.evaluate(el => parseFloat(getComputedStyle(el).fontSize))
+    assert.ok(headingSize > 19)
+    assert.ok(await area.locator(".reading-title").evaluate(el => parseFloat(getComputedStyle(el).fontSize)) > headingSize)
+    await page.keyboard.press("ControlOrMeta+f")
+    await page.keyboard.type("paired observations")
+    await see("1 of 2")
+    await page.keyboard.press("Enter")
+    await see("2 of 2")
+    await page.keyboard.press("Shift+Enter")
+    await see("1 of 2")
+    await page.keyboard.press("Escape")
+    await area.locator("p").filter({ hasText: "Check the paired" }).first().evaluate(el => {
+      const range = document.createRange()
+      range.setStart(el.firstChild, 0)
+      range.setEnd(el.firstChild, 29)
+      const selection = window.getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+    })
+    await button("Add to notes").click()
+    assert.match(await field("Private notes").inputValue(), /Check the paired observations/)
+    await button("Close notes").click()
+    await button("Overview").click()
+    await button("Read offline text").click()
+    await area.locator("math").waitFor()
+    await page.waitForFunction(() => document.querySelector(".reading-scroll").scrollTop > 1000)
+    await shot("reading")
+    assert.equal(calls.filter(path => path === "/api/download_paper").length, 1)
+  }
   await button("Read PDF").click()
   const drawn = () => page.locator(".pdfViewer .page canvas").first().waitFor()
   const at = async n => {
     await page.waitForFunction(n => document.querySelector('[aria-label="Page"]')?.value === n, String(n))
   }
+  const chooseZoom = async name => {
+    await button("Zoom options").click()
+    await page.getByRole("menuitemradio", { name, exact: true }).click()
+    await page.getByRole("menu").waitFor({ state: "hidden" })
+  }
+  // Check the paper itself, including after PDF.js replaces a placeholder with a landscape sheet.
+  const fitted = (number, whole) => page.waitForFunction(({ number, whole }) => {
+    const sheet = document.querySelector('.pdfViewer .page[data-page-number="' + number + '"]')
+    if (!sheet?.querySelector("canvas")) return false
+    const box = sheet.closest(".pdfViewer").parentElement
+    const width = box.clientWidth - sheet.offsetWidth, height = box.clientHeight - sheet.offsetHeight
+    if (!whole) return Math.abs(width) <= 2
+    const top = sheet.getBoundingClientRect().top - box.getBoundingClientRect().top
+    return width >= -1 && Math.min(width, height) <= 2 && top >= -1 && top <= height + 1
+  }, { number, whole })
   await drawn()
   await at(1)
   await shot("pdf")
@@ -274,8 +357,25 @@ try {
     await button("Zoom out").click()
     await button("Zoom 110%. Fit to the window").click()
     await button("Zoom 125%. Fit to the window").waitFor()
+    await chooseZoom("Actual size")
+    await button("Zoom 100%. Fit to the window").waitFor()
+    await page.keyboard.press("ControlOrMeta+=")
+    await button("Zoom 110%. Fit to the window").waitFor()
+    await page.keyboard.press("ControlOrMeta+-")
+    await button("Zoom 100%. Fit to the window").waitFor()
+    await page.keyboard.press("ControlOrMeta+0")
+    await button("Zoom 125%. Fit to the window").waitFor()
+    await chooseZoom("Fit width")
+    await fitted(1, false)
+    await button("Notes").click()
+    await fitted(1, false)
+    await button("Notes").click()
+    await fitted(1, false)
+    await chooseZoom("Fit page")
+    await fitted(1, true)
   }
   await button("Notes").click()
+  if (!live) assert.match(await field("Private notes").inputValue(), /paired observations/)
   await field("Private notes").fill("Beside the paper")
   await button("Save notes").click()
   await see("Reading progress saved")
@@ -283,12 +383,19 @@ try {
   await field("Page").fill("2")
   await page.keyboard.press("Enter")
   await at(2)
+  if (!live) await fitted(2, true)
   // Another part of the window keeps its own layout, and the paper is where it was.
   await go("Monitor")
   await page.waitForFunction(() => getComputedStyle(document.querySelector("main")).paddingLeft !== "0px")
   await go("Research")
   await drawn()
   await at(2)
+  if (!live) {
+    await fitted(2, true)
+    await button("Zoom options").click()
+    assert.equal(await page.getByRole("menuitemradio", { name: "Fit page", exact: true }).isChecked(), true)
+    await page.keyboard.press("Escape")
+  }
   await button("Back").click()
   // A paper from an earlier version can have a text copy.
   const older = await page.evaluate(async () => {
@@ -300,6 +407,10 @@ try {
   await page.reload()
   await tab("Library · 3")
   await shot("library")
+  if (!live) {
+    await field("Search library").fill("reliability in agent systems")
+    assert.equal(await page.locator("main li").count(), 3)
+  }
   await field("Search library").fill("PRIVATE")
   assert.equal(await page.locator("main li").count(), 1)
   await field("Unread only").check()
@@ -322,6 +433,14 @@ try {
   await drawn()
   await at(2)
   assert.equal(calls.filter(path => path === "/api/download_pdf").length, 1)
+  if (!live) {
+    await button("Read offline text").click()
+    await page.waitForFunction(() => document.querySelector(".reading-scroll")?.scrollTop > 1000)
+    await button("Read PDF").click()
+    await drawn()
+    await at(2)
+    assert.equal(calls.filter(path => path === "/api/download_pdf").length, 1)
+  }
   await button("Notes").click()
   await button("Remove from library").click()
   await button("Remove").click()

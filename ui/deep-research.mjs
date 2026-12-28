@@ -186,6 +186,11 @@ try {
   for (const title of ["Retry policies", "Cost of recovery"]) await report.locator("summary").filter({ hasText: title }).click()
   const quotes = ["Some retries recovered failed tasks.", "Repeated calls raised total cost."]
   assert.deepEqual(await report.locator("mark").allTextContents(), quotes)
+  await button("Hide all evidence").click()
+  assert.equal(await report.locator("mark:visible").count(), 0)
+  await button("Show all evidence").click()
+  assert.equal(await report.locator("mark:visible").count(), 2)
+  assert.equal(await report.locator(".reading-copy").first().evaluate(el => getComputedStyle(el).fontSize), "17px")
   const original = "https://arxiv.org/abs/2505.00001v1"
   assert.equal(await report.getByRole("link", { name: "Open original source 1" }).getAttribute("href"), original)
   await report.getByText("Search history", { exact: true }).click()

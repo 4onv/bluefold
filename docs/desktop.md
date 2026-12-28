@@ -87,7 +87,7 @@ On **Home**, choose **Manual** to work without an agent. Choose **Agent** to ask
 
 The **Improvement** group follows four stages. **Evaluate** scores your agent’s tasks. **Diagnose** links failures to evidence. **Improve** lets you plan a change or compare prompts. **Verify** checks the results against the same tasks. Under **Evidence**, choose **Observe** for recorded activity and **Repeat** for decision history. **Research** stays available from any stage.
 
-Use the project menu in the toolbar to switch the active folder for [evaluation and training](eval.md). The [Research library](research.md) is shared across projects in the same Bluefold home.
+Use the project menu in the toolbar to switch the active folder for [evaluation and training](eval.md). The [Research library](research.md) and [reading positions](research.md#read-a-paper) are shared across projects in the same Bluefold home.
 
 ### Switch agents
 

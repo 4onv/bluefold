@@ -1,3 +1,4 @@
+import { progressLabel } from "@/parts/reading-tools"
 import { usePreferences } from "@/parts/preferences"
 import { Activity, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Bookmark, BookmarkCheck, Bot, ChevronRight, ExternalLink, Search } from "lucide-react"
@@ -55,6 +56,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const [results, setResults] = useState<Paper[]>()
   const [review, setReview] = useState<Paper[]>()
   const [searched, setSearched] = useState("")
+  const [libraryTopic, setLibraryTopic] = useState("")
   const [filter, setFilter] = useState("")
   const [unread, setUnread] = useState(false)
   const [topic, setTopic] = useState("")
@@ -79,7 +81,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const terms = searched.toLowerCase().split(/\s+/).filter(Boolean)
   const matches = results && !needsLookup(searched) ? latest?.posts.filter(p => terms.every(word => [p.title, p.summary, p.source].join(" ").toLowerCase().includes(word))) ?? [] : []
   const visible = [...saved, ...posts].sort((a, b) => b.savedAt.localeCompare(a.savedAt))
-    .filter(p => (!unread || !p.read) && (!topic || forYou || p.topics.includes(topic)) && [p.title, ..."ref" in p ? p.authors : [p.source], p.id, p.notes].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))
+    .filter(p => (!unread || !p.read) && (!libraryTopic || p.topics.includes(libraryTopic)) && [p.title, p.source, ...("ref" in p ? [...p.authors, p.abstract] : [p.summary]), p.id, p.notes].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))
 
   useEffect(() => {
     if (!intent || intent === last.current || action.going || opened || (intent.paperId && !data)) return
@@ -155,15 +157,15 @@ export default function ResearchPage({ project, intent }: { project: string | nu
         const item = paper && mine(paper), kept = post && mineToo(post)
         const done = kept || item && (!paper?.guide || item.ref === paper.ref)
         const more = "votes" in p ? [p.votes ? count(p.votes, "vote") : "", about(p.topics)] : library && item ? [about(item.topics)] : []
-        const state = item ? [item.read ? "Read" : "Unread", item.hasPdf && (item.page > 1 ? `PDF, page ${item.page}` : "PDF"), item.hasText && !item.hasPdf && "Offline text", item.guide && "Reading guide", item.notes && "Notes"]
+        const state = item ? [item.read ? "Read" : "Unread", item.hasPdf && (item.page > 1 ? `PDF, page ${item.page}` : "PDF"), item.hasText && "Offline text", item.guide && "Reading guide", item.notes && "Notes"]
           : kept ? [kept.read ? "Read" : "Unread", kept.hasPage && "Offline page", kept.notes && "Notes"] : []
         return <li key={paper?.ref ?? p.id} className="flex min-w-0 items-start gap-3 py-4">
           <button className="group grid min-w-0 flex-1 gap-1 rounded-sm text-left focus-ring" disabled={action.going} onClick={() => open(p)}>
-            <span className="text-sm leading-5 font-medium [overflow-wrap:anywhere] group-hover:underline">{p.title}</span>
+            <span className="text-[0.97rem] leading-[1.45] font-semibold tracking-[-0.01em] [overflow-wrap:anywhere] group-hover:underline">{p.title}</span>
             {paper ? <Citation paper={paper} short more={more.filter(Boolean)} />
               : post && <span className="text-xs leading-5 text-muted-foreground">{[post.published, post.source, about(post.topics)].filter(Boolean).join(" · ")}</span>}
-            <span className="line-clamp-2 text-xm leading-5 text-muted-foreground [overflow-wrap:anywhere]">{paper ? paper.guide?.why ?? paper.abstract : post?.summary}</span>
-            {library && <span className="mt-1 text-xs text-muted-foreground">{state.filter(Boolean).join(" · ")}</span>}
+            <span className="mt-0.5 line-clamp-2 text-sm leading-[1.55] text-foreground/80 [overflow-wrap:anywhere]">{paper ? paper.guide?.why ?? paper.abstract : post?.summary}</span>
+            {library && <span className="mt-1 text-xs text-muted-foreground">{[...state, progressLabel((item || kept)?.readingPlace)].filter(Boolean).join(" · ")}</span>}
             {!library && !results && forYou && "near" in p && p.near && <span className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">Similar to “{p.near.title}”</span>}
           </button>
           {item && project && intent?.caseId && <Button variant="outline" size="sm" onClick={() => setProposal(item)}>Use in plan</Button>}
@@ -293,10 +295,10 @@ export default function ResearchPage({ project, intent }: { project: string | nu
       </div>}
       {saved.length + posts.length > 0 && <>
         <div className="flex flex-wrap items-center gap-3">
-          <Input size="sm" type="search" aria-label="Search library" className="min-w-40 flex-1" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Find a title, author, source or note" />
+          <Input size="sm" type="search" aria-label="Search library" className="min-w-40 flex-1" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Search titles, authors, summaries and notes" />
           <label className="flex items-center gap-2 text-xm"><input type="checkbox" checked={unread} onChange={e => setUnread(e.target.checked)} />Unread only</label>
         </div>
-        <Topics topics={topics} value={forYou ? "" : topic} onChange={setTopic} />
+        <Topics topics={topics} value={libraryTopic} onChange={setLibraryTopic} />
         {!visible.length && <p className="text-xm text-muted-foreground">Nothing in the library matches your filters.</p>}
       </>}
       {list(visible)}

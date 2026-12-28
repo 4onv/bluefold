@@ -234,6 +234,8 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 | `colorTheme` | `bluefold` (default), `github`, `vscode`, `solarized` |
 | `font` | `system`, `inter`, `serif`, `mono` |
 | `fontSize` | Integer from 12 to 16 |
+| `readingSize` | 15, 17, 19, 21 or 23 pixels |
+| `readingFont` | `app` or `serif` |
 | `codeFont` | `system`, `menlo`, `consolas`, `courier` |
 | `reduceMotion`, `sidebarCollapsed`, `showRecent`, `rememberLogs` | Boolean |
 | `startPage` | `home`, `eval`, `runs`, `research` |
@@ -422,7 +424,8 @@ These calls work offline in the project's Eval database, including on native Win
 - `paper_library()` returns local papers, newest save first, with `savedAt`, `read`, `notes`, `hasText`, `hasPdf`, `page`, `topics` and `revision`. No network or agent call is made.
 - `update_paper(id, revision, notes, read)` saves up to 20,000 characters of private notes and a Boolean reading status. Returns the new revision.
 - `download_pdf(id)` downloads the PDF of a saved paper from arXiv, up to 100 MB, to `papers/<id>.pdf` in the Bluefold home. Repeat calls keep the existing file. `keep_place(id, page)` remembers the page where reading stopped. Neither changes the revision.
-- `download_paper(id)` fetches an available arXiv HTML article for a saved paper, stores the plain text locally and returns a list of `{heading, paragraphs}`. Repeat calls use the existing copy. `read_paper(id)` returns only a cached copy, or raises `not_ready`.
+- `download_paper(id)` fetches an available arXiv HTML article for a saved paper, stores the plain text locally and returns a list of `{heading, paragraphs}`. Sections can also include a `formulas` list identifying TeX expressions from arXiv. Each item has a zero-based `paragraph` index, a `start` offset in UTF-16 code units and the corresponding literal `text`. Repeat calls use the existing copy. `read_paper(id)` returns only a cached copy, or raises `not_ready`.
+- `keep_reading_place(kind, id, position, mode)` remembers the selected paper view (`overview`, `text` or `pdf`) or blog view (`text`). Use `paper` or `post` for kind. Text mode records the scrolled fraction as an integer from 0 to 10000. Other modes preserve the previous fraction. Library items expose `readingPlace` as null or `{mode, position}`. This does not change PDF page numbers, note revisions or the read flag. Removing the item also removes its position.
 - `remove_paper(id, revision)` deletes the local record, annotations, downloaded text and PDF. Mutations can change revisions. Reload the library before another edit. Stale writes raise `changed`.
 
 - `reading_list()` returns the last list of papers and blog posts without a network request: `{topics, blogs, updatedAt, failed, papers, posts}`. `topics` names the six topics and `blogs` counts the sources. Each paper also has `votes` and `topics`, which can be empty. Each post has `id`, `url`, `title`, `source`, `published`, `summary` and `topics`. `near` names the saved paper or post that an entry is closest to, as `{title, score}` with a score up to 1, or is null when nothing is close.

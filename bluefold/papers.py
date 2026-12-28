@@ -58,6 +58,9 @@ def _store(*, writing=False):
                     id TEXT PRIMARY KEY, ref TEXT UNIQUE, metadata TEXT NOT NULL, saved TEXT NOT NULL,
                     notes TEXT DEFAULT '', finished INTEGER DEFAULT 0, revision INTEGER NOT NULL, body TEXT)""")
                 db.execute("CREATE TABLE IF NOT EXISTS places (id TEXT PRIMARY KEY, page INTEGER NOT NULL)")
+                db.execute("""CREATE TABLE IF NOT EXISTS reading_places (
+                    kind TEXT NOT NULL, id TEXT NOT NULL, mode TEXT NOT NULL, position INTEGER NOT NULL,
+                    PRIMARY KEY (kind,id))""")
                 db.execute("""CREATE TABLE IF NOT EXISTS posts (
                     id TEXT PRIMARY KEY, metadata TEXT NOT NULL, saved TEXT NOT NULL,
                     notes TEXT DEFAULT '', finished INTEGER DEFAULT 0, revision INTEGER NOT NULL)""")
@@ -101,17 +104,25 @@ def recommend(topic, refs, agent, model=None, effort=None):
     return [_preview(dict(papers[note["id"]], guide=dict(note, agent=agent, model=model, generatedAt=now()))) for note in notes]
 
 
+def _reading_places(db, kind):
+    if not _has(db, "reading_places"):
+        return {}
+    rows = db.execute("SELECT id,mode,position FROM reading_places WHERE kind=?", (kind,))
+    return {id: dict(mode=mode, position=position) for id, mode, position in rows}
+
+
 def library():
     with _store() as db:
         if db is None:
             return []
         places = dict(db.execute("SELECT id,page FROM places")) if _has(db, "places") else {}
+        reading = _reading_places(db, "paper")
         rows = db.execute("SELECT id,metadata,saved,notes,finished,revision,body IS NOT NULL FROM papers ORDER BY rowid DESC").fetchall()
     saved = []
     for id, meta, at, notes, read, rev, body in rows:
         paper = json.loads(meta)
         saved.append(dict(paper, savedAt=at, notes=notes, read=bool(read), revision=rev, hasText=bool(body), hasPdf=pdf(id).is_file(),
-                          page=places.get(id, 1), topics=topics.of(paper["title"], paper["abstract"])))
+                          page=places.get(id, 1), readingPlace=reading.get(id), topics=topics.of(paper["title"], paper["abstract"])))
     return saved
 
 
@@ -164,6 +175,7 @@ def remove(id, revision):
         _check(db, id, revision)
         pdf(id).unlink(missing_ok=True)
         db.execute("DELETE FROM places WHERE id=?", (id,))
+        db.execute("DELETE FROM reading_places WHERE kind='paper' AND id=?", (id,))
         db.execute("DELETE FROM papers WHERE id=?", (id,))
 
 
@@ -221,4 +233,21 @@ def keep_place(id, page):
     with _store(writing=True) as db:
         _check(db, id)
         db.execute("INSERT INTO places(id,page) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET page=excluded.page", (id, page))
+
+
+def keep_reading_place(kind, id, position, mode):
+    """Remember the view and text scroll fraction independently of the PDF page and notes."""
+    if kind not in ("paper", "post") or mode not in (("text", "pdf", "overview") if kind == "paper" else ("text",)):
+        raise Problem("Choose text for a post, or text, PDF or overview for a paper")
+    if type(position) is not int or not 0 <= position <= 10000:
+        raise Problem("Give the text position as a whole number from 0 to 10000")
+    if not isinstance(id, str) or not id.isascii():
+        raise Problem("Select a saved paper or post")
+    with _store(writing=True) as db:
+        # Check and write in one transaction so a late scroll event cannot undo removal.
+        _check(db, id, table="papers" if kind == "paper" else "posts")
+        db.execute("""INSERT INTO reading_places(kind,id,mode,position) VALUES(?,?,?,?)
+                      ON CONFLICT(kind,id) DO UPDATE SET mode=excluded.mode,
+                        position=CASE WHEN excluded.mode='text' THEN excluded.position ELSE reading_places.position END""",
+                   (kind, id, mode, position if mode == "text" else 0))
 

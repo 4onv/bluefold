@@ -57,13 +57,55 @@ def test_articles_are_plain_text_and_never_load_resources(monkeypatch):
     assert reader.fetch_text("https://arxiv.org/pdf/2402.03300v2.pdf") == [
         {"heading": "Abstract", "paragraphs": ["We measured accuracy & cost."]},
         {"heading": "1 Approach", "paragraphs": []},
-        {"heading": "1.1 Model", "paragraphs": [r"The baseline scores \alpha.", "Details follow.", "A | B", "Figure 1", "First", "Second"]},
+        {"heading": "1.1 Model", "paragraphs": [r"The baseline scores \alpha.", "Details follow.", "A | B", "Figure 1", "First", "Second"],
+         "formulas": [{"paragraph": 0, "start": 20, "text": r"\alpha"}]},
     ]
     ((request, timeout),) = calls
     assert request.full_url == "https://arxiv.org/html/2402.03300v2"
     assert request.get_method() == "GET"
     assert request.get_header("User-agent").startswith("Bluefold/")
     assert 0 < timeout <= 15
+
+
+def test_math_offsets_follow_normalized_text_in_javascript_units():
+    body = """<article><h2>Study <math alttext="heading"></math></h2>
+        <p>First paragraph</p>
+        <p>  😀 <em>α</em>&nbsp; x  <math alttext=" x ">ignored</math>
+           <math alttext=" 𝑎   +&#9; β"></math><math alttext="z"/>.</p>
+        <h2>Second</h2><math alttext="  y &lt; 2  "></math></article>"""
+    sections = reader._parse(body.encode())
+    assert sections == [
+        dict(heading="Study heading", paragraphs=["First paragraph", "😀 α x x 𝑎 + βz."], formulas=[
+            dict(paragraph=1, start=7, text="x"),
+            dict(paragraph=1, start=9, text="𝑎 + β"),
+            dict(paragraph=1, start=15, text="z"),
+        ]),
+        dict(heading="Second", paragraphs=["y < 2"], formulas=[dict(paragraph=0, start=0, text="y < 2")]),
+    ]
+    for section in sections:
+        for formula in section["formulas"]:
+            encoded = section["paragraphs"][formula["paragraph"]].encode("utf-16-le")
+            assert encoded[formula["start"] * 2:].decode("utf-16-le").startswith(formula["text"])
+
+
+def test_only_visible_math_alttext_marks_a_formula():
+    body = rb"""<article><h2><math alttext="Heading" /></h2>
+        <p>$x$ \(\alpha\) <span alttext="x">x</span><math alttext="   "/>
+           <math><mi>y</mi></math><math hidden alttext="secret"/>
+           <script><math alttext="secret"/></script></p></article>"""
+    assert reader._parse(body) == [dict(heading="Heading", paragraphs=[r"$x$ \(\alpha\) x y"])]
+
+
+def test_formula_limits_preserve_plain_text(monkeypatch):
+    monkeypatch.setattr(reader, "_MAX_FORMULA_LENGTH", 2)
+    monkeypatch.setattr(reader, "_MAX_FORMULAS", 2)
+    body = b"""<article><p><math alttext="too long"/></p><p>Value: <math alttext="x"/></p>
+        <p><math alttext="yy"/><math alttext="z"/></p><h2>End</h2><math alttext="a"/></article>"""
+    assert reader._parse(body) == [
+        dict(heading="Article", paragraphs=["too long", "Value: x", "yyz"], formulas=[
+            dict(paragraph=1, start=7, text="x"), dict(paragraph=2, start=0, text="yy")]),
+        dict(heading="End", paragraphs=["a"]),
+    ]
 
 
 @pytest.mark.parametrize("bad", ["2402.03300?send=1", "https://untrusted.invalid/2402.03300", "2402.03300/../1", "cs/0000001", "2402.03300%00"])

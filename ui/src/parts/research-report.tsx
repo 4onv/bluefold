@@ -1,6 +1,6 @@
+import { useId, useRef, useState } from "react"
 import { Download, ExternalLink } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { SectionHeader } from "@/components/ui/page-header"
 import { count } from "@/lib/words"
 import { changeKinds, changeMetrics } from "@/parts/trace"
 
@@ -16,7 +16,8 @@ export type ResearchReport = {
   experiment: { kind: keyof typeof changeKinds; metric: keyof typeof changeMetrics; note: string; target: string; sourceId: string }
 }
 
-const basis = "A matching excerpt shows where the words came from. Check the original before relying on the interpretation."
+const basis = "A matching quote alone cannot verify a claim. Check the original source for context."
+const heading = "reading-heading font-display"
 const metadata = (source: StudySource) =>
   [source.kind === "paper" ? "Abstract" : "Blog summary", source.source, source.published].filter(Boolean).join(" · ")
 const historyEntry = (row: SearchLog) =>
@@ -30,27 +31,43 @@ export function original(source: StudySource) {
   } catch { /* Keep the snapshot readable even if its external link is invalid. */ }
 }
 
-function Source({ source, number, quote, read }: { source: StudySource; number: number; quote?: string; read: (s: StudySource) => void }) {
+function Source({ source, number, quote, read, onToggle }: {
+  source: StudySource; number: number; quote?: string; read: (s: StudySource) => void; onToggle?: () => void
+}) {
   const href = original(source)
   const start = quote ? source.text.indexOf(quote) : -1
-  return <details className="min-w-0 text-xm">
-    <summary className="w-fit cursor-pointer rounded-sm py-0.5 text-muted-foreground focus-ring hover:text-foreground">
-      Source {number} · {source.title}
+  const passage = useId()
+  const [full, setFull] = useState(false)
+  // Keep a long abstract from pushing the other evidence several screens away.
+  const excerpt = start >= 0 && source.text.length > 420
+  const context = full || !excerpt
+  return <details className="min-w-0 text-xm" onToggle={event => {
+    if (!event.currentTarget.open) setFull(false)
+    onToggle?.()
+  }}>
+    <summary className="w-fit max-w-full cursor-pointer rounded-sm py-1 leading-5 text-muted-foreground focus-ring hover:text-foreground">
+      <span className="tabular-nums">Source {number}</span> · <span className="font-medium text-foreground">{source.title}</span>
     </summary>
-    <div className="my-2 grid min-w-0 gap-2 border-l-2 border-border pl-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-        <span className="text-muted-foreground">{metadata(source)}</span>
+    <div className="mt-1 mb-4 grid min-w-0 grid-cols-1 gap-2 border-l-2 border-border pl-3 sm:ml-1 sm:pl-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span>{metadata(source)}</span>
+        {excerpt && <button type="button" aria-expanded={full} aria-controls={passage}
+          className="rounded-sm text-foreground underline underline-offset-2 focus-ring" onClick={() => setFull(!full)}>
+          {full ? "Show excerpt only" : source.kind === "paper" ? "Show full abstract" : "Show full summary"}
+        </button>}
+      </div>
+      {quote && start < 0 && <p className="text-destructive">No exact match for this excerpt in the saved text.</p>}
+      <blockquote id={passage} className="reading-copy max-w-[72ch] whitespace-pre-wrap">{quote && start >= 0 ? <>
+        {context && source.text.slice(0, start)}<mark className="rounded-xs bg-amber-200/60 text-foreground dark:bg-amber-700/50">{quote}</mark>
+        {context && source.text.slice(start + quote.length)}
+      </> : source.text}</blockquote>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {source.kind === "paper" && <button type="button" className="rounded-sm underline underline-offset-2 focus-ring" onClick={() => read(source)}>Read paper</button>}
         {href && <a href={href} target="_blank" rel="noreferrer" aria-label={`Open original source ${number}`}
           className="inline-flex items-center gap-1 rounded-sm underline underline-offset-2 focus-ring">
           Open original <ExternalLink className="size-3" aria-hidden="true" />
         </a>}
       </div>
-      {quote && start < 0 && <p className="text-destructive">No exact match for this excerpt in the saved text.</p>}
-      <blockquote className="whitespace-pre-wrap leading-6">{quote && start >= 0 ? <>
-        {source.text.slice(0, start)}<mark className="bg-amber-200/70 text-foreground dark:bg-amber-700/50">{quote}</mark>
-        {source.text.slice(start + quote.length)}
-      </> : source.text}</blockquote>
     </div>
   </details>
 }
@@ -103,41 +120,69 @@ export function ReportView({ report, read, onFollowUp, onPlan }: {
   const basisIndex = sources.findIndex(source => source.id === experiment.sourceId)
   const basisUrl = basisIndex >= 0 && original(sources[basisIndex])
   const remaining = sources.filter(source => !cited.has(source.id))
+  const listId = useId()
+  const evidenceList = useRef<HTMLDivElement>(null)
+  const [expanded, setExpanded] = useState<string>()
+  const allOpen = expanded === report.id
+  function toggleEvidence() {
+    evidenceList.current?.querySelectorAll("details").forEach(item => { item.open = !allOpen })
+    setExpanded(allOpen ? undefined : report.id)
+  }
+  function syncEvidence() {
+    setExpanded(evidenceList.current?.querySelector("details:not([open])") ? undefined : report.id)
+  }
   function citation(id: string, quote?: string) {
     const index = sources.findIndex(source => source.id === id)
     return index < 0 ? <span className="text-xs text-destructive">Source unavailable</span>
-      : <Source source={sources[index]} number={index + 1} quote={quote} read={read} />
+      : <Source source={sources[index]} number={index + 1} quote={quote} read={read} onToggle={quote ? syncEvidence : undefined} />
   }
-  return <article key={report.id} aria-label="Research report" className="grid min-w-0 grid-cols-1 gap-5 text-xm leading-5 [overflow-wrap:anywhere]">
-    <section className="grid gap-3">
-      <SectionHeader title="Findings" description={
-        [report.agent, report.model, new Date(report.createdAt).toLocaleDateString("en", { dateStyle: "medium" }),
-          `${sources.length - remaining.length} of ${count(sources.length, "source")} cited`].filter(Boolean).join(" · ")
-      } actions={<Button type="button" size="sm" variant="outline" onClick={() => download(report)}><Download />Save Markdown</Button>} />
-      {findings.map(({ claim, evidence }, i) => <div key={i} className="grid min-w-0 gap-0.5">
-        <p className="mb-1 whitespace-pre-wrap text-sm leading-6">{claim}</p>
-        {evidence.map(({ id, quote }, j) => <div key={j}>{citation(id, quote)}</div>)}
-      </div>)}
-      <p className="text-xs text-muted-foreground">{basis}</p>
+  return <article key={report.id} aria-label="Research report" className="grid min-w-0 grid-cols-1 gap-6 text-xm leading-5 [overflow-wrap:anywhere]">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-muted-foreground">{[report.agent, report.model,
+        `${sources.length - remaining.length} of ${count(sources.length, "source")} cited`].filter(Boolean).join(" · ")}</p>
+      <Button type="button" size="sm" variant="outline" onClick={() => download(report)}><Download />Save Markdown</Button>
+    </div>
+    <section className="grid min-w-0 grid-cols-1 gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className={heading}>Findings</h2>
+        {!!cited.size && <Button type="button" variant="ghost" size="sm" aria-controls={listId} onClick={toggleEvidence}>
+          {allOpen ? "Hide all evidence" : "Show all evidence"}
+        </Button>}
+      </div>
+      <div ref={evidenceList} id={listId} className="grid min-w-0 grid-cols-1 gap-5">
+        {findings.map(({ claim, evidence }, i) => <div key={i} className="min-w-0">
+          <p className="reading-copy mb-1 max-w-[72ch] whitespace-pre-wrap">{claim}</p>
+          {evidence.map(({ id, quote }, j) => <div key={j}>{citation(id, quote)}</div>)}
+        </div>)}
+      </div>
+      <p className="text-muted-foreground">{basis}</p>
     </section>
-    {!!limitations.length && <section className="grid gap-1.5">
-      <SectionHeader title="Limitations" />
-      <ul className="grid list-disc gap-1 pl-4 marker:text-muted-foreground">{limitations.map((item, i) => <li key={i}>{item}</li>)}</ul>
+    {!!limitations.length && <section className="grid min-w-0 grid-cols-1 gap-2">
+      <h2 className={heading}>Limitations</h2>
+      <ul className="reading-copy grid max-w-[72ch] list-disc gap-2 pl-5 marker:text-muted-foreground">
+        {limitations.map((item, i) => <li key={i}>{item}</li>)}
+      </ul>
     </section>}
-    <section className="grid gap-2 border-t border-border pt-4">
-      <SectionHeader title="Proposed experiment" description={<>{changeKinds[experiment.kind]}
+    <section className="grid min-w-0 grid-cols-1 gap-2 border-t border-border pt-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className={heading}>Proposed experiment</h2>
+        {onPlan && <Button type="button" size="sm" onClick={onPlan}>Review change</Button>}
+      </div>
+      <p className="text-muted-foreground">{changeKinds[experiment.kind]}
         {basisUrl && <> · <a className="inline-flex items-center gap-1 rounded-sm underline underline-offset-2 focus-ring"
           href={basisUrl} target="_blank" rel="noreferrer" title={sources[basisIndex].title}>Based on source {basisIndex + 1}
           <ExternalLink className="size-3" aria-hidden="true" /></a></>}
-      </>}
-        actions={onPlan && <Button type="button" size="sm" onClick={onPlan}>Review change</Button>} />
-      {experiment.kind === "prompt" && <p className="text-xs text-muted-foreground">Review this instruction before testing it as the candidate prompt.</p>}
-      <p className="whitespace-pre-wrap">{experiment.note}</p>
-      <p><span className="font-medium">{changeMetrics[experiment.metric]}</span> · {experiment.target}</p>
-      {!onPlan && <p className="text-xs text-muted-foreground">To review this change for a case, select the case in Evaluate and open Research from there.</p>}
+      </p>
+      {experiment.kind === "prompt" && <p className="text-muted-foreground">Review this instruction before testing it as the candidate prompt.</p>}
+      <p className="reading-copy max-w-[72ch] whitespace-pre-wrap">{experiment.note}</p>
+      <p className="reading-copy max-w-[72ch]"><strong className="font-semibold">{changeMetrics[experiment.metric]}</strong> · {experiment.target}</p>
+      {!onPlan && <p className="text-muted-foreground">To review this change for a case, select the case in Evaluate and open Research from there.</p>}
     </section>
     {followUp && <section className="flex flex-wrap items-center justify-between gap-2">
-      <div className="min-w-0 flex-1 basis-52"><h3 className="text-xs text-muted-foreground">Suggested search</h3><p>{followUp}</p></div>
+      <div className="min-w-0 flex-1 basis-52">
+        <h2 className="mb-1 font-medium text-muted-foreground">Suggested search</h2>
+        <p className="reading-copy max-w-[72ch]">{followUp}</p>
+      </div>
       <Button type="button" size="sm" variant="outline" onClick={() => onFollowUp(followUp)}>Review follow-up</Button>
     </section>}
     {(!!trail.length || !!remaining.length) && <details className="border-t border-border pt-3">

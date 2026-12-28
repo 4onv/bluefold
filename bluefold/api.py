@@ -68,7 +68,7 @@ __all__ = [
     "agent_preference", "set_agent_preference", "add_model_server", "forget_model_server", "model_servers",
     "research_plan", "research_sources", "research_brief", "research_reports", "research_report", "remove_research_report",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
-    "download_pdf", "keep_place", "reading_list", "refresh_reading_list",
+    "download_pdf", "keep_place", "keep_reading_place", "reading_list", "refresh_reading_list",
     "read_post", "save_post", "saved_posts", "update_post", "remove_post",
     "import_agent_run", "agent_efficiency", "case_contrast", "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
     "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
@@ -783,6 +783,11 @@ def download_pdf(id):
 @call
 def keep_place(id, page):
     return _papers.keep_place(id, page)
+
+
+@call
+def keep_reading_place(kind, id, position, mode):
+    return _papers.keep_reading_place(kind, id, position, mode)
 
 
 @call

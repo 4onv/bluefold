@@ -17,6 +17,8 @@ _MAX_TEXT = 500_000
 _MAX_DEPTH = 128
 _MAX_SECTIONS = 512
 _MAX_PARAGRAPHS = 10_000
+_MAX_FORMULAS = 2048
+_MAX_FORMULA_LENGTH = 2048
 _TOO_BIG = "This paper is too large for the text reader. Open the original PDF."
 _UNAVAILABLE = "No readable arXiv HTML was found for this paper. Open the original PDF."
 _NO_PDF = "arXiv has no PDF at this address. Check the paper on arXiv."
@@ -29,6 +31,29 @@ _HEADINGS = set("h1 h2 h3 h4 h5 h6".split())
 _BLOCKS = set("p li dt dd pre figcaption caption tr blockquote".split())
 
 
+def _normalize(parts, math_parts):
+    """Collapse whitespace as before, retaining only boundaries supplied by math elements."""
+    if not math_parts:
+        return " ".join("".join(parts).split()), []
+    chunks, formulas = [], []
+    offset, space = 0, False
+    for index, part in enumerate(parts):
+        text = " ".join(part.split())
+        if not text:
+            space = space or bool(part)
+            continue
+        if chunks and (space or part[0].isspace()):
+            chunks.append(" ")
+            offset += 1
+        if index in math_parts and len(text) <= _MAX_FORMULA_LENGTH:
+            formulas.append(dict(start=offset, text=text))
+        chunks.append(text)
+        # JavaScript indexes strings by UTF-16 code unit, including two for astral characters.
+        offset += len(text.encode("utf-16-le")) // 2
+        space = part[-1].isspace()
+    return "".join(chunks), formulas
+
+
 class _Article(HTMLParser):
     """Collect text blocks only inside the article. Each tag inherits its parent's text mode."""
 
@@ -36,6 +61,8 @@ class _Article(HTMLParser):
         super().__init__()
         self.stack = []
         self.parts = []
+        self.math_parts = set()
+        self.formulas = 0
         self.sections = []
         self.characters = 0
         self.paragraphs = 0
@@ -46,8 +73,9 @@ class _Article(HTMLParser):
         return self.stack[-1][1] if self.stack else "outside"
 
     def _flush(self):
-        text = " ".join("".join(self.parts).split())
+        text, formulas = _normalize(self.parts, self.math_parts)
         self.parts.clear()
+        self.math_parts.clear()
         if not text:
             return
         self.characters += len(text)
@@ -63,7 +91,12 @@ class _Article(HTMLParser):
                 raise Problem(_TOO_BIG)
             if not self.sections:
                 self.sections.append({"heading": "Article", "paragraphs": []})
-            self.sections[-1]["paragraphs"].append(text)
+            section = self.sections[-1]
+            if formulas:
+                paragraph = len(section["paragraphs"])
+                section.setdefault("formulas", []).extend(dict(paragraph=paragraph, **formula) for formula in formulas)
+                self.formulas += len(formulas)
+            section["paragraphs"].append(text)
 
     def handle_starttag(self, tag, attrs):
         if tag in _VOID:
@@ -82,6 +115,8 @@ class _Article(HTMLParser):
                 mode = "article"
         elif tag == "math" and attrs.get("alttext"):
             # A formula often appears three times (TeX, MathML and an annotation).
+            if mode != "heading" and self.formulas + len(self.math_parts) < _MAX_FORMULAS:
+                self.math_parts.add(len(self.parts))
             self.parts.append(attrs["alttext"])
             if mode == "article":
                 self._flush()
