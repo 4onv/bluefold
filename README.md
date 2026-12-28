@@ -146,7 +146,9 @@ Bluefold sends no telemetry. You can [work offline](#without-internet) once your
 
 **Inspect a run without a GPU.** Choose **Post-training → Home → Analyze training → Explore example**. In this [simulated run](site/assets/training.png), validation loss starts rising after step 60 while training loss keeps falling. Would a shorter run give better answers?
 
-**Try one change.** [Open your own logs](docs/post-training.md#open-your-own-run) to inspect the recipe and replay the metrics. For eligible local Bluefold runs, choose **Review trial → Create draft** to change one setting. Start training separately and compare both runs on the same practice questions. For external runs, copy the experiment plan to your trainer.
+**Did training help?** In the development build, [check your training data](docs/post-training.md#check-data-before-training) before starting SFT or DPO. After training, choose [**Compare runs**](docs/post-training.md#compare-practice-answers). A model going from 30/40 to 34/40 may have fixed five answers and broken one. Inspect that regression, then save a decision in **Experiments** before spending a held-out test.
+
+**Try one change.** [Open your own logs](docs/post-training.md#open-your-own-run) to inspect the recipe and replay the metrics. For eligible local Bluefold runs, choose **Plan a trial** or edit a suggestion in **Review trial**. Create a draft with one changed setting. Start training separately and compare both runs on the same practice questions. For external runs, copy the experiment plan to your trainer.
 
 On Apple silicon, Linux, or [WSL 2](docs/desktop.md#train-with-wsl-2), choose **Post-training → Runs → Train on the sample** in an empty project. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
 

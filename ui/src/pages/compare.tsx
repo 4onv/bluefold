@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 import { ago, count } from "@/lib/words"
 import { FilePick } from "@/parts/file"
+import { at } from "@/route"
 import { ProblemNote } from "@/parts/state"
 
 const words = { better: "Better", worse: "Worse", uncertain: "Still uncertain" }
@@ -75,7 +76,7 @@ export function CompareStart({ onProject }: { onProject: (kind: "new" | "open") 
     </>} />
 }
 
-export function ComparePage({ project }: { project: string }) {
+export function ComparePage({ project, training = false }: { project: string; training?: boolean }) {
   const { data: earlier, reload } = useCall<Comparison[]>("comparisons", { project })
   const [old, setOld] = useState<Results | null>(null)
   const [fresh, setFresh] = useState<Results | null>(null)
@@ -97,7 +98,8 @@ export function ComparePage({ project }: { project: string }) {
   }
   return (
     <div className="grid min-w-0 grid-cols-1 gap-5">
-      <PageHeader title="Compare" description="Use results from the same questions to check what changed and whether the difference could be due to chance." />
+      <PageHeader title="Compare" description="Use results from the same questions to check what changed and whether the difference could be due to chance."
+        actions={training && <Button asChild variant="outline"><a href={at("training-compare")}>Compare runs</a></Button>} />
       <section className="grid grid-cols-1 gap-4">
         <div className="grid gap-5 sm:grid-cols-2">
           <Side title="Before" project={project} found={old} chosen={i} onFound={r => { setOld(r); setI(0); setOpen(null) }} onChoose={setI} />

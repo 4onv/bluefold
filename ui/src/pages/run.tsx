@@ -14,6 +14,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmente
 import { Spinner } from "@/components/ui/spinner"
 import { Stat, StatLabel, StatUnit, StatValue } from "@/components/ui/stat"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { compareRuns } from "@/lib/training"
 import { cn } from "@/lib/utils"
 import { count, loss, number, settingNames, shortTool, time } from "@/lib/words"
 import { RunWorkflow } from "@/parts/training-workflow"
@@ -47,10 +48,11 @@ export default function RunPage({ project, name, runs, onChange }: { project: st
       <div className="grid gap-3">
         <PageHeader
           title={name}
-          actions={!windows && <>
-            {state === "ready" && run.origin === "made here" && !run.exported && <Button loading={act.going} onClick={() => act.run(async () => { await call("start", { project, run: name }); again() })}><Play aria-hidden="true" />Start training</Button>}
-            {going(run.state) && <Button variant="outline" loading={act.going} onClick={() => act.run(async () => { await call("stop", { project, run: name }); again() })}><Square aria-hidden="true" />Stop</Button>}
-            {over(run.state) && run.origin === "made here" && !run.exported && <Button asChild variant="outline"><a href={at("improve", "from", run.run)}><Route aria-hidden="true" />Plan better runs</a></Button>}
+          actions={<>
+            {state === "finished" && run.origin === "made here" && <Button asChild variant="outline"><a href={compareRuns(run, runs)}>Compare runs</a></Button>}
+            {!windows && state === "ready" && run.origin === "made here" && !run.exported && <Button loading={act.going} onClick={() => act.run(async () => { await call("start", { project, run: name }); again() })}><Play aria-hidden="true" />Start training</Button>}
+            {!windows && going(run.state) && <Button variant="outline" loading={act.going} onClick={() => act.run(async () => { await call("stop", { project, run: name }); again() })}><Square aria-hidden="true" />Stop</Button>}
+            {!windows && over(run.state) && run.origin === "made here" && !run.exported && <Button asChild variant="outline"><a href={at("improve", "from", run.run)}><Route aria-hidden="true" />Plan better runs</a></Button>}
           </>}
         />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -67,7 +69,7 @@ export default function RunPage({ project, name, runs, onChange }: { project: st
 
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-(--radius-panel) border border-border bg-border lg:grid-cols-4">
         {[
-          <Stat key="a"><StatLabel>Practice answers right</StatLabel><StatValue>{practice ? practice.matches : "–"}{practice && <StatUnit> of {practice.rows}</StatUnit>}</StatValue><span className="text-xs text-muted-foreground">{before ? `${before.matches} before training` : practice ? "before training: not asked" : run.tool === null ? "only for runs made here" : "not asked yet"}</span></Stat>,
+          <Stat key="a"><StatLabel>Practice answers right</StatLabel><StatValue>{practice?.matches ?? "–"}{practice?.matches != null && <StatUnit> of {practice.rows}</StatUnit>}</StatValue><span className="text-xs text-muted-foreground">{practice && practice.matches == null ? "Small practice set" : before?.matches != null ? `${before.matches} before training` : practice ? "before training: not asked" : run.tool === null ? "only for runs made here" : "not asked yet"}</span></Stat>,
           <Stat key="b"><StatLabel>Practice loss</StatLabel><StatValue>{run.practiceLossAfter !== null ? loss(run.practiceLossAfter) : "–"}</StatValue><span className="text-xs text-muted-foreground">{run.practiceLossBefore !== null ? `${loss(run.practiceLossBefore)} before training` : "lower is better"}</span></Stat>,
           <Stat key="c"><StatLabel>Steps</StatLabel><StatValue>{run.step ?? 0}{run.totalSteps && <StatUnit> of {run.totalSteps}</StatUnit>}</StatValue><span className="text-xs text-muted-foreground">{run.settings ? `${count(run.settings.batch, "row")} each` : ""}</span></Stat>,
           <Stat key="d"><StatLabel>Time</StatLabel><StatValue>{passed === null ? "–" : time(passed)}</StatValue><span className="text-xs text-muted-foreground">{run.tool === null ? "not in the log" : run.computer ? `on ${run.computer}` : run.device === "metal" ? "on this Mac’s graphics chip" : run.device === "cuda" ? "on the graphics card" : "on this computer"}</span></Stat>,

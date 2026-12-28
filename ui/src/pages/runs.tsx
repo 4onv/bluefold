@@ -1,5 +1,5 @@
 import { useNativeWindows } from "@/platform"
-import { Activity, Plus } from "lucide-react"
+import { Activity, GitCompareArrows, Plus } from "lucide-react"
 import { useCall, type Project, type Run, type Session, type Verdict } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -10,14 +10,9 @@ import { WindowsTraining } from "@/pages/windows"
 import { RunBadge } from "@/parts/state"
 import { at, go } from "@/route"
 
-/** Most right practice answers, then the lowest practice loss, among runs with the same data. The same rule as in improve.py. */
-export function best(runs: Run[]) {
-  const done = runs.filter(r => r.state === "finished" && (r.answers?.practice || r.practiceLossAfter !== null))
-  return done.sort((a, b) => (b.answers?.practice?.matches ?? -1) - (a.answers?.practice?.matches ?? -1) || (a.practiceLossAfter ?? Infinity) - (b.practiceLossAfter ?? Infinity))[0]
-}
-
-export function Share({ count, className }: { count?: { matches: number; rows: number } | null; className?: string }) {
+export function Share({ count, className }: { count?: { matches: number | null; rows: number } | null; className?: string }) {
   if (!count) return <span className="text-subtle-foreground">none</span>
+  if (count.matches == null) return <span className="text-muted-foreground">{count.rows} answers · small sample</span>
   return (
     <span className={"inline-flex items-center gap-2 tabular-nums " + (className ?? "")}>
       <span aria-hidden="true" className="h-1.5 w-14 overflow-hidden rounded-full bg-gray-alpha-150"><i className="block h-full rounded-full bg-foreground" style={{ width: `${count.matches / Math.max(1, count.rows) * 100}%` }} /></span>
@@ -30,11 +25,13 @@ export function RunsPage({ project, runs }: { project: Project["folder"]; runs: 
   const windows = useNativeWindows()
   const { data: sessions } = useCall<Session[]>(windows ? null : "improvements", { project }, 5000)
   const { data: verdicts } = useCall<Record<string, Verdict>>(windows ? null : "verdicts", { project }, 5000)
-  const top = best([...runs])
   const planner = (r: Run) => sessions?.find(s => r.tag?.startsWith(s.id))?.agentName ?? "you"
   return (
     <div className="grid gap-4">
-      <PageHeader title="Runs" actions={windows ? <Button asChild><a href={at("watch")}><Activity aria-hidden="true" />Watch logs</a></Button> : <Button asChild><a href={at("new")}><Plus aria-hidden="true" />New run</a></Button>} />
+      <PageHeader title="Runs" actions={<>
+        {runs.some(r => r.origin === "made here" && r.state === "finished") && <Button variant="outline" asChild><a href={at("training-compare")}><GitCompareArrows />Compare runs</a></Button>}
+        {windows ? <Button asChild><a href={at("watch")}><Activity aria-hidden="true" />Watch logs</a></Button> : <Button asChild><a href={at("new")}><Plus aria-hidden="true" />New run</a></Button>}
+      </>} />
       <div className="min-w-0 border-y border-border">
         <Table>
           <TableHeader><TableRow><TableHead>Run</TableHead><TableHead>State</TableHead><TableHead>Practice score</TableHead><TableHead className="text-right">Practice loss</TableHead><TableHead>Model and tool</TableHead><TableHead className="text-right">Created</TableHead></TableRow></TableHeader>
@@ -42,7 +39,7 @@ export function RunsPage({ project, runs }: { project: Project["folder"]; runs: 
             {[...runs].reverse().map(r => (
               <TableRow key={r.run} className="cursor-pointer" onClick={event => { if (!(event.target as HTMLElement).closest("a")) go("runs", r.run) }}>
                 <TableCell className="max-w-60">
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><a href={at("runs", r.run)} className="truncate rounded-sm font-medium focus-ring" title={r.run}>{r.run}</a>{runs.length > 1 && r === top && <Badge variant="outline">Best on practice</Badge>}{verdicts?.[r.run] && <Badge variant={verdicts[r.run].verdict === "better" ? "success" : verdicts[r.run].verdict === "worse" ? "danger" : "secondary"}>{verdicts[r.run].verdict === "uncertain" ? "Still uncertain" : verdicts[r.run].verdict === "better" ? "Better" : "Worse"}</Badge>}</span>
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><a href={at("runs", r.run)} className="truncate rounded-sm font-medium focus-ring" title={r.run}>{r.run}</a>{verdicts?.[r.run] && <Badge variant={verdicts[r.run].verdict === "better" ? "success" : verdicts[r.run].verdict === "worse" ? "danger" : "secondary"}>{verdicts[r.run].verdict === "uncertain" ? "Still uncertain" : verdicts[r.run].verdict === "better" ? "Better" : "Worse"}</Badge>}</span>
                   {r.userNote && <span className="block truncate text-xs text-muted-foreground" title={r.userNote}>{r.userNote}</span>}
                 </TableCell>
                 <TableCell><RunBadge state={r.state} kept={r.tool === null} />{windows && r.step != null && <span className="block text-xs text-muted-foreground">Step {r.step}</span>}</TableCell>

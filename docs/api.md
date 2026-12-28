@@ -260,7 +260,7 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 | `find_file(path)` | `{path, name}` with `~` filled in, or `not_found` |
 | `split(project, file, method="sft")` | One file of examples as the three files a run needs: `{files: {train, practice, test}, rows, format, notes, example}`. The file is not changed, and the same file always gives the same parts |
 | `settings(tool, method, rows=None)` | As above. With the number of training rows, `epochs` also has `usual`: how many times a run goes through them if you do not say |
-| `begin(project, files, tool, method="sft", model=None, revision=None, system="", settings=None, note="", on=None, go=True)` | Task. Installs the tool and downloads the base model if they are missing, makes the run, and starts it unless `go` is false. Result: `{run}` |
+| `begin(project, files, tool, method="sft", model=None, revision=None, system="", settings=None, note="", on=None, go=True, audit_stamp=None)` | Task. Installs the tool and downloads the base model if they are missing, makes the run, and starts it unless `go` is false. Result: `{run}` |
 
 `split` reads JSON, JSON Lines, CSV and TSV: OpenAI messages and preferences, ShareGPT, Alpaca, prompt and completion, question and answer, text and label, chosen and rejected, and exports from Label Studio and Argilla. From Argilla only what people answered counts, not what a model suggested.
 
@@ -271,7 +271,7 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 Use `project_experiments(project)` to read the local experiment list, with pinned entries first. Each entry has an opaque `id`, a `stamp`, `workspace`, `kind`, `status`, `title`, `subtitle`, `updatedAt`, `detail`, `ref`, `pinned`, `archived` and optionally `metric`. The reference identifies the original case, run, decision or saved comparison. The index omits prompts, replies, change text, decision notes and training log text.
 
 - `agent` includes plans, prompt trials and pairs, workflows, single-case retests and decisions. A repeated workflow is one experiment.
-- `training` includes recorded model runs and imported training logs.
+- `training` includes recorded model runs, imported training logs and saved practice reviews.
 - `inference` includes comparisons saved from recorded regression versions.
 - `planned`, `running`, `review`, `attention`, `decided` and `stale` describe where to resume. Review means results are available to inspect. It does not certify an improvement.
 
@@ -620,7 +620,37 @@ The [connection guide](connect.md) covers what the adapter can observe. These ca
 
 ## Post-training workflows
 
+### Check data before training
+
+`training_data_audit(train, practice, method="sft", test=None)` reads local JSONL or CSV splits. It returns `method`, `rows`, `ready`, `stamp`, `stats` and `issues`. Each issue includes its split, code, severity, message, count and up to five row numbers. The optional test split returns no row numbers or answer statistics. Training and practice statistics include unique prompts, repetitions, conflicts, P95 lengths in characters and the share of the most common target. Choose `method="dpo"` to check chosen and rejected pairs.
+
+Use the stamp of a ready audit with `begin` to recheck the method and files before queuing the task and again after setup. Existing callers that omit the stamp keep the engine's normal validation. The desktop New run form includes the stamp.
+
+```python
+from bluefold import api
+
+files = {"train": "train.jsonl", "practice": "practice.jsonl"}
+audit = api.training_data_audit(**files)
+if audit["ready"]:
+    print(audit["stats"]["practice"])
+else:
+    print(audit["issues"])
+```
+
+### Inspect a run and draft a trial
+
 - `training_log(path=None, run=None, tags=None, example=False)` reads the charts and one workflow from the same log snapshot. The response extends `read_log` with `focus` (the selected run name) and `workflow`. Supply the exact run name in a multi-run folder. A recipe without logs can be inspected while waiting for a trainer. Set `example=True` for the offline SFT example.
 - `training_workflow(project, run)` reads a saved job, imported metrics or a locally mirrored remote job. Both APIs return recipe hints, aggregate split sizes, practice scores, metric summaries, findings, optional review and trial details. The raw training rows, test results and model weights stay out of the report.
 - `review_training(run, stamp, agent, project=None, path=None, model=None, effort=None, approved=False)` requests advice only. Use exactly one source, the review stamp and explicit approval after showing the message. A changed summary needs fresh approval.
-- `draft_training_trial(project, run, stamp, approved=False)` applies the reviewed one-setting trial to a new local job. Use the trial stamp and explicit approval. Returns `run` and `created`. It does not start training. See the [post-training guide](post-training.md) for eligibility and comparison limits.
+- `draft_training_trial(project, run, stamp, approved=False, change=None)` applies one change to a new local job. For a recommendation use `trial.stamp` and omit `change`. For a manual draft use `trialOptions.stamp` and a single entry such as `change={"maxSteps": 60}`. Eligible settings are `maxSteps`, `batch` and `learningRate`. Show the original and proposed values before passing `approved=True`. Returns `run` and `created`. It does not start training. See the [post-training guide](post-training.md) for eligibility and comparison limits.
+
+### Compare practice answers and record a decision
+
+1. `training_comparison(project, candidate, baseline=None)` reads a finished job and either its base answers or another finished job's trained answers. Inspect `practice`, `cases`, `changes`, `loss`, `reasons`, `notes`, `comparable` and `nextStep`. Case entries contain only ID and outcome. A previous decision for this exact evidence adds `reviewId`.
+2. `training_comparison_case(project, candidate, stamp, id, baseline=None)` reads one practice question, reference and both responses after rechecking the stamp. Use the same baseline throughout.
+3. `record_training_review(project, candidate, stamp, decision, note="", baseline=None)` saves an aggregate snapshot and an optional local note of up to 2,000 characters. Choose `revise` or `keep_baseline` with at least one paired answer. Choose `advance` only with comparable evidence, fixes and no regressions. A repeat of the same request returns the same ID. A conflicting decision for the same evidence is rejected.
+4. `training_review(project, id)` returns `id`, `created`, `decision`, `note`, `comparison` and `stale`. When the evidence has changed or cannot be checked, the snapshot remains available and `comparison.cases` is empty.
+
+For the simulated receipt walkthrough, use `training_comparison_example(id=None)` for the overview and pass one example ID to read a case. It never opens a project. The example cannot be saved as evidence.
+
+The comparison API never asks a model or opens a held-out dataset. Read the [review rules](post-training.md#compare-practice-answers) before interpreting a decision.

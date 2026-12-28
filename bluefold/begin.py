@@ -21,16 +21,25 @@ def sample():
     return dict(files=files, system=SYSTEM, settings=dict(epochs=1, learningRate=0.001, maxNewTokens=8), **SMALL)
 
 
-def start(project, files, tool, method="sft", model=None, revision=None, system="", settings=None, note="", on=None, go=True):
+def _check_audit(files, method, stamp):
+    if stamp is None:  # Existing callers can still use the engine's validation alone.
+        return
+    report = api.training_data_audit(files["train"], files["practice"], method, files.get("test"))
+    if not report["ready"] or report["stamp"] != stamp:
+        raise Problem("The data changed. Check your files again before preparing this run.", "changed")
+
+
+def start(project, files, tool, method="sft", model=None, revision=None, system="", settings=None, note="", on=None, go=True, audit_stamp=None):
     """Say at once what is wrong with the files or the settings, and leave the slow parts to the task."""
     job.settings(tool, method)
     job.checked(settings)
+    _check_audit(files, method, audit_stamp)
     data.read_set(files["train"], files["practice"], files.get("test"), method)
     if not on and not computers.exports(tool) and (why := tools.can_run(tool, method)):
         raise Problem(why, "not_supported")
     if on:
         computers.known(on)
-    args = dict(project=str(Path(project).absolute()), files=files, tool=tool, method=method, model=model, revision=revision, system=system, settings=settings or {}, note=note, on=on, go=go)
+    args = dict(project=str(Path(project).absolute()), files=files, tool=tool, method=method, model=model, revision=revision, system=system, settings=settings or {}, note=note, on=on, go=go, audit_stamp=audit_stamp)
     return tasks.begin("begin", dict(project=args["project"], tool=tool, model=model), args, id=f"begin-{uuid.uuid4().hex[:8]}")
 
 
@@ -49,7 +58,7 @@ def follow(task, other):
     task.tell(done=None, total=None, unit=None)
 
 
-def work(task, project, files, tool, method, model, revision, system, settings, note, on, go):
+def work(task, project, files, tool, method, model, revision, system, settings, note, on, go, audit_stamp=None):
     if not on and not computers.exports(tool) and not tools.ready(tool):
         follow(task, tools.install(tool))
     if model and not on and (not revision or not models.find_model(model, revision)[2]):
@@ -57,6 +66,7 @@ def work(task, project, files, tool, method, model, revision, system, settings, 
         revision = models.info(model, revision)["revision"]
         follow(task, models.download(model, revision))
     task.tell("Making the run")
+    _check_audit(files, method, audit_stamp)
     made = api.create_run(project, files["train"], files["practice"], files.get("test"), tool=tool, method=method, model=model, revision=revision, system=system, settings=settings, note=note, on=on, tag=task.id)
     task.tell(result=dict(run=made["run"]))
     if go and (on or not computers.exports(tool)):

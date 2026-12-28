@@ -166,6 +166,7 @@ def training_workflow(project, run):
                   signals=["Bluefold job settings"] if made else [], notes=[])
     report = _report(recipe, points, row)
     if made:
+        report["trialOptions"] = training_trial.options(project, row)
         report["trial"] = training_trial.offer(project, row, report["findings"])
         if not row["computer"]:
             report["comparison"] = _parent(row, rows, p)
@@ -173,10 +174,10 @@ def training_workflow(project, run):
 
 
 @call
-def draft_training_trial(project, run, stamp, approved=False):
+def draft_training_trial(project, run, stamp, approved=False, change=None):
     from . import training_trial
 
-    return training_trial.draft(project, run, stamp, approved)
+    return training_trial.draft(project, run, stamp, approved, change)
 
 
 @call

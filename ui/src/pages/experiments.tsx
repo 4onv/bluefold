@@ -17,7 +17,7 @@ import { at, go } from "@/route"
 const scopes = { all: "All", agent: "Agent", training: "Post-training", inference: "Inference" }
 const kinds = {
   plan: "Change plan", prompt: "Prompt experiment", trial: "Prompt trial", workflow: "Workflow", retest: "Retest",
-  decision: "Decision", run: "Training run", comparison: "Inference comparison"
+  decision: "Decision", run: "Training run", training_review: "Training review", comparison: "Inference comparison"
 }
 const statuses = {
   planned: "Planned", running: "Running", review: "Ready for review", decided: "Decided", attention: "Needs attention", stale: "Out of date"
@@ -30,7 +30,7 @@ type Experiment = {
   pinned: boolean; archived: boolean; stamp: string
   ref: {
     traceId?: string; candidateId?: string; experimentId?: string; version?: string
-    reproductionId?: string; decisionId?: string; run?: string; comparisonId?: string
+    reproductionId?: string; decisionId?: string; run?: string; comparisonId?: string; reviewId?: string
   }
 }
 
@@ -51,6 +51,7 @@ function NewExperiment({ project }: { project: string | null }) {
 
 function destinations({ kind, ref, status }: Experiment): [string, string][] {
   const { traceId, candidateId, version } = ref
+  if (kind === "training_review" && ref.reviewId) return [["View review", at("training-review", ref.reviewId)]]
   if (kind === "run" && ref.run) return [["Open run", at("runs", ref.run)]]
   if (kind === "comparison" && ref.comparisonId) return [["View comparison", at("inference", ref.comparisonId)]]
   if (kind === "decision" && ref.decisionId) return [["View decision", at("cycle", "repeat", ref.decisionId)]]
@@ -190,7 +191,7 @@ export default function ExperimentsPage({ project, scope, focus }: Props) {
         </> : <>
           <h2 className="font-medium">No active experiments</h2>
           <p className="text-muted-foreground">{scoped.length ? "Check Archived to restore a previous experiment." :
-            "Plans, prompt tests, workflow results, training runs and saved inference comparisons appear here automatically."}</p>
+            "Plans, prompt tests, workflow results, training runs, reviews and saved inference comparisons appear here automatically."}</p>
         </>}
       </section> : <ul aria-label="Project experiments" className="min-w-0 divide-y divide-border border-y border-border">
         {visible.map(row => {

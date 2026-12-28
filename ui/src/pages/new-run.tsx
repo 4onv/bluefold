@@ -12,6 +12,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmente
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { count, settingNames, shortModel, size } from "@/lib/words"
+import { TrainingAudit, type DataAudit } from "@/parts/training-audit"
 import { FilePick } from "@/parts/file"
 import { ProblemNote, TaskLine } from "@/parts/state"
 import { at, go } from "@/route"
@@ -22,7 +23,6 @@ import type { Handoff } from "@/pages/examples"
 import { firstTool } from "@/pages/start"
 
 type Chosen = Partial<Record<Part, { path: string; name: string }>>
-type Checked = { rows: Partial<Record<Part, number>>; ignored: Partial<Record<Part, string[]>> }
 const parts: { id: Part; name: string; what: string }[] = [
   { id: "train", name: "Training", what: "Fit the model" },
   { id: "practice", name: "Practice", what: "Compare runs" },
@@ -61,7 +61,6 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
   const [source, setSource] = useState<{ path: string; name: string } | null>(null)
   const [split, setSplit] = useState<Split | null>(null)
   const [three, setThree] = useState<Chosen>(fromEval ? { train: fromEval } : {})
-  const [checked, setChecked] = useState<Checked | null>(null)
   const reading = useAction()
 
   const { data: tools } = useCall<Tool[]>(windows ? null : "tools")
@@ -91,7 +90,10 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
     : exportsJobs(t) ? "Makes the job files. To train with them, connect a computer with an NVIDIA card" : t.runs[method]?.why ?? null
   const can = (t: Tool) => computer ? !why(t) : exportsJobs(t) || !!t.runs[method]?.canRun
   const tool = usable.find(t => t.id === picked && can(t)) ?? (computer ? usable.find(can) : method === "sft" ? firstTool(tools) : usable.find(t => t.runs[method]?.canRun))
-  const rows = (one ? split?.rows : checked?.rows)?.train
+  const files: Partial<Files> | undefined = one ? split?.files : Object.fromEntries(Object.entries(three).map(([k, v]) => [k, v.path]))
+  const canCheck = files?.train && files.practice && !reading.going
+  const audit = useCall<DataAudit>(canCheck ? "training_data_audit" : null, { ...files, method })
+  const rows = audit.data?.rows.train
   const { data: listed } = useCall<Setting[]>(tool ? "settings" : null, { tool: tool?.id, method })
   const { data: fitting } = useCall<Setting[]>(tool && rows ? "settings" : null, { tool: tool?.id, method, rows })
   const settings = fitting ?? listed
@@ -99,21 +101,17 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
   const chat = models?.filter(m => m.chatTemplate) ?? []
   const usual = chat.find(m => m.name === last?.model && m.revision === last?.revision) ?? chat[0]
   const model = base === "other" ? found : chat.find(m => `${m.name}@${m.revision}` === base) ?? usual ?? null
-  const files: Partial<Files> | undefined = one ? split?.files : Object.fromEntries(Object.entries(three).map(([k, v]) => [k, v.path]))
-  const ready = !!(files?.train && files.practice && (one || checked) && tool && model && settings)
-  const missing = !files?.train ? "Choose a training file" : !files.practice ? "Choose a practice file" : !one && !checked ? "Check your files" : !model ? "Choose a base model" : !tool ? "Select a compatible tool" : null
+  const ready = !!(canCheck && audit.data?.ready && tool && model && settings)
+  const missing = !files?.train ? "Choose a training file" : !files.practice ? "Choose a practice file" : !audit.data?.ready ? "Check your files" : !model ? "Choose a base model" : !tool ? "Select a compatible tool" : null
 
   const cut = (file: { path: string; name: string }, how = method) => reading.run(async () => { setSource(file); setSplit(null); setSplit(await call<Split>("split", { project, file: file.path, method: how })) })
-  const check = (next: Chosen, how = method) => reading.run(async () => {
-    setChecked(null)
-    if (next.train && next.practice) setChecked(await call<Checked>("check_files", { train: next.train.path, practice: next.practice.path, test: next.test?.path ?? null, method: how }))
-  })
   function change(how: string) {
     setMethod(how)
     if (one && source) void cut(source, how)
-    if (!one) void check(three, how)
+    if (!one) setSplit(null)
   }
   const start = (go: boolean) => beginning.run(async () => {
+    if (!ready || !audit.data?.stamp) return
     const values: Record<string, number | boolean> = {}
     for (const s of settings!) {
       const text = set[s.name]?.trim()
@@ -122,7 +120,7 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
       else if (Number.isFinite(Number(text))) values[s.name] = Number(text)
       else throw new Problem(`${settingNames[s.name] ?? s.name}: ${text} is not a number`, "bad_input", null, null)
     }
-    setId((await call<{ id: string }>("begin", { project, files, tool: tool!.id, method, model: model!.name, revision: model!.revision, system, settings: values, note, on: computer?.name ?? null, go })).id)
+    setId((await call<{ id: string }>("begin", { project, files, audit_stamp: audit.data.stamp, tool: tool!.id, method, model: model!.name, revision: model!.revision, system, settings: values, note, on: computer?.name ?? null, go })).id)
   })
   const busy = !!task && !ended(task.state)
   const here = !!model && models?.some(m => m.name === model.name && m.revision === model.revision)
@@ -145,7 +143,7 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
           <p className="mt-1 text-muted-foreground">Your {fromEval.method.toUpperCase()} file is ready. Choose a separate practice file. A final test file is optional.</p>
         </div>}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <SegmentedControl aria-label="Answer format" value={method} onValueChange={v => v && change(v)} className="h-auto min-h-control-md">
+          <SegmentedControl aria-label="Answer format" disabled={reading.going} value={method} onValueChange={v => v && change(v)} className="h-auto min-h-control-md">
             <SegmentedControlItem className="whitespace-normal" value="sft">A right answer</SegmentedControlItem>
             <SegmentedControlItem className="whitespace-normal" value="dpo">A better and a worse answer</SegmentedControlItem>
           </SegmentedControl>
@@ -176,17 +174,21 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
           <>
             <div className="grid gap-3 sm:grid-cols-3">
               {parts.map(p => (
-                <FilePick key={p.id} project={project} small label={`${p.name} file`} accept={kinds} going={false} title={<>{p.name}{p.id === "test" && <span className="font-normal text-muted-foreground"> (optional)</span>}</>} text={p.what}
+                <FilePick key={p.id} project={project} small label={`${p.name} file`} accept=".jsonl,.ndjson,.csv" going={reading.going} title={<>{p.name}{p.id === "test" && <span className="font-normal text-muted-foreground"> (optional)</span>}</>} text={p.what}
                   chosen={three[p.id] && <span className="min-w-0"><span className="block text-xs text-muted-foreground">{p.name}</span><span className="block truncate" title={three[p.id]!.path}>{three[p.id]!.name}</span></span>}
-                  onPick={file => void reading.run(async () => { const next = { ...three, [p.id]: await file() }; setThree(next); await check(next) })} />
+                  onPick={file => void reading.run(async () => { const picked = await file(); setThree(old => ({ ...old, [p.id]: picked })) })} />
               ))}
             </div>
-            {checked && <div><Rows rows={checked.rows} />{Object.values(checked.ignored).some(x => x?.length) && <p className="mt-4 text-sm text-muted-foreground">Unused columns include {[...new Set(Object.values(checked.ignored).flat())].join(", ")}.</p>}</div>}
+            {audit.data && <Rows rows={audit.data.rows} />}
           </>
         )}
+        {canCheck && !audit.data && !audit.problem && <p role="status" className="text-xm text-muted-foreground">Checking data…</p>}
+        {audit.data && <TrainingAudit data={audit.data} refresh={audit.reload} />}
+        {audit.problem && <><ProblemNote problem={audit.problem} /><Button size="sm" variant="outline" onClick={audit.reload}>Check again</Button></>}
         <ProblemNote problem={reading.problem} />
         <div className="flex flex-wrap items-start justify-between gap-2 text-xm text-muted-foreground">
-          <button type="button" className="rounded-sm underline underline-offset-2 focus-ring hover:text-foreground" onClick={() => { setOne(!one); reading.clear() }}>{one ? "Use separate files" : "Split one file"}</button>
+          <button type="button" className="rounded-sm underline underline-offset-2 focus-ring hover:text-foreground" disabled={reading.going} onClick={() => { setOne(!one); reading.clear() }}>{one ? "Use separate files" : "Split one file"}</button>
+          {!one && three.test && <Button size="xs" variant="ghost" disabled={reading.going} onClick={() => setThree({ train: three.train, practice: three.practice })}>Remove test file</Button>}
           {one && !split && <details className="max-w-sm">
             <summary className="cursor-pointer">Supported formats</summary>
             <p className="mt-1">OpenAI messages, ShareGPT, Alpaca, Label Studio, Argilla, distilabel and question–answer columns.</p>
@@ -288,7 +290,7 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
           <div className="flex flex-wrap items-center gap-3">
             <Button loading={beginning.going} disabled={!ready} onClick={() => start(true)}>{exportsJobs(tool) && !computer ? "Make the job" : "Start training"}</Button>
             {!exportsJobs(tool) && <Button variant="ghost" disabled={!ready || beginning.going} onClick={() => start(false)}>Prepare for later</Button>}
-            <span className="min-w-0 flex-1 basis-64 text-xm text-muted-foreground [overflow-wrap:anywhere]">{missing ?? (first.length ? `Requires internet. Bluefold ${first.join(" and ")}.` : `${count(rows ?? 0, "row")} · ${shortModel(model?.name ?? null)}`)}{!one && checked && !files?.test && " No test file for final verification."}</span>
+            <span className="min-w-0 flex-1 basis-64 text-xm text-muted-foreground [overflow-wrap:anywhere]">{missing ?? (first.length ? `Requires internet. Bluefold ${first.join(" and ")}.` : `${count(rows ?? 0, "row")} · ${shortModel(model?.name ?? null)}`)}{!one && audit.data?.ready && !files?.test && " No test file for final verification."}</span>
           </div>
         )}
       </div>

@@ -169,3 +169,30 @@ def test_api_compares_only_after_controlled_run_finishes(new, place):
     comparison = api.training_workflow(".", child)["comparison"]
     assert comparison["run"] == RUN and comparison["setting"] == "maxSteps"
     assert [r["practiceLossAfter"] for r in comparison["scores"]] == [1.4, 1.1]
+
+
+def test_manual_trial_binds_one_setting_to_the_local_job(source):
+    report = api.training_workflow(".", RUN)
+    options = report["trialOptions"]
+    original = api.run(".", RUN)
+    assert options["values"] == {k: original["settings"][k] for k in ("batch", "learningRate", "maxSteps")}
+    stamp = options["stamp"]
+    with pytest.raises(Problem, match="Review"):
+        api.draft_training_trial(".", RUN, stamp, change={"batch": 2})
+    with pytest.raises(Problem, match="changed"):
+        api.draft_training_trial(".", RUN, "other", True, {"batch": 2})
+    for change in ({}, {"batch": 0}, {"learningRate": -1}, {"maxSteps": 2.5}, {"seed": 8},
+                   {"maxSteps": options["values"]["maxSteps"]}, {"batch": 1, "maxSteps": 5}):
+        with pytest.raises(Problem, match="exactly one"):
+            api.draft_training_trial(".", RUN, stamp, True, change)
+    assert len(source.runs()) == 1
+    for key, value in (("batch", 2), ("learningRate", 0.00003), ("maxSteps", 6)):
+        change = {key: value}
+        result = api.draft_training_trial(".", RUN, stamp, True, change)
+        assert result["created"]
+        assert api.draft_training_trial(".", RUN, stamp, True, change) == dict(result, created=False)
+        row = api.run(".", result["run"])
+        assert row["settings"] == original["settings"] | change
+        assert row["state"] == "ready" and row["tag"].startswith(f"trial/{RUN}/")
+        assert row["set"] == original["set"] and row["testSet"] == original["testSet"]
+    assert len(source.runs()) == 4 and not source.used()

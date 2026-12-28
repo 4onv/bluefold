@@ -4,6 +4,8 @@ import { call, useAction, useCall, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/ui/copy-button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SectionHeader } from "@/components/ui/page-header"
 import { cn } from "@/lib/utils"
 import { count, number, settingNames } from "@/lib/words"
@@ -21,10 +23,12 @@ type Stage = typeof stages[number][0]
 type Summary = { key: string; label: string; count: number; first: number; last: number; firstStep: number; lastStep: number; best: number | null; bestStep: number | null }
 type Finding = { stage: Stage; code: string; level: "critical" | "warning" | "info"; title: string; detail: string; action: string; change: Record<string, number> | null }
 type Change = { setting: string; before: number; after: number }
+type TrialOptions = { values: Record<string, number>; stamp: string }
 type Score = { rows?: number; matches?: number; practiceLossAfter?: number }
 type Packet = { message: string; stamp: string }
 type Source = { project?: string; run: string | null; path?: string }
 export type TrainingReport = {
+  trialOptions?: TrialOptions | null
   projectHint?: string
   recipe: { framework: string | null; method: string | null; tuning: string | null; signals: string[]; notes: string[]; settings: Record<string, number> }
   data: { train?: number; practice?: number }; practice: Record<string, Score>; metrics: Summary[]
@@ -65,23 +69,47 @@ function Coach({ source, packet, close }: { source: Source; packet: Packet; clos
   </Dialog>
 }
 
-function NewTrial({ source, trial }: { source: Source; trial: Change & { stamp: string } }) {
+function NewTrial({ source, trial, options }: { source: Source; trial: TrainingReport["trial"]; options: TrialOptions }) {
   const [open, setOpen] = useState(false)
+  const [key, pick] = useState(trial?.setting ?? "maxSteps")
+  const [text, edit] = useState(trial ? String(trial.after) : "")
   const action = useAction()
+  const before = options.values[key], after = Number(text)
+  const suggested = trial && key === trial.setting && after === trial.after
+  const valid = Number.isFinite(after) && after > 0 && after !== before && (key === "learningRate" || Number.isInteger(after))
+  const create = () => action.run(async () => {
+    const proposal = trial && suggested ? { stamp: trial.stamp } : { stamp: options.stamp, change: { [key]: after } }
+    const made = await call<{run: string}>("draft_training_trial", { ...source, ...proposal, approved: true })
+    go("runs", made.run)
+  })
   return <>
-    <Button size="sm" onClick={() => setOpen(true)}><FlaskConical />Review trial</Button>
+    <Button size="sm" variant={trial ? "default" : "outline"} onClick={() => { action.clear(); setOpen(true) }}>
+      <FlaskConical />{trial ? "Review trial" : "Plan a trial"}
+    </Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent>
         <DialogHeader><DialogTitle>Draft one change from {source.run}</DialogTitle>
-          <DialogDescription>Keep the base model, data splits, seed and other settings. This creates a local job. Training starts only when you choose Start training.</DialogDescription>
+          <DialogDescription>Keep the base model, data splits, seed and all other settings. Start training separately after you review the draft.</DialogDescription>
         </DialogHeader>
-        <p className="text-sm font-medium tabular-nums">{changeText(trial)}</p>
-        <p className="text-sm text-muted-foreground">Compare the same practice questions before using the final test. A new schedule can produce different weights at the same step.</p>
+        <div className="grid grid-cols-2 gap-3 text-xm">
+          <label className="grid gap-1.5">Setting
+            <Select value={key} onValueChange={v => { pick(v); edit(trial?.setting === v ? String(trial.after) : ""); action.clear() }} disabled={action.going}>
+              <SelectTrigger aria-label="Trial setting" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>{Object.keys(options.values).map(k => <SelectItem key={k} value={k}>{settingNames[k] ?? k}</SelectItem>)}</SelectContent>
+            </Select>
+          </label>
+          <label className="grid gap-1.5">New value
+            <Input value={text} inputMode={key === "learningRate" ? "decimal" : "numeric"} placeholder={String(before)}
+              disabled={action.going} onChange={e => { edit(e.target.value); action.clear() }} />
+          </label>
+        </div>
+        <p aria-live="polite" className="text-sm font-medium tabular-nums">{valid
+          ? changeText({setting: key, before, after})
+          : "Current value " + before + ". Enter a different positive " + (key === "learningRate" ? "number." : "whole number.")}</p>
+        <p className="text-xm text-muted-foreground">{key === "batch" ? "The step limit stays fixed. Changing the batch size changes the number of examples seen." :
+          key === "maxSteps" ? "A new schedule can produce different weights at the same step." : "Compare both runs on the same practice questions before using the final test."}</p>
         <ProblemNote problem={action.problem} />
-        <Button className="justify-self-end" loading={action.going} onClick={() => void action.run(async () => {
-          const made = await call<{run: string}>("draft_training_trial", { ...source, stamp: trial.stamp, approved: true })
-          go("runs", made.run)
-        })}>Create draft</Button>
+        <Button className="justify-self-end" loading={action.going} disabled={!valid} onClick={() => void create()}>Create draft</Button>
       </DialogContent>
     </Dialog>
   </>
@@ -139,7 +167,7 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
     <SectionHeader title="Post-training workflow" description={summary || "Only observed signals are shown. Select a stage to inspect the evidence."} actions={<>
       {plan.length > 0 && <CopyButton value={instruction} label="Copy experiment plan" />}
       {!windows && report.review && <Button variant="outline" size="sm" onClick={() => setRequest(report.review ?? undefined)}><Bot />Ask my agent</Button>}
-      {!windows && trial && <NewTrial key={trial.stamp} source={source} trial={trial} />}
+      {!windows && report.trialOptions && <NewTrial key={report.trialOptions.stamp + trial?.stamp} source={source} trial={trial} options={report.trialOptions} />}
     </>} />
     {report.projectHint && <p className="text-xs text-muted-foreground">Project hint · {report.projectHint}. The recipe could not be linked to this run. Its settings are excluded.</p>}
     <div role="group" aria-label="Training stages" className="flex min-w-0 flex-col gap-1 @2xl:flex-row @2xl:items-center">
@@ -158,6 +186,7 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
       })}
     </div>
     <div className="min-w-0 leading-5"><StageDetail report={report} stage={active} /></div>
+    {example && report.step === 120 && <a className="w-fit rounded-sm font-medium underline underline-offset-2 focus-ring" href={at("training-compare", "example")}>Compare example answers</a>}
     {comparison && <div className="grid gap-1 border-t border-border pt-3">
       <h3 className="font-medium">Compared with <a className="underline" href={at("runs", comparison.run)}>{comparison.run}</a> · {changeText(comparison)}</h3>
       <p>Practice answers · {comparison.scores.map(s => scoreText(s)).join(" → ")}</p>

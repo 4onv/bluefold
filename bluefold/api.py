@@ -90,6 +90,13 @@ from .study_drafts import (
     research_source,
     save_research_draft,
 )
+from .training_audit import training_data_audit
+from .training_comparison import training_comparison_case, training_comparison_example
+from .training_reviews import (
+    record_training_review,
+    training_comparison,
+    training_review,
+)
 from .training_workflow import (
     draft_training_trial,
     review_training,
@@ -100,6 +107,7 @@ from .workflows import run_workflow, workflow_preview, workflow_stability, workf
 
 __all__ = [
     "project_experiments", "organize_experiment", "inference_versions", "inference_preview", "inference_comparison", "save_inference_comparison",
+    "training_data_audit", "training_comparison", "training_comparison_case", "training_comparison_example", "record_training_review", "training_review",
     "training_log", "training_workflow", "review_training", "draft_training_trial",
     "inspect_agent_project", "setup_preview", "suggest_setup", "capture_preview", "run_agent_capture", "agent_capture", "stop_agent_capture", "receive_agent_traces",
     "harness_optimization_options", "harness_optimization_preview", "save_harness_optimization", "harness_draft_preview", "draft_harness",
@@ -164,10 +172,10 @@ def sample():
 
 
 @call
-def begin(project, files, tool, method="sft", model=None, revision=None, system="", settings=None, note="", on=None, go=True):
+def begin(project, files, tool, method="sft", model=None, revision=None, system="", settings=None, note="", on=None, go=True, audit_stamp=None):
     """Task. Installs the tool and downloads the base model if they are missing, then makes the run and starts it."""
     _platforms.require_training()
-    return _begin.start(project, files, tool, method, model, revision, system, settings, note, on, go)
+    return _begin.start(project, files, tool, method, model, revision, system, settings, note, on, go, audit_stamp)
 
 
 @call

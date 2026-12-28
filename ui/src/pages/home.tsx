@@ -5,6 +5,7 @@ import { Assistant, type ResearchAction } from "@/parts/assistance"
 import { Activity, ArrowRight, ChartNoAxesCombined, ChevronRight, Layers, ListChecks, Plug, Radio, Route, Upload, Database, type LucideIcon } from "lucide-react"
 import { call, going, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
+import { trainingStep } from "@/lib/training"
 import { ago } from "@/lib/words"
 import { cycleLink, nextCase } from "@/parts/cycle"
 import { ProblemNote } from "@/parts/state"
@@ -130,28 +131,42 @@ export function HomePage({ research, project, onSample }: Props) {
 export function TrainingHome({ project, runs }: { project: string | null; runs?: Run[] }) {
   const windows = useNativeWindows()
   const { prefs } = usePreferences()
-  const recent = prefs.showRecent ? [...(runs ?? [])].reverse().slice(0, 5) : []
-  const active = recent.find(r => going(r.state))
-  const target = active ? at("runs", active.run) : at(windows ? "prepare" : project ? "new" : "runs")
-  return <div className="mx-auto grid min-h-[calc(100dvh-var(--bar-height)-5rem)] w-full max-w-[36rem] grid-cols-1 content-center gap-6 pb-[5vh]">
+  const visible = prefs.showRecent ? [...(runs ?? [])].reverse() : []
+  const current = visible.find(r => going(r.state)) ?? visible[0]
+  const action = current && trainingStep(current, visible, windows)
+  const recent = visible.filter(r => r !== current).slice(0, 3)
+  const target = at(windows ? "prepare" : project ? "new" : "runs")
+  return <div className="mx-auto grid min-h-[calc(100dvh-var(--bar-height)-5rem)] w-full max-w-[38rem] grid-cols-1 content-center gap-5 pb-[5vh]">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h1 className="text-xl font-semibold tracking-tight">Post-training</h1>
-      <Button asChild><a href={target}>{active ? "Follow run" : windows ? "Prepare data" : project ? "New run" : "Set up training"}<ArrowRight /></a></Button>
+      <Button variant={action ? "outline" : "default"} asChild><a href={target}>{windows ? "Prepare data" : project ? "New run" : "Set up training"}<ArrowRight /></a></Button>
     </header>
-    {!!recent.length && <section className="grid min-w-0 grid-cols-1 border-t border-border pt-4">
-      <h2 className="mb-1 text-xs font-medium text-muted-foreground">Recent runs</h2>
-      {recent.map(run => <a key={run.run} href={at("runs", run.run)} className={row}>
+    {current && action ? <section className="grid min-w-0 grid-cols-1 gap-1.5 border-t border-border pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm font-medium">
+          <a className="rounded-sm focus-ring hover:underline" href={at("runs", current.run)}>{current.run}</a>
+          <span className="text-xs font-normal text-muted-foreground">{current.method?.toUpperCase() ?? "Imported log"} · {current.state}
+            {current.answers?.practice?.matches != null && " · " + current.answers.practice.matches + "/" + current.answers.practice.rows + " on practice"}</span>
+        </h2>
+        <Button size="sm" asChild><a href={action.href}>{action.title}<ArrowRight /></a></Button>
+      </div>
+      <p className="text-xm text-muted-foreground">{action.detail}</p>
+      {!!recent.length && <h2 className="mt-3 text-xs font-medium text-muted-foreground">Recent runs</h2>}
+      {recent.map(run => <a key={run.run} href={at("runs", run.run)} className={row + " py-1"}>
         <Layers className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{run.run}<span className="ml-2 text-muted-foreground">{run.method?.toUpperCase() ?? "Imported log"}</span></span>
-        <span className="text-xs text-muted-foreground">{run.state}</span>
+        <span className="text-xs text-muted-foreground tabular-nums">{run.answers?.practice?.matches != null ? run.answers.practice.matches + "/" + run.answers.practice.rows + " matched" : run.state}</span>
         <time className="shrink-0 text-right text-xs text-muted-foreground tabular-nums" dateTime={run.createdAt}>{ago(run.createdAt)}</time>
       </a>)}
-    </section>}
+    </section> : <div className="grid justify-items-start gap-1 text-xm">
+      <p className="text-muted-foreground">Check training data, tune a model and compare its answers on the same practice questions.</p>
+      <a href={at("watch", "example", "sft")} className="rounded-sm underline underline-offset-2 focus-ring">Explore an SFT example</a>
+    </div>}
     <section className="grid gap-1 border-t border-border pt-4">
       <Launch icon={Activity} page="watch" title="Analyze training" detail="Inspect a log, follow live metrics or replay a sample run." />
       <Launch icon={Database} page="examples" title="Use corrected answers" detail="Turn reviewed agent labels into training examples." />
       {!windows && <Launch icon={Route} page="improve" title="Plan training runs" detail="Use your own agent or choose a fixed workflow." />}
-      <Launch icon={ListChecks} page="compare" title="Compare evaluations" detail="Check the same tasks before and after training." />
+      <Launch icon={ListChecks} page="compare" title="Compare evaluations" detail="Compare two evaluation files on the same tasks." />
     </section>
     {windows && <p className="text-xm text-muted-foreground">Use WSL 2 to run training. You can prepare data and review results here.</p>}
   </div>

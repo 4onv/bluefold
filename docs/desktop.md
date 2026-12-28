@@ -28,7 +28,9 @@ Open **Monitor** and [select a finding](eval.md#understand-your-traces) to see w
 
 ### Find a tool
 
-Choose the workspace name at the top of the sidebar. **Agent** has the four improvement stages and **Evidence**. **Post-training** has model runs and log analysis. **Inference** compares recorded results. [Experiments](#experiments), **Research** and **Resources** are available across workspaces.
+Choose the workspace name at the top of the sidebar. **Agent** has the four improvement stages and **Evidence**. **Post-training** checks training data, tracks runs and compares practice answers. **Inference** compares recorded results. [Experiments](#experiments), **Research** and **Resources** are available across workspaces.
+
+**Compare trained models.** In **Post-training → Runs**, choose [**Compare runs**](post-training.md#compare-practice-answers). Inspect the changes against another run or the base model. Save the decision in **Experiments** and run any final test separately.
 
 **Inspect a training run.** Choose **Post-training → Home → Analyze training** to [replay your metrics](post-training.md), compare training and validation loss, and design a trial with one changed setting. Choose **Explore example** to try it without a GPU.
 
@@ -103,7 +105,7 @@ Open **Experiments** to see the active work in this project. Existing projects p
 - Expand a row to open its original case, comparison, retest, decision or run. A workflow with multiple attempts gets one entry. Opening a saved retest plays back the original evidence without starting another test.
 - **Pin** moves a row to the top. **Archive** clears the pin and hides the row from **Active**. Choose **Archived → Restore** to bring it back. These actions leave the evidence intact and any running jobs continue.
 - A saved decision closes its plan. Editing a plan keeps its pin. Clearing it and starting another plan creates a new entry. **Out of date** flags results whose source records changed or disappeared.
-- Training status uses the latest local information, including previously synchronized remote jobs. The list opens without connecting to a training computer.
+- Saved training reviews show the decision at the time of review. Open one to recheck the practice evidence. Training status uses the latest local information, including previously synchronized remote jobs. The list opens without connecting to a training computer.
 
 The [project API](api.md#project-experiments) exposes the same list and organization controls.
 

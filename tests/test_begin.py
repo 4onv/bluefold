@@ -120,3 +120,19 @@ def test_the_sample_takes_the_tool_the_window_would_take(monkeypatch, capsys, he
     monkeypatch.setattr(api, "begin", lambda project, tool, **rest: dict(state="done", result=dict(run="run-0001"), total=None))
     assert not main(["sample", "--start"])
     assert f"run-0001 has started with {picked}" in capsys.readouterr().out
+
+
+def test_audited_run_rechecks_data_before_queue_and_after_setup(files, place, monkeypatch):
+    stamp = api.training_data_audit(**files)["stamp"]
+    assert stamp
+    args = dict(project=".", files=files, tool="trl", model="some/model", revision=REVISION, go=False, audit_stamp=stamp)
+    monkeypatch.setenv("HF_HUB_CACHE", str(place))
+    first = done(api.begin(**args))
+    assert first["state"] == "done"
+    with Path(files["train"]).open("a") as f:
+        f.write('{"prompt":"extra","response":"new"}\n')
+    with pytest.raises(Problem, match="data changed"):
+        api.begin(**args)
+    with pytest.raises(Problem, match="data changed"):
+        begin.work(type("Task", (), {"tell": lambda *a: None})(), **args, method="sft", system="", settings={}, note="", on=None)
+    assert len(api.runs(".")) == 1

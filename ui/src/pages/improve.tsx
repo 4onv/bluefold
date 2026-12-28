@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { Timeline, TimelineItem } from "@/components/ui/timeline"
 import { ago, count, loss, number, settingNames, tokens } from "@/lib/words"
-import { best, Share } from "@/pages/runs"
+import { Share } from "@/pages/runs"
 import { named, PlanUsage, unread } from "@/parts/agent-choice"
 import { ProblemNote, RunBadge, TaskLine } from "@/parts/state"
 import { at, go } from "@/route"
@@ -58,7 +58,7 @@ function NewSession({ project, runs, onStart, initial }: { initial?: string; pro
   const { active, selected: agent } = useAgentChoice()
   const able = runs.filter(r => r.origin === "made here" && over(r.state) && !r.exported)
   const [from, setFrom] = useState<string | undefined>(initial)
-  const start = from ? able.find(r => r.run === from) : best(able) ?? able.at(-1)
+  const start = from ? able.find(r => r.run === from) : [...able].reverse().find(r => r.state === "finished") ?? able.at(-1)
   const [guided, setGuided] = useState(false)
   const [many, setMany] = useState<number | null>(3)
   const [minutes, setMinutes] = useState<number | null>(60)
@@ -92,7 +92,7 @@ function NewSession({ project, runs, onStart, initial }: { initial?: string; pro
           <p className="text-xm text-muted-foreground">Try one change at a time from the best run so far. Works offline.</p>}
       </div>
       <div className="grid gap-5 sm:grid-cols-3">
-        <Field><FieldLabel htmlFor="from">Start from</FieldLabel><Select value={start.run} onValueChange={setFrom}><SelectTrigger id="from" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{[...able].reverse().map(r => <SelectItem key={r.run} value={r.run}>{r.run}{r === best(able) && able.length > 1 ? " (best so far)" : ""}</SelectItem>)}</SelectContent></Select></Field>
+        <Field><FieldLabel htmlFor="from">Start from</FieldLabel><Select value={start.run} onValueChange={setFrom}><SelectTrigger id="from" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{[...able].reverse().map(r => <SelectItem key={r.run} value={r.run}>{r.run}</SelectItem>)}</SelectContent></Select></Field>
         <Field><FieldLabel htmlFor="many">Runs at most</FieldLabel><NumberField id="many" min={1} max={20} value={many} onValueChange={setMany} /></Field>
         <Field><FieldLabel htmlFor="minutes">Minutes at most</FieldLabel><NumberField id="minutes" min={5} max={100000} step={5} value={minutes} onValueChange={setMinutes} /></Field>
       </div>

@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import Problem, data, hold, job, judge, models, tasks, thinking, tools
-from .files import digest, is_locked, lines, read_json, read_lines, write
+from .files import digest, is_locked, lines, read_json, read_lines, sha, write
 from .project import Project
 from .run import environment, refresh
 
@@ -92,8 +92,11 @@ def keep(project, run, part, path, base=False):
     rows = project.part(run, part)
     result = dict(count(rows, align(rows, path)), atOnce=at_once(project, run, part))
     name = part + ("-before" if base else "")
+    # A total alone cannot distinguish a fix from a regression elsewhere.
+    # Keep the fingerprint in history only. Older projects have counts only.
+    evidence = {"practiceSha": sha(path)} if part == "practice" else {}
     with project.lock():
-        project.add("answered", run, part=name, **result)
+        project.add("answered", run, part=name, **result, **evidence)
     return dict(run=run, part=name, file=str(path), **result)
 
 

@@ -21,6 +21,16 @@ def _eligible(row):
             and row.get("method") in tool["methods"] and bool(row.get("settings")))
 
 
+def options(project, row):
+    """Bind the editable fields to this revision. Creating a job also rechecks the saved inputs."""
+    if not _eligible(row):
+        return None
+    values = {key: row["settings"].get(key) for key in ("maxSteps", "learningRate", "batch")}
+    if any(type(v) not in (int, float) for v in values.values()):
+        return None
+    return dict(values=values, stamp=digest([str(Path(project).resolve()), {k: row.get(k) for k in _FIELDS}, "manual"]))
+
+
 def offer(project, row, findings):
     """Only the setting and review stamp cross the UI boundary. No row contents."""
     if not _eligible(row):
@@ -65,8 +75,8 @@ def _verify_source(p, row):
             raise Problem("The model template no longer matches this run.", "changed")
 
 
-def draft(project, run, stamp, approved=False):
-    """Recompute the offer. No submitted settings, new data paths or launch flags."""
+def draft(project, run, stamp, approved=False, change=None):
+    """Recheck a recommendation or one user-selected setting before creating a local job."""
     from . import api, improve
 
     if approved is not True:
@@ -77,9 +87,18 @@ def draft(project, run, stamp, approved=False):
     row = next(r for r in p.runs() if r["run"] == run)
     if computers.where(p, run) or not _eligible(row):
         raise Problem("Choose a completed local training run made in this project.", "not_supported")
-    trial = api.training_workflow(project, run).get("trial")
-    if not trial or trial["stamp"] != stamp:
-        raise Problem(_CHANGED, "not_ready")
+    if change is None:
+        trial = api.training_workflow(project, run).get("trial")
+        if not trial or trial["stamp"] != stamp:
+            raise Problem(_CHANGED, "not_ready")
+    else:
+        source = options(project, row)
+        if not source or stamp != source["stamp"]:
+            raise Problem(_CHANGED, "not_ready")
+        trial = offer(project, row, [{"change": change}])
+        if not trial:
+            raise Problem("Change exactly one value. Use positive steps, learning rate or batch size.")
+        stamp = digest([stamp, trial["setting"], trial["after"]])
     _verify_source(p, row)
     key = trial["setting"]
     # Keep the original step budget even if batch size changes. The explicit

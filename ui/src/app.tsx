@@ -35,6 +35,7 @@ import { SettingsButton } from "@/parts/settings"
 import { at, go, useRoute } from "@/route"
 
 const ExperimentsPage = lazy(() => import("@/pages/experiments"))
+const TrainingComparisonPage = lazy(() => import("@/pages/training-comparison"))
 const InferencePage = lazy(() => import("@/pages/inference"))
 const RunPage = lazy(() => import("@/pages/run"))
 const NewRunPage = lazy(() => import("@/pages/new-run"))
@@ -177,7 +178,7 @@ function Activity({ runs }: { runs: Run[] }) {
 }
 
 const evalPages = ["connect", "eval", "baseline", "live", "import", "regression", "examples"]
-const pages: Record<string, string> = { home: "Home", experiments: "Experiments", inference: "Inference", baseline: "Import agent results", connect: "Connect an agent", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
+const pages: Record<string, string> = { home: "Home", experiments: "Experiments", inference: "Inference", baseline: "Import agent results", connect: "Connect an agent", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", "training-compare": "Compare runs", "training-review": "Training review", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
 
 export function App() {
   const route = useRoute()
@@ -192,11 +193,11 @@ export function App() {
   const [handoff, setHandoff] = useState<Handoff | null>(null)
   const [pending, setPending] = useState<{ folder: string; id?: string; from: string } | null>(null)
   const requested = route[0] ?? startPage
-  const page = windows && ![...evalPages, "cycle", "home", "experiments", "inference", "research", "runs", "watch", "compare", "tools", "prepare"].includes(requested) ? "runs" : requested
+  const page = windows && ![...evalPages, "cycle", "home", "experiments", "inference", "research", "runs", "watch", "compare", "training-compare", "training-review", "tools", "prepare"].includes(requested) ? "runs" : requested
   const detail = page === requested ? route[1] : undefined
   const workspace = useWorkspace(page, route)
   const next = page === "cycle" ? "home" : evalPages.includes(page) ? "eval"
-    : ["home", "research", "compare", "prepare", "new", "improve", "experiments", "inference"].includes(page) ? page : "runs"
+    : ["home", "research", "compare", "prepare", "new", "improve", "experiments", "inference", "training-compare", "training-review"].includes(page) ? page : "runs"
   const { data: projects, problem, reload } = useCall<Project[]>("projects")
   const project = projects?.[0]?.folder ?? null
   const research: ResearchAction = intent => {
@@ -221,7 +222,7 @@ export function App() {
     setPending({ folder, id, from: page })
     reload()
   }
-  const breadcrumb = page === "home" || page === "experiments" || page === "baseline" ? undefined : page === "inference" && detail ? "Saved comparison" : page === "cycle" ? (detail === "workflow" ? "Workflow verification" : detail === "test" ? "Test prompt" : detail === "experiment" ? "Prompt experiment" : detail === "results" ? "Experiment results" : stageFor(detail).title) : page === "regression" && detail?.startsWith("case-") ? "Verify change" : page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : detail
+  const breadcrumb = page === "home" || page === "experiments" || page === "baseline" || page === "training-review" ? undefined : page === "inference" && detail ? "Saved comparison" : page === "cycle" ? (detail === "workflow" ? "Workflow verification" : detail === "test" ? "Test prompt" : detail === "experiment" ? "Prompt experiment" : detail === "results" ? "Experiment results" : stageFor(detail).title) : page === "regression" && detail?.startsWith("case-") ? "Verify change" : page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : detail
   useEffect(() => { document.title = `${breadcrumb ?? pages[page] ?? "Bluefold"} · Bluefold` }, [page, route])
   useEffect(() => { window.scrollTo(0, 0) }, [page, route[1], route[2]])
 
@@ -263,6 +264,7 @@ export function App() {
                 {page === "research" ? null
                   : page === "cycle" ? <CyclePage key={JSON.stringify([project, detail, route[2], route[3]])} stage={detail === "workflow" || detail === "test" || detail === "experiment" || detail === "results" ? detail : stageFor(detail).id} focus={route[2]} project={project} runs={runs ?? []} research={research} />
                   : page === "experiments" ? <ExperimentsPage key={project} project={project} scope={workspaceId(detail) ?? "all"} focus={route[2]} />
+                  : page === "training-compare" || page === "training-review" ? <TrainingComparisonPage key={JSON.stringify([project, page, detail, route[2]])} project={project} runs={runs ?? []} candidate={page === "training-compare" ? detail : undefined} baseline={route[2]} reviewId={page === "training-review" ? detail : undefined} />
                   : page === "inference" || page === "home" && workspace === "inference" ? <InferencePage key={JSON.stringify([project, page, detail])} project={project} id={page === "inference" ? detail : undefined} />
                   : page === "home" && workspace === "training" ? <TrainingHome key={project} project={project} runs={runs} />
                   : page === "home" ? <HomePage research={research} key={project} project={project} onSample={openTraces} />
@@ -274,7 +276,7 @@ export function App() {
                   : page === "computers" ? <ComputersPage />
                   : page === "watch" ? <WatchPage project={project} path={detail} example={detail === "example" && route[2] === "sft"} />
                   : (page === "new" || windows && page === "prepare") && shared ? <NewRunPage key={project + (fromEval?.name ?? "")} {...shared} fromEval={fromEval} onChange={reloadRuns} />
-                  : page === "compare" ? shared ? <ComparePage key={project} project={shared.project} /> : <CompareStart onProject={setDialog} />
+                  : page === "compare" ? shared ? <ComparePage key={project} project={shared.project} training={workspace === "training" && runs?.some(r => r.state === "finished" && r.origin === "made here")} /> : <CompareStart onProject={setDialog} />
                   : page === "improve" ? <ImprovePage key={project} project={project} runs={runs ?? []} open={detail === "from" ? undefined : detail} from={detail === "from" ? route[2] : undefined} onChange={reloadRuns} />
                   : !shared || page === "runs" && !detail && runs?.length === 0 ? windows
                     ? <WindowsStart ready={!!shared} page={page} onProject={setDialog} />
