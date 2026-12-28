@@ -42,7 +42,7 @@ A call that cannot do what was asked raises `api.Problem`: `str(e)` is one plain
  "startedAt": "…", "endedAt": null, "about": {"tool": "trl", "version": "1.20.0"}, "result": null}
 ```
 
-`state` is `waiting`, `running`, `done`, `failed` or `cancelled`. `reason` is a sentence. `done` and `total` can be null, and `total` can still grow. `unit` is `bytes`, `packages`, `questions` or null. `result` is filled when the state is `done`.
+`state` is `waiting`, `running`, `done`, `failed` or `cancelled`. `reason` is a sentence. `done` and `total` can be null, and `total` can still grow. `unit` can be `bytes`, `packages`, `questions`, `calls` or null. `result` is filled when the state is `done`.
 
 | Call | Result |
 | --- | --- |
@@ -519,6 +519,28 @@ These calls require an original labelled regression trace with a matching diagno
 
 Saving a plan, asking an agent and launching a workflow are separate actions. Appended instructions need a compatible workflow that preserves the original prompt. A text-only prompt trial cannot apply this patch.
 
+## Replay and reproduction
+
+Start from a labelled regression trace and its current revision. [Compare saved runs or retest one case](eval.md#replay-and-reproduce-one-case). Reproduction results live in the project separately from regression versions and decisions.
+
+### Compare saved records
+
+- `replay_options(project, id, revision)` returns `matches` (trace `id`, `revision`, `version`), `excluded` and local reproduction `history`, newest first. Same-name cases with a different input, reference answer or sample origin count as excluded.
+- `replay_case(project, id, revision, other_id, other_revision)` reads a matching version locally without calling a program. It returns the other observation in `other` and a `comparison` with `before` and `after` grades, `sameAnswer`, `comparable`, [check evidence](#external-checks-and-state-evidence) where applicable and `steps`.
+
+When `steps.status` is `available`, each entry in `steps.rows` pairs zero-based event indices `before` and `after` (null for a gap). Its `change` is `same`, `changed`, `added` or `removed`. Changed rows list the affected `fields` among `Kind`, `Label`, `Status` and `Parent`. `steps.firstDifference` indexes the aligned rows, or is null when they match. The alignment ignores timing and local aliases. It cannot establish identical arguments or causes. Answer-only results, aggregate-only workflows and traces that exceed alignment limits return `unavailable` with a `reason` and empty rows. Step availability is independent of grade comparability.
+
+### Retest one task
+
+1. Choose a trusted [workflow](#workflow-verification). `reproduction_preview(project, id, revision, workflow, with_change=False)` returns `name`, `task`, `instruction`, `calls`, an optional `patch` and a `stamp`. Review the exact inputs and call count before requesting approval.
+2. `run_reproduction(project, id, revision, workflow, stamp, approved, with_change=False)` requires the matching preview and explicit approval. Poll `task(id)` using the returned task ID. On success, read `result.run`. The control receives the task and an empty instruction. With `with_change=True`, a second process receives the same task, saved instruction and any approved patch. Both calls must finish for the pair to be saved. Bluefold keeps the expected answer and previous response out of the request. Use disposable test data. A new process cannot reset external state or roll back a side effect.
+3. `reproduction_result(project, id, revision, run)` returns `control`, `originalComparison` and `status`. A paired result adds `candidate`, `changeComparison`, `effect`, the tested `instruction` and any `patch`. If the source revision has changed, pass the current revision. The historical result has `stale: true` and omits `originalComparison`.
+4. `remove_reproduction(project, id, revision, run)` deletes that local result. Removing the source trace deletes its reproduction history.
+
+For a fresh test with state evidence, give the original and each new observation a distinct `state.runId`. A test missing every execution ID also stays inconclusive. The preview binds the configured workflow command, case and change. Your harness is responsible for recording its own implementation, dependencies and environment.
+
+The control status is `reproduced`, `different_failure`, `not_reproduced`, `passed`, `new_failure` or `inconclusive`. A different failure, a changed control outcome or missing comparable evidence makes the effect `inconclusive`. Otherwise it is `passed_retest`, `still_fails`, `still_passes` or `regressed`. A passing retest covers this case only. Use [workflow verification](#workflow-verification) to test the full suite.
+
 ## Workflow verification
 
 - `try_refund_fix(project, id, revision, policy)` runs only on RF-018 in the synthetic 1.7 suite. Use `retry` or `unknown`. Saves one plan and three deterministic rounds locally and returns the first version name.
@@ -528,6 +550,25 @@ Saving a plan, asking an agent and launching a workflow are separate actions. Ap
 - `run_workflow(project, id, revision, workflow, version, stamp, approved, attempts=1)` starts an asynchronous task. Pass the same arguments, the stamp and explicit approval. Poll `task(id)` with the returned task ID or request `cancel(id)`. Only a complete result creates a new regression version. The program can return [external check and state evidence](#external-checks-and-state-evidence) alongside its response. External side effects cannot be rolled back.
 - Set the same integer `attempts` in both calls (1–5). The preview lists all `versions`. The number of process launches is `count * attempts`.
 - `workflow_stability(project, version)` accepts any version from a completed multi-attempt workflow. Returns per-case outcomes, coverage, aggregate usage and observed pass rates. Cases with an `evidenceReason` count toward `evidenceGaps`. They keep their recorded grades and usage but are excluded from rates and instability counts. It refuses missing or mismatched groups. For harness workflows, `toolCallsReported` and `toolErrorsReported` distinguish explicitly supplied counts on each trace. A missing count makes its total null across repeated attempts.
+
+### Workflow steps
+
+For both reproduction and suite runs, a workflow may return 1–200 ordered `steps` alongside `response`. Each step accepts only `kind`, `label`, `status` (`ok`, `error` or `unknown`) and optional `parent` (null or the zero-based index of an earlier step).
+
+```json
+{"response":"saved","steps":[{"kind":"agent","label":"Agent run","status":"ok"},{"kind":"tool","label":"Read","status":"ok","parent":0}]}
+```
+
+| Kind | Allowed labels |
+| --- | --- |
+| `agent` | `Agent run` |
+| `tool` | `Tool call`, `Read`, `Write`, `Lookup`, `Retry`, `Check state` |
+| `model` | `Model call`, `Model request` |
+| `retrieval` | `Retrieval` |
+| `message` | `Message`, `Agent reply` |
+| `other` | `Step` |
+
+A capitalized kind followed by a space and a number from 1 to 200, such as `Tool 2`, is a run-local alias. Bluefold uses the first label in the row for alignment. Omit private names, arguments and outputs. Bluefold derives `toolCalls` and `toolErrors` from the steps and rejects conflicting totals. A successful tool call can still fail an [external check](#external-checks-and-state-evidence). See the [SQLite workflow](../examples/reproduce-save/).
 
 ## Change review
 

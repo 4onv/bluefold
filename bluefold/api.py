@@ -59,6 +59,13 @@ from .optimization_agent import draft_harness, harness_draft_preview
 from .preferences import client_preferences, set_client_preferences
 from .prompt_draft import draft_preview, draft_prompt
 from .refund_demo import try_refund_fix
+from .replay import replay_case, replay_options
+from .reproduction import (
+    remove_reproduction,
+    reproduction_preview,
+    reproduction_result,
+    run_reproduction,
+)
 from .studies import (
     remove_research_report,
     research_brief,
@@ -87,6 +94,7 @@ __all__ = [
     "training_log", "training_workflow", "review_training", "draft_training_trial",
     "inspect_agent_project", "setup_preview", "suggest_setup", "capture_preview", "run_agent_capture", "agent_capture", "stop_agent_capture", "receive_agent_traces",
     "harness_optimization_options", "harness_optimization_preview", "save_harness_optimization", "harness_draft_preview", "draft_harness",
+    "replay_options", "replay_case", "reproduction_preview", "run_reproduction", "reproduction_result", "remove_reproduction",
     "try_refund_fix", "workflows", "workflow_preview", "run_workflow", "workflow_stability",
     "client_preferences", "set_client_preferences",
     "agent_preference", "set_agent_preference", "add_model_server", "forget_model_server", "model_servers",

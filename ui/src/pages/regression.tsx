@@ -1,3 +1,4 @@
+import { Reproduce } from "@/parts/reproduction"
 import { useEffect, useRef, useState } from "react"
 import { ArrowLeftRight, ArrowUpRight, Play } from "lucide-react"
 import { call, ended, Problem, type Run, type Task, useAction, useCall } from "@/api"
@@ -95,6 +96,7 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
       <h2 className="min-w-0 text-sm font-medium">{source.name} · {source.changeKind ? changeKinds[source.changeKind] + " change" : "Case comparison"}</h2>
       <div className="flex flex-wrap items-center gap-3">
         <Button asChild variant="link" size="sm"><a href={at("eval", source.id)}>View original trace</a></Button>
+        {data && data.use === "regression" && <Reproduce key={source.id} project={project} trace={data} preferred={trial?.id} />}
         {!windows && reviewing && <Button asChild variant="ghost" size="sm"><a href={at("cycle", "workflow", source.id)}>Run workflow</a></Button>}
         {!windows && source.changeKind === "prompt" && data && !data.changeHarness && <Button asChild variant="ghost" size="sm"><a href={at("cycle", "test", source.id)}>Test prompt</a></Button>}
       </div>

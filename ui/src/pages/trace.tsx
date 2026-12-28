@@ -1,3 +1,4 @@
+import { Reproduce } from "@/parts/reproduction"
 import { ReportLink } from "@/parts/report-link"
 import { useEffect, useRef, useState } from "react"
 import { ArrowRight, Bot, Check, CircleAlert, PencilLine, Trash2 } from "lucide-react"
@@ -141,6 +142,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
   return <div className="@container grid min-w-0 gap-5">
     <PageHeader title={trace.name} description={`${sourceName[trace.source]} · ${trace.version} · ${new Date(trace.createdAt).toLocaleString()}${trace.example ? " · Example" : ""}`}
       actions={<>
+        {trace.use === "regression" && <Reproduce key={trace.id} project={project} trace={trace} />}
         <Button variant="ghost" className="text-muted-foreground" aria-label="Delete trace" title="Delete trace" size="icon-sm" onClick={() => setDialog("remove")}><Trash2 /></Button>
         {!windows && <Button variant="ghost" onClick={() => setDialog("agent")}><Bot />Agent review</Button>}
         {!trace.workflowId && <Button variant={trace.use === "none" ? "default" : "ghost"} onClick={() => setDialog("label")}><PencilLine />{trace.use === "none" ? "Label task" : "Edit labels"}</Button>}</>} />
@@ -223,7 +225,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
         {dialog === "link" && <LinkBaseline {...editor} />}
         {(dialog === "label" || dialog === "regression") && <Label {...editor} forRegression={dialog === "regression"} forExperiment={intent === "experiment" && !windows} />}
         {dialog === "remove" && <>
-          <DialogHeader><DialogTitle>Delete this trace?</DialogTitle><DialogDescription>Removes this trace, its plan, reviews, linked decisions and experiments started from it. Other answer traces and exported files stay in place.{trace.experimentId && " Deleting this answer invalidates its paired comparison."}</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Delete this trace?</DialogTitle><DialogDescription>Removes this trace, its plan, reviews, linked decisions, reproductions and experiments started from it. Other answer traces and exported files stay in place.{trace.experimentId && " Deleting this answer invalidates its paired comparison."}</DialogDescription></DialogHeader>
           <ProblemNote problem={action.problem} />
           <DialogFooter><Button variant="outline" onClick={close}>Cancel</Button><Button variant="destructive" loading={action.going} onClick={() => void action.run(async () => {
             await call("remove_trace", { project, id, revision: trace.revision }); onChange(); go("eval")

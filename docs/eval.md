@@ -42,6 +42,19 @@ Select **Plan a change** and choose **Prompt**. Enter “Report unknown when nei
 
 ![Paired scores show a regression alongside two fixes](pictures/regression.png)
 
+## Replay and reproduce one case
+
+Open a labelled regression trace and choose **Replay & reproduce**. For a quick comparison, open **RF-018** from sample version **1.7** and choose **Compare runs** with **1.8**. The lookup and retry still fail. The first recorded difference is the reply at step 6.
+
+**Compare runs** reads saved records locally. It matches the case name, input, reference answer and sample origin across versions. It aligns recorded steps by kind, label and status, then checks parent links. Timing and local aliases do not identify a call. A matching sequence can hide different arguments or results. Answer files and workflows that supply only totals have no step comparison. Playback never executes a recorded action.
+
+**Run again** starts a fresh test on macOS, Linux or WSL 2. [Register a trusted workflow](#run-a-workflow) or [try the SQLite example](../examples/reproduce-save/).
+
+1. Select a **Workflow**. The control receives the original task and an empty instruction. To test a proposal, choose **Plan a change** on the trace, save it and enable **Test saved change**. This adds a second call with the proposed instruction and any approved harness patch.
+2. Choose **Review inputs**, check the task, instruction and number of calls, then approve and choose **Run test**. The program runs with your permissions. Reset test data for each call. For state checks, include a distinct `state.runId` in the original and every new observation. A temporary process cannot undo external actions.
+3. Check whether the control reproduced the original failure. A different failure, an unexpected pass or [incomparable evidence](#did-the-check-change) leaves the effect of the change unresolved. Inspect the two fresh runs for the first recorded difference and check the task verdict separately.
+4. Reopen **Run history** to review saved tests. Expand **Tested instruction** to see exactly what the second process received alongside the task. A changed trace revision makes earlier tests historical. Choose **Verify full suite** to check for regressions on other cases. A single retest leaves the suite, plan and release decision unchanged.
+
 ## Connect an agent
 
 [Capture a Python test run or receive OpenTelemetry traces](connect.md) to explore calls, timing and available workflow paths as the app runs.
@@ -242,7 +255,7 @@ Add a trusted test program to `~/.bluefold/workflows.json` (or `$BLUEFOLD_HOME/w
 }
 ```
 
-Each process reads one JSON object from standard input with strings `task` and `instruction`. It writes one JSON object to standard output with a nonempty `response` string and optionally `inputTokens`, `outputTokens`, `costUsd`, `toolCalls`, `toolErrors` and `verdict` (pass, fail or unknown). For comparable external verdicts, return [the check identity and any state evidence](api.md#external-checks-and-state-evidence) on every attempt. Bluefold measures elapsed time including process startup. The expected answer and previous response stay local. Only enter text you are willing to send.
+Each process reads one JSON object from standard input with strings `task` and `instruction`. It writes one JSON object to standard output with a nonempty `response` string and optionally `inputTokens`, `outputTokens`, `costUsd`, `toolCalls`, `toolErrors` and `verdict` (pass, fail or unknown). For comparable external verdicts, return [the check identity and any state evidence](api.md#external-checks-and-state-evidence) on every attempt. To compare individual calls in **Replay & reproduce**, return [recorded steps](api.md#workflow-steps) alongside the response. Bluefold measures elapsed time including process startup. The expected answer and previous response stay local. Only enter text you are willing to send.
 
 The program runs without a shell in a temporary working directory with a temporary home, a minimal environment, a 60-second limit per case and a 128 KiB output limit. **Use a trusted test environment.** The process still runs as you. It can access files, call services, incur charges and change data. Keep credentials out of arguments. Use test accounts and make operations safe to repeat. Stopping a run cannot undo external actions.
 

@@ -60,6 +60,8 @@ def store(project, *, writing=False):
                 db.execute("""CREATE TABLE IF NOT EXISTS iterations (
                     id TEXT PRIMARY KEY, source TEXT NOT NULL, candidate TEXT NOT NULL, record TEXT NOT NULL)""")
                 db.execute("CREATE TABLE IF NOT EXISTS experiments (id TEXT PRIMARY KEY, source TEXT NOT NULL, record TEXT NOT NULL)")
+                db.execute("""CREATE TABLE IF NOT EXISTS reproductions (
+                    id TEXT PRIMARY KEY, source TEXT NOT NULL, summary TEXT NOT NULL, record TEXT NOT NULL)""")
                 db.execute("BEGIN IMMEDIATE")
             else:
                 db.execute("BEGIN")  # compare both versions in one read snapshot
@@ -142,6 +144,7 @@ def remove(project, id, revision):
         db.execute("DELETE FROM iterations WHERE source=? OR candidate=?", (id, id))
         db.execute("DELETE FROM session_imports WHERE trace=?", (id,))
         db.execute("DELETE FROM experiments WHERE source=?", (id,))
+        db.execute("DELETE FROM reproductions WHERE source=?", (id,))
         db.execute("DELETE FROM traces WHERE id=?", (id,))
     return {"removed": True}
 

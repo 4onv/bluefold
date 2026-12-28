@@ -61,6 +61,8 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 
 **Did the agent really save the item?** In the [SQLite example](examples/verified-save/) for source builds, three runs all return `saved`. One commits the write. Another passes by switching to a weaker check. Open **Regression** to see which change earned a fix and [how to supply evidence](docs/eval.md#did-the-check-change) from your own test harness.
 
+**Reproduce a failure.** Open a regression trace and choose [**Replay & reproduce**](docs/eval.md#replay-and-reproduce-one-case). Compare the first step that changed across saved runs without invoking your agent. In a source build, [run the SQLite test](examples/reproduce-save/) with and without the proposed change. Both runs say `saved`. Only one writes the item. Check the full suite before deciding.
+
 **Investigate retries.** On a regression trace with a suggested change, open **Diagnose → Harness diagnostics → Optimize**. [Review one setting](docs/eval.md#harness-optimization) yourself or ask your agent for a draft. [Try the offline workflow](docs/harness-workflows.md) before using your own test environment.
 
 **Check a time limit.** In the recorded refund comparison, expand **Scoring rules**, set **Deadline (s)** to **2** and choose **Apply**. Both versions now pass only **4/8** in time. The correct answer for RF-018 took 2.75 seconds.

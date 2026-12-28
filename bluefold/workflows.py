@@ -70,7 +70,10 @@ def _save(db, old, answer, version, metadata, *, sibling_check=False):
     # Aggregate tool counters have no order or timestamps. Do not synthesize spans.
     data = dict(source="bluefold", status="ok", events=events, inputTokens=None, outputTokens=None,
                 notes=["Elapsed time includes process startup. Tool totals and usage come from the workflow."])
-    if metadata.get("samplePolicy"):
+    if "steps" in answer:
+        data.update(events=answer["steps"], workflowSteps=True)
+        data["notes"].append("The workflow supplied the recorded order and labels. Individual step times are unavailable.")
+    elif metadata.get("samplePolicy"):
         events[0]["label"] = "Offline refund simulation"
         data.update(durationMs=None, notes=["Simulated lookup counts. No provider, real tool, timing or cost measurements."])
     if metadata.get("harnessApplied"):
