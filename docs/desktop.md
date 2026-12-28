@@ -30,7 +30,7 @@ Open **Monitor** and [select a finding](eval.md#understand-your-traces) to see w
 
 The sidebar keeps **Evaluate**, **Diagnose**, **Improve** and **Verify** together. Expand **Evidence** for logs and comparisons, **Train** for model runs and **Workspace** for tools and connections. A link opens its group while you work there. A group you expand yourself stays open when you switch pages.
 
-**Start with a paper.** Open **Research** to [search for papers](research.md#find-something-worth-testing) or look one up by arXiv ID. Save a paper and write down one change you could test. You can [attach the citation](eval.md#plan-and-verify-a-change) to an evaluation plan. Research never starts a run.
+**Start with a paper.** Open **Research** to [search for papers](research.md#find-something-worth-testing) or look one up by arXiv ID. Save a paper and write down one change you could test. You can [attach the citation](eval.md#plan-and-verify-a-change) to an evaluation plan. Use [Deep research](research.md#deep-research) to compare several sources and bring one proposed experiment into a case plan. Research never starts a run.
 
 **Use a remote GPU.** Choose **Workspace → Agents → Remote GPU → Add model server** for inference over HTTPS or an SSH tunnel. On Windows, [switch to WSL 2](#train-with-wsl-2) first. Choose **Workspace → Computers** to train over SSH. [Set up a remote connection](remote-gpu.md).
 

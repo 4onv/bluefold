@@ -51,6 +51,14 @@ from .optimization_agent import draft_harness, harness_draft_preview
 from .preferences import client_preferences, set_client_preferences
 from .prompt_draft import draft_preview, draft_prompt
 from .refund_demo import try_refund_fix
+from .studies import (
+    remove_research_report,
+    research_brief,
+    research_plan,
+    research_report,
+    research_reports,
+    research_sources,
+)
 from .workflows import run_workflow, workflow_preview, workflow_stability, workflows
 
 __all__ = [
@@ -58,6 +66,7 @@ __all__ = [
     "try_refund_fix", "workflows", "workflow_preview", "run_workflow", "workflow_stability",
     "client_preferences", "set_client_preferences",
     "agent_preference", "set_agent_preference", "add_model_server", "forget_model_server", "model_servers",
+    "research_plan", "research_sources", "research_brief", "research_reports", "research_report", "remove_research_report",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
     "download_pdf", "keep_place", "reading_list", "refresh_reading_list",
     "read_post", "save_post", "saved_posts", "update_post", "remove_post",

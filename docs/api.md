@@ -242,7 +242,7 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 | `logRefresh` | 2, 5, 10 or 30 seconds |
 | `workflowAttempts` | Integer from 1 to 5 |
 | `trainingMethod` | `sft`, `dpo` |
-| `researchTab` | `discover`, `library` |
+| `researchTab` | `discover`, `deep`, `library` |
 
 ## Projects and the first run
 
@@ -432,6 +432,17 @@ These calls work offline in the project's Eval database, including on native Win
 - `update_post(id, revision, notes, read)` and `remove_post(id, revision)` work as for papers. Removing a post deletes its page and pictures.
 
 Each paper has `id`, `title`, `authors`, `published`, `abstract`, `source`, `url`, `pdf` and `ref`. Pass one to twelve different paper references as `refs`. Use the returned references from a recommendation to save its guides. Unsaved results are held in the current service process only, up to 256 records. Re-run the search after a restart or eviction.
+
+### Deep research
+
+[Deep research](research.md#deep-research) separates planning, retrieval and synthesis. The two agent requests require macOS, Linux or WSL 2. Searching and reopening reports work without an agent.
+
+- `research_plan(topic, agent, model=None, effort=None)` sends only the question (up to 500 characters) as user data. Returns two to four editable `{question, query}` suggestions. No index is queried.
+- `research_sources(query, scope)` runs one search of up to 180 characters. Use `"public"` for paper keywords or one arXiv identifier, or `"library"` for up to 48 saved abstracts and blog summaries ordered by publication date. An empty library query lists recent publications. Each result has `ref`, `id`, `kind`, `title`, `source`, `published`, `url` and `text`. Papers also have `authors`. Paper refs work with `save_papers`. Post refs depend on the current saved summary.
+- `research_brief(topic, refs, agent, model=None, effort=None, trail=None)` takes a question and two to eight distinct source refs. Revisions of one paper count once. The agent receives the question and selected IDs, types, titles, dates and abstracts or summaries. Optional local history takes up to 24 entries of `{scope, query, count}` with a null count for a failed search. It stays out of the prompt. Success saves and returns a report with source snapshots, history, findings with exact excerpts, limitations, an optional follow-up query and a proposed experiment. Insufficient evidence or invalid quotes raise `agent_reply` and save nothing.
+- `research_reports()` lists local reports newest first with `id`, `createdAt`, `topic` and `agent`. The list is shared across projects.
+- `research_report(id)` returns a saved report offline. The service checks the stored source records and quotations before restoring paper previews. A mismatch raises `changed`.
+- `remove_research_report(id)` removes the local report and its snapshots. Saved papers, blog posts, exported files and case plans remain independent.
 
 ## Diagnosis and prompt trials
 

@@ -73,6 +73,11 @@ def test_damaged_preferences_recover_and_filter_unknown_fields(settings):
     assert json.loads(settings.read_text()) == {"logRefresh": 10, "font": "system"}
 
 
+def test_deep_research_can_be_the_first_tab(settings):
+    api.set_client_preferences({"researchTab": "deep"})
+    assert api.client_preferences()["researchTab"] == "deep"
+
+
 def test_concurrent_partial_updates(settings):
     changes = {
         "theme": "light", "font": "inter", "fontSize": 16, "codeFont": "consolas", "reduceMotion": True,

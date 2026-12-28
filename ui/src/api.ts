@@ -36,7 +36,7 @@ type Loaded<T> = { data: T | undefined; problem: Problem | null; reload: () => v
  */
 export function useCall<T>(name: string | null, args: object = {}, every?: number | ((data: T | undefined) => number | undefined)): Loaded<T> {
   // Do not retain case labels, agent messages or large trace bodies after closing the view.
-  const cache = !["harness_optimization_options", "harness_optimization_preview", "harness_draft_preview", "agent_efficiency", "case_contrast", "decision_report", "workflow_stability", "workflows", "workflow_preview", "preview_session", "discover_sessions", "traces", "trace", "monitor_insights", "trace_message", "regression_suite", "agent_scorecard", "paper_library", "read_paper", "saved_posts", "iterations", "diagnosis_preview", "prompt_preview", "draft_preview", "experiment_preview", "experiment_result", "prompt_experiments"].includes(name ?? "")
+  const cache = !["harness_optimization_options", "harness_optimization_preview", "harness_draft_preview", "agent_efficiency", "case_contrast", "decision_report", "workflow_stability", "workflows", "workflow_preview", "preview_session", "discover_sessions", "traces", "trace", "monitor_insights", "trace_message", "regression_suite", "agent_scorecard", "paper_library", "research_report", "research_reports", "read_paper", "saved_posts", "iterations", "diagnosis_preview", "prompt_preview", "draft_preview", "experiment_preview", "experiment_result", "prompt_experiments"].includes(name ?? "")
   const key = name && `${name} ${JSON.stringify(args)}`
   const [state, setState] = useState<{ key: string | null; data: T | undefined; problem: Problem | null }>({ key, data: key ? kept.get(key) as T : undefined, problem: null })
   const pace = useRef(every)

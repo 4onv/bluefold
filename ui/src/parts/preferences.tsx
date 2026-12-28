@@ -22,7 +22,7 @@ export type Preferences = {
   logRefresh: number
   workflowAttempts: number
   trainingMethod: "sft" | "dpo"
-  researchTab: "discover" | "library"
+  researchTab: "discover" | "deep" | "library"
 }
 
 export const defaults: Preferences = {

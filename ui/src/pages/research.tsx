@@ -1,5 +1,5 @@
 import { usePreferences } from "@/parts/preferences"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { Activity, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Bookmark, BookmarkCheck, Bot, ChevronRight, ExternalLink, Search } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -17,6 +17,8 @@ import type { Trace } from "@/parts/trace"
 import { at, go } from "@/route"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
+
+const DeepResearch = lazy(() => import("@/parts/deep-research"))
 
 const examples = [
   ["τ-bench", "2406.12045", "Tool use and repeated trials"],
@@ -44,6 +46,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const topics = latest?.topics ?? []
   const { prefs } = usePreferences()
   const [tab, setTab] = useState<string>(prefs.researchTab)
+  const [studying, setStudying] = useState(tab === "deep")
   const searchField = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState("")
   const [goal, setGoal] = useState("")
@@ -86,14 +89,16 @@ export default function ResearchPage({ project, intent }: { project: string | nu
       const item = data?.find(p => p.id === intent.paperId)
       if (item) { setOpened(item); return }
     }
-    setTab("discover")
+    const deep = prefs.researchTab === "deep"
+    setTab(deep ? "deep" : "discover")
+    if (deep) setStudying(true)
     setEnabled(!!intent.guided && !windows)
     setQuery(intent.keywords)
     setGoal(intent.question)
     setResults(undefined)
     setReview(undefined)
     action.clear()
-  }, [intent, action.going, action.clear, opened, data, windows])
+  }, [intent, action.going, action.clear, opened, data, windows, prefs.researchTab])
 
   // The list is where it was when a paper is closed again.
   useLayoutEffect(() => { window.scrollTo(0, opened ? 0 : height.current) }, [opened])
@@ -171,18 +176,21 @@ export default function ResearchPage({ project, intent }: { project: string | nu
       })}
     </ul>
   }
-  if (opened) return "ref" in opened ? <Reader key={opened.ref} paper={opened} saved={byId.get(opened.id)} refresh={changed} save={save} back={() => setOpened(undefined)} />
-    : <PostReader key={opened.id} post={opened} saved={mineToo(opened)} refresh={changed} save={savePost} back={() => setOpened(undefined)} />
-  return <Tabs value={tab} onValueChange={next => { setTab(next); action.clear() }} className="mx-auto min-w-0 max-w-3xl gap-5">
+  return <>
+  {opened && ("ref" in opened ? <Reader key={opened.ref} paper={opened} saved={byId.get(opened.id)} refresh={changed} save={save} back={() => setOpened(undefined)} />
+    : <PostReader key={opened.id} post={opened} saved={mineToo(opened)} refresh={changed} save={savePost} back={() => setOpened(undefined)} />)}
+  <Activity mode={opened ? "hidden" : "visible"}>
+  <Tabs value={tab} onValueChange={next => { setTab(next); if (next === "deep") setStudying(true); action.clear() }} className="mx-auto min-w-0 max-w-3xl gap-5">
     <PageHeader title="Research" className="items-center" actions={<>
       <TabsList aria-label="Research">
         <TabsTrigger value="discover">Discover</TabsTrigger>
+        <TabsTrigger value="deep">Deep research</TabsTrigger>
         <TabsTrigger value="library">Library · {saved.length + posts.length}</TabsTrigger>
       </TabsList>
       {intent && <Button variant="ghost" size="sm" asChild><a href={intent.back}>Return to {intent.back.startsWith("#/home") ? "Home" : "cycle"}</a></Button>}
     </>} />
-    {intent?.caseId && <p className="text-xs leading-5 text-muted-foreground">Save a paper, then choose Use in plan to cite it. Private case data stays out of the search.</p>}
-    {intent?.question && !enabled && <p className="text-xm text-muted-foreground">{intent.question}</p>}
+    {tab !== "deep" && intent?.caseId && <p className="text-xs leading-5 text-muted-foreground">Save a paper, then choose Use in plan to cite it. Private case data stays out of the search.</p>}
+    {tab !== "deep" && intent?.question && !enabled && <p className="text-xm text-muted-foreground">{intent.question}</p>}
     <ProblemNote problem={trace.problem} />
     {proposal && trace.data && project && (trace.data.changeKind
       ? <p className="text-xm">This case has a plan. <a className="underline" href={at("eval", trace.data.id, "plan")}>Edit the plan</a> to choose a saved paper.</p>
@@ -269,6 +277,15 @@ export default function ResearchPage({ project, intent }: { project: string | nu
         </section>}
       </>}
     </TabsContent>
+    {studying && <TabsContent value="deep" forceMount className="min-w-0 data-[state=inactive]:hidden">
+      <Activity mode={tab === "deep" ? "visible" : "hidden"}>
+        <Suspense fallback={<p role="status" className="text-xm text-muted-foreground">Opening research…</p>}>
+          <DeepResearch key={JSON.stringify([project, intent?.caseId, intent?.question, intent?.keywords])} project={project} caseId={intent?.caseId}
+            openPaper={paper => { height.current = window.scrollY; setOpened(paper) }}
+            question={intent?.question ?? ""} keywords={intent?.keywords ?? ""} papers={saved} refresh={changed} />
+        </Suspense>
+      </Activity>
+    </TabsContent>}
     <TabsContent value="library" className="grid min-w-0 gap-3">
       {!saved.length && !posts.length && data && <div className="grid justify-items-start gap-2 border-t border-border pt-5">
         <SectionHeader title="Nothing saved" description="Save papers and posts from Discover. All projects on this computer share your library." />
@@ -285,4 +302,6 @@ export default function ResearchPage({ project, intent }: { project: string | nu
       {list(visible)}
     </TabsContent>
   </Tabs>
+  </Activity>
+  </>
 }
