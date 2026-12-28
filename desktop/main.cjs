@@ -257,33 +257,45 @@ async function open() {
       if (state.automatic !== false || state.busy !== false) throw Error("Expected fresh update preferences")
     }
     const version = await call('version'), platform = await call('platform'), tools = await call('tools')
-    for (let i = 0; i < 150; i++) {
-      // A small screen uses a drawer. Exercise that control before checking its links.
-      const opener = document.querySelector('button[aria-label="Open sidebar"]')
-      if (opener?.getClientRects().length && opener.getAttribute('aria-expanded') === 'false') opener.click()
-      // Exercise the collapsed groups before checking their visible destinations.
-      const sidebar = document.querySelector('[data-slot="sidebar-nav"]')
-      sidebar?.querySelectorAll('[data-slot="sidebar-group"] > button[aria-expanded="false"]').forEach(button => button.click())
-      const nav = sidebar?.innerText || ''
-      const title = document.querySelector('main h1')?.textContent
-      if (title && ['Home', 'Research', 'Monitor', 'Evaluate', 'Diagnose', 'Improve', 'Verify',
-                    'Regression', 'Training examples', 'Compare', 'Watch', 'Tools'].every(item => nav.includes(item)) &&
-          (platform !== 'windows' || (title === 'Bluefold for Windows' && nav.includes('Prepare data')))) {
-        const controls = navigator.windowControlsOverlay?.getTitlebarAreaRect()
-        if (controls?.x) {
-          const toggle = [...document.querySelectorAll('[data-slot="sidebar-trigger"]')].find(b => b.clientWidth)
-          const first = document.querySelector('[data-slot="sidebar-item"]')
-          if (!toggle || toggle.getBoundingClientRect().left < controls.x ||
-              !first || first.getBoundingClientRect().top < controls.height) {
-            throw Error('Desktop navigation overlaps the native window controls')
-          }
+    // The same project has three different sidebars. Test each in the packaged
+    // client, including its lazy-loaded pages, without changing launch preferences.
+    const views = [
+      ['', platform === 'windows' ? 'Bluefold for Windows' : 'Bluefold', 'Agent',
+        ['Monitor', 'Evaluate', 'Diagnose', 'Improve', 'Verify', 'Regression', 'Compare']],
+      ['#/home/training', 'Post-training', 'Post-training',
+        ['Runs', 'Training examples', 'Watch', 'Compare', platform === 'windows' ? 'Prepare data' : 'Plan runs']],
+      ['#/home/inference', 'Inference', 'Inference', ['Import results', 'Compare files']],
+      ['#/experiments', 'Experiments', 'Inference', []],
+    ]
+    for (const [route, expected, workspace, links] of views) {
+      if (route) location.hash = route
+      let ready = false
+      for (let i = 0; i < 150; i++) {
+        const opener = document.querySelector('button[aria-label="Open sidebar"]')
+        if (opener?.getClientRects().length && opener.getAttribute('aria-expanded') === 'false') opener.click()
+        const sidebar = document.querySelector('[data-slot="sidebar-nav"]')
+        sidebar?.querySelectorAll('[data-slot="sidebar-group"] > button[aria-expanded="false"]').forEach(button => button.click())
+        const current = sidebar?.querySelector('button[aria-label="Switch workspace"]')
+        const nav = sidebar?.innerText || ''
+        if (current?.innerText.trim() === workspace && document.querySelector('main h1')?.textContent === expected &&
+            ['Home', 'Experiments', 'Research', 'Tools', ...links].every(item => nav.includes(item))) {
+          ready = true
+          break
         }
-        return { version, platform, count: tools.length, width: innerWidth, isolated: !window.require && !window.process }
+        await new Promise(resolve => setTimeout(resolve, 100))
       }
-      await new Promise(resolve => setTimeout(resolve, 100))
+      if (!ready) throw Error('Missing desktop navigation for ' + expected + ' at width ' + innerWidth + ', title ' + document.title)
+      const controls = navigator.windowControlsOverlay?.getTitlebarAreaRect()
+      if (controls?.x) {
+        const toggle = [...document.querySelectorAll('[data-slot="sidebar-trigger"]')].find(b => b.clientWidth)
+        const first = document.querySelector('[data-slot="sidebar-item"]')
+        if (!toggle || toggle.getBoundingClientRect().left < controls.x ||
+            !first || first.getBoundingClientRect().top < controls.height) {
+          throw Error('Desktop navigation overlaps the native window controls')
+        }
+      }
     }
-    throw Error('The desktop navigation did not render at width ' + innerWidth + ', title ' + document.title +
-      ', controls ' + document.querySelectorAll('button').length + ', links ' + document.querySelectorAll('a').length)
+    return { version, platform, count: tools.length, width: innerWidth, isolated: !window.require && !window.process }
   })()`)
   if (status.version !== current || !status.isolated || !status.count ||
       status.platform !== (wsl ? "linux" : { win32: "windows", linux: "linux", darwin: "macos" }[process.platform])) {

@@ -81,6 +81,8 @@ try {
     if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: true, animations:"disabled" })
   }
   await page.goto(address)
+  await button("Switch workspace").click()
+  await page.getByRole("menuitemradio", { name: "Post-training", exact: true }).click()
   await link(/^Analyze training/).click()
   await link("Explore example").click()
   await heading("Validation loss rose after its low").waitFor()

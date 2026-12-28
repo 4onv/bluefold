@@ -51,7 +51,7 @@ page.setDefaultTimeout(20_000)
 const menu = name => page.getByRole("navigation").getByRole("link", { name, exact: false }).first()
 let failed = false
 try {
-  await step("First page", async () => { await page.goto(address); await button("Train").click(); await menu("Runs").click(); await page.getByText("Try the sample").waitFor() })
+  await step("First page", async () => { await page.goto(address); await button("Switch workspace").click(); await page.getByRole("menuitemradio", { name: "Post-training", exact: true }).click(); await menu("Runs").click(); await page.getByText("Try the sample").waitFor() })
   await step("New project", async () => {
     await button("first").click(); await page.getByRole("menuitem", { name: "New project" }).click()
     await page.getByLabel("Name").fill("Shop mail"); await button("Create").click(); await button("Shop mail").waitFor()
@@ -77,8 +77,8 @@ try {
     await page.waitForFunction(() => Number(document.getElementById("epochs")?.placeholder) > 0)  // it depends on how many rows the file has
     return `${await page.getByLabel("Times through the rows").getAttribute("placeholder")} times through the rows`
   })
-  await button("Evidence").click()
-  await button("Workspace").click()
+  await button("Improvement").click()
+  await button("Resources").click()
   const pages = ["Runs", "Improve", "Compare", "Watch", "Tools", "Models", "Agents", "Computers"]
   for (const name of pages) await step(name, async () => { await menu(name).click(); await page.getByRole("heading", { level: 1 }).waitFor(); await page.waitForTimeout(1000) })
   await step("On a phone", async () => {

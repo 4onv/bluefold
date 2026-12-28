@@ -16,7 +16,8 @@ export type Preferences = {
   codeFont: "system" | "menlo" | "consolas" | "courier"
   reduceMotion: boolean
   sidebarCollapsed: boolean
-  startPage: "home" | "eval" | "runs" | "research"
+  startPage: "home" | "eval" | "runs" | "research" | "experiments"
+  workspace: "agent" | "training" | "inference"
   homeMode: "manual" | "agent"
   showRecent: boolean
   rememberLogs: boolean
@@ -29,7 +30,7 @@ export type Preferences = {
 
 export const defaults: Preferences = {
   theme: "system", colorTheme: "bluefold", font: "system", fontSize: 13, readingSize: 17, readingFont: "app", codeFont: "system", reduceMotion: false,
-  sidebarCollapsed: false, startPage: "home", homeMode: "manual", researchTab: "discover",
+  sidebarCollapsed: false, startPage: "home", workspace: "agent", homeMode: "manual", researchTab: "discover",
   showRecent: true, rememberLogs: true, liveRefresh: 2, logRefresh: 5, workflowAttempts: 1, trainingMethod: "sft",
 }
 

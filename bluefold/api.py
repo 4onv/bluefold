@@ -51,6 +51,12 @@ from .engine.api import call
 from .engine.models import find_model
 from .engine.project import Project
 from .experiments import experiment_preview, run_experiment
+from .inference_experiments import (
+    inference_comparison,
+    inference_preview,
+    inference_versions,
+    save_inference_comparison,
+)
 from .optimization import (
     harness_optimization_options,
     harness_optimization_preview,
@@ -58,6 +64,7 @@ from .optimization import (
 )
 from .optimization_agent import draft_harness, harness_draft_preview
 from .preferences import client_preferences, set_client_preferences
+from .project_experiments import organize_experiment, project_experiments
 from .prompt_draft import draft_preview, draft_prompt
 from .refund_demo import try_refund_fix
 from .replay import replay_case, replay_options
@@ -92,6 +99,7 @@ from .training_workflow import (
 from .workflows import run_workflow, workflow_preview, workflow_stability, workflows
 
 __all__ = [
+    "project_experiments", "organize_experiment", "inference_versions", "inference_preview", "inference_comparison", "save_inference_comparison",
     "training_log", "training_workflow", "review_training", "draft_training_trial",
     "inspect_agent_project", "setup_preview", "suggest_setup", "capture_preview", "run_agent_capture", "agent_capture", "stop_agent_capture", "receive_agent_traces",
     "harness_optimization_options", "harness_optimization_preview", "save_harness_optimization", "harness_draft_preview", "draft_harness",

@@ -238,7 +238,8 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 | `readingFont` | `app` or `serif` |
 | `codeFont` | `system`, `menlo`, `consolas`, `courier` |
 | `reduceMotion`, `sidebarCollapsed`, `showRecent`, `rememberLogs` | Boolean |
-| `startPage` | `home`, `eval`, `runs`, `research` |
+| `startPage` | `home`, `eval`, `runs`, `research`, `experiments` |
+| `workspace` | `agent`, `training`, `inference` |
 | `homeMode` | `manual`, `agent` |
 | `liveRefresh` | 1, 2, 5 or 10 seconds |
 | `logRefresh` | 2, 5, 10 or 30 seconds |
@@ -264,6 +265,24 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 `split` reads JSON, JSON Lines, CSV and TSV: OpenAI messages and preferences, ShareGPT, Alpaca, prompt and completion, question and answer, text and label, chosen and rejected, and exports from Label Studio and Argilla. From Argilla only what people answered counts, not what a model suggested.
 
 `create_run` needs no `revision` here if exactly one model of that name is on this computer.
+
+## Project experiments
+
+Use `project_experiments(project)` to read the local experiment list, with pinned entries first. Each entry has an opaque `id`, a `stamp`, `workspace`, `kind`, `status`, `title`, `subtitle`, `updatedAt`, `detail`, `ref`, `pinned`, `archived` and optionally `metric`. The reference identifies the original case, run, decision or saved comparison. The index omits prompts, replies, change text, decision notes and training log text.
+
+- `agent` includes plans, prompt trials and pairs, workflows, single-case retests and decisions. A repeated workflow is one experiment.
+- `training` includes recorded model runs and imported training logs.
+- `inference` includes comparisons saved from recorded regression versions.
+- `planned`, `running`, `review`, `attention`, `decided` and `stale` describe where to resume. Review means results are available to inspect. It does not certify an improvement.
+
+Call `organize_experiment(project, id, stamp, action)` with the returned identifiers and one of `pin`, `unpin`, `archive` or `restore`. Refresh before making a second change. Archiving clears a pin and hides the entry in the active list. All four actions leave the underlying run and verification evidence intact.
+
+### Recorded inference comparisons
+
+1. `inference_versions(project)` lists regression versions and case counts. Keep samples separate from real data and text-only prompt trials.
+2. `inference_preview(project, before, after)` aligns cases under Verify's evidence rules. Check `complete`, `excluded`, `evidenceGaps`, `unknown`, `regressed`, `sample` and `notes` before interpreting `metrics.before` and `metrics.after`. End-to-end P95 and generation P95 are separate. Missing measurements stay null. Repeated workflows use all eligible attempts. The preview never calls a model server.
+3. `save_inference_comparison(project, before, after, stamp)` revalidates the preview stamp and saves version labels and aggregates. Saving an unchanged comparison again returns the same ID.
+4. `inference_comparison(project, id)` reads the saved snapshot. If a source revision changed, `stale` is true and live case links are withheld.
 
 ## Computers of your own
 

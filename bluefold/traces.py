@@ -18,7 +18,7 @@ from .engine.project import Project
 
 CHANGE_KINDS = ("prompt", "tools", "context", "memory", "workflow", "routing", "data", "finetune", "rl", "model", "other")
 CHANGE_METRICS = ("correctness", "cost", "tokens", "latency", "reliability")
-_CHANGE_DETAILS = ("changeNote", "changeMetric", "changeTarget", "changePaper", "changeThreshold", "changeHarness", "changeReportId")
+_CHANGE_DETAILS = ("changeUpdatedAt", "changeStartRevision", "changeNote", "changeMetric", "changeTarget", "changePaper", "changeThreshold", "changeHarness", "changeReportId")
 
 
 def field(value, size, label, *, multiline=False, optional=False):
@@ -77,6 +77,9 @@ def summary(t):
 def public_evidence(t):
     """Keep check and state equality tokens inside local comparisons."""
     result = t.copy()
+    # Plan indexing metadata is private to the project experiment list.
+    result.pop("changeStartRevision", None)
+    result.pop("changeUpdatedAt", None)
     if check := result.pop("check", None):
         result["checkKind"] = check["kind"]
     if state := result.pop("state", None):
@@ -231,6 +234,13 @@ def label(project, id, revision, prompt, expected, actual, use):
         return _with_findings(persist(db, t))
 
 
+def plan_metadata(trace):
+    # An edit keeps the same plan. Clearing it ends that identity, so a
+    # subsequent experiment on this case never inherits the previous archive.
+    start = trace.get("changeStartRevision", trace["revision"]) if trace.get("changeKind") else trace["revision"] + 1
+    return dict(changeUpdatedAt=now(), changeStartRevision=start)
+
+
 def clear_change(trace):
     for key in ("changeKind", *_CHANGE_DETAILS):
         trace.pop(key, None)
@@ -311,6 +321,7 @@ def plan_change(project, id, revision, kind, note, target="", paper_id="", metri
             report = report_for(db, t)
             if clear or not report["proposal"] or diagnosis_stamp != report["stamp"]:
                 raise Problem("Diagnosis evidence changed. Reopen Diagnose and review the current findings before saving.", "not_ready")
+        metadata = plan_metadata(t)
         previous = t.get("changePaper")
         previous_report = t.get("changeReportId")
         if not clear and t.get("changeHarness"):
@@ -318,7 +329,7 @@ def plan_change(project, id, revision, kind, note, target="", paper_id="", metri
         clear_change(t)
         if not clear:
             paper = _citation(paper_id, previous)
-            t.update(changeKind=kind, changeNote=note, changeMetric=metric, changeTarget=target, changePaper=paper)
+            t.update(**metadata, changeKind=kind, changeNote=note, changeMetric=metric, changeTarget=target, changePaper=paper)
             # A removed report cannot be linked again, but its original plan stays editable.
             if report_id is None:
                 report_id = previous_report

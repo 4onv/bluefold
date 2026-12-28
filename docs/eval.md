@@ -2,7 +2,7 @@
 
 The desktop and browser windows share a local project. No GPU or agent account is required to read a trace, monitor a file, label an answer or compare results. Choose **Manual** on **Home** to work without an agent, or **Agent** to ask for help with traces or research. The free-standing [collector](trace-watch.md) is optional.
 
-The four stages under **Improvement** are **Evaluate**, **Diagnose**, **Improve** and **Verify**. Under **Evidence**, **Observe** shows activity and **Repeat** holds the decision history. Research and model training remain available when a failure points to them.
+In the **Agent** workspace, the four stages under **Improvement** are **Evaluate**, **Diagnose**, **Improve** and **Verify**. Under **Evidence**, **Observe** shows activity and **Repeat** holds the decision history. Open [Experiments](desktop.md#experiments) to resume a saved test or switch to [Inference](desktop.md#compare-inference-results) to compare quality, cost and latency on the same tasks.
 
 ## Start with your own results
 
@@ -344,7 +344,7 @@ Include the [same check and fresh observations](#did-the-check-change) on every 
 ## Send corrections to Train
 
 1. Select **Training examples** in the label editor for a reviewed input and its corrected answer. Only enter material suitable for training. Raw log content is never turned into a training example automatically.
-2. In **Train → Training examples**, choose SFT or DPO and select individual examples. DPO also needs an observed answer different from the preferred answer. Verify that preference yourself.
+2. In **Post-training → Training examples**, choose SFT or DPO and select individual examples. DPO also needs an observed answer different from the preferred answer. Verify that preference yourself.
 3. Choose **Continue to Train**. Bluefold writes a separate training file and fills in the method and file on the new run. Choose an independent practice file and, optionally, a reserved test file. Check the model, compute target and settings before starting.
 4. After training, use **Open regression** to compare answers on the same labelled inputs.
 

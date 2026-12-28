@@ -144,7 +144,8 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
   return <div className="@container grid min-w-0 gap-5">
     <PageHeader title={trace.name} description={`${sourceName[trace.source]} · ${trace.version} · ${new Date(trace.createdAt).toLocaleString()}${trace.example ? " · Example" : ""}`}
       actions={<>
-        {trace.use === "regression" && <Reproduce key={trace.id} project={project} trace={trace} />}
+        {trace.use === "regression" && <Reproduce key={intent === "retest" ? trace.id + target : trace.id} project={project} trace={trace}
+          savedTest={intent === "retest" ? target : undefined} initialPage={intent === "retest" ? "Run history" : undefined} />}
         <Button variant="ghost" className="text-muted-foreground" aria-label="Delete trace" title="Delete trace" size="icon-sm" onClick={() => setDialog("remove")}><Trash2 /></Button>
         {!windows && <Button variant="ghost" onClick={() => setDialog("agent")}><Bot />Agent review</Button>}
         {!trace.workflowId && <Button variant={trace.use === "none" ? "default" : "ghost"} onClick={() => setDialog("label")}><PencilLine />{trace.use === "none" ? "Label task" : "Edit labels"}</Button>}</>} />

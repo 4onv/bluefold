@@ -313,9 +313,9 @@ export function CyclePage({ project, runs, stage, focus, research }: Props) {
   const rows = data ?? []
   const extra = useRoute()[3]
   const info = stageFor(stage)
-  const model = stage !== "test" && (focus?.startsWith("run:") || (!focus && !rows.length && runs.length > 0))
+  const model = stage !== "test" && !!focus?.startsWith("run:")
   const run = runs.find(r => r.run === focus?.slice(4)) ?? runs[0]
-  const picked = rows.find(t => t.id === focus) ?? (!focus || model ? nextCase(rows) : undefined)
+  const picked = rows.find(t => t.id === focus) ?? (!focus || focus === "agent" || model ? nextCase(rows) : undefined)
   const details = !!picked && !model && ["diagnose", "improve", "verify", "test", "experiment", "workflow"].includes(stage)
   const trace = useCall<Trace>(details ? "trace" : null, { project, id: picked?.id })
   const current = model ? "run:" + (run?.run ?? "") : picked?.id
@@ -369,7 +369,7 @@ export function CyclePage({ project, runs, stage, focus, research }: Props) {
         <Actions><Link primary href={at("baseline")}>Import agent results</Link><Link href={at("connect")}>Connect an agent</Link><Link href={at("import")}>Import trace</Link></Actions>
         <Actions><Button asChild variant="link" size="sm"><a href={at("eval")}>Open monitor</a></Button>
           <Button asChild variant="link" size="sm"><a href={at("live")}>Follow a log</a></Button></Actions>
-      </section> : stage === "repeat" ? <History project={project} research={research} traces={rows} />
+      </section> : stage === "repeat" ? <History project={project} research={research} traces={rows} decisionId={focus && !rows.some(t => t.id === focus) && focus !== "agent" ? focus : undefined} />
       : !picked ? <Actions><p className="text-sm">This case is no longer available.</p><Link href={cycleLink("observe")}>Choose a case</Link></Actions>
       : stage === "observe" ? <>
         <Stats items={[["Saved traces", rows.filter(t => !t.answerOnly).length], ["Tool errors", rows.reduce((n, t) => n + t.toolErrors, 0)],

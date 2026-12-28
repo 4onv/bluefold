@@ -10,9 +10,9 @@ import { CheckGuide } from "@/parts/verification-evidence"
 import { ProblemNote } from "@/parts/state"
 import { at } from "@/route"
 
-type Props = { project: string | null; ensureProject: () => Promise<string>; onSaved: (focus: string) => void }
+type Props = { inference?: boolean; project: string | null; ensureProject: () => Promise<string>; onSaved: (focus: string) => void }
 
-export default function BaselinePage({ project, ensureProject, onSaved }: Props) {
+export default function BaselinePage({ inference, project, ensureProject, onSaved }: Props) {
   const [version, setVersion] = useState("")
   const [rows, setRows] = useState<Answer[]>([])
   const checks = rows.filter(r => r.verdict != null).length
@@ -23,6 +23,12 @@ export default function BaselinePage({ project, ensureProject, onSaved }: Props)
   const notes = [rows[0]?.simulated && "Simulated", checks && count(checks, "external check"),
     identified && count(identified, "identified check"), observations && count(observations, "state observation"),
     missing && count(missing, "missing answer"), capped && capped + " truncated"].filter(Boolean)
+  const measurements = inference && rows.length ? [
+    ["Duration", rows.filter(r => r.durationMs != null).length],
+    ["Generation", rows.filter(r => r.generationMs != null).length],
+    ["Tokens", rows.filter(r => r.inputTokens != null && r.outputTokens != null).length],
+    ["Cost", rows.filter(r => r.costUsd != null).length],
+  ] as const : null
   const action = useAction()
   const open = (file: File) => {
     setRows([])
@@ -40,9 +46,12 @@ export default function BaselinePage({ project, ensureProject, onSaved }: Props)
     })
   }
   return <div className="mx-auto grid w-full min-w-0 max-w-3xl gap-5 text-xm">
-    <PageHeader title="Import agent results" description="Compare your agent’s answers with expected results. Save the cases to test future changes."
-      actions={<Button asChild variant="ghost"><a href={at("regression")}>Compare versions</a></Button>} />
-    <Dropzone inputLabel="Agent results JSONL" disabled={action.going} onFiles={([file]) => open(file)}
+    {inference ? <PageHeader title="Import inference results"
+      description="Import one version at a time. Keep the same IDs, inputs and expected answers across versions."
+      actions={<Button asChild variant="ghost"><a href={at("inference")}>Back to comparison</a></Button>} /> :
+      <PageHeader title="Import agent results" description="Compare your agent’s answers with expected results. Save the cases to test future changes."
+      actions={<Button asChild variant="ghost"><a href={at("regression")}>Compare versions</a></Button>} />}
+    <Dropzone inputLabel={inference ? "Inference results JSONL" : "Agent results JSONL"} disabled={action.going} onFiles={([file]) => open(file)}
       className="min-h-0 items-start gap-3 rounded-lg border border-border bg-transparent p-4 text-left sm:flex-row sm:items-center sm:justify-between">
       <DropzoneHeader className="items-start">
         <DropzoneTitle>{rows.length ? count(rows.length, "result") + " ready to review" : "Drop a JSONL file here"}</DropzoneTitle>
@@ -59,6 +68,9 @@ export default function BaselinePage({ project, ensureProject, onSaved }: Props)
         onSaved(result.focus)
       })
     }}>
+      {measurements && <section aria-label="Measurement coverage" className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground tabular-nums">
+        {measurements.map(([title, seen]) => <span key={title}>{title} {seen}/{rows.length}</span>)}
+      </section>}
       {!!notes.length && <p>{notes.join(" · ")}</p>}
       {checks > identified && <p className="text-xs text-warning">{count(checks - identified, "verdict")} without check identity. Include check.id and check.fingerprint on both versions to verify changes.</p>}
       <div className="min-w-0 overflow-auto">
@@ -72,10 +84,10 @@ export default function BaselinePage({ project, ensureProject, onSaved }: Props)
       </div>
       <p className="text-muted-foreground">Bluefold saves inputs, answers, IDs and measurements in {project ? "this project" : "a new local project"}. Remove private text first. No tools will run.</p>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="grid min-w-0 flex-1 basis-48 gap-1.5 font-medium">Baseline version
+        <label className="grid min-w-0 flex-1 basis-48 gap-1.5 font-medium">{inference ? "Version name" : "Baseline version"}
           <Input maxLength={40} required placeholder="e.g. support-v1" value={version} onChange={e => setVersion(e.target.value)} disabled={action.going} />
         </label>
-        <Button className="h-field" type="submit" loading={action.going} disabled={!version.trim()}>Evaluate baseline</Button>
+        <Button className="h-field" type="submit" loading={action.going} disabled={!version.trim()}>{inference ? "Import version" : "Evaluate baseline"}</Button>
       </div>
     </form>}
     <section className="grid min-w-0 gap-2 border-t border-border pt-4">
@@ -84,7 +96,7 @@ export default function BaselinePage({ project, ensureProject, onSaved }: Props)
         <summary className="w-fit cursor-pointer font-medium focus-ring">Example JSONL and optional fields</summary>
         <p className="mt-2">Keep IDs stable across versions. Bluefold trims outer whitespace before comparing answers.</p>
         <pre className="my-2 overflow-auto rounded-md bg-muted p-3 text-xs">{'{"id":"R1","prompt":"Refund with no receipt?","expected":"unknown","response":"settled"}\n{"id":"R2","prompt":"Receipt confirms settlement.","expected":"settled","response":"settled"}'}</pre>
-        <p className="text-muted-foreground">Optional fields include <code>verdict</code> (pass, fail or unknown), <code>capped</code> (true for truncation), <code>durationMs</code>, <code>costUsd</code>, <code>inputTokens</code> and <code>outputTokens</code>. A failed check overrides a matching answer. Set <code>simulated</code> to true on every row for examples.</p>
+        <p className="text-muted-foreground">Optional fields include <code>verdict</code> (pass, fail or unknown), <code>capped</code> (true for truncation), <code>durationMs</code>, <code>generationMs</code>, <code>costUsd</code>, <code>inputTokens</code> and <code>outputTokens</code>. A failed check overrides a matching answer. Set <code>simulated</code> to true on every row for examples.</p>
         <CheckGuide />
       </details>
       {!rows.length && <p className="text-muted-foreground">Have a runtime log? <a className="underline underline-offset-2 focus-ring" href={at("import")}>Import a trace</a></p>}

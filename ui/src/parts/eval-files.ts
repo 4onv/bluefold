@@ -3,7 +3,7 @@ export type Answer = {
   id: string; response: string; trial?: string; verdict?: "pass" | "fail" | "unknown"
   check?: { id: string; fingerprint: string; kind?: "reply" | "state" | "other"; name?: string }
   state?: { source: "live" | "replay" | "simulation"; fingerprint: string; runId?: string }
-  durationMs?: number; costUsd?: number; inputTokens?: number; outputTokens?: number
+  durationMs?: number; generationMs?: number; costUsd?: number; inputTokens?: number; outputTokens?: number
 }
 
 // Reject unexpected nested content rather than forwarding whole tool or database records.
@@ -80,7 +80,7 @@ export async function readAnswers(file: File, repeated = false): Promise<Answer[
       answer.trial = row.trial
     } else {
       if (row.trial !== undefined) throw new Error("Use Check repeatability to evaluate trials.")
-      for (const key of ["durationMs", "costUsd", "inputTokens", "outputTokens"] as const) {
+      for (const key of ["durationMs", "generationMs", "costUsd", "inputTokens", "outputTokens"] as const) {
         const v = row[key]
         if (v == null) continue
         if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > Number.MAX_SAFE_INTEGER || key.endsWith("Tokens") && !Number.isInteger(v))

@@ -2,7 +2,7 @@ import { usePreferences } from "@/parts/preferences"
 import { useState } from "react"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Assistant, type ResearchAction } from "@/parts/assistance"
-import { Activity, ArrowRight, ChartNoAxesCombined, ChevronRight, Layers, ListChecks, Plug, Upload, type LucideIcon } from "lucide-react"
+import { Activity, ArrowRight, ChartNoAxesCombined, ChevronRight, Layers, ListChecks, Plug, Radio, Route, Upload, Database, type LucideIcon } from "lucide-react"
 import { call, going, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { ago } from "@/lib/words"
@@ -15,7 +15,6 @@ import { at } from "@/route"
 type Props = {
   research: ResearchAction
   project: string | null
-  runs?: Run[]
   onSample: (folder: string, id?: string) => void
 }
 
@@ -34,7 +33,7 @@ function Launch({ icon: Icon, page, title, detail }: {
   </a>
 }
 
-function nextStep(traces: TraceSummary[], runs: Run[], windows: boolean) {
+function nextStep(traces: TraceSummary[]) {
   const plan = traces.find(t => t.changeKind && !t.reviewedWith)
   if (plan?.changeKind) {
     const ready = plan.use === "regression"
@@ -54,36 +53,28 @@ function nextStep(traces: TraceSummary[], runs: Run[], windows: boolean) {
     href: at("eval", current.id), title: "Check an unverified task",
     detail: current.name + " · " + current.version, action: "Review evidence"
   }
-  const running = runs.find(r => going(r.state))
-  if (running) return { href: at("runs", running.run), title: "Follow training", detail: running.run, action: "View run" }
   if (traces.some(t => t.use === "regression")) return {
     href: at("regression"), title: "Check for regressions", detail: "Compare answers on the same cases.", action: "Compare versions"
   }
   if (traces.some(t => t.use === "train")) return {
     href: at("examples"), title: "Review corrections", detail: "Choose examples for SFT or DPO.", action: "View examples"
   }
-  if (!windows && runs.some(r => r.state === "finished" && r.practiceLossAfter != null)) return {
-    href: at("improve"), title: "Plan the next run", detail: "Use a fixed plan or ask your own agent.", action: "Improve"
-  }
   if (traces.length) return {
     href: at("eval", traces[0].id), title: "Inspect the latest trace", detail: traces[0].name, action: "Open trace"
   }
 }
 
-export function HomePage({ research, project, runs, onSample }: Props) {
+export function HomePage({ research, project, onSample }: Props) {
   const windows = useNativeWindows()
   const { prefs } = usePreferences()
   const [mode, setMode] = useState<string>(prefs.homeMode)
   const { data: traces, problem } = useCall<TraceSummary[]>(project ? "traces" : null, { project, include_decisions: true })
   const sample = useAction()
   const assisted = !windows && mode === "agent"
-  const empty = !project || (traces?.length === 0 && runs?.length === 0)
+  const empty = !project || traces?.length === 0
   const showHistory = prefs.showRecent && !assisted && !empty
-  const recent = showHistory ? [
-    ...(traces ?? []).map(t => ({ icon: ChartNoAxesCombined, href: at("eval", t.id), name: t.name, detail: t.version, outcome: taskOutcome(t), time: t.createdAt })),
-    ...(runs ?? []).map(r => ({ icon: Layers, href: at("runs", r.run), name: r.run, detail: "", state: r.state, time: r.createdAt })),
-  ].sort((a, b) => Date.parse(b.time) - Date.parse(a.time)).slice(0, 5) : []
-  const next = prefs.showRecent && nextStep(traces ?? [], runs ?? [], windows)
+  const recent = showHistory ? (traces ?? []).slice(0, 5) : []
+  const next = prefs.showRecent && nextStep(traces ?? [])
   const investigate = () => sample.run(async () => {
     const { folder } = await call<Project>("make_project", { name: "Refund example " + crypto.randomUUID().slice(0, 6) })
     await call("example_traces", { project: folder })
@@ -116,11 +107,11 @@ export function HomePage({ research, project, runs, onSample }: Props) {
     <ProblemNote problem={problem ?? sample.problem} />
     {!!recent.length && <section className="grid min-w-0 grid-cols-1 border-t border-border pt-4">
       <h2 className="mb-1 text-xs font-medium text-muted-foreground">Recent activity</h2>
-      {recent.map(({ icon: Icon, href, name, detail, time, ...status }) => <a key={href} href={href} className={row}>
-        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate">{name} <span className="ml-1 text-muted-foreground">{detail}</span></span>
-        <span className="shrink-0 text-xs text-muted-foreground">{"outcome" in status ? <StatusBadge task value={status.outcome} /> : status.state}</span>
-        <time className="w-20 shrink-0 text-right text-xs text-muted-foreground tabular-nums" dateTime={time} title={new Date(time).toLocaleString("en")}>{ago(time)}</time>
+      {recent.map(t => <a key={t.id} href={at("eval", t.id)} className={row}>
+        <ChartNoAxesCombined className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate">{t.name}<span className="ml-1 text-muted-foreground">{t.version}</span></span>
+        <span className="shrink-0 text-xs"><StatusBadge task value={taskOutcome(t)} /></span>
+        <time className="w-20 shrink-0 text-right text-xs text-muted-foreground tabular-nums" dateTime={t.createdAt} title={new Date(t.createdAt).toLocaleString("en")}>{ago(t.createdAt)}</time>
       </a>)}
     </section>}
     <section className="border-t border-border pt-4" aria-label="Use your own data">
@@ -128,10 +119,40 @@ export function HomePage({ research, project, runs, onSample }: Props) {
       <div className={compact ? "flex flex-wrap gap-x-6 text-muted-foreground" : "grid gap-1"}>
         {!assisted && <Launch icon={ListChecks} page="baseline" title="Import agent results" detail={compact ? undefined : "Check a JSONL file against expected answers."} />}
         <Launch icon={Plug} page="connect" title="Connect an agent" detail={compact ? undefined : "Detect your app, receive traces or inspect coding sessions."} />
-        <Launch icon={Activity} page="watch" title="Analyze training" detail={compact ? undefined : "Detect a training recipe, inspect metrics and plan a trial."} />
+        <Launch icon={Radio} page="live" title="Follow a live log" detail={compact ? undefined : "Watch steps and tool calls as they happen."} />
         <Launch icon={Upload} page="import" title="Import a trace" detail={compact ? undefined : "Review tool calls, timing and errors in a runtime log."} />
       </div>
     </section>
     {windows && <p className="text-xm text-muted-foreground">For training and agent reviews, choose Bluefold → Restart with WSL 2 in the desktop app.</p>}
+  </div>
+}
+
+export function TrainingHome({ project, runs }: { project: string | null; runs?: Run[] }) {
+  const windows = useNativeWindows()
+  const { prefs } = usePreferences()
+  const recent = prefs.showRecent ? [...(runs ?? [])].reverse().slice(0, 5) : []
+  const active = recent.find(r => going(r.state))
+  const target = active ? at("runs", active.run) : at(windows ? "prepare" : project ? "new" : "runs")
+  return <div className="mx-auto grid min-h-[calc(100dvh-var(--bar-height)-5rem)] w-full max-w-[36rem] grid-cols-1 content-center gap-6 pb-[5vh]">
+    <header className="flex flex-wrap items-center justify-between gap-2">
+      <h1 className="text-xl font-semibold tracking-tight">Post-training</h1>
+      <Button asChild><a href={target}>{active ? "Follow run" : windows ? "Prepare data" : project ? "New run" : "Set up training"}<ArrowRight /></a></Button>
+    </header>
+    {!!recent.length && <section className="grid min-w-0 grid-cols-1 border-t border-border pt-4">
+      <h2 className="mb-1 text-xs font-medium text-muted-foreground">Recent runs</h2>
+      {recent.map(run => <a key={run.run} href={at("runs", run.run)} className={row}>
+        <Layers className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate">{run.run}<span className="ml-2 text-muted-foreground">{run.method?.toUpperCase() ?? "Imported log"}</span></span>
+        <span className="text-xs text-muted-foreground">{run.state}</span>
+        <time className="shrink-0 text-right text-xs text-muted-foreground tabular-nums" dateTime={run.createdAt}>{ago(run.createdAt)}</time>
+      </a>)}
+    </section>}
+    <section className="grid gap-1 border-t border-border pt-4">
+      <Launch icon={Activity} page="watch" title="Analyze training" detail="Inspect a log, follow live metrics or replay a sample run." />
+      <Launch icon={Database} page="examples" title="Use corrected answers" detail="Turn reviewed agent labels into training examples." />
+      {!windows && <Launch icon={Route} page="improve" title="Plan training runs" detail="Use your own agent or choose a fixed workflow." />}
+      <Launch icon={ListChecks} page="compare" title="Compare evaluations" detail="Check the same tasks before and after training." />
+    </section>
+    {windows && <p className="text-xm text-muted-foreground">Use WSL 2 to run training. You can prepare data and review results here.</p>}
   </div>
 }

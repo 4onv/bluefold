@@ -26,7 +26,7 @@ type Result = Run & {
   instruction?: string; patch?: HarnessPatch
   control: Seen; candidate?: Seen; originalComparison?: Comparison; changeComparison?: Comparison; effect?: keyof typeof effects
 }
-type Props = { project: string; trace: Trace; preferred?: string; initialPage?: Page; onChange?: () => void }
+type Props = { project: string; trace: Trace; preferred?: string; initialPage?: Page; savedTest?: string; onChange?: () => void }
 type Page = "Compare runs" | "Run again" | "Run history"
 const pages: Page[] = ["Compare runs", "Run again", "Run history"]
 const picker = "min-w-0 max-w-full truncate rounded-md border border-border bg-background px-2 py-1 text-xm"
@@ -94,9 +94,10 @@ function History({ project, trace, options, latest, refresh }: Props & { options
   const [remove, confirm] = useState(false)
   const [original, showOriginal] = useState(false)
   const action = useAction()
-  const selected = options.history.find(r => r.id === choice) ?? options.history[0]
+  const selected = choice ? options.history.find(r => r.id === choice) : options.history[0]
   const args = { project, id: trace.id, revision: trace.revision, run: selected?.id }
   const { data, problem } = useCall<Result>(selected ? "reproduction_result" : null, args)
+  if (choice && !selected) return <p className="text-muted-foreground">This saved test is no longer available. <Button size="sm" variant="link" onClick={() => choose("")}>View history</Button></p>
   if (!selected) return <p className="text-muted-foreground">No tests saved for this case. Use Run again to retest it.</p>
   return <>
     <div className="flex min-w-0 items-center gap-2">
@@ -224,7 +225,7 @@ function Contents({ job, task, start, close, ...props }: Props & Running & { sta
   const { project, trace } = props
   const { data, problem, reload } = useCall<Options>("replay_options", { project, id: trace.id, revision: trace.revision })
   const [choice, choose] = useState<Page | undefined>(props.initialPage)
-  const [latest, setLatest] = useState("")
+  const [latest, setLatest] = useState(props.savedTest ?? "")
   const page = job ? "Run again" : choice ?? (data?.matches.length ? "Compare runs" : data?.history.length ? "Run history" : "Run again")
   return <DialogContent className="min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 p-4 text-xm [overflow-wrap:anywhere] sm:max-w-[min(51rem,calc(100vw-3rem))] sm:px-6 sm:py-4">
     <DialogHeader className="pr-8">
@@ -253,15 +254,19 @@ function Contents({ job, task, start, close, ...props }: Props & Running & { sta
 }
 
 export function Reproduce(props: Props) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(!!props.savedTest)
+  const changeOpen = (next: boolean) => {
+    setOpen(next)
+    if (!next && props.savedTest) location.replace(at("eval", props.trace.id))
+  }
   const [job, start] = useState("")
   // Keep the diagnosis up to date even if the dialog closes during a test.
   const task = useTask<{ run: string }>(job && (open || props.onChange) ? job : null)
   useWhenEnded(task.data?.state, () => { if (task.data?.result) props.onChange?.() })
   return <>
     <Button variant="ghost" size="sm" onClick={() => setOpen(true)}><Split />Replay &amp; reproduce</Button>
-    <Dialog open={open} onOpenChange={setOpen}>
-      {open && <Contents {...props} job={job} task={task} start={start} close={() => setOpen(false)} />}
+    <Dialog open={open} onOpenChange={changeOpen}>
+      {open && <Contents {...props} job={job} task={task} start={start} close={() => changeOpen(false)} />}
     </Dialog>
   </>
 }
