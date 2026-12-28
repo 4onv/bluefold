@@ -40,3 +40,5 @@
 .reading-math math { font-size: 1.06em; }
 .reading-surface aside .reading-heading { font-size: 1rem; }
 .reading-surface aside .reading-copy { font-size: min(16px, var(--reading-size, 17px)); }
+.reading-surface ::highlight(bluefold-evidence) { background: #fde4a5; color: #232324; }
+.reading-surface .textLayer ::highlight(bluefold-evidence) { background: rgb(255 190 0 / .4); color: transparent; }

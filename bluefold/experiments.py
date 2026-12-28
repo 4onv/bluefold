@@ -67,16 +67,23 @@ def run_experiment(project, id, revision, current, scope, version, stamp, previe
         answers.append(diagnosis._trial_answers(response["answers"], inputs))
 
     with traces.store(project, writing=True) as db:
-        _, source, inputs, suite, missing = verified(db)
-        key = uuid.uuid4().hex
-        cases = [dict(baseline=_ref(t)) for t in inputs]
-        for arm, name, rows in (("control", control, answers[0]), ("candidate", version, answers[1])):
-            for case, original, row in zip(cases, inputs, rows, strict=True):
-                saved = traces.save_answer(db, original, name, row, simulation=True,
-                                           trial_source=(id, revision), experiment=(key, arm))
-                case[arm] = _ref(saved)
-        record = dict(id=key, agent=agent, model=model, effort=effort, createdAt=now(), source=id, revision=revision,
-                      baseline=source["version"], control=control, version=version, current=current,
-                      instruction=source["changeNote"], scope=scope, cases=cases, stamp=suite)
-        db.execute("INSERT INTO experiments(id,source,record) VALUES(?,?,?)", (key, id, json.dumps(record)))
+        return _save_pair(db, verified(db), current, scope, version, agent, model, effort, answers)
+
+
+def _save_pair(db, snapshot, current, scope, version, agent, model, effort, answers):
+    """Keep both arms and the paired comparison in the caller's transaction."""
+    _, source, inputs, suite, missing = snapshot
+    id, revision = source["id"], source["revision"]
+    control = version + " (control)"
+    key = uuid.uuid4().hex
+    cases = [dict(baseline=_ref(t)) for t in inputs]
+    for arm, name, rows in (("control", control, answers[0]), ("candidate", version, answers[1])):
+        for case, original, row in zip(cases, inputs, rows, strict=True):
+            saved = traces.save_answer(db, original, name, row, simulation=True,
+                                       trial_source=(id, revision), experiment=(key, arm))
+            case[arm] = _ref(saved)
+    record = dict(id=key, agent=agent, model=model, effort=effort, createdAt=now(), source=id, revision=revision,
+                  baseline=source["version"], control=control, version=version, current=current,
+                  instruction=source["changeNote"], scope=scope, cases=cases, stamp=suite)
+    db.execute("INSERT INTO experiments(id,source,record) VALUES(?,?,?)", (key, id, json.dumps(record)))
     return dict(experimentId=key, control=control, version=version, scored=len(cases), missing=missing)

@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useEffect, useRef, useState, type ReactNode } from "react"
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowLeft, ExternalLink, NotebookPen, Quote, Trash2, X } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -6,8 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
+import { clearEvidence, EvidenceButton, revealEvidence, type EvidenceProps } from "@/parts/excerpt"
 import { ReadingPane } from "@/parts/reading-pane"
-import { ReadingOptions, useReadingPlace, type ReadingPlace } from "@/parts/reading-tools"
+import { queueReadingWrite, ReadingOptions, useReadingPlace, type ReadingPlace } from "@/parts/reading-tools"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
 
@@ -22,7 +23,7 @@ export type Post = { id: string; url: string; title: string; source: string; pub
 export type SavedPost = Post & Own & { hasPage: boolean }
 /** The saved paper or post that a new one is closest to. */
 type Near = { title: string; score: number } | null
-export type ReadingList = { topics: Topic[]; blogs: number; updatedAt: string | null; failed: string[]; papers: (Paper & { votes: number; topics: string[]; near: Near })[]; posts: Post[] }
+export type ReadingList = { sources: string[]; topics: Topic[]; blogs: number; updatedAt: string | null; failed: string[]; papers: (Paper & { votes: number; topics: string[]; near: Near })[]; posts: Post[] }
 type Section = import("@/parts/paper-text").Section
 const PaperText = lazy(() => import("@/parts/paper-text").catch(() => ({
   default: memo(({ sections }: { sections: Section[] }) => <div data-reading-text="" className="reading-copy whitespace-pre-wrap">{sections
@@ -169,18 +170,27 @@ function useNotes({ kind, saved, work, refresh, leave, dropped, contents }: {
 const panel = "grid w-80 shrink-0 content-start gap-5 overflow-y-auto border-l border-border bg-background p-4 [overflow-wrap:anywhere] max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:max-w-full max-lg:shadow-dialog"
 const pane = "reading-surface flex h-[calc(100dvh-var(--bar-height))] min-w-0 flex-col"
 
-export function Reader({ paper, saved, back, refresh, save }: {
+export function Reader({ paper, saved, back, refresh, save, anchor, onClip }: EvidenceProps & {
   paper: Paper; saved?: Saved; back: () => void; refresh: () => void; save: (papers: Paper[]) => Promise<void>
 }) {
   const windows = useNativeWindows()
+  const reader = useRef<HTMLDivElement>(null)
+  const abstract = useRef<HTMLParagraphElement>(null)
+  const overview = useRef<HTMLDivElement>(null)
+  const [evidence, setEvidence] = useState(anchor)
   const [mode, setMode] = useState<ReadingPlace["mode"]>(() => {
+    if (anchor) {
+      if (anchor.mode === "text" && saved?.hasText) return "text"
+      if (anchor.mode === "pdf" && saved?.hasPdf) return "pdf"
+      return "overview"
+    }
     const last = saved?.readingPlace?.mode
     if (last === "text" && saved?.hasText) return "text"
     return last !== "overview" && saved?.hasPdf ? "pdf" : "overview"
   })
   const [details, setDetails] = useState(!!paper.guide && paper.ref !== saved?.ref) // a new guide is worth a look
   const [fetching, setFetching] = useState<"text" | "pdf">()
-  const place = useRef(saved?.page ?? 1)
+  const place = useRef(anchor?.page ?? saved?.page ?? 1)
   const { active: agent, ask } = useAgentChoice()
   const [generated, setGenerated] = useState<Paper>()
   const [choosing, setChoosing] = useState(false)
@@ -191,17 +201,18 @@ export function Reader({ paper, saved, back, refresh, save }: {
   const target = encodeURIComponent(paper.id)
   const id = saved?.id
   const pdf = mode === "pdf"
-  const progress = useReadingPlace("paper", id, saved?.readingPlace, mode, refresh)
+  const progress = useReadingPlace("paper", id, saved?.readingPlace, mode, refresh, !!anchor)
 
   // Remember the page a moment after it stops changing, and at once when the paper is closed.
   const keep = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const kept = useRef(place.current)
+  const kept = useRef(anchor?.page ? undefined : saved?.page ?? 1)
   const store = useRef(async () => {})
   store.current = async () => {
     clearTimeout(keep.current)
     if (!id || kept.current === place.current) return
-    kept.current = place.current
-    await call("keep_place", { id, page: place.current }).catch(() => {})
+    const page = place.current
+    kept.current = page
+    await queueReadingWrite(async () => { await call("keep_place", { id, page }).catch(() => {}) })
   }
   useEffect(() => () => void store.current(), [])
   function turned(page: number) {
@@ -209,6 +220,11 @@ export function Reader({ paper, saved, back, refresh, save }: {
     clearTimeout(keep.current)
     keep.current = setTimeout(() => void store.current(), 1000)
   }
+  useLayoutEffect(() => {
+    if (evidence?.mode !== "abstract" || !overview.current) return
+    revealEvidence(abstract.current, overview.current, evidence)
+    return clearEvidence
+  }, [evidence])
   const { leave, bin, fields, asking, quote } = useNotes({
     kind: "paper", saved, work, refresh, contents: "The saved abstract, guide, notes and any downloaded text or PDF",
     leave: () => {
@@ -235,8 +251,11 @@ export function Reader({ paper, saved, back, refresh, save }: {
   </header>
   const about = <>
     <section className="grid gap-2.5">
-      <h2 className="reading-heading">Abstract</h2>
-      <p className="reading-copy">{paper.abstract}</p>
+      <div className="sticky top-0 flex min-h-control-sm flex-wrap items-center justify-between gap-1 bg-background py-1">
+        <h2 className="reading-heading">Abstract</h2>
+        <EvidenceButton container={abstract} source={paper} mode="abstract" onClip={onClip} />
+      </div>
+      <p ref={abstract} className="reading-copy">{paper.abstract}</p>
     </section>
     {shown.guide && <StudyGuide guide={shown.guide} />}
     {!windows && !shown.guide && <details className="text-xm" onToggle={e => {
@@ -261,6 +280,7 @@ export function Reader({ paper, saved, back, refresh, save }: {
     work.clear()
     const switchTo = () => {
       if (pdf) void store.current()
+      setEvidence(undefined)
       setMode(next)
       setDetails(false)
       window.scrollTo(0, 0)
@@ -303,15 +323,16 @@ export function Reader({ paper, saved, back, refresh, save }: {
   </aside>
   const actions = <>
     {quote(() => setDetails(true))}
+    <EvidenceButton container={reader} source={paper} mode={pdf ? "pdf" : "text"} onClip={onClip} />
     <Button variant="ghost" size="sm" aria-label="Notes" title="Notes" aria-pressed={details} onClick={() => setDetails(!details)}><NotebookPen /><span className="reader-label">Notes</span></Button>
   </>
-  if (pdf || mode === "text") return <div data-pane="full" className={pane}>
+  if (pdf || mode === "text") return <div ref={reader} data-pane="full" className={pane}>
     {!details && (work.problem || work.going) && <div className="px-4 py-2">{status}</div>}
     {pdf ? <Suspense fallback={<div className="flex items-center gap-3 px-3 py-1.5 text-xm text-muted-foreground">{leaving}<span role="status">Opening the paper…</span></div>}>
-      <Pdf url={`/papers/${target}.pdf`} title={paper.title} page={place.current} onPage={turned}
+      <Pdf url={`/papers/${target}.pdf`} title={paper.title} page={place.current} onPage={turned} evidence={evidence}
         lead={<>{leaving}{modes}<span className="ml-2 hidden min-w-0 truncate text-xm font-medium lg:block" title={paper.title}>{paper.title}</span></>}
         actions={actions}>{side}</Pdf>
-    </Suspense> : <ReadingPane title={paper.title} lead={<>{leaving}{modes}</>} actions={actions} progress={progress}
+    </Suspense> : <ReadingPane evidence={evidence} title={paper.title} lead={<>{leaving}{modes}</>} actions={actions} progress={progress}
       byline={<><Citation paper={paper} />
         <h2 className="sr-only">Reading copy</h2>
         <span className="text-xs">Text from arXiv · See the PDF for figures, tables and equations.</span>
@@ -326,10 +347,13 @@ export function Reader({ paper, saved, back, refresh, save }: {
       <div className="flex items-center gap-1">{leaving}{modes}</div>
       <div className="flex flex-wrap items-center gap-1"><ReadingOptions />{links}</div>
     </div>
-    <div className="min-h-0 overflow-y-auto">
+    <div ref={overview} className="min-h-0 overflow-y-auto">
       <article className="reading-column grid gap-6">
         {top}
         {status}
+        {evidence && evidence.mode !== "abstract" && <p role="status" className="text-xm text-muted-foreground">
+          This {evidence.mode === "pdf" ? "PDF" : "text"} is no longer on this computer. The saved excerpt is still in your study.
+        </p>}
         {about}
         {(!saved?.hasText || !saved?.hasPdf) && <p className="text-xs leading-5 text-muted-foreground">
           {saved ? "Text and PDF download from arXiv on first use." : "Choosing Text or PDF saves this paper and downloads that format from arXiv."} Downloaded copies open offline.
@@ -342,22 +366,33 @@ export function Reader({ paper, saved, back, refresh, save }: {
 }
 
 /** A blog post in the window. The page is downloaded once, and a saved post stays on this computer. */
-export function PostReader({ post, saved, back, refresh, save }: {
+export function PostReader({ post, saved, back, refresh, save, anchor, onClip }: EvidenceProps & {
   post: Post; saved?: SavedPost; back: () => void; refresh: () => void; save: (post: Post) => Promise<void>
 }) {
+  const reader = useRef<HTMLDivElement>(null)
+  const summary = useRef<HTMLParagraphElement>(null)
+  const [showSummary, setShowSummary] = useState(anchor?.mode === "summary")
   const [page, setPage] = useState<string>()
   const [details, setDetails] = useState(false)
   const loading = useAction()
   const work = useAction()
-  const progress = useReadingPlace("post", saved?.id, saved?.readingPlace, "text", refresh)
-  const load = () => void loading.run(async () => setPage((await call<{ html: string }>("read_post", { id: post.id })).html))
-  useEffect(() => { if (!page) load() }, [])
+  // A short feed summary must not replace the full article's scroll position.
+  const articleProgress = useReadingPlace("post", showSummary ? undefined : saved?.id, saved?.readingPlace, "text", refresh, anchor?.mode === "post")
+  const summaryProgress = useReadingPlace("post", undefined, undefined, "text", refresh)
+  const progress = showSummary ? summaryProgress : articleProgress
+  const cached = anchor?.mode === "post"
+  const load = (offline = false) => void loading.run(async () => {
+    const result = await call<{ html: string }>("read_post", { id: post.id, cached: offline })
+    setPage(result.html)
+  })
+  useEffect(() => { if (!showSummary && !page) load(cached) }, [showSummary])
   const { leave, bin, fields, asking, quote } = useNotes({
     kind: "post", saved, work, refresh, contents: "Your notes and the saved page with its pictures",
     leave: () => { progress.flush(); back() }, dropped: () => { progress.drop(); back() },
   })
-  return <div data-pane="full" className={pane}>
-    <ReadingPane title={post.title} progress={progress}
+  return <div ref={reader} data-pane="full" className={pane}>
+    <ReadingPane key={showSummary ? "summary" : "post"} title={post.title} progress={progress}
+      evidence={showSummary || cached ? anchor : undefined}
       lead={<>
         <Button variant="ghost" size="sm" disabled={work.going} onClick={leave}><ArrowLeft /><span className="reader-label">Back</span></Button>
         <span className="w-0 min-w-0 flex-1 truncate text-xm font-medium" title={post.title}>{post.title}</span>
@@ -365,13 +400,14 @@ export function PostReader({ post, saved, back, refresh, save }: {
       actions={<>
         <Button variant="ghost" size="sm" asChild><a href={post.url} target="_blank" rel="noreferrer">Original<ExternalLink /></a></Button>
         {quote(() => setDetails(true))}
+        <EvidenceButton container={showSummary ? summary : reader} source={post} mode={showSummary ? "summary" : "post"} onClip={onClip} />
         {saved ? <Button variant="ghost" size="sm" aria-label="Notes" title="Notes" aria-pressed={details} onClick={() => setDetails(!details)}><NotebookPen /><span className="reader-label">Notes</span></Button>
           : <Button variant="outline" size="sm" disabled={work.going} onClick={() => void work.run(() => save(post))}>Save to library</Button>}
       </>}
-      byline={<span>{post.published} · {post.source}</span>}
+      byline={<span>{post.published} · {post.source}{showSummary ? " · Summary" : cached ? " · Text only" : ""}</span>}
       message={<>
         {!details && <ProblemNote problem={work.problem} />}
-        <ProblemNote problem={loading.problem}><button type="button" className="rounded-sm underline underline-offset-2 focus-ring" onClick={load}>Try again</button></ProblemNote>
+        <ProblemNote problem={loading.problem}><button type="button" className="rounded-sm underline underline-offset-2 focus-ring" onClick={() => load()}>{cached ? "Download from site" : "Try again"}</button></ProblemNote>
         {loading.going && <p role="status" className="text-xm text-muted-foreground">Opening the post…</p>}
       </>}
       aside={saved && details && <aside aria-label="Notes" className={panel}>
@@ -381,7 +417,11 @@ export function PostReader({ post, saved, back, refresh, save }: {
         <ProblemNote problem={work.problem} />
         {fields()}
       </aside>}>
-      {page && <Suspense><Article html={page} id={post.id} url={post.url} failed={<p className="text-sm">Bluefold found no article in this page. Use Original to read it in the browser.</p>} /></Suspense>}
+      {showSummary && <>
+        <p ref={summary} data-reading-text="" className="reading-copy">{post.summary}</p>
+        <Button size="sm" className="mt-5" variant="outline" onClick={() => setShowSummary(false)}>Read full post</Button>
+      </>}
+      {page && <Suspense><Article offline={cached} html={page} id={post.id} url={post.url} failed={<p className="text-sm">Bluefold found no article in this page. Use Original to read it in the browser.</p>} /></Suspense>}
     </ReadingPane>
     {asking}
   </div>

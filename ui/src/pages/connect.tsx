@@ -72,6 +72,8 @@ function Sessions({ project, provider, data, onSaved, action }: Props & {
 }) {
   const groups = groupSessions(data.sessions)
   const [group, setGroup] = useState(groups[0].key)
+  const [search, setSearch] = useState("")
+  const matches = groups.filter(g => g.label.toLowerCase().includes(search.trim().toLowerCase()))
   const [preview, setPreview] = useState<Session>()
   const [selection, setSelection] = useState<string[]>([])
   const [version, setVersion] = useState("Local")
@@ -115,8 +117,11 @@ function Sessions({ project, provider, data, onSaved, action }: Props & {
     <div className="grid min-w-0 gap-4 border-y border-border py-4 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,2.6fr)]">
       <section className="grid min-w-0 content-start gap-2 @2xl:border-r @2xl:border-border @2xl:pr-4">
         <h2 className="text-xs font-medium text-muted-foreground">Source projects · {groups.length}</h2>
+        {groups.length > 1 && <Input type="search" size="sm" aria-label="Search source projects" placeholder="Find a project"
+          disabled={saving} value={search} onChange={e => setSearch(e.target.value)} />}
         <div className="grid max-h-32 min-w-0 gap-0.5 overflow-auto @2xl:max-h-64">
-          {groups.map(g => <button key={g.key} type="button" onClick={() => selectProject(g.key)} aria-pressed={group === g.key}
+          {!matches.length && <p className="text-xs text-muted-foreground">No matching projects</p>}
+          {matches.map(g => <button key={g.key} type="button" onClick={() => selectProject(g.key)} aria-pressed={group === g.key}
             disabled={saving} title={g.label} className={cn("flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xm focus-ring hover:bg-control-hover", group === g.key && "bg-control-pressed font-medium")}>
             <Folder aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 truncate">{g.label}</span>
@@ -126,7 +131,7 @@ function Sessions({ project, provider, data, onSaved, action }: Props & {
       </section>
       <section className="grid min-w-0 content-start gap-1">
         <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
-          <h2 className="font-medium">Sessions · Last modified</h2>
+          <h2 className="min-w-0 truncate font-medium" title={current.label}>{current.label} · Last modified</h2>
           <button className="rounded px-1 py-0.5 focus-ring hover:text-foreground disabled:invisible" disabled={saving || !recent.length}
             onClick={() => choose(selection.length ? [] : recent.map(r => r.id))}>
             {selection.length ? "Clear selection" : "Select recent"}
@@ -202,8 +207,13 @@ export function ConnectPage(props: Props & { onCreated: () => void }) {
   return <div className="@container mx-auto grid w-full max-w-workspace min-w-0 gap-4">
     <PageHeader title="Connect an agent" description="Run a local app with tracing, receive an export, or inspect a coding session." actions={
       <Button size="sm" variant="ghost" asChild><a href={at("eval")}><ArrowLeft />Monitor</a></Button>} />
+    <nav aria-label="Connection methods" className="flex min-w-0 flex-wrap gap-1">
+      <Button variant="outline" size="sm" onClick={() => document.getElementById("code-sessions")?.scrollIntoView({block:"start"})}>Browse coding sessions</Button>
+      <Button variant="ghost" size="sm" asChild><a href={at("import")}>Import trace</a></Button>
+      <Button variant="ghost" size="sm" asChild><a href={at("live")}>Follow a log</a></Button>
+    </nav>
     <AgentConnection {...props} />
-    <h2 className="border-t border-border pt-4 text-sm font-medium">Coding sessions</h2>
+    <h2 id="code-sessions" className="border-t border-border pt-4 text-sm font-medium">Coding sessions</h2>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <SegmentedControl aria-label="Session source" value={provider} disabled={action.going} onValueChange={v => {
         setProvider(v as Provider); setData(undefined); action.clear()
@@ -231,6 +241,5 @@ export function ConnectPage(props: Props & { onCreated: () => void }) {
         <p>{data ? "Check that the agent saved a session under this user account, then refresh." : "Choose Find sessions to group up to 100 recent sessions by project."}</p>
       </div>}
     <ProblemNote problem={action.problem} />
-    <p className="text-xm text-muted-foreground">Already have a log? <a className="rounded-sm underline underline-offset-2 focus-ring" href={at("import")}>Import a trace</a> or <a className="rounded-sm underline underline-offset-2 focus-ring" href={at("live")}>follow a live log</a>.</p>
   </div>
 }

@@ -8,9 +8,11 @@ import { PageHeader } from "@/components/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { at } from "@/route"
 import { size } from "@/lib/words"
+import { matchesQuery, NoResources, ResourceSearch } from "@/parts/resource-controls"
 import { ProblemNote, TaskLine } from "@/parts/state"
 
 const kinds = [
+  { id: "all", title: "All" },
   { id: "train", title: "Train" },
   { id: "evaluate", title: "Evaluate" },
   { id: "watch", title: "Watch" },
@@ -20,11 +22,17 @@ const kinds = [
 
 export default function ToolsPage() {
   const windows = useNativeWindows()
-  const { data: tools, reload } = useCall<Tool[]>("tools")
-  const { data: tasks, reload: again } = useCall<Task[]>(windows ? null : "tasks", { kind: "install" }, all => all?.some(t => !ended(t.state)) ? 700 : undefined)
+  const { data: tools, problem, reload } = useCall<Tool[]>("tools")
+  const { data: tasks, problem: taskProblem, reload: again } = useCall<Task[]>(windows ? null : "tasks", { kind: "install" }, all => all?.some(t => !ended(t.state)) ? 700 : undefined)
   const [removing, setRemoving] = useState<Tool | null>(null)
   const [kind, setKind] = useState("train")
-  const rows = tools?.filter(t => t.kind === kind) ?? []
+  const [query, search] = useState("")
+  const [installed, setInstalled] = useState(false)
+  const active = tasks?.filter(t => !ended(t.state)) ?? []
+  const rows = tools?.filter(t => (kind === "all" || t.kind === kind) && (!installed || t.installed) &&
+    matchesQuery(query, t.name, t.label, t.what, t.methods.join(" "), t.version, t.hardware)) ?? []
+  const hiddenInstall = active.some(job => !rows.some(t => t.id === job.about.tool))
+  function reset() { setKind("all"); search(""); setInstalled(false) }
   const act = useAction()
   const done = tasks?.filter(t => ended(t.state)).length ?? 0
   useEffect(() => { if (done) reload() }, [done, reload])
@@ -35,7 +43,7 @@ export default function ToolsPage() {
     const why = !windows && t.kind === "train" && (t.installable || exportsJobs(t)) ? Object.values(t.runs).find(r => !r.canRun)?.why : null
     const hardware = (t.kind === "train" || t.kind === "serve") && !t.hardware.startsWith("not stated") ? t.hardware[0].toUpperCase() + t.hardware.slice(1) : null
     return (
-      <li key={t.id} className="grid gap-x-4 gap-y-2 py-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <li key={t.id} className="grid min-w-0 gap-x-4 gap-y-2 py-2.5 [overflow-wrap:anywhere] sm:grid-cols-[minmax(0,1fr)_auto]">
         <details className="group min-w-0">
           <summary className="flex cursor-pointer items-start gap-2 rounded-sm focus-ring">
             <ChevronRight aria-hidden="true" className="mt-1 size-3 shrink-0 text-muted-foreground group-open:rotate-90" />
@@ -43,6 +51,7 @@ export default function ToolsPage() {
               <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 <span role="heading" aria-level={windows ? 2 : 3} className="text-sm font-medium">{t.name}</span>
                 <span className="text-xs text-muted-foreground tabular-nums">{t.version}</span>
+                {!windows && t.installed && <span className="text-xs text-success">Installed</span>}
                 {t.methods.length > 0 && <span className="text-xs text-muted-foreground">{t.methods.map(m => m.length > 4 ? m : m.toUpperCase()).join(", ")}</span>}
               </span>
               <span className="block text-xm text-pretty text-muted-foreground">{t.what}</span>
@@ -67,13 +76,27 @@ export default function ToolsPage() {
   return (
     <div className="mx-auto grid min-w-0 max-w-workspace gap-5">
       <PageHeader title="Tools" description={windows ? "Use Compare for evaluation results and Watch for training logs. Some tools require Linux or macOS." : "Each installed tool has its own Python environment and pinned versions."} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SegmentedControl aria-label="Tool category" value={kind} onValueChange={value => { if (value) setKind(value) }} className="h-auto min-h-control-md flex-wrap">
-          {kinds.map(k => <SegmentedControlItem key={k.id} value={k.id}>{k.title}</SegmentedControlItem>)}
-        </SegmentedControl>
-        {kind !== "train" && tasks?.some(t => !ended(t.state)) && <Button variant="ghost" size="sm" onClick={() => setKind("train")}>View installation</Button>}
+      <div className="grid min-w-0 gap-2">
+        <ResourceSearch label="Find tools or methods" query={query} search={q => {
+          if (!query && q) setKind("all")
+          search(q)
+        }}>
+          {!windows && <Button size="sm" variant="ghost" aria-pressed={installed} onClick={() => {
+            if (!installed) setKind("all")
+            setInstalled(!installed)
+          }}>Installed only</Button>}
+          {hiddenInstall && <Button size="sm" variant="outline" onClick={reset}>View installation</Button>}
+        </ResourceSearch>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <SegmentedControl aria-label="Tool category" value={kind} onValueChange={value => { if (value) setKind(value) }} className="h-auto min-h-control-md flex-wrap">
+            {kinds.map(k => <SegmentedControlItem key={k.id} value={k.id}>{k.title}</SegmentedControlItem>)}
+          </SegmentedControl>
+          {tools && <span role="status" className="text-xs text-muted-foreground">{rows.length} of {tools.length} tools</span>}
+        </div>
       </div>
-      {kind === "evaluate" && <section className="grid gap-2">
+      <ProblemNote problem={problem ?? taskProblem} />
+      {tools && !rows.length && <NoResources reset={reset} />}
+      {kind === "evaluate" && !query && !installed && <section className="grid gap-2">
         <h2 className="text-sm font-medium">Agent evaluation</h2>
         <p className="text-xm text-muted-foreground">Check Codex, Claude Code or OpenTelemetry traces locally without signing in.</p>
         <div className="flex flex-wrap gap-2">

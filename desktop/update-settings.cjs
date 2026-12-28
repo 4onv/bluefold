@@ -1,4 +1,4 @@
-// Register these three operations only on the release window. The address must
+// Register these operations only on the release window. The address must
 // match the current service, including its random port. Routes use only hashes.
 function bindUpdateSettings(web, origin, updates, checkbox) {
   function trusted(frame) {
@@ -11,15 +11,16 @@ function bindUpdateSettings(web, origin, updates, checkbox) {
       return action(...args)
     })
   }
-  const read = () => ({ automatic: !!updates.store.state.automatic, busy: !!updates.request })
+  const read = () => updates.snapshot()
   let last
-  function sync() {
+  function sync(reveal = false) {
     const state = read()
     if (checkbox.checked !== state.automatic) checkbox.checked = state.automatic
-    if (last && state.automatic === last.automatic && state.busy === last.busy) return state
+    const key = JSON.stringify(state)
+    if (!reveal && key === last) return state
     if (!web.isDestroyed() && trusted(web.mainFrame)) {
-      web.send("bluefold:updates-changed", state)
-      last = state
+      web.send("bluefold:updates-changed", state, reveal)
+      last = key
     }
     return state
   }
@@ -29,8 +30,10 @@ function bindUpdateSettings(web, origin, updates, checkbox) {
     updates.automatic(value)
     return sync()
   })
-  // The normal native confirmation is still required before any download.
   handle("bluefold:check-updates", () => updates.check())
+  handle("bluefold:download-update", () => updates.download())
+  handle("bluefold:cancel-update", () => updates.cancel())
+  handle("bluefold:apply-update", () => updates.apply())
   return sync
 }
 

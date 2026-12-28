@@ -1,7 +1,7 @@
 // From ui after npm run build. The store and sample traces are real. No external program is called.
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -9,6 +9,8 @@ import { chromium } from "playwright"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 const place = realpathSync(mkdtempSync(join(tmpdir(), "bluefold-home-")))
+mkdirSync(join(place, "refund-agent"))
+writeFileSync(join(place, "refund-agent", "agent.py"), "status = 'settled'\n")
 const screens = process.argv[2]
 if (screens) mkdirSync(screens, { recursive: true })
 const env = { PATH: "/usr/bin:/bin", HOME: place, BLUEFOLD_HOME: join(place, ".bluefold"), UV_OFFLINE: "1" }
@@ -54,9 +56,10 @@ try {
     await page.setViewportSize({ width: 1250, height: 820 })
   }
   await button("Open sample project").waitFor()
-  assert.deepEqual(await sidebar.getByRole("link").allTextContents(), ["Home", "Experiments", "Monitor", "Research", "Evaluate", "Diagnose", "Improve", "Verify"])
+  assert.deepEqual(await sidebar.getByRole("link").allTextContents(), ["Home", "Code", "Experiments", "Monitor", "Research", "Evaluate", "Diagnose", "Improve", "Verify"])
   for (const name of ["Evidence", "Resources"]) assert.equal(await group(name).getAttribute("aria-expanded"), "false")
-  assert.equal(await page.locator("main").getByRole("link").count(), 4)
+  assert.equal(await page.locator("main").getByRole("link").count(), 5)
+  await page.getByRole("link", { name: /^Edit code with an agent/ }).waitFor()
   await page.evaluate(() => document.fonts.ready)
   const layout = await page.locator("main").evaluate(main => {
     const rows = [...main.querySelectorAll('[aria-label="Use your own data"] a')]
@@ -108,6 +111,13 @@ try {
   await page.getByLabel("Proposed change").fill(idea)
   await button("Save change").click()
   await link("Verify change").waitFor()
+  await button("Edit code").click()
+  await page.getByLabel("Source folder", { exact: true }).fill(place + "/refund-agent")
+  await button("Open folder").click()
+  const instruction = page.getByLabel("Describe a change", { exact: true })
+  await instruction.waitFor()
+  assert.equal(await instruction.inputValue(), idea)
+  assert.ok(!decodeURIComponent(page.url()).includes(idea))
   await link("Home").click()
   await page.reload()
   await link("Verify change").waitFor()
@@ -115,6 +125,46 @@ try {
   assert.equal(await button("Open sample project").count(), 0)
   await page.getByText("Recent activity", { exact: true }).waitFor()
   await shot("resume")
+  const activity = page.getByRole("region", {name: "Recent activity"})
+  await activity.getByRole("button", {name: /^Planned/}).click()
+  assert.equal(await activity.getByRole("link").count(), 1)
+  await page.keyboard.press("Meta+k")
+  const palette = page.getByRole("dialog", {name: "Quick open"})
+  const field = palette.getByRole("combobox")
+  await palette.getByRole("button", {name: "Cases"}).click()
+  await palette.getByRole("option").first().waitFor()
+  await palette.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+  const searchTop = (await field.boundingBox()).y
+  await field.fill("RF-018")
+  await palette.getByRole("option").nth(1).waitFor()
+  assert.equal(await palette.getByRole("option").count(), 2)
+  assert.ok(Math.abs((await field.boundingBox()).y - searchTop) < 1)
+  assert.ok(!(await palette.innerText()).includes(idea))
+  await field.press("ArrowDown")
+  await shot("quick-open")
+  await field.press("Enter")
+  await page.getByRole("heading", {name: "RF-018",exact:true}).waitFor()
+  await button("Go back").click()
+  await activity.waitFor()
+  assert.equal(await activity.getByRole("button", {name: /^Planned/}).getAttribute("aria-pressed"), "true")
+  await button("Go forward").click()
+  await page.getByRole("heading", {name: "RF-018",exact:true}).waitFor()
+  await button("Go back").click()
+  await activity.getByRole("button", {name: /^All/}).click()
+  await page.setViewportSize({ width: 390, height: 800 })
+  await button("Quick open").click()
+  await field.fill("RF-018")
+  await palette.getByRole("button", {name: "Experiments"}).click()
+  assert.equal(await palette.getByRole("button", {name: "Experiments"}).getAttribute("aria-pressed"), "true")
+  await palette.getByRole("option").first().waitFor()
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await shot("quick-open-narrow")
+  await field.press("Escape")
+  await page.locator('[role="dialog"]').waitFor({state:"detached"})
+  await page.keyboard.press("Control+k")
+  await palette.getByRole("button", {name:"Close quick open"}).click()
+  await palette.waitFor({state:"hidden"})
+  await page.setViewportSize({ width: 1250, height: 820 })
   await narrow("resume-narrow")
   await link("Verify change").click()
   const verification = page.getByRole("region", { name: "Verify change" })

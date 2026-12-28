@@ -8,6 +8,7 @@ import { EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer } fr
 import workerFile from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { clearEvidence, revealEvidence, type ExcerptInput } from "@/parts/excerpt"
 import { Input } from "@/components/ui/input"
 
 GlobalWorkerOptions.workerSrc = workerFile
@@ -30,8 +31,8 @@ function fitPage(viewer: PDFViewer, mode: string) {
 }
 
 /** The pages of a PDF on this computer, with contents, search and zoom. PDF.js draws them. */
-export default function Pdf({ url, title, page: start, onPage, lead, actions, children }: {
-  url: string; title: string; page: number; onPage: (page: number) => void; lead: ReactNode; actions: ReactNode; children?: ReactNode
+export default function Pdf({ url, title, page: start, onPage, lead, actions, evidence, children }: {
+  url: string; title: string; page: number; onPage: (page: number) => void; lead: ReactNode; actions: ReactNode; evidence?: ExcerptInput; children?: ReactNode
 }) {
   const box = useRef<HTMLDivElement>(null)
   const sheets = useRef<HTMLDivElement>(null)
@@ -90,9 +91,18 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ch
     bus.on("pagerendered", ({ pageNumber }: { pageNumber: number }) => {
       if (pageNumber === measuring && pageNumber === viewer.currentPageNumber) refit()
     })
+    // Use the text layer of the selected page only, even if a neighbouring page is also visible.
+    let located = false
+    if (evidence) bus.on("textlayerrendered", ({ pageNumber }: { pageNumber: number }) => {
+      if (located || over.signal.aborted || pageNumber !== evidence.page) return
+      located = true
+      const layer = sheets.current!.querySelector(`[data-page-number="${pageNumber}"] .textLayer`)
+      revealEvidence(layer, container, evidence)
+    })
     bus.on("pagesinit", () => {
       const { page, zoom, spot } = last.current
       ready = true
+      if (evidence && page > viewer.pagesCount) revealEvidence(null, container, evidence)
       viewer.currentScaleValue = zoom
       if (spot && zoom !== "page-fit") links.goToXY(spot.pageNumber, spot.left, spot.top)
       else viewer.currentPageNumber = Math.min(page, viewer.pagesCount)
@@ -163,6 +173,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ch
     }, { signal: over.signal })
     return () => {
       ready = false
+      if (evidence) clearEvidence()
       cancelAnimationFrame(frame)
       fit.disconnect()
       viewer.setDocument(null)
@@ -171,7 +182,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ch
       void job.destroy()
       setOpen(undefined)
     }
-  }, [url])
+  }, [url, evidence])
 
   const find = (query: string, type: "" | "again", findPrevious = false) =>
     open?.bus.dispatch("find", { source: null, type, query, findPrevious, highlightAll: true, caseSensitive: false, entireWord: false, matchDiacritics: false })

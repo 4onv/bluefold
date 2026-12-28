@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react"
 import {
-  Activity, BookOpen, Bot, ChartNoAxesCombined, ChevronsUpDown, ClipboardCheck, Database, FileText,
+  Activity, BookOpen, Bot, ChartNoAxesCombined, ChevronsUpDown, ClipboardCheck, CodeXml, Database, FileText,
   FlaskConical, Gauge, GitCompareArrows, HardDrive, House, Layers, Package, Radio, Route, Rows3, Server, Upload,
 } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -29,7 +29,7 @@ export function useWorkspace(page: string, route: string[]) {
   else if (page === "inference" || page === "benchmark") current = "inference"
   else if (["runs", "examples", "new", "watch", "improve", "prepare", "training-compare", "training-review"].includes(page)) current = "training"
   else if (page === "cycle") current = route[2]?.startsWith("run:") ? "training" : "agent"
-  else if (["connect", "eval", "live", "import", "regression"].includes(page)) current = "agent"
+  else if (["connect", "code", "eval", "live", "import", "regression"].includes(page)) current = "agent"
   else if (page === "baseline") current = route[1] === "inference" ? "inference" : "agent"
   useEffect(() => { setLast(current) }, [current])
   return current
@@ -81,6 +81,7 @@ export function WorkspaceNav({ workspace, page, detail, focus, runs }: Props) {
     <Switcher workspace={workspace} />
     <SidebarGroup>
       <SidebarItem label="Home" href={at("home", workspace)} active={page === "home" || page === "inference"} icon={<House />} />
+      {workspace === "agent" && !windows && item("code", "Code", <CodeXml />)}
       {item("experiments", "Experiments", <FlaskConical />)}
       {workspace === "agent" && item("eval", "Monitor", <ChartNoAxesCombined />)}
       {item("research", "Research", <BookOpen />)}

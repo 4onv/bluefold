@@ -23,9 +23,10 @@ import { at, go } from "@/route"
 
 type Step = { question: string; query: string }
 type History = Pick<ResearchReport, "id" | "topic" | "createdAt" | "agent">
-export type StudyRequest = { reportId: string } | { source: StudySource; from: "Discover" | "Library" }
+type QuestionRequest = { topic: string; id: string; refs: string[]; missing: number }
+export type StudyRequest = { reportId: string } | QuestionRequest | { source: StudySource; from: "Inbox" | "Library" }
 type Props = {
-  request?: StudyRequest; consumed: () => void
+  request?: StudyRequest; consumed: () => void; questionsChanged: () => void; showQuestion: (id: string) => void
   project: string | null; caseId?: string; question: string; keywords: string
   papers: Paper[]; refresh: () => void; openPaper: (paper: Paper) => void
 }
@@ -154,6 +155,9 @@ export default function DeepResearch(props: Props) {
   const history = useCall<History[]>("research_reports")
   const [filter, setFilter] = useState("")
   const reports = history.data?.filter(item => [item.topic, item.agent].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))
+  const [linked, setLinked] = useState<QuestionRequest>()
+  const [replace, setReplace] = useState<QuestionRequest>()
+  const [attach, setAttach] = useState(true)
   const [topic, setTopic] = useState(props.question)
   const [steps, setSteps] = useState<Step[]>([{ question: "", query: props.keywords }])
   const [scope, setScope] = useState<SearchLog["scope"]>("public")
@@ -191,6 +195,8 @@ export default function DeepResearch(props: Props) {
   }
   const reset = () => {
     back()
+    setLinked(undefined)
+    setReplace(undefined)
     setTopic("")
     setFilter("")
     setPreviousId(undefined)
@@ -208,12 +214,35 @@ export default function DeepResearch(props: Props) {
       window.scrollTo(0, 0)
     })
   }
+  function prepare(next: QuestionRequest) {
+    reset()
+    setTopic(next.topic)
+    setLinked(next)
+    setAttach(true)
+    setScope("library")
+    if (!next.refs.length) return
+    start("Opening public summaries…", async () => {
+      const records = await Promise.allSettled(next.refs.map(ref => call<StudySource>("research_source", { ref })))
+      const available = records.flatMap(r => r.status === "fulfilled" ? [r.value] : [])
+      const rows = merge([], available, "Question sources").slice(0, 8)
+      setSources(rows)
+      select(rows.map(row => row.ref))
+      if (available.length < next.refs.length) toast.error("Some summaries are no longer available. Review the selected sources.")
+    })
+  }
   const handled = useRef<StudyRequest>(undefined)
   useEffect(() => {
     const request = props.request
     if (!request || busy || handled.current === request) return
     handled.current = request
     props.consumed()
+    setReplace(undefined)
+    if ("topic" in request) {
+      if (topic || sources.length || trail.length || steps.some(step => step.query)) {
+        setReplace(request)
+      } else prepare(request)
+      return
+    }
     if ("reportId" in request) {
       openReport(request.reportId)
       return
@@ -263,6 +292,13 @@ export default function DeepResearch(props: Props) {
   const follow = action.problem?.code === "agent_reply" && action.problem.message.startsWith("Insufficient evidence")
     ? action.problem.detail?.match(/\n\nSuggested search · ([A-Za-z0-9-]+(?: [A-Za-z0-9-]+){0,7})$/)?.[1] : undefined
   const progress = <>
+    {replace && <div className="grid gap-2 border-y border-border py-3 text-xm" role="status">
+      <p>Start a study for “{replace.topic}”? This replaces the current search and selection. Saved reports and drafts will stay.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => prepare(replace)}>Start new study</Button>
+        <Button size="sm" variant="ghost" onClick={() => setReplace(undefined)}>Keep current study</Button>
+      </div>
+    </div>}
     {busy && <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
       <span role="status">{status}</span>
       {(searching.current || stopping) && <Button size="xs" variant="outline" disabled={stopping} onClick={() => {
@@ -292,6 +328,7 @@ export default function DeepResearch(props: Props) {
       <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button>
       <Button size="sm" variant="destructive" disabled={busy} onClick={() => start("Deleting…", async () => {
         await call("remove_research_report", { id: report.id })
+        props.questionsChanged()
         history.reload()
         if (previousId === report.id) setPreviousId(undefined)
         back()
@@ -309,6 +346,7 @@ export default function DeepResearch(props: Props) {
       onReviewsChange={reviews => setReport(open => open?.id === report.id ? { ...open, reviews } : open)} onFollowUp={query => {
       if (busy) return
       back()
+      setLinked(undefined)
       setTopic(report.topic)
       setPreviousId(report.id)
       // The report keeps its history. A follow-up starts a fresh search allowance.
@@ -342,10 +380,20 @@ export default function DeepResearch(props: Props) {
       <span className={hint}>Check configured providers without sending the study.</span>
       <ProblemNote problem={error} />
     </div>)}
+    {linked && <label className="flex items-start gap-2"><input className="mt-1" type="checkbox" checked={attach} disabled={busy} onChange={e => setAttach(e.target.checked)} />
+      Link this report to “{linked.topic}” on this device</label>}
     <p className={hint}>One agent request. Your provider may charge for it. The report, question, search history and selected summaries will be saved locally across projects.</p>
     {progress}
     <Button className="justify-self-start" disabled={busy || !active || windows} onClick={() => start("Comparing sources and checking excerpts…", async () => {
       const output = await ask<ResearchReport>("research_brief", { topic: question, refs: chosen.map(row => row.ref), trail, previous_id: previousId })
+      if (linked && attach) {
+        try {
+          await call("link_research_report", { id: linked.id, report_id: output.id })
+          props.questionsChanged()
+        } catch {
+          toast.error("Report saved. Open Questions to link it manually.")
+        }
+      }
       setReport(output)
       setReview(false)
       history.reload()
@@ -359,6 +407,11 @@ export default function DeepResearch(props: Props) {
         <label className="font-medium" htmlFor="study-question">Study question</label>
         {(!!trail.length || !!sources.length || steps.length > 1) && <Button size="xs" variant="ghost" disabled={busy} onClick={reset}>New study</Button>}
       </div>
+      {linked && <div className="grid gap-1 text-xs leading-5 text-muted-foreground">
+        <p>Only available public summaries are included, up to eight sources. Saved passages and notes stay on this device.</p>
+        {!!linked.missing && <p>{count(linked.missing, "source")} omitted. Check the version or save the source to your library.</p>}
+        <Button variant="link" size="xs" className="justify-self-start" onClick={() => props.showQuestion(linked.id)}>Back to question</Button>
+      </div>}
       {previousId && <div className={"flex flex-wrap items-center gap-x-3 " + hint}>
         <span>Follow-up · Only the new question and selected sources go to your agent.</span>
         <Button variant="link" size="xs" disabled={busy} onClick={() => openReport(previousId)}>Previous report</Button>

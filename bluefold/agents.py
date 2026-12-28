@@ -61,7 +61,9 @@ def claude_account(path):
         found = json.loads(text[text.index("{") : text.rindex("}") + 1])
     except ValueError:
         return None, None
-    if not found.get("loggedIn"):
+    if not isinstance(found.get("loggedIn"), bool):
+        return None, None
+    if not found["loggedIn"]:
         return False, None
     if found.get("authMethod") == "claude.ai":
         return True, f"Claude {str(found.get('subscriptionType') or '').title()} plan".replace("  ", " ")
@@ -504,6 +506,10 @@ def look(id):
         if m := re.search(r"\d+(\.\d+)+[\w.-]*", text_of(path, "--version")[1]) if not a.get("own") else None:
             version = m[0]
         signed_in, account = a["account"](path)
+    if not path or signed_in is False:
+        from . import choices
+
+        choices.forget(id)
     return shown(id, a, "program", program=a["program"], installed=bool(path), version=version, signedIn=signed_in, account=account, tested=a["tested"],
                  plans=a["plans"], signIn=a["sign_in"], note=a.get("note"), offline=False)  # fmt: skip
 
@@ -575,6 +581,10 @@ def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds
     try:
         said = question(id, a, prompt, schema, model, keep_out, check, seconds, effort, role)
     except BaseException as e:
+        if "address" not in a and isinstance(e, Problem) and e.code in ("agent_missing", "agent_signed_out"):
+            from . import choices
+
+            choices.forget(id)
         if getattr(e, "code", "agent_failed") in ("agent_reply", "agent_failed"):  # it may have cost something, also when it was stopped, and nobody said how much
             spent.note(id, a["name"], model, effort, None, None, round(time.monotonic() - began, 1), use, answered=False)
         raise

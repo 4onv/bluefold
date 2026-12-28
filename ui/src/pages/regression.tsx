@@ -1,6 +1,6 @@
 import { Reproduce } from "@/parts/reproduction"
 import { useEffect, useRef, useState } from "react"
-import { ArrowLeftRight, ArrowUpRight, Play } from "lucide-react"
+import { ArrowLeftRight, ArrowUpRight, Columns2, Play } from "lucide-react"
 import { call, ended, Problem, type Run, type Task, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { CodeBlock } from "@/components/ui/code-block"
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils"
 import { count, shortModel } from "@/lib/words"
 import { RepeatTrials } from "@/pages/repeat-trials"
 import { noLimits, Scorecard, ScoringRules, type Limits, type Pair, type Report } from "@/parts/agent-scorecard"
+import { CaseReview } from "@/parts/case-review"
 import { DecisionReport } from "@/parts/decision-report"
 import { readAnswers } from "@/parts/eval-files"
 import type { Iteration } from "@/parts/iteration"
@@ -143,7 +144,8 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
   </section>
 }
 
-function Comparison({ rows }: { rows: Pair[] }) {
+function Comparison({ project, rows }: { project: string; rows: Pair[] }) {
+  const [inspect, setInspect] = useState("")
   const [filter, setFilter] = useState("all")
   const [query, setQuery] = useState("")
   const [limit, setLimit] = useState(50)
@@ -156,6 +158,7 @@ function Comparison({ rows }: { rows: Pair[] }) {
   return (
     <section className="grid min-w-0 gap-3">
       <SectionHeader title="Cases" actions={<>
+        {visible.length > 0 && <Button variant="ghost" size="sm" onClick={() => setInspect(visible[0].name)}><Columns2 />Compare answers</Button>}
         <Input size="sm" type="search" aria-label="Find a case" placeholder="Find a case" className="w-40 max-w-full" value={query} onChange={e => { setQuery(e.target.value); setLimit(50) }} />
         <Select value={filter} onValueChange={value => { setFilter(value); setLimit(50) }}>
           <SelectTrigger size="sm" aria-label="Filter changes"><SelectValue /></SelectTrigger>
@@ -175,6 +178,8 @@ function Comparison({ rows }: { rows: Pair[] }) {
             {visible.slice(0, limit).map(p => <TableRow key={p.name}>
               <TableCell className="min-w-24 pl-0 whitespace-normal [overflow-wrap:anywhere]">
                 <a className="rounded-sm font-medium underline-offset-4 focus-ring hover:underline" href={at("eval", (p.after ?? p.before)!.id)}>{p.name}</a>
+                <Button size="icon-xs" variant="ghost" className="ml-1 text-muted-foreground" title="Compare answers"
+                  aria-label={"Compare answers for " + p.name} onClick={() => setInspect(p.name)}><Columns2 /></Button>
                 <span className="mt-1 block sm:hidden"><Change change={p.change} /></span>
                 <ComparisonEvidence pair={p} />
               </TableCell>
@@ -184,6 +189,8 @@ function Comparison({ rows }: { rows: Pair[] }) {
             </TableRow>)}
           </TableBody>
         </Table>
+        {inspect && <CaseReview project={project} id={inspect} select={setInspect}
+          items={visible.map(p => ({ ...p, id: p.name, status: changes[p.change] }))} />}
         {visible.length > limit && <Button variant="outline" className="w-fit" onClick={() => setLimit(n => n + 50)}>Show more cases</Button>}
       </>}
     </section>
@@ -391,7 +398,7 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
               <EfficiencySummary result={comparison.data} />
             </div>}
             <Scorecard report={comparison.data} limits={limits} />
-            <Comparison key={JSON.stringify([before, after])} rows={comparison.data.rows} />
+            <Comparison project={project} key={JSON.stringify([before, after])} rows={comparison.data.rows} />
           </> : !comparison.problem && <p role="status" className="text-sm text-muted-foreground">Comparing cases…</p>}
         </> : <Panel title={<span className="[overflow-wrap:anywhere]">Baseline · {before}</span>} description="Score a new version or add a trace with the same case name, input and expected answer under another version.">
           {source && <Verification key={source.revision} project={project} source={source} baseline={before} saved={saved} />}

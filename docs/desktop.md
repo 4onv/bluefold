@@ -63,11 +63,24 @@ Training packages, model weights, and third-party agents are separate. **Train o
 2. Replace the app using the instructions for [macOS](#macos), [Windows](#windows) or [Linux](#linux). If you installed the CLI separately, [reinstall it with uv](#command-line).
 3. Launch the new copy. If needed, choose **Open a folder** to reopen your project. The new app ignores cached updates from the previous release series.
 
+### Sidebar updates in the next desktop version
+
+The first upgrade from 0.1.6 or earlier still uses the old prompt. Install the full desktop app once to get the new controls.
+
+1. Choose **Bluefold → Check for Updates…** or open **Settings → Updates**. If you opt into automatic checks, a new version appears at the bottom of the sidebar without interrupting your work. In narrow windows, look in the top toolbar.
+2. Open **Update available** to see the version, size and release notes. Choose **Download** to start. Minimize the panel to keep working, or select **Cancel** to stop the download.
+3. Choose **Update ready** when you’re ready to install. **Later** keeps the download, even if you quit Bluefold. Save your drafts and finish local training before installing.
+4. Choose **Restart to update** for an in-place update. If the full app needs replacing, choose **Open installer**, **Quit and install** on Windows or **Show AppImage** on Linux. Complete the system steps and reopen Bluefold.
+
 ### Updating from 0.0.1 or later
+
+The original desktop prompt works as follows through version 0.1.6.
 
 1. Choose **Bluefold → Check for Updates…**. Bluefold checks GitHub’s latest stable release and verifies its signed list of files.
 2. Review the new version and download size. Choose **Later** to continue working, or save any drafts and click **Update**. You can choose **Bluefold → Cancel Update** during the download.
 3. For a compatible update, Bluefold downloads the interface and Python service together and restarts. Reopen **Check for Updates…** to see the running version. The installed desktop shell can still show its original version in Finder or your system’s application list.
+
+### Automatic checks
 
 For notifications, turn on **Bluefold → Automatically Check for Updates**. This is off by default. When enabled, Bluefold checks about once a day while open, including shortly after launch if a check is due. Only checks run automatically. No background service runs when Bluefold is closed.
 
@@ -77,7 +90,7 @@ The check contacts GitHub without a login. The request includes no project conte
 
 The desktop checks the release signature with a built-in public key and verifies the download size and SHA-256. It keeps the last working version until the updated local service and interface start. If a trial fails or is interrupted, reopen Bluefold to use the previous version. A failed or cancelled download leaves your current version in place.
 
-Occasionally the desktop runtime itself changes, for example when upgrading Electron or bundled dependencies. Bluefold will tell you before downloading the larger package. Stop local training first. Bluefold opens the verified installer or disk image for you to complete the system steps. For an AppImage, it shows the verified file to move into place. The operating system can require permission to finish installation. Separate CLI and Python installations have their own update process.
+Occasionally the desktop runtime itself changes, for example when upgrading Electron or bundled dependencies. Bluefold will tell you before downloading the larger package. Stop local training first. Bluefold verifies the installer or disk image before opening it. Complete the remaining steps in your operating system. For an AppImage, it shows the verified file to move into place. The operating system can require permission to finish installation. Separate CLI and Python installations have their own update process.
 
 For maintainers, see [Publishing a desktop update](publishing-updates.md).
 
@@ -95,6 +108,14 @@ The **Improvement** group follows four stages. **Evaluate** scores your agent’
 
 The [Research library](research.md) and [reading positions](research.md#read-a-paper) are shared across projects in the same Bluefold home.
 
+### Quick open
+
+Press `⌘K` on macOS or `Ctrl+K` on Windows and Linux. Type a page name, case ID, experiment title, run name or research question. Choose a category to browse without typing. Use ↑ and ↓ to select a result, Enter to open it and Esc to close. Searching stays on your computer. Opening a result never starts a job.
+
+Use the toolbar arrows to go back and forward. Bluefold remembers the Monitor sort order and your Runs filters when you return. Switching projects clears the navigation history and those filters.
+
+In **Monitor**, choose **Preview trace** on a row to see the task, expected answer and recorded output. In **Regression**, choose **Compare answers** to view both versions together. Use ← and → to step through the filtered cases.
+
 ### Experiments
 
 Open **Experiments** to see the active work in this project. Existing projects populate the list from their saved records. **New experiment** offers a change plan, a results import, a training run, an inference benchmark or a recorded comparison. Native Windows offers training data preparation until you switch to WSL 2.
@@ -102,7 +123,8 @@ Open **Experiments** to see the active work in this project. Existing projects p
 ![A pinned change plan, an inference regression, a training run and a recorded decision in the same project](pictures/experiments.png)
 
 - Choose a workspace filter, search for a case or version, or select a status. **Ready for review** means results are available. Check regressions and evidence before accepting a change.
-- Expand a row to open its original case, comparison, retest, decision or run. A workflow with multiple attempts gets one entry. Opening a saved retest plays back the original evidence without starting another test.
+- Select a row to see its details beside the list or below the row in a narrow window. Use the arrows in the details panel to move through the results. Choose **Pinned** to see only pinned experiments.
+- Follow a link in the details to open the original case, comparison, retest, decision or run. A workflow with multiple attempts gets one entry. Opening a saved retest plays back the original evidence without starting another test.
 - **Pin** moves a row to the top. **Archive** clears the pin and hides the row from **Active**. Choose **Archived → Restore** to bring it back. These actions leave the evidence intact and any running jobs continue.
 - A saved decision closes its plan. Editing a plan keeps its pin. Clearing it and starting another plan creates a new entry. **Out of date** flags results whose source records changed or disappeared.
 - Saved training reviews show the decision at the time of review. Open one to recheck the practice evidence. Training status uses the latest local information, including previously synchronized remote jobs. The list opens without connecting to a training computer.
@@ -172,7 +194,9 @@ The toolbar’s **Appearance** menu offers the same choices. Changing the mode k
 
 | Desktop action | macOS | Windows and Linux |
 | --- | --- | --- |
+| Quick open | `⌘K` | `Ctrl+K` |
 | Open Settings | `⌘,` | `Ctrl+,` |
+| Search within Settings | `⌘F` | `Ctrl+F` |
 | Open the agent monitor | `⌘1` | `Ctrl+1` |
 | Open training runs | `⌘2` | `Ctrl+2` |
 | Open Research | `⌘3` | `Ctrl+3` |

@@ -30,6 +30,13 @@ def _preview(paper):
     return record
 
 
+def previews(identifier):
+    """Local unsaved abstracts for a specific version, including search and report previews."""
+    current = home()
+    with _guard:
+        return [row for (folder, _), row in _recent.items() if folder == current and row["id"] == identifier]
+
+
 def search(query):
     return [_preview(row) for row in paper_sources.search(query)]
 

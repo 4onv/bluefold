@@ -1,5 +1,7 @@
+import { useWorkspaceField } from "@/parts/workspace-memory"
+import { matching, NoMatches, RecordSearch } from "@/parts/model-review"
 import { useState } from "react"
-import { Scale } from "lucide-react"
+import { ArrowLeftRight, Scale } from "lucide-react"
 import { call, useAction, useCall, type Comparison, type Result, type Results } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -77,7 +79,8 @@ export function CompareStart({ onProject }: { onProject: (kind: "new" | "open") 
 }
 
 export function ComparePage({ project, training = false }: { project: string; training?: boolean }) {
-  const { data: earlier, reload } = useCall<Comparison[]>("comparisons", { project })
+  const [query, setQuery] = useWorkspaceField("comparisons.query", "")
+  const { data: earlier, reload, problem } = useCall<Comparison[]>("comparisons", { project })
   const [old, setOld] = useState<Results | null>(null)
   const [fresh, setFresh] = useState<Results | null>(null)
   const [i, setI] = useState(0)
@@ -88,9 +91,13 @@ export function ComparePage({ project, training = false }: { project: string; tr
   const a = old?.results[i], b = fresh?.results[j]
   const unsure = a && b && a.higherIsBetter === null && b.higherIsBetter === null && a.kind === "score"
   const shown = earlier?.find(c => c.id === open)
+  const matches = matching(query)
+  const visible = earlier?.filter(c => matches(file(c.old.file), file(c.new.file), c.new.metric, c.old.metric,
+    c.old.task, c.new.task, c.old.model, c.new.model, words[c.verdict])).reverse() ?? []
 
   function found(r: Results | null) {
     setFresh(r)
+    setLower(false)
     setOpen(null)
     // The same metric as on the other side, if it is there.
     const same = r?.results.findIndex(x => x.metric === a?.metric && x.task === a?.task) ?? -1
@@ -102,8 +109,8 @@ export function ComparePage({ project, training = false }: { project: string; tr
         actions={training && <Button asChild variant="outline"><a href={at("training-compare")}>Compare runs</a></Button>} />
       <section className="grid grid-cols-1 gap-4">
         <div className="grid gap-5 sm:grid-cols-2">
-          <Side title="Before" project={project} found={old} chosen={i} onFound={r => { setOld(r); setI(0); setOpen(null) }} onChoose={setI} />
-          <Side title="After" project={project} found={fresh} chosen={j} onFound={found} onChoose={setJ} />
+          <Side title="Before" project={project} found={old} chosen={i} onFound={r => { setOld(r); setI(0); setLower(false); setOpen(null) }} onChoose={n => { setI(n); setLower(false); setOpen(null) }} />
+          <Side title="After" project={project} found={fresh} chosen={j} onFound={found} onChoose={n => { setJ(n); setLower(false); setOpen(null) }} />
         </div>
         {(!old || !fresh) && <details className="text-xm text-muted-foreground">
           <summary className="w-fit cursor-pointer focus-ring">Supported result files</summary>
@@ -111,22 +118,32 @@ export function ComparePage({ project, training = false }: { project: string; tr
         </details>}
         {unsure && <Field orientation="horizontal"><Switch id="lower" checked={lower} onCheckedChange={setLower} /><FieldLabel htmlFor="lower">A lower score is better</FieldLabel></Field>}
         <ProblemNote problem={act.problem} />
+        <div className="flex flex-wrap items-center gap-2">
         <Button className="w-fit" disabled={!a || !b} loading={act.going} onClick={() => act.run(async () => {
           const c = await call<Comparison>("compare", { project, old: old!.file, new: fresh!.file, metric: a!.metric, task: a!.task, model: a!.model, new_metric: b!.metric, new_task: b!.task, new_model: b!.model, lower_is_better: unsure ? lower : null })
           reload()
+          setQuery("")
           setOpen(c.id)
         })}><Scale aria-hidden="true" />Compare</Button>
+          {a && b && <Button variant="ghost" disabled={act.going} onClick={() => {
+            setFresh(old); setOld(fresh); setI(j); setJ(i); setOpen(null); act.clear()
+          }}><ArrowLeftRight />Swap files</Button>}
+        </div>
       </section>
-      {shown && <Verdict c={shown} />}
+      <ProblemNote problem={problem} />
       {(earlier?.length ?? 0) > 0 && (
         <section className="grid gap-3">
           <SectionHeader title="Previous comparisons" />
+          {(earlier!.length > 1 || query) && <RecordSearch label="Search files, models and metrics" query={query} change={setQuery}
+            found={visible.length} total={earlier!.length} />}
+          {!visible.length && <NoMatches reset={() => setQuery("")} />}
           <ul className="divide-y divide-border border-y border-border">
-            {[...earlier!].reverse().map(c => (
+            {visible.map(c => (
               <li key={c.id}><button type="button" aria-expanded={c.id === open} onClick={() => setOpen(c.id === open ? null : c.id)} className="flex w-full flex-wrap items-baseline justify-between gap-x-6 gap-y-1 rounded-sm py-3 text-left text-sm focus-ring hover:bg-gray-alpha-50">
                 <span className="flex min-w-0 flex-1 basis-80 flex-wrap items-center gap-2"><Badge variant={c.verdict === "better" ? "success" : c.verdict === "worse" ? "danger" : "secondary"}>{words[c.verdict]}</Badge><span className="min-w-0 [overflow-wrap:anywhere]">{file(c.old.file)} and {file(c.new.file)}</span></span>
                 <span className="text-xs whitespace-nowrap text-muted-foreground">{c.new.metric}, {ago(c.createdAt)}</span>
-              </button></li>
+              </button>
+              {shown?.id === c.id && <div className="pb-3"><Verdict c={c} /></div>}</li>
             ))}
           </ul>
         </section>

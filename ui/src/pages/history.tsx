@@ -1,3 +1,5 @@
+import { useWorkspaceField } from "@/parts/workspace-memory"
+import { matching, NoMatches, RecordSearch } from "@/parts/model-review"
 import { ReportLink } from "@/parts/report-link"
 import { useState } from "react"
 import { ArrowUpRight } from "lucide-react"
@@ -20,6 +22,10 @@ export function History({ project, research, traces, decisionId }: { decisionId?
   const { data, problem, reload } = useCall<Iteration[]>("iterations", { project })
   const [remove, setRemove] = useState<Iteration>()
   const action = useAction()
+  const [query, setQuery] = useWorkspaceField("decisions.query", "")
+  const matches = matching(query)
+  const visible = data?.filter(r => decisionId ? r.id === decisionId :
+    matches(r.source.name, r.source.version, r.candidate.version, decisionLabels[r.decision], r.proposal, r.target, r.note, r.paper?.title))
   return <section aria-label="Decision history" className="grid min-w-0 gap-3 text-xm">
     <SectionHeader title="Decision history" description="A decision records your assessment. It leaves the running agent unchanged." />
     <ProblemNote problem={problem} />
@@ -31,7 +37,10 @@ export function History({ project, research, traces, decisionId }: { decisionId?
       {data && !data.some(row => row.id === decisionId) && <span>This decision is no longer available.</span>}
       <Button asChild variant="link" size="sm"><a href={cycleLink("repeat")}>All decisions</a></Button>
     </div>}
-    {data?.filter(row => !decisionId || row.id === decisionId).map(row => {
+    {!decisionId && data && (data.length > 1 || query) && <RecordSearch label="Search decisions, versions and notes" query={query}
+      change={setQuery} total={data.length} found={visible?.length ?? 0} />}
+    {!decisionId && !!data?.length && !visible?.length && <NoMatches reset={() => setQuery("")} />}
+    {visible?.map(row => {
       const { source, candidate, decision, metric, paper } = row
       const next = decision === "revert" ? source : candidate
       const compare = [source, candidate].map(s => formatIterationValue(metric, s.value))
@@ -83,9 +92,14 @@ export function History({ project, research, traces, decisionId }: { decisionId?
 }
 
 export function ModelHistory({ runs }: { runs: Run[] }) {
+  const [query, setQuery] = useWorkspaceField("model-history.query", "")
+  const matches = matching(query)
+  const visible = runs.filter(r => matches(r.run, r.origin, r.method, r.state, r.model, r.userNote))
   return <section className="grid min-w-0 gap-3 text-xm">
     <SectionHeader title="Training history" description="Compare practice results on the same data split before choosing the next run." />
-    {runs.map(run => <a href={at("runs", run.run)} key={run.run} className="flex min-w-0 flex-wrap justify-between gap-2 border-t border-border py-3 focus-ring hover:underline">
+    {(runs.length > 1 || query) && <RecordSearch label="Find a training run" query={query} change={setQuery} total={runs.length} found={visible.length} />}
+    {runs.length > 0 && !visible.length && <NoMatches reset={() => setQuery("")} />}
+    {visible.map(run => <a href={at("runs", run.run)} key={run.run} className="flex min-w-0 flex-wrap justify-between gap-2 border-t border-border py-3 focus-ring hover:underline">
       <span className="truncate">{run.run} · {run.method?.toUpperCase() ?? run.origin}</span>
       <span className="text-muted-foreground">{run.state}{run.practiceLossAfter != null && " · loss " + run.practiceLossAfter.toPrecision(4)}</span>
     </a>)}

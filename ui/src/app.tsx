@@ -12,12 +12,12 @@ import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
-import { CyclePage } from "@/pages/cycle"
 import { stageFor } from "@/parts/cycle"
+import { WorkspaceMemory } from "@/parts/workspace-memory"
+import { QuickOpen } from "@/parts/quick-open"
 import { useWorkspace, workspaceId, WorkspaceNav } from "@/parts/workspaces"
 import type { ResearchAction, ResearchLaunch } from "@/parts/assistance"
-import { ConnectPage } from "@/pages/connect"
-import { EvalPage } from "@/pages/eval"
+import { CodeLaunch, type CodeIntent } from "@/parts/code-launch"
 import type { Handoff } from "@/pages/examples"
 import { HomePage, TrainingHome } from "@/pages/home"
 import { ComparePage, CompareStart } from "@/pages/compare"
@@ -25,19 +25,24 @@ import { ComputersPage } from "@/pages/computers"
 import { ModelsPage } from "@/pages/models"
 import { RunsPage } from "@/pages/runs"
 import { StartPage } from "@/pages/start"
-import { WatchPage } from "@/pages/watch"
 import { WindowsStart } from "@/pages/windows"
 import { NativeWindows, type Platform, useNativeWindows } from "@/platform"
 import { AgentProvider, AgentSwitcher } from "@/parts/agent-switcher"
 import { amount, ProblemNote } from "@/parts/state"
 import { colorThemes, usePreferences, type Preferences } from "@/parts/preferences"
+import { UpdatePill, UpdateProvider } from "@/parts/updates"
 import { SettingsButton } from "@/parts/settings"
 import { at, go, useRoute } from "@/route"
 
+const ConnectPage = lazy(() => import("@/pages/connect").then(module => ({ default: module.ConnectPage })))
+const WatchPage = lazy(() => import("@/pages/watch").then(module => ({ default: module.WatchPage })))
+const CyclePage = lazy(() => import("@/pages/cycle").then(module => ({ default: module.CyclePage })))
+const EvalPage = lazy(() => import("@/pages/eval").then(module => ({ default: module.EvalPage })))
 const ExperimentsPage = lazy(() => import("@/pages/experiments"))
 const TrainingComparisonPage = lazy(() => import("@/pages/training-comparison"))
 const BenchmarkPage = lazy(() => import("@/pages/benchmark"))
 const InferencePage = lazy(() => import("@/pages/inference"))
+const CodePage = lazy(() => import("@/pages/code"))
 const RunPage = lazy(() => import("@/pages/run"))
 const NewRunPage = lazy(() => import("@/pages/new-run"))
 const ImprovePage = lazy(() => import("@/pages/improve"))
@@ -179,7 +184,7 @@ function Activity({ runs }: { runs: Run[] }) {
 }
 
 const evalPages = ["connect", "eval", "baseline", "live", "import", "regression", "examples"]
-const pages: Record<string, string> = { home: "Home", experiments: "Experiments", inference: "Inference", benchmark: "Inference benchmark", baseline: "Import agent results", connect: "Connect an agent", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", "training-compare": "Compare runs", "training-review": "Training review", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
+const pages: Record<string, string> = { home: "Home", code: "Code", experiments: "Experiments", inference: "Inference", benchmark: "Inference benchmark", baseline: "Import agent results", connect: "Connect an agent", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", "training-compare": "Compare runs", "training-review": "Training review", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
 
 export function App() {
   const route = useRoute()
@@ -190,6 +195,7 @@ export function App() {
   const windows = platform === "windows"
   const [dialog, setDialog] = useState<"new" | "open" | null>(null)
   const [researchIntent, setResearchIntent] = useState<{ project: string | null; intent: ResearchLaunch }>()
+  const [editors, setEditors] = useState<{ project: string | null; intent: CodeIntent; session: number }[]>([])
   const [visitedResearch, setVisitedResearch] = useState(false)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
   const [pending, setPending] = useState<{ folder: string; id?: string; from: string } | null>(null)
@@ -198,10 +204,20 @@ export function App() {
   const detail = page === requested ? route[1] : undefined
   const workspace = useWorkspace(page, route)
   const nextPage = page === "cycle" ? "home" : evalPages.includes(page) ? "eval"
-    : ["home", "research", "compare", "prepare", "new", "improve", "experiments", "inference", "benchmark", "training-compare", "training-review"].includes(page) ? page : "runs"
+    : ["home", "code", "research", "compare", "prepare", "new", "improve", "experiments", "inference", "benchmark", "training-compare", "training-review"].includes(page) ? page : "runs"
   const next = page === "benchmark" && detail === "optimize" ? [nextPage, detail] : [nextPage]
   const { data: projects, problem, reload } = useCall<Project[]>("projects")
   const project = projects?.[0]?.folder ?? null
+  // Keep each project's in-memory tasks and undo handles private to its own workspace.
+  function editCode(intent: CodeIntent) {
+    setEditors(rows => [...rows.filter(row => row.project !== project),
+      { project, intent, session: (rows.find(row => row.project === project)?.session ?? 0) + 1 }])
+    go("code")
+  }
+  useEffect(() => {
+    if (page === "code" && projects) setEditors(rows => rows.some(row => row.project === project)
+      ? rows : [...rows, { project, intent: {}, session: 0 }])
+  }, [page, project, projects])
   const research: ResearchAction = intent => {
     setResearchIntent({ project, intent })
     go("research")
@@ -224,7 +240,7 @@ export function App() {
     setPending({ folder, id, from: page })
     reload()
   }
-  const breadcrumb = page === "home" || page === "experiments" || page === "baseline" || page === "training-review" || page === "benchmark" ? undefined : page === "inference" && detail ? "Saved comparison" : page === "cycle" ? (detail === "workflow" ? "Workflow verification" : detail === "test" ? "Test prompt" : detail === "experiment" ? "Prompt experiment" : detail === "results" ? "Experiment results" : stageFor(detail).title) : page === "regression" && detail?.startsWith("case-") ? "Verify change" : page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : detail
+  const breadcrumb = page === "home" || page === "experiments" || page === "baseline" || page === "training-review" || page === "benchmark" ? undefined : page === "inference" && detail ? "Saved comparison" : page === "cycle" ? (detail === "workflow" ? "Workflow verification" : detail === "test" ? "Test prompt" : detail === "experiment" ? "Prompt experiment" : detail === "results" ? "Experiment results" : stageFor(detail).title) : page === "regression" && detail?.startsWith("case-") ? "Verify change" : page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : page === "improve" && detail === "from" ? route[2] : detail
   useEffect(() => { document.title = `${breadcrumb ?? pages[page] ?? "Bluefold"} · Bluefold` }, [page, route])
   useEffect(() => { window.scrollTo(0, 0) }, [page, route[1], route[2]])
 
@@ -235,8 +251,11 @@ export function App() {
 
   return (
     <NativeWindows value={windows}>
+      <WorkspaceMemory project={project}>
       <AgentProvider>
+      <CodeLaunch value={editCode}>
       <TooltipProvider><SidebarProvider collapsed={collapsed} onCollapsedChange={sidebarCollapsed => update({ sidebarCollapsed })}>
+        <UpdateProvider training={!!runs?.some(run => going(run.state) && !run.computer && run.origin === "made here")}>
         <header className="workspace-bar sticky top-0 z-30 flex items-center pr-1 sm:gap-1 sm:pr-2.5" data-mac={macWindow || undefined} data-compact={collapsed || undefined}>
           <div className="sidebar-cap"><NavigationToggle /></div>
           <ProjectMenu projects={projects} onChange={reload} onProject={setDialog} next={next} />
@@ -247,7 +266,13 @@ export function App() {
             <span aria-current="page" className="hidden truncate px-1 sm:block">{breadcrumb ?? "New run"}</span>
           </nav>}
           <div className="flex-1 sm:min-w-2" />
+          <QuickOpen key={JSON.stringify(project)}
+            context={{ project, workspace, runs: runs ?? [], subject: workspace === "training" ? cycleFocus ?? "run:" : cycleFocus }}
+            entry={{ href: page === "research" ? at(page) : page === "home" ? at(page, workspace) : route[0] === page ? at(...route) : at(page),
+              title: page === "home" ? { agent: "Agent home", training: "Post-training home", inference: "Inference" }[workspace] :
+                page === "research" ? "Research" : [pages[page], breadcrumb].filter(Boolean).join(" · ") }} />
           <AgentSwitcher />
+          <UpdatePill toolbar />
           <Theme />
           <SettingsButton />
         </header>
@@ -255,15 +280,20 @@ export function App() {
           <Sidebar label="Bluefold" className="sticky top-(--bar-height) h-[calc(100dvh-var(--bar-height))] w-(--sidebar-size) p-2 data-collapsed:w-[49px]">
             <WorkspaceNav workspace={workspace} page={page} detail={detail} focus={cycleFocus} runs={runs?.length ?? 0} />
             {!windows && <SidebarFooter><Activity runs={runs ?? []} /></SidebarFooter>}
+            <UpdatePill />
           </Sidebar>
           <div className="workspace-pane min-w-0 flex-1 bg-background">
-            {/* A PDF takes the whole pane. Research stays in the page when it is hidden, so only its own page may ask for that. */}
-            <main className={cn("mx-auto w-full max-w-5xl px-4 py-5 sm:px-7 sm:pt-6.5", page === "research" && "has-data-[pane=full]:max-w-none has-data-[pane=full]:p-0")}>
+            {/* Only the visible workspace can request the full pane. */}
+            <main className={cn("mx-auto w-full max-w-5xl px-4 py-5 sm:px-7", page !== "code" && page !== "research" && "sm:pt-6.5", page === "experiments" && "max-w-7xl", page === "code" && "max-w-none p-0 sm:px-0", page === "research" && "has-data-[pane=full]:max-w-none has-data-[pane=full]:p-0")}>
               <Suspense fallback={<p role="status" className="text-xm text-muted-foreground">Loading…</p>}>
                 {(visitedResearch || page === "research") && <RetainedView mode={page === "research" ? "visible" : "hidden"}>
                   <ResearchPage project={project} intent={researchIntent?.project === project ? researchIntent.intent : undefined} />
                 </RetainedView>}
-                {page === "research" ? null
+                {editors.map(editor => <RetainedView key={JSON.stringify(editor.project)}
+                  mode={page === "code" && project === editor.project ? "visible" : "hidden"}>
+                  <CodePage {...editor} />
+                </RetainedView>)}
+                {page === "research" || page === "code" ? null
                   : page === "cycle" ? <CyclePage key={JSON.stringify([project, detail, route[2], route[3]])} stage={detail === "workflow" || detail === "test" || detail === "experiment" || detail === "results" ? detail : stageFor(detail).id} focus={route[2]} project={project} runs={runs ?? []} research={research} />
                   : page === "experiments" ? <ExperimentsPage key={project} project={project} scope={workspaceId(detail) ?? "all"} focus={route[2]} />
                   : page === "training-compare" || page === "training-review" ? <TrainingComparisonPage key={JSON.stringify([project, page, detail, route[2]])} project={project} runs={runs ?? []} candidate={page === "training-compare" ? detail : undefined} baseline={route[2]} reviewId={page === "training-review" ? detail : undefined} />
@@ -273,7 +303,7 @@ export function App() {
                   : page === "home" && workspace === "training" ? <TrainingHome key={project} project={project} runs={runs} />
                   : page === "home" ? <HomePage research={research} key={project} project={project} onSample={openTraces} />
                   : page === "connect" ? <ConnectPage project={projects[0]} onSaved={openTraces} onCreated={reload} />
-                  : evalPages.includes(page) ? <EvalPage key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
+                  : evalPages.includes(page) ? <EvalPage research={research} key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
                   : page === "tools" ? <ToolsPage />
                   : page === "models" ? <ModelsPage />
                   : page === "agents" ? <AgentsPage />
@@ -294,8 +324,11 @@ export function App() {
         </div>
         <Toaster />
         <ProjectDialog kind={dialog} next={next} onDone={() => { setDialog(null); reload() }} />
+        </UpdateProvider>
       </SidebarProvider></TooltipProvider>
+      </CodeLaunch>
       </AgentProvider>
+      </WorkspaceMemory>
     </NativeWindows>
   )
 }

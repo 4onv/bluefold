@@ -22,7 +22,14 @@ const recommendations = input.papers?.slice(0, 2).map(p => ({
   id:p.id, why:"Example reading suggestion for a reliability study.", experiment:"Measure success before and after a tool change on the same tasks.",
   limitation:"Verify the evaluation split.", evidence:p.abstract.slice(0, 100).trim()
 }))
-console.log(JSON.stringify(recommendations ? {recommendations} : {query:"agent evaluation"}))`)
+if (input.sources) {
+  if (/The judge|We measure success|Beside the paper|Reliability results/.test(text)) process.exit(2)
+  console.log(JSON.stringify({
+    findings: [{ claim: "The sources discuss reliability.", evidence: input.sources.map(s => ({id:s.id, quote:s.text})) }],
+    limitations: ["The tasks vary."], followUp: "",
+    experiment: { kind:"tools", metric:"cost", sourceId:input.sources[0].id, note:"Check retrieval on the same tasks.", target:"Reduce cost per pass." }
+  }))
+} else console.log(JSON.stringify(recommendations ? {recommendations} : {query:"agent evaluation"}))`)
 writeFileSync(join(home, "agents.json"), JSON.stringify({ reviewer: { name: "Test reviewer", command: [process.execPath, reviewer] } }))
 const fixture = `
 import base64
@@ -52,7 +59,7 @@ def pdf():
 paper_sources.search = lambda query: [row("2505.00001","Agent performance"),row("2505.00002","Evaluation reports")]
 paper_sources.lookup = lambda identifier: row("2402.03300v3", "DeepSeekMath")
 paper_sources.daily = lambda: [(dict(row("2612.00001","Faster serving benchmark"),published="2026-12-24",source="Hugging Face Papers"), 12)]
-blogs.fetch = lambda: ([post(3,"evaluation","How we measure agents"),post(2,"evaluation","Measuring agents twice"),post(26,"inference","Speculative decoding")], ["Quiet lab"])
+blogs.fetch = lambda: ([post(3,"evaluation","How we measure agents"),post(2,"evaluation","Measuring agents twice"),post(26,"inference","Speculative decoding"),dict(post(1,"","Measuring agents again"),topics=[])], ["Quiet lab"])
 # A page that tries to do more than to be read. It can be downloaded once.
 page = """<html><head><title>How we measure agents</title><script>MathJax = {tex: {inlineMath: [['$', '$']]}}; window.active = 1</script><style>body { display: none }</style></head><body>
 <nav><a href="/">Example lab</a></nav><article class="fixed inset-0 z-50"><h1>How we measure agents</h1>
@@ -91,11 +98,11 @@ from bluefold import server
 ${live ? "" : fixture}
 server.serve(None, 0, False)`
 const env = { PATH: "/usr/bin:/bin", HOME: place, USERPROFILE: place, BLUEFOLD_HOME: home, HF_HOME: join(place, "hf"), UV_OFFLINE: "1" }
-const server = spawn(join(root, ".venv/bin/python"), ["-c", script, root], { cwd: place, env })
-server.stderr.pipe(process.stderr)
-let browser, page
-try {
-  const address = await new Promise((resolve, reject) => {
+let browser, page, server
+function startServer() {
+  server = spawn(join(root, ".venv/bin/python"), ["-c", script, root], { cwd: place, env })
+  server.stderr.pipe(process.stderr)
+  return new Promise((resolve, reject) => {
     let text = ""
     server.stdout.on("data", chunk => {
       text += chunk
@@ -105,6 +112,16 @@ try {
     server.on("error", reject)
     server.on("exit", () => reject(new Error("Test service exited")))
   })
+}
+async function stopServer() {
+  if (server?.exitCode === null && server.pid) {
+    const end = new Promise(resolve => server.once("exit", resolve))
+    server.kill("SIGINT")
+    await end
+  }
+}
+try {
+  let address = await startServer()
   browser = await chromium.launch()
   page = await browser.newPage({ viewport: { width: 1250, height: 820 }, colorScheme: "light" })
   const calls = [], errors = []
@@ -141,6 +158,25 @@ try {
       if (screens && width === 390 && name === "pdf-notes") await page.screenshot({ path: join(screens, "pdf-notes-390.png") })
     }
   }
+  const topic = "Can we improve reliability on the same tasks?"
+  const evidence = page.getByRole("region", { name: "Evidence", exact: true })
+  const capture = async (locator, first = false) => {
+    await locator.selectText()
+    await button("Add as evidence").click()
+    const dialog = page.getByRole("dialog")
+    if (first) await dialog.getByLabel("Research question").fill(topic)
+    else assert.equal(await dialog.locator("option:checked").innerText(), topic)
+    await button("Save evidence").click()
+    await dialog.waitFor({ state: "hidden" })
+  }
+  const reopen = async (label, part) => {
+    await evidence.locator("li").filter({ hasText: label }).getByRole("button", { name: "Open passage" }).click()
+    await page.waitForFunction(part => {
+      const mark = CSS.highlights.get("bluefold-evidence")
+      return mark && [...mark][0]?.toString().includes(part)
+    }, part)
+  }
+  const preview = page.getByRole("region", { name: "Source preview" })
   await page.goto(address)
   await go("Research")
   await see("Starting points")
@@ -155,10 +191,48 @@ try {
   if (!live) {
     await page.getByText("No answer from Quiet lab.").waitFor()
     assert.deepEqual(await listed(), ["Speculative decoding", "Faster serving benchmark", "How we measure agents", "Measuring agents twice"])
+    await shot("inbox")
+    const resize = page.getByRole("separator", {name:"Source list width"})
+    await resize.press("ArrowRight")
+    assert.equal(await resize.getAttribute("aria-valuenow"),"36")
+    await resize.dblclick()
+    assert.equal(await resize.getAttribute("aria-valuenow"),"33")
+    await button("Focus on source").click()
+    assert.equal(await field("Paper search").isVisible(), false)
+    await shot("focused-source")
+    await page.keyboard.press("Escape")
+    await field("Paper search").waitFor()
+    await page.setViewportSize({ width: 390, height: 820 })
+    await page.getByRole("button", { name: /^Speculative decoding/ }).click()
+    await preview.getByRole("heading", { name: "Speculative decoding" }).waitFor()
+    assert.equal(await field("Paper search").isVisible(), false)
+    if (screens) await page.screenshot({ path: join(screens, "inbox-390.png") })
+    await button("List").click()
+    await page.setViewportSize({ width: 1250, height: 820 })
+    await page.keyboard.press("j")
+    await preview.getByRole("heading", { name: "Faster serving benchmark" }).waitFor()
+    await button("Dismiss from inbox").click()
+    await button("Dismissed · 1").click()
+    assert.deepEqual(await listed(), ["Faster serving benchmark"])
+    await button("Restore to inbox").click()
+    await see("No dismissed items match.")
+    await button("Back to inbox").click()
+    await page.getByRole("button", { name: /^Faster serving benchmark/ }).click()
+    await capture(preview.locator("p.reading-copy"), true)
+    await tab("Questions")
+    await reopen("Abstract", "evaluation and reliability")
+    await button("Back").click()
+    await tab("Inbox")
     await button("Evaluation").click()
     assert.deepEqual(await listed(), ["Faster serving benchmark", "How we measure agents", "Measuring agents twice"])
     await page.getByRole("radio", { name: "Blogs" }).click()
     assert.deepEqual(await listed(), ["How we measure agents", "Measuring agents twice"])
+    await capture(preview.locator("p.reading-copy"))
+    await tab("Questions")
+    await reopen("Blog summary", "Notes from our agent")
+    assert.ok(!calls.includes("/api/read_post"))
+    await button("Back").click()
+    await tab("Inbox")
     const leads = link => link.evaluate(a => [a.getAttribute("href"), a.target, a.rel])
     assert.deepEqual(await leads(page.getByRole("link", { name: "Open the original of How we measure agents" })), ["https://lab.example/3", "_blank", "noreferrer"])
     await button("For you").click()
@@ -167,6 +241,7 @@ try {
     // A post is read in the window, with all its text and pictures. Its page can neither run anything nor change the window.
     await button("Evaluation").click()
     await page.getByRole("button", { name: /^How we measure agents/ }).click()
+    await button("Open reader").click()
     const post = page.locator(".post"), sideways = () => page.getByRole("region", { name: "How we measure agents" }).evaluate(box => box.scrollWidth - box.clientWidth)
     await post.getByRole("heading", { name: "Results" }).waitFor()
     await page.getByText("[Picture not loaded: Costs]").waitFor()
@@ -195,6 +270,7 @@ try {
     await page.setViewportSize({ width: 390, height: 820 })
     assert.equal(await sideways(), 0)
     await page.setViewportSize({ width: 1250, height: 820 })
+    await capture(post.locator("li").filter({ hasText: "The judge" }))
     await button("Save to library").click()
     await button("Notes").click()
     await field("Private notes").fill("Try the same tasks")
@@ -209,13 +285,50 @@ try {
 
     // What is close to the saved post comes first. The library has both kinds, and the page is still there.
     await button("For you").click()
-    assert.deepEqual(await listed(), ["Measuring agents twice"])
-    await page.getByText("Similar to “How we measure agents”").waitFor()
+    assert.deepEqual((await listed()).sort(), ["Measuring agents again", "Measuring agents twice"])
+    // An uncategorized recommendation remains recoverable in Dismissed.
+    await page.getByRole("button", { name: /^Measuring agents again/ }).click()
+    await button("Dismiss from inbox").click()
+    await button("Dismissed · 1").click()
+    assert.deepEqual(await listed(), ["Measuring agents again"])
+    await button("Restore to inbox").click()
+    await see("No dismissed items match.")
+    await button("Back to inbox").click()
+    await page.getByRole("radio", { name: "Blogs" }).click()
+    await button("For you").click()
+    await page.getByText("Similar to “How we measure agents”").first().waitFor()
+    await page.getByRole("button", { name: /^Measuring agents twice/ }).click()
     await shot("for-you")
     await page.reload()
+    await preview.getByRole("heading", { name: "Measuring agents twice" }).waitFor()
+    await page.getByRole("radio", { name: "Blogs", checked: true }).waitFor()
+    await tab("Questions")
+    const imageLoads = calls.filter(x => x.startsWith("/posts/")).length
+    await reopen("Blog post", "The judge")
+    assert.equal(calls.filter(x => x.startsWith("/posts/")).length, imageLoads)
+    // Returning through a short summary must not reset the saved page's progress.
+    const savedPost = page.waitForResponse(r => r.url().endsWith("/api/keep_reading_place") &&
+      r.request().postDataJSON().kind === "post" && r.request().postDataJSON().position >= 6000)
+    await page.locator(".reading-scroll").evaluate(box => { box.scrollTop = (box.scrollHeight - box.clientHeight) * .75 })
+    await savedPost
+    await button("Back").click()
+    await page.reload()
+    await tab("Questions")
+    await reopen("Blog summary", "Notes from our agent")
+    await button("Read full post").click()
+    await page.getByText("[Picture not loaded: Costs]").waitFor()
+    await page.waitForFunction(() => document.querySelector(".reading-scroll")?.scrollTop > 100)
+    errors.length = 0
+    await button("Back").click()
     await tab("Library · 1")
     await page.getByText("Unread · Offline page · Notes").waitFor()
+    const collection = page.getByRole("radiogroup", {name:"Library collection"})
+    for (const name of ["With notes","Offline","All"]) {
+      await collection.getByRole("radio", {name, exact:true}).click()
+      await page.getByText("Unread · Offline page · Notes").waitFor()
+    }
     await page.getByRole("button", { name: /^How we measure agents/ }).click()
+    await button("Open reader").click()
     await post.getByRole("heading", { name: "Results" }).waitFor()
     await page.getByText("[Picture not loaded: Costs]").waitFor()
     errors.length = 0
@@ -223,7 +336,7 @@ try {
     await button("Remove from library").click()
     await button("Remove").click()
     await see("Nothing saved")
-    await tab("Discover")
+    await tab("Inbox")
   }
   await page.mouse.move(400, 50)
   await shot("latest")
@@ -241,6 +354,7 @@ try {
   await button("Save picks").click()
   await see("Library · 2")
   await page.locator("main li button").first().click()
+  await button("Open reader").click()
   await page.getByRole("heading", { name: /^Reading guide/ }).waitFor()
   await shot("guide")
   await field("Private notes").fill("PRIVATE notes")
@@ -256,6 +370,7 @@ try {
   await field("Paper search").fill("https://arxiv.org/abs/2402.03300")
   await button("Look up").click()
   await page.getByRole("button", { name: /^DeepSeekMath/ }).click()
+  await button("Open reader").click()
   if (!live) {
     await button("Read text").click()
     const area = page.locator(".reading-scroll")
@@ -301,6 +416,8 @@ try {
     await area.locator("math").waitFor()
     await page.waitForFunction(() => document.querySelector(".reading-scroll").scrollTop > 1000)
     await shot("reading")
+    // The same paragraph appears in more than one section. Save this occurrence only.
+    await capture(area.locator("p").filter({ hasText: "We measure success" }).nth(30))
     assert.equal(calls.filter(path => path === "/api/download_paper").length, 1)
   }
   await button("Read PDF").click()
@@ -392,11 +509,58 @@ try {
   await at(2)
   if (!live) {
     await fitted(2, true)
+    await capture(page.locator('.pdfViewer .page[data-page-number="2"] .textLayer span').first())
     await button("Zoom options").click()
     assert.equal(await page.getByRole("menuitemradio", { name: "Fit page", exact: true }).isChecked(), true)
     await page.keyboard.press("Escape")
   }
   await button("Back").click()
+  if (!live) {
+    await tab("Questions")
+    await evidence.locator("li").nth(4).waitFor()
+    assert.equal(await evidence.locator("li").count(), 5)
+    await shot("questions")
+    await page.emulateMedia({ colorScheme: "dark" })
+    await page.waitForSelector("html.dark")
+    await page.waitForTimeout(300)
+    await shot("questions-dark")
+    await page.emulateMedia({ colorScheme: "light" })
+    // Force a slow write. Reopening a PDF excerpt while the previous text view is
+    // still saving must not leave the paper in text mode on the next launch.
+    let releaseText
+    const held = new Promise(resolve => { releaseText = resolve })
+    await page.route("**/api/keep_reading_place", async route => {
+      if (route.request().postDataJSON().mode === "text") await held
+      await route.fallback()
+    })
+    const savedPdf = page.waitForResponse(r => r.url().endsWith("/api/keep_reading_place") &&
+      r.request().postDataJSON().mode === "pdf")
+    await reopen("Paper text", "We measure success")
+    const selectedIndex = await page.evaluate(() => {
+      const node = [...CSS.highlights.get("bluefold-evidence")][0].startContainer.parentElement.closest("p")
+      return [...document.querySelectorAll("p")].filter(p => p.textContent.includes("We measure success")).indexOf(node)
+    })
+    assert.equal(selectedIndex, 30)
+    await button("Back").click()
+    await reopen("PDF · Page 2", "Reliability results")
+    await at(2)
+    releaseText()
+    await savedPdf
+    await button("Back").click()
+    await button("Start deep research").click()
+    await field("Study question").waitFor()
+    assert.equal(await field("Study question").inputValue(), topic)
+    await field("Select DeepSeekMath").waitFor()
+    await button("Review sources").click()
+    assert.doesNotMatch(await page.locator("main").innerText(), /The judge|We measure success|Beside the paper|Reliability results/)
+    assert.ok(!calls.some(path => /research_plan|research_sources|research_brief/.test(path)))
+    assert.equal(await page.getByLabel(/^Link this report/).isChecked(), true)
+    const linked = page.waitForResponse("**/api/link_research_report")
+    await button("Create report").click()
+    assert.equal((await (await linked).json()).reportIds.length, 1)
+    await tab("Questions")
+    await button("Open report").waitFor()
+  }
   // A paper from an earlier version can have a text copy.
   const older = await page.evaluate(async () => {
     const call = async (name, body) => (await fetch("/api/" + name, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json()
@@ -404,7 +568,21 @@ try {
     await call("download_paper", { id: paper.id })
     return paper.title
   })
-  await page.reload()
+  if (live) await page.reload()
+  else {
+    // Drop both the renderer and the server's in-memory preview cache. Only the
+    // local Bluefold home survives, just as when reopening without a connection.
+    await page.goto("about:blank")
+    await stopServer()
+    const before = calls.length
+    address = await startServer()
+    await page.goto(address)
+    await go("Research")
+    await tab("Questions")
+    await button("Open report").waitFor()
+    assert.equal(await evidence.locator("li").count(), 5)
+    assert.ok(!calls.slice(before).some(path => /search_papers|lookup_paper|refresh_reading_list|download|research_brief/.test(path)))
+  }
   await tab("Library · 3")
   await shot("library")
   if (!live) {
@@ -420,7 +598,8 @@ try {
   await button("Agents").click()
   assert.ok((await listed()).includes(older))
   await button("All topics").click()
-  await page.getByText(older, { exact: true }).click()
+  await page.locator("main li").getByText(older, { exact: true }).click()
+  await button("Open reader").click()
   await button("Read offline text").click()
   await see("Contents")
   await page.getByRole("heading", { name: "Reading copy" }).waitFor()
@@ -430,6 +609,7 @@ try {
   // The page is remembered across a restart, and nothing is downloaded twice.
   await page.getByText(/PDF, page 2/).waitFor()
   await page.getByRole("button", { name: /^DeepSeekMath/ }).click()
+  await button("Open reader").click()
   await drawn()
   await at(2)
   assert.equal(calls.filter(path => path === "/api/download_pdf").length, 1)
@@ -446,8 +626,13 @@ try {
   await button("Remove").click()
   await see("Library · 2")
   if (!live) {
+    await tab("Questions")
+    await evidence.getByText(/PDF · Page 2/).waitFor()
+    assert.equal(await evidence.locator("li").count(), 5, "Excerpts survive removing the paper")
+    await evidence.locator("li").filter({ hasText: "PDF · Page 2" }).getByRole("button", { name: "Open passage" }).click()
+    await page.getByText(/This version is no longer/).waitFor()
     const before = calls.filter(p => /research_(plan|sources|brief)|agents/.test(p)).length
-    await tab("Discover")
+    await tab("Inbox")
     await button("Save How we measure agents").click()
     await tab("Library · 3")
     await button("Add to study · How we measure agents").click()
@@ -463,7 +648,7 @@ try {
     assert.equal(calls.filter(p => /research_(plan|sources|brief)|agents/.test(p)).length, before)
   }
   if (live) {
-    await tab("Discover")
+    await tab("Inbox")
     await field("Paper search").fill("agent evaluation")
     await button("Search").click()
     await see("Search results")
@@ -471,16 +656,12 @@ try {
     await shot("results")
   }
   assert.deepEqual(errors, [])
-  console.log("Research passed", live ? "(public indexes, stand-in agent)" : "(offline)", "latest papers and posts, reading a post, what is close to the library, keywords, recommendations, save, PDF reading, notes, filters, removal and responsive layouts")
+  console.log("Research passed", live ? "(public indexes, stand-in agent)" : "(offline)", "latest papers and posts, reading a post, what is close to the library, keywords, recommendations, save, PDF reading, notes, filters, dismissal, five types of evidence, local passage links, report handoff, restart, removal and responsive layouts")
 } catch (e) {
   if (page) console.error((await page.locator("body").innerText()).slice(0, 950))
   throw e
 } finally {
   await browser?.close()
-  if (server.exitCode === null && server.pid) {
-    const end = new Promise(resolve => server.once("exit", resolve))
-    server.kill("SIGINT")
-    await end
-  }
+  await stopServer()
   rmSync(place, { recursive: true, force: true })
 }

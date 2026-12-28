@@ -1,3 +1,5 @@
+import { useWorkspaceField } from "@/parts/workspace-memory"
+import { matching, NoMatches, RecordSearch } from "@/parts/model-review"
 import { useState } from "react"
 import { ArrowRight, ArrowUpRight } from "lucide-react"
 import { call, useAction } from "@/api"
@@ -16,9 +18,15 @@ export function ExamplesPage({ project, traces, handoff }: { project: string | n
   const action = useAction()
   const [method, setMethod] = useState("sft")
   const [selected, setSelected] = useState<string[]>([])
+  const [query, setQuery] = useWorkspaceField("examples.query", "")
+  const matches = matching(query)
   const candidates = traces.filter(t => t.use === "train")
   const eligible = candidates.filter(t => method === "sft" || t.outcome === "fail")
-  const chosen = eligible.filter(t => selected.includes(t.id))
+  const checked = new Set(selected)
+  const chosen = eligible.filter(t => checked.has(t.id))
+  const visible = candidates.filter(t => matches(t.name, t.version, t.outcome, t.source))
+  const subset = visible.filter(t => method === "sft" || t.outcome === "fail")
+  const selectedHere = subset.filter(t => checked.has(t.id)).length
   return <div className="grid min-w-0 gap-6">
     <PageHeader title="Training examples" description="Use reviewed cases from Eval as the training file. Supply separate practice and test data in Train. Regression cases stay out." />
     {!candidates.length ? <section className="grid justify-items-start gap-3 rounded-xl border border-border p-6">
@@ -33,14 +41,26 @@ export function ExamplesPage({ project, traces, handoff }: { project: string | n
         </SegmentedControl>
         <p className="text-xm text-muted-foreground">{method === "sft" ? "Learn the expected answers." : "Prefer the expected answer over a different observed answer. Confirm the preference before selecting a case."}</p>
       </div>
-      <div className="divide-y divide-border border-y border-border text-sm">
-        <label className="flex items-center gap-3 py-3 font-medium"><input type="checkbox" disabled={!eligible.length} checked={chosen.length > 0 && chosen.length === eligible.length} onChange={e => setSelected(e.target.checked ? eligible.map(t => t.id) : [])} />Select all eligible · {eligible.length}</label>
-        {candidates.map(t => <div key={t.id} className="flex flex-wrap items-center gap-3 py-3">
-          <label className="flex min-w-0 flex-1 items-center gap-3"><input type="checkbox" aria-label={`Select ${t.name} · ${t.version}`} disabled={method === "dpo" && t.outcome !== "fail"} checked={selected.includes(t.id)} onChange={e => setSelected(e.target.checked ? [...selected, t.id] : selected.filter(id => id !== t.id))} />
+      <div className="grid min-w-0 gap-2">
+        <RecordSearch label="Search cases and versions" query={query} change={setQuery} found={visible.length} total={candidates.length}>
+          {!!chosen.length && <Button variant="ghost" size="sm" onClick={() => setSelected([])}>Clear selection</Button>}
+        </RecordSearch>
+      <div className="max-h-[52dvh] divide-y divide-border overflow-y-auto border-y border-border text-sm">
+        <label className="flex items-center gap-3 py-3 font-medium"><input type="checkbox" disabled={!subset.length} checked={selectedHere > 0 && selectedHere === subset.length}
+            ref={node => { if (node) node.indeterminate = selectedHere > 0 && selectedHere < subset.length }}
+            onChange={e => {
+              const ids = new Set(subset.map(t => t.id))
+              setSelected(e.target.checked ? [...new Set([...selected, ...ids])] : selected.filter(id => !ids.has(id)))
+            }} />{query ? "Select eligible matches" : "Select all eligible"} · {subset.length}</label>
+        {!visible.length && <NoMatches reset={() => setQuery("")} />}
+        {visible.map(t => <div key={t.id} className="flex flex-wrap items-center gap-3 py-3">
+          <label className="flex min-w-0 flex-1 items-center gap-3"><input type="checkbox" aria-label={`Select ${t.name} · ${t.version}`} disabled={method === "dpo" && t.outcome !== "fail"} checked={checked.has(t.id)} onChange={e => setSelected(e.target.checked ? [...selected, t.id] : selected.filter(id => id !== t.id))} />
             <span className="min-w-0 truncate">{t.name} · {t.version}{t.example ? " · Example" : ""}</span></label>
           <StatusBadge task value={t.outcome} />
           <Button asChild size="sm" variant="ghost"><a href={at("eval", t.id)}>Review<ArrowUpRight /></a></Button>
         </div>)}
+      </div>
+      {chosen.length > selectedHere && <p className="text-xs text-muted-foreground">{chosen.length - selectedHere} selected outside this filter</p>}
       </div>
       <div className="grid justify-items-start gap-2">
         <Button disabled={!project || !chosen.length} loading={action.going} onClick={() => void action.run(async () => {

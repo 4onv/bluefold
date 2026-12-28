@@ -68,7 +68,7 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 
 **Trace a failure.** [Try a LangGraph refund lookup](docs/connect.md#try-a-refund-lookup) with a simulated model. Watch a tool fail and retry, compare the call durations and see which branch the agent skipped. Bluefold also supports the OpenAI Agents SDK and OpenTelemetry. Captures save call structure, timing, status and available token counts. Choose **Label task** to add the expected and observed answers.
 
-**Test a real change.** Keep a failed case alongside one that passed. Apply the change in your own agent, rerun the original inputs and use **Verify change → Score a new version** to [compare the results](docs/eval.md#walk-through-a-regression). You can also [run a trusted test workflow](docs/eval.md#run-a-workflow) after approving the inputs and repeat count. Use WSL 2 for external workflows on Windows.
+**Test a real change.** Keep a failed case alongside one that passed. In a source build, open [**Agent → Code**](docs/connect.md#edit-code-with-an-agent) or choose **Edit code** on a saved plan. Review and apply the fix, rerun the original inputs and use **Verify change → Score a new version** to [compare the results](docs/eval.md#walk-through-a-regression). You can also [run a trusted test workflow](docs/eval.md#run-a-workflow) after approving the inputs and repeat count. Use WSL 2 for external workflows on Windows.
 
 **Did the agent really save the item?** In the [SQLite example](examples/verified-save/) for source builds, three runs all return `saved`. One commits the write. Another passes by switching to a weaker check. Open **Regression** to see which change earned a fix and [how to supply evidence](docs/eval.md#did-the-check-change) from your own test harness.
 
@@ -110,7 +110,9 @@ The command exits with code 1 and identifies T-03. Replace `candidate.jsonl` wit
 2. **Check the claims.** Select two to eight sources. Choose **Review sources**, then **Create report** to send the question and selected public summaries to your assistant. [Check each excerpt](docs/research.md#check-the-findings-against-your-own-agent) against the original and mark conflicting evidence. Export the report as Markdown or start a follow-up search.
 3. **Test the proposal.** With a project open, choose **Review change**, select a regression case and open the change plan. Set a goal such as a lower cost per pass. Save the plan, run your revised agent and use **Verify** to check that tasks which needed a retry still pass. Reopen the report to see linked plans, decisions and regressions in this project.
 
-You can [read papers](docs/research.md#read-a-paper) and [blog posts](docs/research.md#read-a-blog-post) without an assistant. Switch between a paper’s text and PDF, adjust the reading font, take notes and return to saved articles offline.
+You can [read papers](docs/research.md#read-a-paper) and [blog posts](docs/research.md#read-a-blog-post) without an assistant. Select a passage and choose **Add as evidence** to save it under a [research question](docs/research.md#collect-evidence-for-a-question). Link a report to see which changes you tested and which cases regressed.
+
+Open [**Search & compare**](docs/research.md#search-and-compare) to check a claim across papers and posts. Select the passages you want to share and review the citations. You can also [start from a failed task](docs/research.md#start-from-a-failed-case), review an agent’s patch or test a new instruction on the same regression cases.
 
 #### Try a recorded experiment
 
@@ -244,6 +246,8 @@ Bluefold starts the program you installed, exactly as its maker ships it, and th
 
 **For training plans, the agent gets** the settings, the losses, how many answers were right, how the runs ended, the names of the tool and the base model, and the goal you typed. Practice questions with their answers and your system prompt only when you allow a number of them. Test questions never. When a tool fails, the agent learns what kind of error it was, and the words of the error stay with you, because they can hold a path or a piece of a row. The window shows the first message before anything is sent, and the exact text of every message is kept in your project.
 
+**Code edits.** The selected provider receives your approved instructions, relative filenames and full text of the selected files. Review the preview for secrets. Bluefold computes the diff and writes files only after you choose **Apply changes**.
+
 **Agent access.** Bluefold starts each CLI session in an empty folder and disables tools where the program allows. On macOS it also tries to block access to your project. Use only programs you trust. For training, the agent proposes numbers within fixed limits and Bluefold starts the runs. You set how many runs and how many minutes at most.
 
 ### Choose a model and check your usage
@@ -268,7 +272,7 @@ Training, planning with the fixed plan or a model on your computer, the last che
 
 | When | Where to | What is sent |
 | --- | --- | --- |
-| You check for desktop updates or enable daily checks | GitHub | A request for the latest stable release and its signed manifest. Selecting **Update** requests the appropriate file. |
+| You check for desktop updates or enable daily checks | GitHub | A request for the latest stable release and its signed manifest. Selecting **Download** (or **Update** in earlier versions) requests the appropriate file. |
 | You install a tool | PyPI, and GitHub if a matching Python is missing | the names of the packages |
 | You [run a local app](docs/connect.md) | Your package index and services the app uses | Missing tracing package names if downloads are enabled. Your app controls its own outbound requests. |
 | You download a model | Hugging Face, or the address in `HF_ENDPOINT` | the model's name, and the Hugging Face login of this computer if there is one |

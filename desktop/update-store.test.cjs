@@ -1,0 +1,161 @@
+const test = require("node:test")
+const assert = require("node:assert/strict")
+const crypto = require("node:crypto")
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+const feed = require("./update-feed.cjs")
+const { chooseFile, UpdateStore } = require("./updates.cjs")
+const { runtime } = require("./update-runtime.json")
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bluefold staging "))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519")
+  const bytes = Buffer.alloc(256 * 1024 + 13, 42)
+  const sha256 = crypto.hash("sha256", bytes)
+  function release(version = "1.1.0", generation = runtime) {
+    const files = feed.names(version).map(name => ({ name, size: bytes.length, sha256 }))
+    const manifest = { schema: 1, runtime: generation, version, files }
+    const payload = Buffer.from(JSON.stringify(manifest))
+    const raw = JSON.stringify({
+      payload: payload.toString("base64"), signature: crypto.sign(null, payload, privateKey).toString("base64")
+    })
+    return { manifest, raw }
+  }
+  const open = (bundled = "1.0.0") => new UpdateStore(root, bundled, publicKey)
+  const store = open()
+  const fetch = async () => new Response(bytes)
+  const dir = () => path.join(root, store.state.staged)
+  return { root, open, store, fetch, dir, release, bytes }
+}
+
+test("a saved wheel survives offline launches but only an explicit activation starts a trial", async t => {
+  const { store, fetch, open, release, bytes } = fixture(t)
+  const update = release()
+  const progress = []
+  store.save({ automatic: true })
+  const ready = await store.prepare(update, { fetch, onProgress: (...args) => progress.push(args) })
+  assert.deepEqual(ready, { manifest: update.manifest })
+  assert.deepEqual(progress.at(-1), [bytes.length, bytes.length])
+  const offline = open()
+  assert.equal(offline.state.automatic, true)
+  assert.ok(!offline.state.pending)
+  assert.ok(!offline.boot().update)
+  assert.deepEqual(offline.staged(), ready)
+  await assert.rejects(offline.activate("1.2.0"))
+  assert.deepEqual(open().staged(), ready)
+  assert.deepEqual(await offline.activate("1.1.0"), { restart: true })
+  assert.equal(open().staged(), null)
+  const start = open()
+  assert.equal(start.state.pending, store.state.staged)
+  const { update: candidate, trial } = start.boot()
+  assert.equal(trial, true)
+  assert.equal(candidate.version, "1.1.0")
+  assert.ok(!open().boot().update, "a failed trial must not restart twice")
+  start.save({ active: candidate.id })
+  await start.prepare(release("1.2.0"), { fetch })
+  const newer = open()
+  assert.equal(newer.boot().update.version, "1.1.0")
+  assert.equal(newer.staged().manifest.version, "1.2.0")
+  await assert.rejects(newer.prepare(update, { fetch }), /out of date/)
+  newer.save({ staged: candidate.id })
+  assert.equal(newer.staged(), null)
+  await assert.rejects(newer.activate("1.1.0"))
+})
+
+test("a cross-runtime installer stays available for retry without ever entering boot", async t => {
+  const { store, fetch, open, release, dir } = fixture(t)
+  const update = release("1.2.0", runtime + 1)
+  const expected = await store.prepare(update, { fetch })
+  const installer = path.join(dir(), chooseFile(update.manifest).name)
+  assert.equal(fs.readFileSync(path.join(dir(), "Bluefold-update.json"), "utf8"), update.raw)
+  const offline = open()
+  assert.ok(!offline.boot().update)
+  const read = fs.readFileSync
+  t.mock.method(fs, "readFileSync", (source, ...args) => {
+    const info = typeof source === "number" ? fs.fstatSync(source) : fs.statSync(source)
+    assert.ok(info.size <= 65536, "never synchronously read the installer")
+    return read(source, ...args)
+  })
+  assert.deepEqual(offline.staged(), expected)
+  assert.deepEqual(await offline.activate("1.2.0"), { installer })
+  assert.ok(path.isAbsolute(installer))
+  assert.deepEqual(open().staged(), expected)
+  assert.ok(!open().state.pending)
+  assert.equal(open("1.2.0").staged(), null)
+  await assert.rejects(open("1.3.0").activate("1.2.0"))
+  fs.writeFileSync(installer, Buffer.alloc(fs.statSync(installer).size))
+  await assert.rejects(offline.activate("1.2.0"), /verification/)
+  assert.equal(open().staged(), null)
+})
+
+test("aborted, corrupt and untrusted downloads preserve the previous staged update", async t => {
+  const { store, fetch, open, release, root } = fixture(t)
+  const ready = await store.prepare(release(), { fetch })
+  const before = fs.readdirSync(root)
+  const update = release("1.2.0")
+  const cancel = new AbortController()
+  await assert.rejects(store.prepare(update, { fetch, signal: cancel.signal, onProgress: () => cancel.abort() }),
+    { name: "AbortError" })
+  await assert.rejects(store.prepare(update, { fetch: async () => new Response("broken") }))
+  await assert.rejects(store.prepare({ ...update, raw: release().raw }, { fetch }))
+  await assert.rejects(store.prepare(release("1.2.0", runtime - 1), { fetch }))
+  assert.deepEqual(fs.readdirSync(root), before)
+  assert.deepEqual(open().staged(), ready)
+  assert.ok(!open().state.pending)
+})
+
+test("cancellation or replacement during activation cannot queue a wheel for startup", async t => {
+  const { store, fetch, open, release } = fixture(t)
+  const ready = await store.prepare(release(), { fetch })
+  const cancel = new AbortController()
+  const activating = store.activate("1.1.0", { signal: cancel.signal })
+  cancel.abort()
+  await assert.rejects(activating, { name: "AbortError" })
+  assert.deepEqual(open().staged(), ready)
+  const retry = store.activate("1.1.0")
+  store.save({ staged: null })
+  await assert.rejects(retry)
+  assert.ok(!open().boot().update)
+})
+
+test("startup rejects invalid pointers, altered signatures and truncated packages without throwing", async t => {
+  const { store, fetch, open, release, dir } = fixture(t)
+  const update = release()
+  await store.prepare(update, { fetch })
+  const metadata = path.join(dir(), "Bluefold-update.json")
+  const wheel = path.join(dir(), chooseFile(update.manifest).name)
+  const { signature } = JSON.parse(release("1.2.0").raw)
+  fs.writeFileSync(metadata, JSON.stringify({ ...JSON.parse(update.raw), signature }))
+  assert.equal(open().staged(), null)
+  await assert.rejects(store.activate("1.1.0"))
+  fs.writeFileSync(metadata, update.raw)
+  fs.truncateSync(wheel, 1)
+  assert.equal(open().staged(), null)
+  await assert.rejects(store.activate("1.1.0"))
+  store.save({ staged: "../" + store.state.staged })
+  assert.equal(open().staged(), null)
+  await assert.rejects(store.activate("1.1.0"))
+  assert.ok(!open().state.pending)
+})
+
+test("a package directory or file symlink cannot authorize an update", async t => {
+  const { store, fetch, open, release, dir } = fixture(t)
+  const update = release()
+  await store.prepare(update, { fetch })
+  const entries = [dir()]
+  // Windows file symlinks require special privileges. Always exercise junctions.
+  if (process.platform !== "win32") entries.push(path.join(dir(), "Bluefold-update.json"),
+    path.join(dir(), chooseFile(update.manifest).name))
+  for (const name of entries) {
+    const target = name + ".original"
+    fs.renameSync(name, target)
+    fs.symlinkSync(target, name, name === dir() ? "junction" : "file")
+    assert.equal(open().staged(), null)
+    await assert.rejects(store.activate("1.1.0"))
+    fs.unlinkSync(name)
+    fs.renameSync(target, name)
+  }
+  assert.ok(!open().state.pending)
+})

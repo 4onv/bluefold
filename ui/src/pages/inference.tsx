@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { matching, NoMatches, RecordSearch } from "@/parts/model-review"
+import { useState, type ReactNode } from "react"
 import { ArrowLeftRight, ArrowUpRight, ChevronRight, RefreshCw } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -100,6 +101,10 @@ function Measurements({ data }: { data: Result }) {
 
 function Findings({ data }: { data: Result }) {
   const [shown, show] = useState(8)
+  const [query, setQuery] = useState("")
+  const [filter, setFilter] = useState("all")
+  const matches = matching(query)
+  const visible = data.rows.filter(r => (filter === "all" || filter === r.change) && matches(r.name, outcomes[r.change], r.reason && issues[r.reason][0]))
   return <>
     {data.status === "attention" && <section className="grid gap-1">
       <SectionHeader title="Before you decide" />
@@ -108,8 +113,19 @@ function Findings({ data }: { data: Result }) {
     </section>}
     {!!data.rows.length && <section className="grid min-w-0 gap-2">
       <SectionHeader title="Cases to inspect" />
+      {data.rows.length > 1 && <RecordSearch label="Find a case" query={query} change={v => { setQuery(v); show(8) }}
+        total={data.rows.length} found={visible.length}>
+        <Select value={filter} onValueChange={value => { setFilter(value); show(8) }}>
+          <SelectTrigger size="sm" className="max-w-full" aria-label="Case change"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All changes</SelectItem>
+            {[...new Set(data.rows.map(r => r.change))].map(key => <SelectItem key={key} value={key}>{outcomes[key]}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </RecordSearch>}
+      {!visible.length && <NoMatches reset={() => { setFilter("all"); setQuery("") }} />}
       <div className="divide-y divide-border border-t border-border">
-        {data.rows.slice(0, shown).map(row => <a key={row.id} href={cycleLink("diagnose", row.id)}
+        {visible.slice(0, shown).map(row => <a key={row.id} href={cycleLink("diagnose", row.id)}
           className="flex flex-wrap items-center gap-2 rounded-sm py-2 focus-ring hover:bg-muted">
           <span className="min-w-0 flex-1 truncate" title={row.name}>{row.name}</span>
           <span className={row.change === "regressed" ? "text-destructive" : "text-muted-foreground"}>
@@ -117,9 +133,22 @@ function Findings({ data }: { data: Result }) {
           </span><ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         </a>)}
       </div>
-      {shown < data.rows.length && <Button className="justify-self-start" variant="ghost" size="sm" onClick={() => show(shown + 30)}>Show more cases</Button>}
+      {shown < visible.length && <Button className="justify-self-start" variant="ghost" size="sm" onClick={() => show(shown + 30)}>Show more cases</Button>}
     </section>}
   </>
+}
+
+function Review({ data, children }: { data: Result; children?: ReactNode }) {
+  const inspect = !!data.rows.length || data.status === "attention"
+  return <div className={inspect ? "grid min-w-0 items-start gap-5 @min-[49rem]/results:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]" : "min-w-0"}>
+    <div className="grid min-w-0 gap-3">
+      <Measurements data={data} />
+      {children}
+    </div>
+    {inspect && <div className="grid min-w-0 gap-4 @min-[49rem]/results:border-l @min-[49rem]/results:pl-5">
+      <Findings data={data} />
+    </div>}
+  </div>
 }
 
 function VersionChoice({ label, value, versions, choose }: {
@@ -163,8 +192,7 @@ function Comparison({ project, versions }: { project: string; versions: Version[
       <Button variant="outline" size="sm" onClick={() => { action.clear(); reload() }}><RefreshCw />Refresh comparison</Button>
     </ProblemNote>
     {!data && !problem && <p role="status">Comparing results…</p>}
-    {data && <>
-      <Measurements data={data} />
+    {data && <Review key={data.stamp} data={data}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">Save version names and totals in this project.</p>
         <Button size="sm" disabled={!data.cases} loading={action.going} onClick={() => void action.run(async () => {
@@ -172,8 +200,7 @@ function Comparison({ project, versions }: { project: string; versions: Version[
           go("inference", id)
         })}>Save comparison</Button>
       </div>
-      <Findings key={data.stamp} data={data} />
-    </>}
+    </Review>}
   </>
 }
 
@@ -258,15 +285,14 @@ function Saved({ project, id }: { project: string | null; id: string }) {
     {!project ? <p>Open the project where you saved this comparison.</p> : !data && !problem && <p role="status">Loading comparison…</p>}
     {data && <>
       {data.stale && <p className="text-warning">The source records changed. These saved figures describe the earlier run. Compare again to inspect current cases.</p>}
-      <Measurements data={data} />
-      <Findings key={id} data={data} />
+      <Review key={id} data={data} />
       <p className="border-t border-border pt-3 text-xs text-muted-foreground">To archive this comparison, open All experiments.</p>
     </>}
   </>
 }
 
 export default function InferencePage({ project, id }: { project: string | null; id?: string }) {
-  return <div className="@container mx-auto grid min-w-0 max-w-workspace grid-cols-1 gap-5 text-xm [overflow-wrap:anywhere]">
+  return <div className="@container/results mx-auto grid min-w-0 max-w-workspace grid-cols-1 gap-5 text-xm [overflow-wrap:anywhere]">
     {id ? <Saved project={project} id={id} /> : <Choose project={project} />}
   </div>
 }

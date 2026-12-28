@@ -24,7 +24,7 @@ _CHOICES = {
     "logRefresh": (2, 5, 10, 30),
     "workflowAttempts": (1, 2, 3, 4, 5),
     "trainingMethod": ("sft", "dpo"),
-    "researchTab": ("discover", "deep", "library"),
+    "researchTab": ("discover", "deep", "library", "questions", "compare"),
 }
 
 

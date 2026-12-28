@@ -1,8 +1,9 @@
 import { usePreferences } from "@/parts/preferences"
+import { useWorkspaceField } from "@/parts/workspace-memory"
 import { useState } from "react"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Assistant, type ResearchAction } from "@/parts/assistance"
-import { Activity, ArrowRight, ChartNoAxesCombined, ListChecks, Plug, Radio, Route, Upload, Database, type LucideIcon } from "lucide-react"
+import { Activity, ArrowRight, ChartNoAxesCombined, CodeXml, ListChecks, Plug, Radio, Route, Upload, Database, type LucideIcon } from "lucide-react"
 import { call, going, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -27,7 +28,7 @@ function Launch({ icon: Icon, page, title, detail }: {
   icon: LucideIcon; page: string; title: string; detail?: string
 }) {
   return <a href={at(page)} className={row}>
-    <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+    <Icon aria-hidden="true" className={detail ? "size-4 shrink-0 text-(--action) dark:text-(--ring)" : "size-4 shrink-0 text-muted-foreground"} />
     <span className={cn("min-w-0 flex-1", detail && "grid items-center gap-y-0.5 @lg:grid-cols-[10.25rem_minmax(0,1fr)] @3xl:grid-cols-[12rem_minmax(0,1fr)]")}>
       <span className={detail ? "font-medium" : undefined}>{title}</span>
       {detail && <span className="text-xs leading-4 text-muted-foreground">{detail}</span>}
@@ -77,7 +78,17 @@ export function HomePage({ research, project, onSample }: Props) {
   const assisted = !windows && mode === "agent"
   const empty = !project || traces?.length === 0
   const showHistory = prefs.showRecent && !assisted && !empty
-  const recent = showHistory ? (traces ?? []).slice(0, 5) : []
+  const [filter, setFilter] = useWorkspaceField("home.taskFilter", "All")
+  const [expanded, setExpanded] = useState(false)
+  const history = showHistory ? traces ?? [] : []
+  const queues = {
+    All: history,
+    Failed: history.filter(t => taskOutcome(t) === "fail"),
+    Unverified: history.filter(t => taskOutcome(t) === "unknown"),
+    Planned: history.filter(t => t.changeKind && !t.reviewedWith),
+  }
+  const matching = queues[filter as keyof typeof queues]
+  const recent = matching.slice(0, expanded ? 20 : 5)
   const next = prefs.showRecent && nextStep(traces ?? [])
   const investigate = () => sample.run(async () => {
     const { folder } = await call<Project>("make_project", { name: "Refund example " + crypto.randomUUID().slice(0, 6) })
@@ -85,8 +96,8 @@ export function HomePage({ research, project, onSample }: Props) {
     const examples = await call<TraceSummary[]>("traces", { project: folder })
     onSample(folder, examples.find(t => t.name === "RF-018" && t.version === "1.7")?.id)
   })
-  const compact = !!recent.length || assisted
-  return <div className={cn("@container mx-auto grid w-full grid-cols-1 gap-7", recent.length ? "max-w-workspace" : welcome)}>
+  const compact = !!history.length || assisted
+  return <div className={cn("@container mx-auto grid w-full grid-cols-1 gap-7", history.length ? "max-w-workspace" : welcome)}>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-page font-semibold tracking-tight">{windows ? "Bluefold for Windows" : "Bluefold"}</h1>
       {!windows && <SegmentedControl aria-label="Work mode" value={mode} onValueChange={setMode}>
@@ -95,7 +106,7 @@ export function HomePage({ research, project, onSample }: Props) {
       </SegmentedControl>}
     </header>
     {assisted && <Assistant project={project} traces={traces ?? []} research={research} />}
-    {next ? <section className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+    {next ? <section aria-label="Next step" className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/25 px-4 py-3">
       <div className="min-w-0 flex-1 basis-52">
         <h2 className="text-section font-semibold">{next.title}</h2>
         <p className="mt-1 text-xm break-words text-muted-foreground">{next.detail}</p>
@@ -109,19 +120,33 @@ export function HomePage({ research, project, onSample }: Props) {
       <Button variant={assisted ? "outline" : "default"} loading={sample.going} onClick={investigate}>Open sample project</Button>
     </section>}
     <ProblemNote problem={problem ?? sample.problem} />
-    {!!recent.length && <section className="grid min-w-0 grid-cols-1 border-t border-border pt-4">
-      <h2 className="mb-1 text-xs font-medium text-muted-foreground">Recent activity</h2>
+    {!!history.length && <section aria-label="Recent activity" className="grid min-w-0 grid-cols-1">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+        <h2 className="text-xm font-medium">Recent activity</h2>
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Filter recent cases">
+          {Object.entries(queues).map(([name, rows]) => <Button key={name} size="xs" variant="ghost"
+            aria-pressed={filter === name} onClick={() => { setFilter(name); setExpanded(false) }}>
+            {name}<span className="text-muted-foreground tabular-nums">{rows.length}</span>
+          </Button>)}
+        </div>
+      </div>
+      {!recent.length && <p role="status" className="py-3 text-xm text-muted-foreground">No {filter.toLowerCase()} cases in this project.</p>}
       {recent.map(t => <a key={t.id} href={at("eval", t.id)} className={row}>
         <ChartNoAxesCombined className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{t.name}<span className="ml-1 text-muted-foreground">{t.version}</span></span>
         <span className="shrink-0 text-xs"><StatusBadge task value={taskOutcome(t)} /></span>
         <time className="w-20 shrink-0 text-right text-xs text-muted-foreground tabular-nums" dateTime={t.createdAt} title={new Date(t.createdAt).toLocaleString("en")}>{ago(t.createdAt)}</time>
       </a>)}
+      {matching.length > 5 && <div className="mt-2 flex items-center justify-between gap-2">
+        <Button size="xs" variant="ghost" onClick={() => setExpanded(!expanded)}>{expanded ? "Show fewer" : "Show more cases"}</Button>
+        <Button asChild size="xs" variant="ghost"><a href={at("eval")}>Open monitor<ArrowRight /></a></Button>
+      </div>}
     </section>}
     <section className="border-t border-border pt-5" aria-label="Use your own data">
       {!compact && <h2 className="mb-2 text-xs font-medium text-muted-foreground">Use your own data</h2>}
       <div className={compact ? "flex flex-wrap gap-x-6 text-muted-foreground" : "grid grid-cols-1"}>
         {!assisted && <Launch icon={ListChecks} page="baseline" title="Import agent results" detail={compact ? undefined : "Check a JSONL file against expected answers"} />}
+        {!windows && <Launch icon={CodeXml} page="code" title="Edit code with an agent" detail={compact ? undefined : "Review proposed changes before saving them"} />}
         <Launch icon={Plug} page="connect" title="Connect an agent" detail={compact ? undefined : "Receive traces or inspect coding sessions"} />
         <Launch icon={Radio} page="live" title="Follow a live log" detail={compact ? undefined : "Watch steps and tool calls in real time"} />
         <Launch icon={Upload} page="import" title="Import a trace" detail={compact ? undefined : "Inspect a saved runtime log"} />
@@ -165,10 +190,12 @@ function RecentRuns({ runs }: { runs: Run[] }) {
 export function TrainingHome({ project, runs }: { project: string | null; runs?: Run[] }) {
   const windows = useNativeWindows()
   const { prefs } = usePreferences()
+  const [filter, setFilter] = useWorkspaceField("training.homeFilter", "Recent")
   const visible = prefs.showRecent ? [...(runs ?? [])].reverse() : []
-  const current = visible.find(r => going(r.state)) ?? visible[0]
+  const running = visible.filter(r => going(r.state))
+  const current = running[0] ?? visible[0]
   const action = current && trainingStep(current, visible, windows)
-  const recent = visible.filter(r => r !== current).slice(0, 3)
+  const recent = (filter === "In progress" ? running : current ? [current, ...visible.filter(r => r !== current)] : []).slice(0, 5)
   const target = at(windows ? "prepare" : project ? "new" : "runs")
   return <div className={cn("@container mx-auto grid w-full grid-cols-1 gap-6", current ? "max-w-workspace" : welcome)}>
     <header className="flex flex-wrap items-center justify-between gap-2">
@@ -176,7 +203,11 @@ export function TrainingHome({ project, runs }: { project: string | null; runs?:
       <Button variant={action ? "outline" : "default"} asChild><a href={target}>{windows ? "Prepare data" : project ? "New run" : "Set up training"}<ArrowRight /></a></Button>
     </header>
     {current && action ? <section className="grid min-w-0 grid-cols-1 gap-3">
-      <RecentRuns runs={[current, ...recent]} />
+      <SegmentedControl aria-label="Run activity" className="justify-self-start" value={filter} onValueChange={setFilter}>
+        <SegmentedControlItem value="Recent">Recent</SegmentedControlItem>
+        <SegmentedControlItem value="In progress">In progress · {running.length}</SegmentedControlItem>
+      </SegmentedControl>
+      {recent.length ? <RecentRuns runs={recent} /> : <p role="status" className="py-3 text-xm text-muted-foreground">No runs in progress.</p>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xm text-muted-foreground">{action.detail}</p>
         <Button size="sm" asChild><a href={action.href}>{action.title}<ArrowRight /></a></Button>

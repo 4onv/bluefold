@@ -33,6 +33,9 @@ export function WindowsStart({ ready, page, onProject }: { ready: boolean; page:
       <SectionHeader className="border-t border-border pt-5" title="Watch training"
         description="Open a log file or folder to track loss and learning rate. No project required."
         actions={<Button asChild variant="ghost"><a href={at("watch")}>Watch logs</a></Button>} />
+      <SectionHeader className="border-t border-border pt-5" title="Review corrected answers"
+        description="Choose cases from Monitor to prepare a local training file."
+        actions={<Button asChild variant="ghost"><a href={at("examples")}>Select examples</a></Button>} />
       <WindowsTraining />
     </div>
   )

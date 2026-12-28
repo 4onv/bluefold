@@ -40,24 +40,29 @@ export function ReadingOptions() {
   </Popover.Root>
 }
 
-// Persist scroll separately from PDF pages and note revisions. A quick switch from
-// text to PDF must finish writing the text position before recording the new mode.
+// Opening another excerpt remounts the reader. Keep the write order across
+// those mounts, including when a previous view is still saving on close.
+let readingWrites = Promise.resolve()
+export function queueReadingWrite(write: () => Promise<void>) {
+  readingWrites = readingWrites.then(write)
+  return readingWrites
+}
+
 export function useReadingPlace(kind: "post" | "paper", id: string | undefined, place: ReadingPlace | null | undefined,
-  mode: ReadingPlace["mode"], refresh: () => void) {
+  mode: ReadingPlace["mode"], refresh: () => void, fromExcerpt = false) {
   const position = useRef(place?.position ?? 0)
-  const saved = useRef(place)
+  // The library can still show the position from before the pending write.
+  const saved = useRef(fromExcerpt ? undefined : place)
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const queue = useRef(Promise.resolve())
+  const written = useRef<Promise<void>>(undefined)
   const failed = useRef(false)
   const removed = useRef(false)
-  const dirty = useRef(false)
   const write = (where: ReadingPlace["mode"]) => {
     clearTimeout(pending.current)
     const fraction = position.current
     if (!id || removed.current || (where === saved.current?.mode && fraction === saved.current.position)) return
     saved.current = { mode: where, position: fraction }
-    dirty.current = true
-    queue.current = queue.current.then(async () => {
+    written.current = queueReadingWrite(async () => {
       try {
         await call("keep_reading_place", { kind, id, mode: where, position: fraction })
         failed.current = false
@@ -83,7 +88,7 @@ export function useReadingPlace(kind: "post" | "paper", id: string | undefined, 
     },
     flush: () => {
       if (mode === "text") write(mode)
-      if (dirty.current) void queue.current.then(refresh)
+      void written.current?.then(refresh)
     },
     drop: () => { removed.current = true; clearTimeout(pending.current) },
   }

@@ -10,7 +10,7 @@ import json
 
 from .engine.files import home, lines, locked, now
 
-USES = ("improve", "analysis", "review", "draft", "trial", "research", "test")
+USES = ("improve", "analysis", "review", "draft", "trial", "research", "test", "code")
 
 
 def note(agent, name, model, effort, tokens_in, tokens_out, seconds, use, answered=True):

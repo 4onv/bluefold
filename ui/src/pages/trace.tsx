@@ -1,7 +1,7 @@
 import { Reproduce } from "@/parts/reproduction"
 import { ReportLink } from "@/parts/report-link"
 import { useEffect, useRef, useState } from "react"
-import { ArrowRight, Bot, Check, CircleAlert, PencilLine, Trash2 } from "lucide-react"
+import { ArrowLeft, ArrowRight, Bot, Check, CircleAlert, PencilLine, Trash2 } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { LinkBaseline } from "@/parts/baseline-link"
 import { Badge } from "@/components/ui/badge"
@@ -11,6 +11,7 @@ import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
+import { EditPlan } from "@/parts/code-launch"
 import { ChangePlan } from "@/parts/change-plan"
 import { HarnessOptimization } from "@/parts/harness-patch"
 import type { Comparison } from "@/parts/insights"
@@ -103,7 +104,7 @@ function Findings({ trace, selected, jump }: { trace: Trace; selected?: Finding;
   </div>
 }
 
-export function TracePage({ project, id, comparison, onChange }: { project: string; id: string; comparison?: Comparison; onChange: () => void }) {
+export function TracePage({ project, id, comparison, onChange, research }: { research: import("@/parts/assistance").ResearchAction; project: string; id: string; comparison?: Comparison; onChange: () => void }) {
   const windows = useNativeWindows()
   const { data: trace, problem, reload } = useCall<Trace>("trace", { project, id })
   const [dialog, setDialog] = useState<"label" | "agent" | "remove" | "plan" | "regression" | "link" | null>(null)
@@ -142,6 +143,11 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
   const demo = trace.example && trace.name === "RF-018" && trace.version === "1.7" && trace.use === "regression" && !trace.changeKind
   const editor = { project, trace, reload: () => { reload(); onChange() }, close }
   return <div className="@container grid min-w-0 gap-4.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-1 border-b bg-background pb-2">
+      <Button variant="ghost" size="sm" className="mr-auto" asChild><a href={at("eval")}><ArrowLeft />Back to monitor</a></Button>
+      <Button variant="ghost" size="sm" onClick={() => document.getElementById("task-evidence")?.scrollIntoView({block: "start"})}>Jump to evidence</Button>
+      <Button variant="outline" size="sm" asChild><a href={at("cycle", "diagnose", trace.id)}>Diagnose case<ArrowRight /></a></Button>
+    </div>
     <PageHeader title={trace.name} inlineDescription
       description={<span className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 [overflow-wrap:anywhere]">
         <span className="inline-flex items-center gap-2 text-xm">Task <StatusBadge value={taskOutcome(trace)} task /></span>
@@ -189,7 +195,11 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
           setFocus({ index })
           timeline.current?.scrollIntoView({ block: "nearest" })
         }} />}
-        {!trace.changeKind && <Button variant={demo || trace.use === "none" ? "outline" : "default"} className={demo || trace.use === "none" ? "-ml-2.5" : undefined} size="sm" onClick={() => setDialog("plan")}>Plan a change</Button>}
+        {taskOutcome(trace) === "fail" && <Button size="sm" variant="outline" onClick={() => research({
+          back: at("eval", id), caseId: id, linkCase: true, keywords: "",
+          question: trace.toolErrors ? "How can we recover from tool failures without losing successful tasks?" : "How can we fix this failure without regressing on previously passing cases?",
+        })}>Research this failure</Button>}
+        {!trace.changeKind && <Button variant={demo || trace.use === "none" ? "outline" : "default"} className={taskOutcome(trace) !== "fail" && (demo || trace.use === "none") ? "-ml-2.5" : undefined} size="sm" onClick={() => setDialog("plan")}>Plan a change</Button>}
         {!matched?.length && !!trace.harnessDiagnostics?.findings.length &&
           <Button variant="link" size="sm" className="text-action-ink no-underline hover:underline" asChild><a href={at("cycle", "diagnose", id)}>Harness diagnostics<ArrowRight /></a></Button>}
         {!windows && !trace.changeHarness && trace.use === "regression" && (!trace.changeKind || trace.changeKind === "prompt") &&
@@ -200,6 +210,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
     {trace.changeKind && <section className="grid min-w-0 gap-2 border-t border-border pt-4">
       <SectionHeader title={`Planned change · ${changeKinds[trace.changeKind]}`} actions={<>
         <Button variant="ghost" size="sm" onClick={() => setDialog("plan")}>Edit change</Button>
+        <EditPlan trace={trace} />
         {training && !windows && <Button asChild variant="outline" size="sm"><a href={at("new")}>Open Train<ArrowRight /></a></Button>}
         {trace.use === "regression" && <Button asChild size="sm"><a href={at("regression", "case-" + trace.id)}>Verify change<ArrowRight /></a></Button>}
         {trace.use === "none" && <Button variant="outline" size="sm" onClick={() => setDialog("regression")}>Label for regression</Button>}
@@ -215,7 +226,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
         : trace.use === "train" ? "Keep training inputs out of regression. Verify your change on a separate case."
         : "Save the task input and expected answer to Regression to compare versions."}</p>
     </section>}
-    <section className="grid gap-4 border-t border-border pt-5">
+    <section id="task-evidence" className="grid gap-4 border-t border-border pt-5">
       <SectionHeader title="Task evidence" description={trace.verdict ? "The result includes the external check." : trace.expected ? "Exact match ignores outer whitespace." : undefined} actions={<>
         {!trace.example && !trace.answerOnly && !trace.workflowId && !trace.changeKind && !trace.review &&
           trace.source !== "bluefold" && trace.use !== "train" &&
