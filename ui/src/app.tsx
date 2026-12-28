@@ -191,7 +191,7 @@ export function App() {
   const windows = platform === "windows"
   const [dialog, setDialog] = useState<"new" | "open" | null>(null)
   const [researchIntent, setResearchIntent] = useState<{ project: string | null; intent: ResearchLaunch }>()
-  const [editor, setEditor] = useState<{ project: string | null; intent: CodeIntent; session: number }>()
+  const [editors, setEditors] = useState<{ project: string | null; intent: CodeIntent; session: number }[]>([])
   const [visitedResearch, setVisitedResearch] = useState(false)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
   const [pending, setPending] = useState<{ folder: string; id?: string; from: string } | null>(null)
@@ -203,18 +203,16 @@ export function App() {
     : ["home", "code", "research", "compare", "prepare", "new", "improve", "experiments", "inference"].includes(page) ? page : "runs"
   const { data: projects, problem, reload } = useCall<Project[]>("projects")
   const project = projects?.[0]?.folder ?? null
-  const editing = editor?.project === project ? editor : undefined
+  // Keep each project's in-memory tasks and undo handles private to its own workspace.
   function editCode(intent: CodeIntent) {
-    const previous = editing?.intent
-    const samePlan = intent.plan && previous?.plan?.id === intent.plan.id && previous.plan.instruction === intent.plan.instruction
-    if (!samePlan && !(intent.source && intent.source === previous?.source)) {
-      setEditor({ project, intent: { source: previous?.source, ...intent }, session: (editing?.session ?? 0) + 1 })
-    }
+    setEditors(rows => [...rows.filter(row => row.project !== project),
+      { project, intent, session: (rows.find(row => row.project === project)?.session ?? 0) + 1 }])
     go("code")
   }
   useEffect(() => {
-    if (page === "code" && !editing && projects) setEditor({ project, intent: {}, session: 0 })
-  }, [page, editing, project, projects])
+    if (page === "code" && projects) setEditors(rows => rows.some(row => row.project === project)
+      ? rows : [...rows, { project, intent: {}, session: 0 }])
+  }, [page, project, projects])
   const research: ResearchAction = intent => {
     setResearchIntent({ project, intent })
     go("research")
@@ -274,16 +272,16 @@ export function App() {
             <UpdatePill />
           </Sidebar>
           <div className="workspace-pane min-w-0 flex-1 bg-background">
-            {/* A PDF takes the whole pane. Research stays in the page when it is hidden, so only its own page may ask for that. */}
-            <main className={cn("mx-auto w-full max-w-5xl px-4 py-5 sm:px-7", page === "research" && "has-data-[pane=full]:max-w-none has-data-[pane=full]:p-0")}>
+            {/* Only the visible workspace can request the full pane. */}
+            <main className={cn("mx-auto w-full max-w-5xl px-4 py-5 sm:px-7", page === "code" && "max-w-none p-0 sm:px-0", page === "research" && "has-data-[pane=full]:max-w-none has-data-[pane=full]:p-0")}>
               <Suspense fallback={<p role="status" className="text-xm text-muted-foreground">Loading…</p>}>
                 {(visitedResearch || page === "research") && <RetainedView mode={page === "research" ? "visible" : "hidden"}>
                   <ResearchPage project={project} intent={researchIntent?.project === project ? researchIntent.intent : undefined} />
                 </RetainedView>}
-                {editing && <RetainedView mode={page === "code" ? "visible" : "hidden"}>
-                  <CodePage key={JSON.stringify([project, editing.session])} project={project} intent={editing.intent}
-                    onFolder={source => setEditor(current => current === editing ? { ...current, intent: { ...current.intent, source } } : current)} />
-                </RetainedView>}
+                {editors.map(editor => <RetainedView key={JSON.stringify(editor.project)}
+                  mode={page === "code" && project === editor.project ? "visible" : "hidden"}>
+                  <CodePage {...editor} />
+                </RetainedView>)}
                 {page === "research" || page === "code" ? null
                   : page === "cycle" ? <CyclePage key={JSON.stringify([project, detail, route[2], route[3]])} stage={detail === "workflow" || detail === "test" || detail === "experiment" || detail === "results" ? detail : stageFor(detail).id} focus={route[2]} project={project} runs={runs ?? []} research={research} />
                   : page === "experiments" ? <ExperimentsPage key={project} project={project} scope={workspaceId(detail) ?? "all"} focus={route[2]} />

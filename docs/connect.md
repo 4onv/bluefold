@@ -23,15 +23,17 @@ echo "$demo"
 
 In a source build on macOS, Linux or WSL 2, open **Agent → Code**. Choose a local source folder, with or without Git. If you have already detected your app, choose **Edit code** to use that folder. Starting from a saved change plan fills in the request for you.
 
-1. Select up to eight existing UTF-8 files, 128 KiB combined. A source folder can be separate from the Bluefold project where you keep evaluations.
+1. Click a filename to read it locally. Use **Find in file** or Cmd/Ctrl+F to search the open file. Attach files with their checkboxes, the paperclip, or by typing `@` in your message. Select up to eight existing UTF-8 files, 128 KiB combined. A source folder can be separate from the Bluefold project where you keep evaluations.
 2. Describe the fix. For example, “When both lookups fail, return unknown. Keep the status from a valid receipt.”
-3. Choose **Preview request**. Check the selected files for credentials, private data and anything you do not want to send. Approve the request for your chosen agent and select **Send to agent**. The provider receives your instructions, relative filenames and the selected contents. It may charge for this request.
-4. Inspect each file diff. To refine it, describe the next change and preview again. The agent sees the current draft and up to five prior requests. **Discard** leaves the source alone. **Apply changes** writes the reviewed files after checking that the inputs still match.
-5. Rerun your agent on the same inputs. Choose **Verify change** to compare results. Applying a draft does not execute your project or mark a test as passed.
+3. Choose **Preview request** or press Cmd/Ctrl+Enter. Check the selected files for credentials, private data and anything you do not want to send. Approve the request for your chosen agent and select **Send to agent**. The provider receives your instructions, relative filenames and the selected contents. It may charge for this request.
+4. Open **Changes** to inspect each diff. Drag the divider to widen the panel for a side-by-side view. Hover over a line and select its comment button, then **Add to request**. Edit or remove queued comments in the composer. To refine the draft, preview the comments and any new instructions together. The agent sees the current draft and up to five prior requests. **Discard** leaves the source alone. **Apply changes** writes the reviewed files after checking that the inputs still match.
+5. Use [Check draft](research.md#check-a-code-change) before applying to compare syntax and optionally run selected tests in Docker. Rerun your agent on the same inputs. Choose **Verify change** to compare results. Applying a draft does not execute your project or mark a test as passed.
 
 **Undo changes** restores the edited files only if they have not changed since the write. Keep a backup or use version control. Bluefold replaces files individually and attempts to roll back failures. A multi-file write can fail partway through. File mode is preserved, but extended attributes and custom access lists may be lost.
 
-Drafts and undo are temporary. Keep the same project and window open. Handles expire after 30 minutes and can be evicted earlier. Starting a new request after applying a change clears its undo action. For the programmatic workflow see [Editing project code](api.md#editing-project-code).
+Use **New task** (+) to start a separate conversation in the same folder. The folder menu can open another folder in a new task. Each Bluefold project keeps its own tasks in this window. Tasks that point to the same folder share the files on disk. If another task changes a selected file, review its new contents and request a fresh draft.
+
+Closing a task removes its conversation and undo action. Reloading or closing the window clears all tasks. Draft and undo handles expire after 30 minutes and can be evicted earlier. For the programmatic workflow see [Editing project code](api.md#editing-project-code).
 
 ## Run your own script
 

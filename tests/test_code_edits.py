@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from bluefold import agents, api, platforms
+from bluefold import agents, api, code_edits, platforms
 from bluefold.engine import Problem
 
 from .test_agents import FAKE, called
@@ -44,6 +44,36 @@ def draft(project, monkeypatch):
     packet = preview(project)
     monkeypatch.setattr(agents, "ask", lambda *a, **kw: answer(EDIT))
     return api.draft_code(packet["id"], "codex", approved=True)
+
+
+def test_view_one_file_locally_without_attaching_it(project):
+    nested = project / "src" / "结果.py"
+    nested.parent.mkdir()
+    body = "\ufeff# 留在本机\r\nraise RuntimeError('never execute this')\r\n"
+    nested.write_bytes(body.encode())
+    root = api.code_project(str(project))["root"]
+    handles = set(code_edits._reviews)
+    assert api.code_file(root, "src/结果.py") == dict(content=body)
+    nested.write_text("")
+    assert api.code_file(root, "src/结果.py") == dict(content="")
+    assert set(code_edits._reviews) == handles
+    assert json.loads(preview(project)["prompt"])["files"] == {"agent.py": SOURCE}
+
+
+def test_file_view_revalidates_paths_and_bytes_after_listing(project):
+    info = api.code_project(str(project))
+    assert "agent.py" in info["files"]
+    source = project / "agent.py"
+    for invalid in (b"INVALID\x00", b"\xff", b"a" * (128 * 1024 + 1)):
+        source.write_bytes(invalid)
+        with pytest.raises(Problem):
+            api.code_file(info["root"], "agent.py")
+    source.unlink()
+    source.symlink_to(project / "other.py")
+    (project / "credentials.json").write_text("{}")
+    for path in ("agent.py", "credentials.json", "../other.py", str(project / "other.py"), ["other.py"], None):
+        with pytest.raises(Problem):
+            api.code_file(info["root"], path)
 
 
 def test_only_approved_source_is_sent_and_each_step_needs_approval(project, tmp_path, monkeypatch):
@@ -220,6 +250,9 @@ def test_native_windows_does_not_run_code_edits(tmp_path, monkeypatch):
     monkeypatch.setattr(agents, "ask", lambda *a, **kw: pytest.fail("Unexpected agent request"))
     with pytest.raises(Problem) as error:
         preview(tmp_path)
+    assert error.value.code == "not_supported"
+    with pytest.raises(Problem) as error:
+        api.code_file(str(tmp_path), "agent.py")
     assert error.value.code == "not_supported"
 
 

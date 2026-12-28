@@ -73,6 +73,13 @@ def code_project(path):
 
 
 @call
+def code_file(root, path):
+    """Read one eligible UTF-8 file for local viewing, without staging an agent request."""
+    platforms.require_training()
+    return dict(content=code_files.snapshot(root, [path])[path])
+
+
+@call
 def code_preview(root, files, instruction, revision=None):
     """Show the exact selected texts and request history before contacting an agent."""
     platforms.require_training()

@@ -39,6 +39,7 @@ from .automatic_diagnosis import automatic_diagnosis, diagnosis_groups
 from .code_edits import (
     apply_code,
     check_code,
+    code_file,
     code_preview,
     code_project,
     discard_code,
@@ -145,7 +146,7 @@ __all__ = [
     "training_log", "training_workflow", "review_training", "draft_training_trial",
     "inspect_agent_project", "setup_preview", "suggest_setup", "capture_preview", "run_agent_capture", "agent_capture", "stop_agent_capture", "receive_agent_traces",
     "check_code", "run_code_tests", "stop_code_tests",
-    "code_project", "code_preview", "draft_code", "discard_code", "apply_code", "undo_code",
+    "code_project", "code_file", "code_preview", "draft_code", "discard_code", "apply_code", "undo_code",
     "harness_optimization_options", "harness_optimization_preview", "save_harness_optimization", "harness_draft_preview", "draft_harness",
     "replay_options", "replay_case", "reproduction_preview", "run_reproduction", "reproduction_result", "remove_reproduction",
     "try_refund_fix", "workflows", "workflow_preview", "run_workflow", "workflow_stability",

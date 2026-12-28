@@ -6,8 +6,9 @@ import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
 type Selection = Choice & { agent: string }
 
 // Each preview owns its approval. Changing agent, model, effort or payload requires a fresh choice.
-export function Approval({ label, action, description, ready, busy, send }: {
+export function Approval({ label, action, description, ready, busy, send, back }: {
   label: string; action: string; description: string; ready: boolean; busy: boolean
+  back?: () => void
   send: (agent: Selection) => void
 }) {
   const { active, title, names } = useAgentChoice()
@@ -20,7 +21,10 @@ export function Approval({ label, action, description, ready, busy, send }: {
         onChange={e => setApproved(e.target.checked)} />
       <span>{description} {active ? [title, names.model, names.effort].filter(Boolean).join(" · ") : "the selected agent"}. My provider may charge for this.</span>
     </label>
-    <Button className="justify-self-start" disabled={!approved || !ready || !active || busy} loading={busy}
-      onClick={() => { if (active && approved && ready && !busy) { setApproved(false); send({ agent: active.agent, model: active.model, effort: active.effort }) } }}>{action}</Button>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button disabled={!approved || !ready || !active || busy} loading={busy}
+        onClick={() => { if (active && approved && ready && !busy) { setApproved(false); send({ agent: active.agent, model: active.model, effort: active.effort }) } }}>{action}</Button>
+      {back && <Button variant="ghost" disabled={busy} onClick={back}>Back to editing</Button>}
+    </div>
   </div>
 }
