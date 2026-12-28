@@ -2,17 +2,17 @@
 
 **Build better agents. Improve models. Optimize inference.**
 
-Start with a failed task or a performance goal. Bluefold helps you test a change on the same inputs and shows which answers improved, which broke, and what each successful task cost.
+Bluefold is an open-source desktop app for **AI agent evaluation, LLM fine-tuning, and inference benchmarking**. Test a change on the same inputs and see which answers improved, which broke, and what each successful task cost.
 
 [Download Bluefold](https://bluefold-ai.github.io/bluefold/#download) · [Try the browser demo](https://bluefold-ai.github.io/bluefold/#example) · [Website](https://bluefold-ai.github.io/bluefold/) · [Python API](docs/api.md) · [Community](#community)
 
 | Where to start | First experiment |
 | --- | --- |
-| [**Agents**](#test-your-own-agent) | Trace a failed tool call. Test a new prompt against the failure and a case that already passed. |
-| [**Models**](#try-fine-tuning) | Inspect a fine-tuning run, try fewer steps, and compare both models on the same practice questions. |
-| [**Inference**](#optimize-inference) | Compare latency and cost per successful task. Check whether the faster configuration still gets the same answers right. |
+| [**Agents**](#test-your-own-agent) | [Find the regression behind a higher pass rate](https://bluefold-ai.github.io/bluefold/ai-agent-evaluation/). Trace a failed tool call and test a new prompt. |
+| [**Models**](#try-fine-tuning) | [Check for overfitting in a LoRA run](https://bluefold-ai.github.io/bluefold/llm-fine-tuning/). Try fewer steps and compare answers on the same practice questions. |
+| [**Inference**](#optimize-inference) | [Benchmark two model endpoints](https://bluefold-ai.github.io/bluefold/llm-inference-benchmark/). Compare accuracy, P95 latency, throughput, and cost per successful task. |
 
-Bluefold is an open-source desktop app for macOS, Windows, and Linux. Work manually or connect [Codex, Claude Code, or a local model](#your-agent-your-own-sign-in) to investigate failures and [turn research into experiments](#from-paper-to-experiment). You review what goes to your assistant and decide which changes to keep.
+Bluefold runs on macOS, Windows, and Linux. Work manually or connect [Codex, Claude Code, or a local model](#your-agent-your-own-sign-in) to investigate failures and [turn research into experiments](#from-paper-to-experiment). You review what goes to your assistant and decide which changes to keep.
 
 ## Turn failures into tests
 

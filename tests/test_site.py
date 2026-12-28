@@ -1,4 +1,4 @@
-"""The website's refund demo should agree with the desktop sample."""
+"""Check the public website's demos, metadata and links against the project."""
 
 import json
 import shutil
@@ -129,10 +129,8 @@ def test_workspace_tour():
             assert f"]({image})" in readme
 
 
-def test_community_links():
-    """Check the contributor paths without contacting GitHub."""
+def read_page(path):
     from html.parser import HTMLParser
-    from urllib.parse import parse_qs, urlsplit
 
     class Page(HTMLParser):
         def __init__(self):
@@ -141,6 +139,11 @@ def test_community_links():
             self.ids = set()
             self.star_links = []
             self.anchor = None
+            self.canonicals = []
+            self.meta = {}
+            self.headings = 0
+            self.titles = []
+            self.capture = None
 
         def handle_starttag(self, tag, attrs):
             fields = dict(attrs)
@@ -149,25 +152,88 @@ def test_community_links():
             if tag == "a" and "href" in fields:
                 self.links.add(fields["href"])
                 self.anchor = fields["href"]
+            if tag == "link" and fields.get("rel") == "canonical":
+                self.canonicals.append(fields["href"])
+            if tag == "meta":
+                key = fields.get("name") or fields.get("property")
+                if key in {"description", "og:url", "og:image"}:
+                    assert key not in self.meta, (path, key)
+                    self.meta[key] = fields["content"].strip()
+            if tag == "h1":
+                self.headings += 1
+            if tag == "title" or (tag == "script" and fields.get("type") == "application/ld+json"):
+                self.capture = tag
 
         def handle_data(self, data):
             if self.anchor is not None and data.strip().startswith("Star "):
                 self.star_links.append((data.strip(), self.anchor))
+            if self.capture == "title":
+                self.titles.append(data.strip())
+            if self.capture == "script":
+                json.loads(data)
 
         def handle_endtag(self, tag):
             if tag == "a":
                 self.anchor = None
+            if tag == self.capture:
+                self.capture = None
+
+    page = Page()
+    page.feed(path.read_text(encoding="utf-8"))
+    page.close()
+    return page
+
+
+def test_site_discovery():
+    """Follow static links from the homepage and check each page's search and share metadata."""
+    import xml.etree.ElementTree as ET
+    from urllib.parse import unquote, urljoin, urlsplit
+
+    site = Path(__file__).resolve().parents[1] / "site"
+    base = "https://bluefold-ai.github.io/bluefold/"
+    pages = {base + p.relative_to(site).as_posix().removesuffix("index.html"): read_page(p)
+             for p in site.rglob("index.html")}
+    sitemap = ET.parse(site / "sitemap.xml")
+    locations = sitemap.findall("s:url/s:loc", {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"})
+    assert sorted(loc.text for loc in locations) == sorted(pages)
+
+    seen, pending = set(), {base}
+    while pending:
+        url = pending.pop()
+        seen.add(url)
+        page = pages[url]
+        assert page.canonicals == [url] and page.meta["og:url"] == url
+        assert page.headings == 1 and len(page.titles) == 1 and page.titles[0], url
+        assert page.meta["description"], url
+        image = page.meta["og:image"]
+        assert image.startswith(base) and (site / image.removeprefix(base)).is_file(), image
+        for href in page.links:
+            link = urlsplit(urljoin(url, href))
+            if link.netloc != urlsplit(base).netloc:
+                continue
+            target = link._replace(query="", fragment="").geturl()
+            assert target.startswith(base), (url, href)
+            if target.endswith("/index.html"):
+                target = target.removesuffix("index.html")
+            if target not in pages:
+                assert (site / unquote(target.removeprefix(base))).is_file(), (url, href)
+                continue
+            assert not link.fragment or unquote(link.fragment) in pages[target].ids, (url, href)
+            if target not in seen:
+                pending.add(target)
+    assert seen == set(pages)
+    assert len({page.titles[0] for page in pages.values()}) == len(pages)
+    assert len({page.meta["description"] for page in pages.values()}) == len(pages)
+
+
+def test_community_links():
+    """Check the contributor paths without contacting GitHub."""
+    from urllib.parse import parse_qs, urlsplit
 
     root = Path(__file__).resolve().parents[1]
-    def read_page(path):
-        page = Page()
-        page.feed((root / "site" / path).read_text(encoding="utf-8"))
-        assert all(link[1:] in page.ids for link in page.links if link.startswith("#"))
-        return page
-
-    page = read_page("index.html")
-    projects = read_page("community/index.html")
-    paper = read_page("paper/index.html")
+    page = read_page(root / "site/index.html")
+    projects = read_page(root / "site/community/index.html")
+    paper = read_page(root / "site/paper/index.html")
     replay = "paper/?k=3&q=Q08#order"
     assert {"community/", replay} <= page.links
     assert {"../" + replay, "../#stability"} <= projects.links
