@@ -14,10 +14,16 @@ type Props = {
   groups: SourceGroup[]; item: string; select: (id: string) => void; controls?: ReactNode; more?: ReactNode
   disabled: boolean; library: boolean; forYou: boolean; dismissed?: boolean; dismiss?: (id: string) => void
   mine: (source: Entry) => Saved | SavedPost | undefined; topics: (ids: string[]) => string
+  rate?: (id: string, vote: number) => void; ratings?: Record<string, { vote: number }>
   open: (source: Entry) => void; save: (source: Entry) => void; add: (source: Entry) => void
   clip: (input: ExcerptInput) => void; plan?: (paper: Saved) => void
 }
 
+function reason(title: string, vote?: number) {
+  if (vote === 1) return "Marked useful for this question"
+  if (vote === -1) return "Excluded from this question"
+  return "Related to “" + title + "”"
+}
 const format = (source: Entry) => "ref" in source ? "Paper" : "Blog"
 const canAdd = (source: Entry, saved?: Saved | SavedPost) => "ref" in source || !!saved && source.summary.trim().length >= 12
 const isSaved = (source: Entry, saved?: Saved | SavedPost) =>
@@ -32,6 +38,7 @@ function status(saved: Saved | SavedPost) {
 function Preview({ source, props, back, navigation }: { source: Entry; props: Props; back: () => void; navigation: ReactNode }) {
   const body = useRef<HTMLParagraphElement>(null)
   const saved = props.mine(source)
+  const vote = props.ratings?.[source.id]?.vote ?? 0
   const paper = "ref" in source
   const text = paper ? source.abstract : source.summary
   const url = paper ? "https://arxiv.org/abs/" + source.id : source.url
@@ -58,6 +65,13 @@ function Preview({ source, props, back, navigation }: { source: Entry; props: Pr
           {canAdd(source, saved) && <Button variant="outline" size="sm" disabled={props.disabled} onClick={() => props.add(source)}><ListPlus />Add to study</Button>}
           {props.plan && saved && "ref" in saved && <Button variant="outline" size="sm" onClick={() => props.plan?.(saved)}>Use in plan</Button>}
         </div>
+        {props.rate && <div className="flex flex-wrap items-center gap-2 border-y border-border py-2 text-xs">
+          <span className="mr-auto text-muted-foreground">For this question</span>
+          {vote === -1 ? <Button size="xs" variant="outline" disabled={props.disabled} onClick={() => props.rate?.(source.id, 0)}>Restore recommendation</Button> : <>
+            <Button size="xs" variant="outline" aria-pressed={vote === 1} disabled={props.disabled} onClick={() => props.rate?.(source.id, vote === 1 ? 0 : 1)}>{vote === 1 ? "Undo useful" : "Useful"}</Button>
+            <Button size="xs" variant="ghost" disabled={props.disabled} onClick={() => props.rate?.(source.id, -1)}>Exclude</Button>
+          </>}
+        </div>}
         {text && <div className="grid gap-2">
           <div className="sticky top-0 flex min-h-9 flex-wrap items-center justify-between gap-1 bg-background py-1">
             <h3 className="text-sm font-semibold">{paper ? "Abstract" : "Summary"}</h3>
@@ -130,7 +144,7 @@ export function ResearchBrowser(props: Props) {
                   <span className="shrink-0">· {source.published}</span>
                 </span>
                 {props.library && saved && <span className="text-xs leading-5 text-muted-foreground">{status(saved)}</span>}
-                {props.forYou && source.near && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Similar to “{source.near.title}”</span>}
+                {props.forYou && source.near && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{props.rate ? reason(source.near.title, props.ratings?.[source.id]?.vote) : "Similar to “" + source.near.title + "”"}</span>}
               </button>
               <div className="flex flex-col items-end gap-0.5 py-2.5 pr-2">
                 {!props.library && (done ? <span className="grid size-control-sm place-items-center text-muted-foreground" title="Saved"><BookmarkCheck className="size-4" aria-label="Saved" /></span> :

@@ -12,6 +12,7 @@ import { count } from "@/lib/words"
 import { Approval } from "@/parts/agent-approval"
 import { useAgentChoice } from "@/parts/agent-switcher"
 import type { CodeIntent } from "@/parts/code-launch"
+import { DraftChecks } from "@/parts/draft-checks"
 import { ProblemNote } from "@/parts/state"
 import { at } from "@/route"
 
@@ -185,6 +186,7 @@ function Editor({ folder, plan, close }: { folder: Folder; plan: Plan; close: ()
             <SectionHeader title={undo ? "Applied changes" : "Review changes"} actions={<span className="text-xs text-muted-foreground">{count(draft.changes.length, "file")} · {undo ? "Not verified" : "Nothing written yet"}</span>} />
             {draft.changes.map(change => <Diff key={change.path} change={change} />)}
           </section> : <p role="status" className="text-muted-foreground">No changes proposed.</p>}
+          {!undo && !!draft.changes.length && <DraftChecks key={draft.id} id={draft.id} action={action} />}
           {undo ? <>
             <p role="status" className="flex items-start gap-2"><Check className="size-4 shrink-0 text-success" />Changes saved. Run the same cases again to check for regressions.</p>
             <div className="flex flex-wrap items-center gap-2">

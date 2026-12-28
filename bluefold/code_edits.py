@@ -11,7 +11,7 @@ import threading
 import time
 from dataclasses import dataclass
 
-from . import agents, code_files, platforms, projects, traces
+from . import agents, code_checks, code_files, platforms, projects, traces
 from .diagnosis import TEXT, _object
 from .engine import Problem
 from .engine.api import call
@@ -42,6 +42,7 @@ class _Review:
 _lock = threading.Lock()
 _reviews = {}
 _running = {}
+_testing = {}
 
 
 def _save(kind, review):
@@ -177,6 +178,62 @@ def draft_code(id, agent, model=None, effort=None, approved=False):
             _running.pop(id, None)
 
 
+def _checkable(id):
+    with _lock:
+        review = _get(id, "draft")
+    if review.before == review.texts:
+        raise Problem("There are no changes to check.")
+    if code_files.snapshot(review.root, list(review.before)) != review.before:
+        raise Problem(_CHANGED, "changed")
+    return review
+
+
+@call
+def check_code(id):
+    """Parse the two sets of selected Python and JSON files. Never run project code."""
+    platforms.require_training()
+    review = _checkable(id)
+    result = code_checks.syntax(review.before, review.texts)
+    _checkable(id)
+    return result
+
+
+@call
+def run_code_tests(id, approved=False):
+    """One approved pair of isolated local runs. No files are applied or sent to an agent."""
+    platforms.require_training()
+    if approved is not True:
+        raise Problem("Approve running the selected Python files in Docker first.")
+    review = _checkable(id)
+    with _lock:
+        _get(id, "draft")
+        if _testing:
+            raise Problem("Another pair of tests is running.", "busy")
+        stop = _testing[id] = threading.Event()
+    try:
+        result = code_checks.paired(review.before, review.texts, stop)
+        _checkable(id)
+        with _lock:
+            if stop.is_set():
+                raise Problem("Paired tests stopped.", "cancelled")
+            return result
+    finally:
+        with _lock:
+            _testing.pop(id, None)
+
+
+@call
+def stop_code_tests(id):
+    """Interrupt the current pair without discarding the user's draft."""
+    if not isinstance(id, str):
+        raise Problem(_EXPIRED)
+    with _lock:
+        if id in _testing:
+            _testing[id].set()
+            return dict(stopped=True)
+        return dict(stopped=False)
+
+
 @call
 def discard_code(id):
     """Stop an in-flight request or discard a preview, draft or undo handle."""
@@ -185,6 +242,8 @@ def discard_code(id):
     with _lock:
         if id in _running:
             _running[id].set()
+        if id in _testing:
+            _testing[id].set()
         _reviews.pop(id, None)
     return dict(discarded=True)
 

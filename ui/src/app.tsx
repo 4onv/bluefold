@@ -291,7 +291,7 @@ export function App() {
                   : page === "home" && workspace === "training" ? <TrainingHome key={project} project={project} runs={runs} />
                   : page === "home" ? <HomePage research={research} key={project} project={project} onSample={openTraces} />
                   : page === "connect" ? <ConnectPage project={projects[0]} onSaved={openTraces} onCreated={reload} />
-                  : evalPages.includes(page) ? <EvalPage key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
+                  : evalPages.includes(page) ? <EvalPage research={research} key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
                   : page === "tools" ? <ToolsPage />
                   : page === "models" ? <ModelsPage />
                   : page === "agents" ? <AgentsPage />

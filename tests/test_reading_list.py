@@ -219,3 +219,25 @@ def test_inbox_filters_and_dismissals_are_local(monkeypatch):
     with pytest.raises(Problem):
         api.dismiss_reading_item(blog["id"], 1)
     assert api.reading_view()["views"] == view["views"]
+
+
+def test_refresh_one_keeps_other_sources_and_retries_failure(monkeypatch):
+    monkeypatch.setattr(blogs, "SOURCES", (("Lab", "lab.example", ("a",), None),))
+    monkeypatch.setattr(blogs, "fetch", lambda: ([post(3), post(8, "Other")], ["Other"]))
+    monkeypatch.setattr(paper_sources, "daily", lambda: [(PAPER, 1)])
+    first = api.refresh_reading_list()
+    assert "Lab" in first["sources"]
+    monkeypatch.setattr(blogs, "fetch", lambda: pytest.fail("all feeds should stay idle"))
+    monkeypatch.setattr(paper_sources, "daily", lambda: pytest.fail("unexpected index request"))
+    monkeypatch.setattr(blogs, "_source", lambda _: ("Lab", [], True))
+    failed = api.refresh_reading_list("Lab")
+    assert failed["failed"] == ["Other", "Lab"] and failed["posts"] == first["posts"]
+    monkeypatch.setattr(blogs, "_source", lambda _: ("Lab", [post(9)], False))
+    current = api.refresh_reading_list("Lab")
+    assert current["updatedAt"] == first["updatedAt"] and current["papers"] == first["papers"]
+    assert current["failed"] == ["Other"] and [p["title"] for p in current["posts"]] == ["Agents 9", "Agents 8"]
+    monkeypatch.setattr(paper_sources, "daily", lambda: [(PAPER, 9)])
+    papers = api.refresh_reading_list("Hugging Face Papers")
+    assert papers["papers"][0]["votes"] == 9 and papers["posts"] == current["posts"]
+    with pytest.raises(Problem, match="Choose a source"):
+        api.refresh_reading_list("https://other.example")

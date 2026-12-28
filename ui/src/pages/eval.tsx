@@ -179,7 +179,8 @@ function Monitor({ project, sample, filters, update }: {
   </div>
 }
 
-export function EvalPage({ page, detail, project, runs, refresh, handoff }: {
+export function EvalPage({ page, detail, project, runs, refresh, handoff, research }: {
+  research: import("@/parts/assistance").ResearchAction
   page: string; detail?: string; project: string | null; runs: Run[]; refresh: () => void; handoff: (data: Handoff) => void
 }) {
   // Keep a comparison intact when inspecting a finding and returning to Monitor.
@@ -194,7 +195,7 @@ export function EvalPage({ page, detail, project, runs, refresh, handoff }: {
   </Suspense>
   if (page === "import") return <ImportPage {...connection} />
   if (page === "live") return <LivePage {...connection} />
-  if (project && page === "eval" && detail) return <TracePage key={detail} project={project} id={detail} comparison={filters.comparison} onChange={reload} />
+  if (project && page === "eval" && detail) return <TracePage research={research} key={detail} project={project} id={detail} comparison={filters.comparison} onChange={reload} />
   if (problem) return <ProblemNote problem={problem} />
   if (project && needsList && !data) return <p className="text-sm text-muted-foreground">Loading traces…</p>
   if (page === "examples") return <ExamplesPage traces={data ?? []} project={project} handoff={handoff} />

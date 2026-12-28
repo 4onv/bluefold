@@ -1,13 +1,15 @@
 import type { ExcerptInput } from "@/parts/excerpt"
+import { CaseQuestion } from "@/parts/research-cases"
 import { useReadingView } from "@/parts/reading-view"
 import { ResearchBrowser, type SourceGroup } from "@/parts/research-browser"
-import { QuestionWorkspace, ClipDialog, type QuestionSummary } from "@/parts/research-questions"
+import { QuestionWorkspace, ClipDialog, type Question, type QuestionSummary } from "@/parts/research-questions"
 import { cn } from "@/lib/utils"
 import { usePreferences } from "@/parts/preferences"
 import { Activity, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { Archive, Bot, ChevronRight, Inbox, RefreshCw, Search } from "lucide-react"
+import { Archive, Bot, ChevronDown, ChevronRight, Inbox, RefreshCw, Search } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
@@ -25,6 +27,7 @@ import type { StudySource } from "@/parts/research-report"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
 
+const Compare = lazy(() => import("@/parts/research-compare"))
 const DeepResearch = lazy(() => import("@/parts/deep-research"))
 
 const examples = [
@@ -55,6 +58,12 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const { prefs } = usePreferences()
   const [tab, setTab] = useState<string>(prefs.researchTab)
   const [studying, setStudying] = useState(tab === "deep")
+  const [caseVersion, setCaseVersion] = useState(0)
+  const [linkingCase, setLinkingCase] = useState(false)
+  const [comparison, setComparison] = useState<Question>()
+  const [comparing, setComparing] = useState(tab === "compare")
+  const [focus, setFocus] = useState("")
+  const [excluded, setExcluded] = useState(false)
   const [request, setRequest] = useState<StudyRequest>()
   const [page, detail, reportId] = useRoute()
   const searchField = useRef<HTMLInputElement>(null)
@@ -75,6 +84,13 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const [anchor, setAnchor] = useState<ExcerptInput>()
   const [selected, select] = useState<string>()
   const questions = useCall<QuestionSummary[]>("research_questions")
+  // A comparison survives tab changes. Drop a deleted question and refresh edited evidence.
+  const current = questions.data?.find(q => q.id === comparison?.id)
+  const updated = useCall<Question>(current && current.updatedAt !== comparison?.updatedAt ? "research_question" : null, { id: current?.id })
+  useEffect(() => {
+    if (comparison && questions.data && !current) setComparison(undefined)
+    else if (updated.data && updated.data.id === current?.id) setComparison(updated.data)
+  }, [comparison, questions.data, current, updated.data])
   const recent = questions.data?.find(q => q.id === selected) ?? questions.data?.[0]
   const [filter, setFilter] = useState("")
   const [length, setLength] = useState(STEP)
@@ -91,10 +107,17 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const about = (ids: string[]) => topics.filter(t => ids.includes(t.id)).map(t => t.name).join(", ")
   // A paper without a topic is only shown when it is close to the library.
   const forYou = topic === FOR_YOU
+  const profile = forYou && !library ? questions.data?.find(q => q.id === focus) : undefined
+  const ratings = useCall<Record<string, { score: number; title: string; vote: number }>>(
+    profile ? "research_recommendations" : null, { id: profile?.id })
+  const excludedCount = Object.values(ratings.data ?? {}).filter(r => r.vote < 0).length
   const hiddenCount = [...latest?.papers ?? [], ...latest?.posts ?? []].filter(p => reading.dismissed(p.id)).length
   const everything = [...kind === "blogs" ? [] : latest?.papers ?? [], ...kind === "papers" ? [] : latest?.posts ?? []]
     .filter(p => reading.dismissed(p.id) === showDismissed)
-  const feed = forYou ? everything.filter(row => row.near && !("ref" in row ? mine(row) : mineToo(row))).sort((a, b) => b.near!.score - a.near!.score)
+  const feed = profile ? everything.map(row => ({ ...row, near: ratings.data?.[row.id] }))
+    .filter(row => row.near && (row.near.vote < 0) === excluded)
+    .sort((a,b) => b.near!.score - a.near!.score)
+    : forYou ? everything.filter(row => row.near && !("ref" in row ? mine(row) : mineToo(row))).sort((a, b) => b.near!.score - a.near!.score)
     : everything.filter(row => topic ? row.topics.includes(topic) : showDismissed || row.topics.length).sort((a, b) => b.published.localeCompare(a.published))
   const terms = searched.toLowerCase().split(/\s+/).filter(Boolean)
   const matches = results && !needsLookup(searched) ? latest?.posts.filter(p => terms.every(word => [p.title, p.summary, p.source].join(" ").toLowerCase().includes(word))) ?? [] : []
@@ -105,6 +128,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   useLayoutEffect(() => {
     if (inProject.current === project) return
     inProject.current = project
+    setLinkingCase(false)
     last.current = undefined
     setProposal(undefined)
     setEnabled(false)
@@ -123,6 +147,16 @@ export default function ResearchPage({ project, intent }: { project: string | nu
     if (intent.paperId) {
       const item = data?.find(p => p.id === intent.paperId)
       if (item) { setOpened(item); return }
+    }
+    if (intent.linkCase && intent.caseId) {
+      setEnabled(false)
+      setQuery("")
+      setGoal("")
+      setResults(undefined)
+      setReview(undefined)
+      setTab("questions")
+      setLinkingCase(true)
+      return
     }
     const deep = prefs.researchTab === "deep"
     setTab(deep ? "deep" : "discover")
@@ -190,10 +224,12 @@ export default function ResearchPage({ project, intent }: { project: string | nu
     changed()
     toast.success("Saved to library")
   }
-  function refresh() {
-    run("Reading the blogs and today’s papers…", async () => {
-      await call("refresh_reading_list")
+  function refresh(source?: string) {
+    run(source ? "Refreshing " + source + "…" : "Reading the blogs and today’s papers…", async () => {
+      const next = await call<ReadingList>("refresh_reading_list", { source })
+      if (source && !next.failed.includes(source)) toast.success("Updated " + source)
       reloadLatest()
+      ratings.reload()
     })
   }
   function open(row: Paper | Post) {
@@ -283,7 +319,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
       <Inbox className="size-6 text-muted-foreground" />
       <h2 className="text-lg font-semibold tracking-tight">Your research inbox</h2>
       <p className="max-w-[56ch] text-sm leading-6 text-muted-foreground">Read recent papers from Hugging Face and posts from {latest.blogs} engineering blogs. Refresh when you want new articles.</p>
-      <Button size="sm" onClick={refresh}><RefreshCw />Load latest</Button>
+      <Button size="sm" onClick={() => refresh()}><RefreshCw />Load latest</Button>
     </section>
     <section className="min-w-0 border-t border-border pt-5">
       <SectionHeader title="Starting points" description="Choose a paper to fill in its arXiv ID." />
@@ -300,6 +336,9 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   return <>
   {opened && ("ref" in opened ? <Reader key={opened.ref} paper={opened} saved={byId.get(opened.id)} refresh={changed} save={save} back={back} onClip={setClip} anchor={anchor} />
     : <PostReader key={opened.id} post={opened} saved={mineToo(opened)} refresh={changed} save={savePost} back={back} onClip={setClip} anchor={anchor} />)}
+  {linkingCase && project && intent?.caseId && <CaseQuestion key={project + intent.caseId} project={project} source={intent.caseId}
+    questions={questions.data ?? []} initial={intent.question} close={() => setLinkingCase(false)}
+    done={id => { setCaseVersion(value => value + 1); setLinkingCase(false); questions.reload(); showQuestion(id) }} />}
   {clip && <ClipDialog excerpt={clip} questions={questions.data ?? []} selected={selected} close={() => setClip(undefined)} saved={id => {
     setClip(undefined)
     select(id)
@@ -310,6 +349,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   <Tabs data-pane="full" value={tab} onValueChange={next => {
     setTab(next)
     if (next === "deep") setStudying(true)
+    if (next === "compare") setComparing(true)
     if (next === "questions") questions.reload()
     action.clear()
     window.scrollTo(0, 0)
@@ -319,14 +359,18 @@ export default function ResearchPage({ project, intent }: { project: string | nu
         <TabsTrigger value="discover">Inbox</TabsTrigger>
         <TabsTrigger value="library">Library · {saved.length + posts.length}</TabsTrigger>
         <TabsTrigger value="questions">Questions{questions.data?.length ? " · " + questions.data.length : ""}</TabsTrigger>
+        <TabsTrigger value="compare">Search &amp; compare</TabsTrigger>
         <TabsTrigger value="deep">Deep research</TabsTrigger>
       </TabsList>
-      {intent && <Button variant="ghost" size="sm" asChild><a href={intent.back}>Return to {intent.back.startsWith("#/home") ? "Home" : "cycle"}</a></Button>}
+      {intent && <Button variant="ghost" size="sm" asChild><a href={intent.back}>Return to {intent.back.startsWith("#/home") ? "Home" : intent.back.startsWith("#/eval") ? "case" : "cycle"}</a></Button>}
     </>} />
     {browsing && <TabsContent key={tab} value={tab} className="flex min-h-0 min-w-0 flex-col">
-      <div className={cn(!proposal && !intent && !action.going && !action.problem && "source-filters", "grid shrink-0 gap-2 overflow-y-auto border-b border-border px-4 py-3 sm:px-6", activeList ? "max-h-[44%]" : "mx-auto w-full max-w-2xl border-none sm:pt-7")}>
-        {intent?.caseId && <p className="text-xs leading-5 text-muted-foreground">Save a paper, then choose Use in plan to cite it. Private case data stays out of the search.</p>}
-        {intent?.question && !enabled && <p className="text-xm text-muted-foreground">{intent.question}</p>}
+      <div className={cn(!proposal && !action.going && !action.problem && "source-filters", "grid shrink-0 gap-2 overflow-y-auto border-b border-border px-4 py-3 sm:px-6", activeList ? "max-h-[44%]" : "mx-auto w-full max-w-2xl border-none sm:pt-7")}>
+        {intent?.caseId && !intent.linkCase && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <Button size="xs" variant="outline" onClick={() => setLinkingCase(true)}>Research this case</Button>
+          <span>Private case data stays out of the search.</span>
+        </div>}
+        {intent?.question && !intent.linkCase && !enabled && <p className="text-xm text-muted-foreground">{intent.question}</p>}
         <ProblemNote problem={trace.problem ?? problem ?? postsProblem ?? reading.problem ?? action.problem ?? listProblem} />
         {proposal && trace.data && project && (trace.data.changeKind
           ? <p className="text-xm">This case has a plan. <a className="underline" href={at("eval", trace.data.id, "plan")}>Edit the plan</a> to choose a saved paper.</p>
@@ -343,7 +387,20 @@ export default function ResearchPage({ project, intent }: { project: string | nu
         </div>}
         {searching && review && !picks.length && <p className="text-xm text-muted-foreground">Your agent found no strong match. The original results are below.</p>}
         {activeList && !searching && <Topics topics={topics} value={topic} onChange={filterTopic} forYou={!library && !showDismissed} />}
-        {!library && recent && <button type="button" className="flex min-w-0 max-w-full items-center gap-1 justify-self-start rounded-sm text-xs text-muted-foreground focus-ring hover:text-foreground" onClick={() => showQuestion(recent.id)}>
+        {!library && forYou && showFeed && !!questions.data?.length && <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+          <label htmlFor="reading-profile">Recommend for</label>
+          <select id="reading-profile" className="h-7 min-w-0 max-w-full flex-1 truncate rounded-md border border-input bg-background px-2"
+            value={profile?.id ?? ""} onChange={e => { setFocus(e.target.value); setExcluded(false); setLength(STEP) }}>
+            <option value="">My library</option>
+            {questions.data.map(q => <option key={q.id} value={q.id}>{q.topic}</option>)}
+          </select>
+          {profile && <Button size="xs" variant="link" onClick={() => showQuestion(profile.id)}>Open question</Button>}
+          {profile && (excluded || !!excludedCount) && <Button size="xs" variant="ghost" onClick={() => {
+            setExcluded(!excluded); reading.update({ kind: "all", item: "" })
+          }}>{excluded ? "Back to recommendations" : "Excluded · " + excludedCount}</Button>}
+          <ProblemNote problem={ratings.problem} />
+        </div>}
+        {!library && recent && !(profile && showFeed) && <button type="button" className="flex min-w-0 max-w-full items-center gap-1 justify-self-start rounded-sm text-xs text-muted-foreground focus-ring hover:text-foreground" onClick={() => showQuestion(recent.id)}>
           <span className="shrink-0">Continue question</span><ChevronRight className="size-3.5 shrink-0" /><span className="truncate font-medium text-foreground">{recent.topic}</span>
         </button>}
       </div>
@@ -356,6 +413,11 @@ export default function ResearchPage({ project, intent }: { project: string | nu
         item={searching ? resultId : item} select={id => searching ? setResultId(id) : reading.update({ item: id })}
         topics={about} forYou={showFeed && forYou} mine={source => "ref" in source ? mine(source) : mineToo(source)}
         open={open} clip={setClip} save={source => run("Saving…", () => "ref" in source ? save([source]) : savePost(source))}
+        ratings={ratings.data} rate={profile && showFeed ? (source, vote) => run("Updating recommendations…", async () => {
+          await call("rate_research_source", { id: profile.id, source, vote })
+          if (excluded && excludedCount === 1) setExcluded(false)
+          ratings.reload()
+        }) : undefined}
         plan={project && intent?.caseId ? setProposal : undefined}
         add={row => run("Adding source…", async () => {
           const source = await call<StudySource>("research_source", { ref: "ref" in row ? row.ref : "post:" + row.id })
@@ -369,10 +431,20 @@ export default function ResearchPage({ project, intent }: { project: string | nu
               <SegmentedControlItem value="papers">Papers</SegmentedControlItem>
               <SegmentedControlItem value="blogs">Blogs</SegmentedControlItem>
             </SegmentedControl>
-            <Button size="icon-sm" variant="ghost" aria-label="Refresh" title="Refresh" disabled={action.going} onClick={refresh}><RefreshCw /></Button>
+            <div className="flex items-center">
+              <Button size="icon-sm" variant="ghost" aria-label="Refresh" title="Refresh all sources" disabled={action.going} onClick={() => refresh()}><RefreshCw /></Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="icon-sm" variant="ghost" aria-label="Refresh one source" title="Refresh one source" disabled={action.going}><ChevronDown /></Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="max-h-72">
+                  {latest.sources.map(name => <DropdownMenuItem key={name} onSelect={() => refresh(name)}>{name}</DropdownMenuItem>)}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
-            <span>Updated {ago(latest.updatedAt!)}</span>
+            <span>All feeds · {ago(latest.updatedAt!)}</span>
             {(hiddenCount > 0 || showDismissed) && <Button size="xs" variant="ghost" aria-pressed={showDismissed} onClick={() => {
               setShowDismissed(!showDismissed); reading.update({ kind: "all", topic: "", item: "" }); setLength(STEP)
             }}><Archive />{showDismissed ? "Back to inbox" : "Dismissed · " + hiddenCount}</Button>}
@@ -382,6 +454,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
         more={<>
           {!groups.some(group => group.rows.length) && <p className="p-4 text-xm leading-relaxed text-muted-foreground">{library ? "Nothing in the library matches your filters."
             : searching ? "No matches. Try fewer keywords or paste an arXiv ID." : showDismissed ? "No dismissed items match." : !forYou ? "No articles match these filters."
+            : profile ? !ratings.data ? "Comparing sources…" : excluded ? "No excluded sources." : "No matches for this question yet. Try another topic or add evidence."
             : hasLibrary ? "Nothing new is close to your library yet." : "Save papers and posts that interest you. New ones close to them then appear here. The comparison runs on this computer."}</p>}
           {showFeed && !feed.length && (topic || kind !== "all") && <Button size="sm" variant="outline" className="mx-4 mb-4" onClick={() => {
             reading.update({ topic: "", kind: "all", item: "" }); setLength(STEP)
@@ -389,9 +462,21 @@ export default function ResearchPage({ project, intent }: { project: string | nu
           {showFeed && feed.length > groups[0].rows.length && <Button size="sm" variant="outline" className="m-4" onClick={() => setLength(groups[0].rows.length + STEP)}>Show more</Button>}
         </>} />}
     </TabsContent>}
+    {comparing && <TabsContent value="compare" forceMount className="mx-auto w-full min-w-0 max-w-6xl p-4 data-[state=inactive]:hidden sm:p-6">
+      <Activity mode={tab === "compare" ? "visible" : "hidden"}>
+        <Suspense fallback={<p role="status">Opening search…</p>}>
+          <Compare key={comparison?.id ?? "all"} papers={saved} question={comparison} save={setClip} open={openSource} clear={() => setComparison(undefined)} />
+        </Suspense>
+      </Activity>
+    </TabsContent>}
     <TabsContent value="questions" className="mx-auto w-full max-w-6xl p-4 sm:p-6">
       <ProblemNote problem={questions.problem} />
-      {questions.data && <QuestionWorkspace questions={questions.data} selected={selected} select={select} reload={questions.reload}
+      {questions.data && <QuestionWorkspace key={caseVersion} questions={questions.data} selected={selected} select={select} reload={questions.reload}
+        compare={question => { setComparison(question); setComparing(true); setTab("compare"); window.scrollTo(0, 0) }}
+        recommendations={id => {
+          setFocus(id); setExcluded(false); setLength(STEP); setTab("discover"); setResults(undefined); setReview(undefined); setShowDismissed(false)
+          reading.update({ topic: FOR_YOU, kind: "all", item: "" }); ratings.reload()
+        }}
         project={project} openSource={openSource} openReport={id => study({ reportId: id })}
         startStudy={startStudy} read={() => { setTab("discover"); setResults(undefined); setReview(undefined); setShowDismissed(false) }} />}
     </TabsContent>
@@ -401,7 +486,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
           <DeepResearch key={JSON.stringify([project, intent?.caseId, intent?.question, intent?.keywords])} project={project} caseId={intent?.caseId}
             request={request} consumed={() => setRequest(undefined)} questionsChanged={questions.reload} showQuestion={showQuestion}
             openPaper={paper => { height.current = window.scrollY; setOpened(paper) }}
-            question={intent?.question ?? ""} keywords={intent?.keywords ?? ""} papers={saved} refresh={changed} />
+            question={intent?.linkCase ? "" : intent?.question ?? ""} keywords={intent?.keywords ?? ""} papers={saved} refresh={changed} />
         </Suspense>
       </Activity>
     </TabsContent>}

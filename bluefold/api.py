@@ -38,10 +38,13 @@ from .agent_discovery import inspect_agent_project, setup_preview, suggest_setup
 from .automatic_diagnosis import automatic_diagnosis, diagnosis_groups
 from .code_edits import (
     apply_code,
+    check_code,
     code_preview,
     code_project,
     discard_code,
     draft_code,
+    run_code_tests,
+    stop_code_tests,
     undo_code,
 )
 from .diagnosis import (
@@ -84,6 +87,19 @@ from .reproduction import (
     reproduction_result,
     run_reproduction,
 )
+from .research_answers import (
+    remove_research_answer,
+    research_answer,
+    research_answer_detail,
+    research_answer_preview,
+    research_answers,
+)
+from .research_context import (
+    link_research_case,
+    rate_research_source,
+    research_cases,
+    research_recommendations,
+)
 from .research_questions import (
     add_research_excerpt,
     link_research_report,
@@ -92,6 +108,13 @@ from .research_questions import (
     research_question,
     research_questions,
     save_research_question,
+)
+from .research_search import search_research
+from .research_trials import (
+    research_trial_preview,
+    research_trials,
+    run_research_trials,
+    stop_research_trials,
 )
 from .studies import (
     remove_research_report,
@@ -121,12 +144,16 @@ __all__ = [
     "project_experiments", "organize_experiment", "inference_versions", "inference_preview", "inference_comparison", "save_inference_comparison",
     "training_log", "training_workflow", "review_training", "draft_training_trial",
     "inspect_agent_project", "setup_preview", "suggest_setup", "capture_preview", "run_agent_capture", "agent_capture", "stop_agent_capture", "receive_agent_traces",
+    "check_code", "run_code_tests", "stop_code_tests",
     "code_project", "code_preview", "draft_code", "discard_code", "apply_code", "undo_code",
     "harness_optimization_options", "harness_optimization_preview", "save_harness_optimization", "harness_draft_preview", "draft_harness",
     "replay_options", "replay_case", "reproduction_preview", "run_reproduction", "reproduction_result", "remove_reproduction",
     "try_refund_fix", "workflows", "workflow_preview", "run_workflow", "workflow_stability",
     "client_preferences", "set_client_preferences", "reading_view", "keep_reading_view", "dismiss_reading_item",
     "agent_preference", "set_agent_preference", "add_model_server", "forget_model_server", "model_servers",
+    "search_research", "research_answer_preview", "research_answer", "research_answers", "research_answer_detail", "remove_research_answer",
+    "research_recommendations", "rate_research_source", "research_cases", "link_research_case",
+    "research_trial_preview", "research_trials", "run_research_trials", "stop_research_trials",
     "research_questions", "research_question", "save_research_question", "remove_research_question",
     "add_research_excerpt", "remove_research_excerpt", "link_research_report",
     "research_plan", "research_sources", "research_brief", "research_reports", "research_report", "remove_research_report",
@@ -872,9 +899,9 @@ def reading_list():
 
 
 @call
-def refresh_reading_list():
+def refresh_reading_list(source=None):
     """Ask the public feeds and Hugging Face Papers for what is new. Nothing about you or your projects is sent."""
-    return _reading.refresh_reading_list()
+    return _reading.refresh_reading_list(source)
 
 
 @call

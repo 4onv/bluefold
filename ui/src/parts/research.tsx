@@ -23,7 +23,7 @@ export type Post = { id: string; url: string; title: string; source: string; pub
 export type SavedPost = Post & Own & { hasPage: boolean }
 /** The saved paper or post that a new one is closest to. */
 type Near = { title: string; score: number } | null
-export type ReadingList = { topics: Topic[]; blogs: number; updatedAt: string | null; failed: string[]; papers: (Paper & { votes: number; topics: string[]; near: Near })[]; posts: Post[] }
+export type ReadingList = { sources: string[]; topics: Topic[]; blogs: number; updatedAt: string | null; failed: string[]; papers: (Paper & { votes: number; topics: string[]; near: Near })[]; posts: Post[] }
 type Section = import("@/parts/paper-text").Section
 const PaperText = lazy(() => import("@/parts/paper-text").catch(() => ({
   default: memo(({ sections }: { sections: Section[] }) => <div data-reading-text="" className="reading-copy whitespace-pre-wrap">{sections

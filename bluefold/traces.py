@@ -147,6 +147,10 @@ def remove(project, id, revision):
         db.execute("DELETE FROM iterations WHERE source=? OR candidate=?", (id, id))
         db.execute("DELETE FROM session_imports WHERE trace=?", (id,))
         db.execute("DELETE FROM experiments WHERE source=?", (id,))
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_trials'").fetchone():
+            db.execute("DELETE FROM research_trials WHERE source=?", (id,))
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_cases'").fetchone():
+            db.execute("DELETE FROM research_cases WHERE source=?", (id,))
         db.execute("DELETE FROM reproductions WHERE source=?", (id,))
         db.execute("DELETE FROM traces WHERE id=?", (id,))
     return {"removed": True}

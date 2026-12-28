@@ -2,7 +2,7 @@
 
 Open **Research** in Bluefold. You can discover, save and read papers without a training project, GPU or agent account.
 
-**Inbox** shows new papers and posts. **Library** holds your saved reading. **Questions** groups excerpts, reports and project results around something you want to improve. **Deep research** helps you search and compare sources. Choose a starting tab under **Settings → General**.
+**Inbox** shows new papers and posts. **Library** holds your saved reading. **Questions** groups excerpts, reports and project results around something you want to improve. **Search & compare** finds and compares local passages. **Deep research** helps you search and compare sources. Choose a starting tab under **Settings → General**.
 
 ## Follow papers and blogs
 
@@ -13,7 +13,7 @@ In **Inbox**, choose **Load latest** for the popular papers of the last days fro
 - Choose **Dismiss from inbox** to hide an entry. To undo it, open **Dismissed**, select the entry and choose **Restore to inbox**. You can restore only articles still in the latest feed. This leaves your library, saved excerpts and recommendation scores unchanged.
 - Bluefold remembers list filters and selected IDs on this device. It keeps search text out of these settings.
 - Plain word rules assign the topics, so an entry can be in several of them or miss one. A paper without a topic only appears under **For you**.
-- If a source does not answer, Bluefold names it and keeps its earlier entries.
+- Use the arrow beside **Refresh** to update a single source. The time beside **All feeds** records the last full refresh. If a source does not answer, Bluefold names it and keeps its earlier entries.
 - A search also shows matching posts from the list you loaded.
 
 ## Collect evidence for a question
@@ -25,6 +25,33 @@ In **Inbox**, choose **Load latest** for the popular papers of the last days fro
 5. **Link report** adds an existing report. Under **Reports and experiments**, inspect the current project's plans, decisions and regressions. Follow a plan to Improve, verify it on the same cases or open a matching regression. Switching projects changes the results shown here. Unlinking a report leaves the report and project history intact.
 
 Questions, excerpts and report links live in the shared local research library. Saving evidence makes no agent request. A reader's selection records what they saw. The report checks quotations separately against the public summaries sent for synthesis. Deleting a question deletes its excerpts and links while keeping articles, reports, plans and decisions.
+
+## Search and compare
+
+Open **Search & compare** to search the material on this computer. Try a metric like *time to first token* or a method like *retry limits*. Results include saved papers, posts and question excerpts. A result labelled **Abstract** or **Blog summary** covers only that summary. Download the text or PDF, or open and save a blog post, to search the article. Private notes are excluded.
+
+- Use **Open passage** to check the text in context. **Compare** keeps a passage selected while you search for more. The version, section or page helps distinguish similar sources. You can compare revisions manually.
+- PDF search reads the text layer of downloaded files. Image-only scans need OCR elsewhere. Bluefold searches up to 40 files, 600 pages or 15 seconds per search, starting with papers without a text copy. The results show skipped PDFs. To use a PDF passage in an answer, choose **Add as evidence** and open **Questions → Compare evidence**.
+- For a cited answer, select two to eight passages of at least 12 characters spanning at least two different works. You can combine library passages with saved excerpts from one question. Different revisions of a paper count as one work.
+- Enter a focused question, choose an agent, then choose **Preview question**. Review the question, titles and passages before choosing **Send selected passages**. This can send article text or saved excerpts to a provider. The selection excludes unselected passages, surrounding text, notes and project cases. Changing the agent or source requires another preview.
+- Open the cited passages to check the answer. Bluefold checks that quotes appear in the selected text and that agreements and conflicts cite distinct works. Read the limitations before deciding what to test. An exact quote cannot establish that the interpretation is correct.
+- **Answers** reopens previous comparisons locally. An answer retains copies of its selected passages even after you delete a source or question. Choose **Delete answer** to remove that copy. Open **All questions** to see answers beyond the current question.
+
+## Start from a failed case
+
+1. In **Monitor**, open a failed task and choose **Research this failure**. Describe the behavior you want to improve without private details, or select an existing question. You can also use **Questions → Link failure** with a project open.
+2. **Project cases** shows the current baseline version and previous passes to protect. The link lives in this project. Other projects share the question and public reading library but do not receive its cases, answers to evaluation tasks or experiment history.
+3. Use **Recommended reading** to rank cached articles against the question, its excerpts and feedback. **Useful** promotes similar sources. **Exclude** hides an entry for this question and lowers similar results. Undo either vote in the preview or **Excluded** list. No search terms go online. Choose **My library** under **For you** for the original recommendations.
+4. Save a small, testable change under **Plan a change**. Choose **Edit code** to review a patch, or save a prompt on a regression case to [run controlled trials](research-trials.md). A trial compares the current and proposed instructions on the same inputs. It stops on a regression, an unverified result, an error, a stop request or the selected trial limit. Confirm the provider and maximum number of requests before starting. A request limit does not cap the amount billed.
+5. Use **Verify change** to inspect results on the original cases. A change can improve the aggregate score while breaking a previously passing case. Check those regressions before deciding what to keep.
+
+## Check a code change
+
+Open **Edit code** on a linked plan. Choose the source folder, select the files needed for the change, and review the exact request before sharing it with your agent. Existing limits of eight files and 128 KiB total apply. The editor holds the proposed changes in memory. **Check draft** compares Python and JSON syntax locally without executing project code.
+
+For a behavioral check, include self-contained standard-library Python tests and their local imports in the selected files. Leave the tests unchanged. Use `test.py`, `test_*.py` or `*_test.py` with importable module names. Review the draft, then explicitly approve **Run paired tests**. Each of the two runs receives only the selected Python files in a separate disposable container. No network or host directory is attached. Each run has a limit of 8 seconds of test time, one CPU, 192 MiB and 200 tests. Startup and cleanup take additional time. The comparison requires identical test IDs. **Stop tests** cancels the pair and keeps the draft.
+
+Paired tests require a local Docker daemon on `/var/run/docker.sock` and the pinned Python 3.11.14 slim image `python@sha256:c8271b1f627d0068857dce5b53e14a9558603b527e46f1f901722f935b786a39`. Bluefold never pulls the image or installs dependencies. If the runtime is unavailable you can still review the diff and check syntax. Only **Apply changes** writes the selected files. **Undo changes** restores them if nothing else has changed them. Use your own project checks for other languages, dependencies and end-to-end behavior.
 
 ## Find something worth testing
 
@@ -122,6 +149,6 @@ Select a post and choose **Open reader** to read it in the window. Bluefold down
 - Opening Research or Library contacts nobody. **Load latest** and **Refresh** read the public feed of each blog and the daily list of Hugging Face Papers. These requests contain the version of Bluefold and nothing you typed. For Anthropic, which has no feed of its own, Bluefold reads the feeds that [rss-feeds](https://github.com/Olshansk/rss-feeds) publishes on GitHub.
 - Downloading **Text** or **PDF** sends the arXiv ID to arXiv. Links inside a paper open in your browser. Bluefold never runs scripts from a PDF.
 - Opening a post asks its blog for the page, and the servers named in the page for its pictures. They see your IP address and the version of Bluefold, and no cookies. Scripts, forms and embedded frames in the page are removed before it is shown.
-- Search keywords or the requested ID go to the public index. Preview and edit agent-suggested terms because those terms may reflect your private research question.
+- In Inbox, search keywords or the requested ID go to the public index. **Search & compare** runs locally until you explicitly submit an agent question. Preview and edit agent-suggested terms because those terms may reflect your private research question.
 - Choosing an agent uses the existing [agent setup](../README.md). Discovery can contact configured providers. The selected program handles sign-in and may use a paid plan. To rank papers Bluefold supplies the question or search topic, public titles, IDs, dates and abstracts. Private reading notes, article bodies, run data and trace contents stay out of the prompt. Only use programs you trust.
-- The library and saved research reports live in `$BLUEFOLD_HOME/research.sqlite3`, normally `~/.bluefold/research.sqlite3`, and are shared across projects for that data folder. PDFs are in `papers/`, pages of posts are in `posts/` and the last list of papers and posts is in `reading-list.json` in the same folder. All of it is local and unencrypted. Unsaved search results expire with the service or when evicted. The [Python API](api.md#research) uses the same library.
+- The library, research questions, comparison answers and saved reports live in `$BLUEFOLD_HOME/research.sqlite3`, normally `~/.bluefold/research.sqlite3`, and are shared across projects for that data folder. PDFs are in `papers/`, pages of posts are in `posts/` and the last list of papers and posts is in `reading-list.json` in the same folder. All of it is local and unencrypted. Unsaved search results expire with the service or when evicted. The [Python API](api.md#research) uses the same library.

@@ -89,6 +89,8 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 
 You can [read papers](docs/research.md#read-a-paper) and [blog posts](docs/research.md#read-a-blog-post) without an assistant. Select a passage and choose **Add as evidence** to save it under a [research question](docs/research.md#collect-evidence-for-a-question). Link a report to see which changes you tested and which cases regressed.
 
+Open [**Search & compare**](docs/research.md#search-and-compare) to check a claim across papers and posts. Select the passages you want to share and review the citations. You can also [start from a failed task](docs/research.md#start-from-a-failed-case), review an agent’s patch or test a new instruction on the same regression cases.
+
 #### Try a recorded experiment
 
 **[Can five answers beat one?](https://bluefold-ai.github.io/bluefold/paper/)** Try the idea behind [self-consistency](https://arxiv.org/abs/2203.11171v4) on 16 math problems. Your browser replays recorded Qwen2.5 1.5B Instruct answers. Change the vote size, inspect a question and save the report. No account or model download required.

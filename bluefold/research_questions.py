@@ -177,6 +177,8 @@ def save_research_question(topic, id=None, excerpt=None):
 def remove_research_question(id):
     with papers._store(writing=True) as db:
         _check(db, id)
+        if papers._has(db, "reading_feedback"):
+            db.execute("DELETE FROM reading_feedback WHERE question=?", (id,))
         db.execute("DELETE FROM research_question_reports WHERE question=?", (id,))
         db.execute("DELETE FROM research_excerpts WHERE question=?", (id,))
         db.execute("DELETE FROM research_questions WHERE id=?", (id,))

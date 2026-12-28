@@ -104,7 +104,7 @@ function Findings({ trace, selected, jump }: { trace: Trace; selected?: Finding;
   </div>
 }
 
-export function TracePage({ project, id, comparison, onChange }: { project: string; id: string; comparison?: Comparison; onChange: () => void }) {
+export function TracePage({ project, id, comparison, onChange, research }: { research: import("@/parts/assistance").ResearchAction; project: string; id: string; comparison?: Comparison; onChange: () => void }) {
   const windows = useNativeWindows()
   const { data: trace, problem, reload } = useCall<Trace>("trace", { project, id })
   const [dialog, setDialog] = useState<"label" | "agent" | "remove" | "plan" | "regression" | "link" | null>(null)
@@ -184,6 +184,10 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
           setFocus({ index })
           timeline.current?.scrollIntoView({ block: "nearest" })
         }} />}
+        {taskOutcome(trace) === "fail" && <Button size="sm" variant="outline" onClick={() => research({
+          back: at("eval", id), caseId: id, linkCase: true, keywords: "",
+          question: trace.toolErrors ? "How can we recover from tool failures without losing successful tasks?" : "How can we fix this failure without regressing on previously passing cases?",
+        })}>Research this failure</Button>}
         {!trace.changeKind && <Button variant={demo || trace.use === "none" ? "outline" : "default"} size="sm" onClick={() => setDialog("plan")}>Plan a change</Button>}
         {!matched?.length && !!trace.harnessDiagnostics?.findings.length &&
           <Button variant="link" size="sm" asChild><a href={at("cycle", "diagnose", id)}>Harness diagnostics<ArrowRight /></a></Button>}

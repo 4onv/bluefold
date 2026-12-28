@@ -44,7 +44,8 @@ def reading_list():
 
     for row, match in zip(found + posts, similar.closest(said(papers.library() + saved_posts()), said(found + posts)), strict=True):
         row["near"] = match
-    return dict(topics=topics.NAMES, blogs=len(blogs.SOURCES), updatedAt=kept.get("updatedAt"), failed=kept.get("failed", []), papers=found, posts=posts)
+    sources = ["Hugging Face Papers", *(name for name, *_ in blogs.SOURCES)]
+    return dict(topics=topics.NAMES, blogs=len(blogs.SOURCES), sources=sources, updatedAt=kept.get("updatedAt"), failed=kept.get("failed", []), papers=found, posts=posts)
 
 
 def _daily():
@@ -56,24 +57,50 @@ def _daily():
     return [dict(paper=paper, votes=votes, topics=topics.of(paper["title"], paper["abstract"])) for paper, votes in found]
 
 
-def refresh_reading_list():
+def _refresh_one(source, old):
+    """Only allow built-in feeds. Never pass a user-supplied URL to a reader."""
+    if not old.get("updatedAt"):
+        raise Problem("Load the inbox before refreshing a single source")
+    posts, found = old.get("posts", []), old.get("papers", [])
+    if source == "Hugging Face Papers":
+        papers_today = _daily()
+        offline = papers_today is None
+        if not offline:
+            found = papers_today
+    else:
+        target = next((item for item in blogs.SOURCES if item[0] == source), None)
+        if target is None:
+            raise Problem("Choose a source from the inbox")
+        _, items, offline = blogs._source(target)
+        if not offline:
+            posts = items + [post for post in posts if post["source"] != source]
+    failed = [name for name in old.get("failed", []) if name != source]
+    if offline:
+        failed.append(source)
+    return found, posts, failed
+
+
+def refresh_reading_list(source=None):
     """Read the public feeds of every blog and the daily papers once. A source that fails keeps what it had."""
     with locked(home() / ".reading-list.lock", wait=0) as mine:
         if mine is None:
             raise Problem("The list is already being refreshed", "busy")
-        with ThreadPoolExecutor(1) as pool:
-            daily = pool.submit(_daily)
-            posts, failed = blogs.fetch()
-            found = daily.result()
         old = _kept()
-        posts += [post for post in old.get("posts", []) if post["source"] in failed]
-        if found is None:
-            found, failed = old.get("papers", []), [*failed, "Hugging Face Papers"]
-        if not posts and not found:
-            raise Problem("No source could be reached. Check your connection and try again.", "paper_source")
+        if source is not None:
+            found, posts, failed = _refresh_one(source, old)
+        else:
+            with ThreadPoolExecutor(1) as pool:
+                daily = pool.submit(_daily)
+                posts, failed = blogs.fetch()
+                found = daily.result()
+            posts += [post for post in old.get("posts", []) if post["source"] in failed]
+            if found is None:
+                found, failed = old.get("papers", []), [*failed, "Hugging Face Papers"]
+            if not posts and not found:
+                raise Problem("No source could be reached. Check your connection and try again.", "paper_source")
         posts.sort(key=lambda post: post["published"], reverse=True)
         found.sort(key=lambda row: row["paper"]["published"], reverse=True)
-        write_json(_list(), dict(updatedAt=now(), failed=failed, papers=found, posts=posts))
+        write_json(_list(), dict(updatedAt=old["updatedAt"] if source is not None else now(), failed=failed, papers=found, posts=posts))
         _tidy()
     return reading_list()
 

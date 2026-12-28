@@ -13,14 +13,16 @@ import { ago, count, moment } from "@/lib/words"
 import type { ExcerptInput } from "@/parts/excerpt"
 import type { ResearchReport } from "@/parts/research-report"
 import { ProblemNote } from "@/parts/state"
+import { ResearchCases } from "@/parts/research-cases"
 import { StudyExperiments } from "@/parts/study-experiments"
 
 export type QuestionSummary = { id: string; topic: string; updatedAt: string; excerptCount: number; reportIds: string[] }
 type Passage = ExcerptInput & { id: string; createdAt: string }
-type Question = QuestionSummary & { excerpts: Passage[] }
+export type Question = QuestionSummary & { excerpts: Passage[] }
 type Report = Pick<ResearchReport, "id" | "topic" | "createdAt" | "agent">
 type Workspace = {
   questions: QuestionSummary[]; selected?: string; select: (id?: string) => void; reload: () => void
+  compare: (question: Question) => void; recommendations: (id: string) => void
   project: string | null; openSource: (excerpt: ExcerptInput) => void; openReport: (id: string) => void
   startStudy: (topic: string, id: string, excerpts: ExcerptInput[]) => void; read: () => void
 }
@@ -29,7 +31,7 @@ const hint = "text-xs leading-5 text-muted-foreground"
 const picker = "h-control-md w-full min-w-0 truncate rounded-md border border-input bg-background px-2 text-xm font-normal focus-ring"
 const modes = { abstract: "Abstract", summary: "Blog summary", text: "Paper text", pdf: "PDF", post: "Blog post" }
 
-function locationLabel(row: ExcerptInput) {
+export function locationLabel(row: ExcerptInput) {
   const section = row.mode !== "abstract" && row.mode !== "summary" && row.section
   return [row.kind === "paper" && "arXiv " + row.sourceId, modes[row.mode], row.page && "Page " + row.page, section].filter(Boolean).join(" · ")
 }
@@ -100,7 +102,7 @@ function RemoveDialog({ question, passage, close, done }: {
       <AlertDialogTitle>{title}?</AlertDialogTitle>
       <AlertDialogDescription className="[overflow-wrap:anywhere]">
         {passage ? "This removes the saved passage from “" + passage.title + "” for this question only."
-          : "This deletes “" + question.topic + "” and its saved excerpts from this device. Your library, reports and experiments will remain."}
+          : "This deletes “" + question.topic + "” and its saved excerpts from this device. Saved answers keep their copies of passages. Your library, reports and experiments will remain."}
       </AlertDialogDescription>
       <ProblemNote problem={action.problem} />
       <AlertDialogFooter>
@@ -243,8 +245,11 @@ function QuestionDetail({ id, workspace }: { id: string; workspace: Workspace })
     <h2 className="reading-title -mt-3">{question.topic}</h2>
     <div className="flex flex-wrap gap-2">
       <Button size="sm" onClick={read}><BookOpen />Find sources</Button>
+      <Button variant="outline" size="sm" onClick={() => workspace.compare(question)}>Compare evidence</Button>
+      <Button variant="outline" size="sm" onClick={() => workspace.recommendations(question.id)}>Recommended reading</Button>
       <Button variant="outline" size="sm" title="Prepare a study with this question. Saved excerpts stay on this device." onClick={() => startStudy(question.topic, question.id, question.excerpts)}>Start deep research</Button>
     </div>
+    {project && <ResearchCases key={project} project={project} id={id} />}
     <section aria-label="Evidence" className="grid min-w-0 gap-2">
       <h3 className="flex items-center gap-2 text-sm font-semibold"><Highlighter className="size-4" aria-hidden="true" />
         Evidence <span className="font-normal text-muted-foreground">{question.excerptCount}</span>

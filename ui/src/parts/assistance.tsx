@@ -10,7 +10,7 @@ import { ProblemNote } from "@/parts/state"
 import { changeKinds, changeMetrics, Overview, type Trace, type TraceSummary } from "@/parts/trace"
 import { at, go } from "@/route"
 
-export type ResearchLaunch = { question: string; keywords: string; back: string; guided?: boolean; caseId?: string; paperId?: string }
+export type ResearchLaunch = { question: string; keywords: string; back: string; guided?: boolean; caseId?: string; paperId?: string; linkCase?: boolean }
 export type ResearchAction = (intent: ResearchLaunch) => void
 type Packet = { message: string; stamp: string; count: number }
 type Analysis = {

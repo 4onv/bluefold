@@ -246,7 +246,7 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 | `logRefresh` | 2, 5, 10 or 30 seconds |
 | `workflowAttempts` | Integer from 1 to 5 |
 | `trainingMethod` | `sft`, `dpo` |
-| `researchTab` | `discover` (Inbox), `deep`, `library`, `questions` |
+| `researchTab` | `discover` (Inbox), `deep`, `library`, `questions`, `compare` |
 
 ## Projects and the first run
 
@@ -491,8 +491,8 @@ These calls work offline in the project's Eval database, including on native Win
 
 - `reading_view()` returns local `views` and `dismissed` IDs. `keep_reading_view(tab, topic, kind, unread, item)` remembers the current item ID and filters for Inbox (`discover`) or Library (`library`). Use an empty topic for all, and `all`, `papers` or `blogs` for kind. Search text is not stored.
 - `dismiss_reading_item(id, dismissed)` hides a feed entry locally when true or restores it when false. It leaves saved items, excerpts and recommendation scores unchanged.
-- `reading_list()` returns the last list of papers and blog posts without a network request: `{topics, blogs, updatedAt, failed, papers, posts}`. `topics` names the six topics and `blogs` counts the sources. Each paper also has `votes` and `topics`, which can be empty. Each post has `id`, `url`, `title`, `source`, `published`, `summary` and `topics`. `near` names the saved paper or post that an entry is closest to, as `{title, score}` with a score up to 1, or is null when nothing is close.
-- `refresh_reading_list()` reads the public feeds and the daily list of Hugging Face Papers once and returns the new list. Sources that do not answer are named in `failed` and keep their earlier entries. Raises `busy` during another refresh and `paper_source` when no source answers.
+- `reading_list()` returns the last list of papers and blog posts without a network request: `{topics, blogs, updatedAt, failed, papers, posts, sources}`. `topics` names the six topics and `blogs` counts the sources. Each paper also has `votes` and `topics`, which can be empty. Each post has `id`, `url`, `title`, `source`, `published`, `summary` and `topics`. `near` names the saved paper or post that an entry is closest to, as `{title, score}` with a score up to 1, or is null when nothing is close.
+- `refresh_reading_list(source=None)` accepts an optional name from `sources` to refresh just that feed after the initial load. By default it reads the public feeds and the daily list of Hugging Face Papers once and returns the new list. Sources that do not answer are named in `failed` and keep their earlier entries. Raises `busy` during another refresh and `paper_source` when no source answers.
 - `read_post(id, cached=False)` returns `{html}`, the page of a post from the list or the library as its blog sent it. It is downloaded once, up to 12 MB, to `posts/` in the Bluefold home. The page is foreign and not cleaned, so do not show it or give it to an agent as it is. Raises `post_source` when the blog does not send it. Set `cached=True` to prohibit downloads and raise `not_ready` for a missing local page.
 - `save_post(id)` keeps a post from the list in the library. `saved_posts()` returns them, newest save first, with `savedAt`, `read`, `notes`, `hasPage` and `revision`.
 - `update_post(id, revision, notes, read)` and `remove_post(id, revision)` work as for papers. Removing a post deletes its page and pictures.
@@ -512,6 +512,21 @@ These records stay on this computer and are shared across projects. The calls be
 - `remove_research_question(id)` deletes the question, its excerpts and its links. The reports, experiments and library stay intact.
 
 The service checks the source against local records and matches abstract and summary quotations after normalizing whitespace. Passages selected in offline text, PDFs and blog pages are reader annotations. Excerpts survive library removal and are never included in agent requests.
+
+### Search and compare
+
+- `search_research(query, limit=30)` scans locally available papers, extracted post text and saved excerpts. Use 1–500 characters and a limit of 1–100. Each hit has an `excerpt` with reading coordinates. Source passages carry a `ref`. Saved selections carry `questionId` and `excerptId` instead. The desktop reader searches downloaded PDFs separately using PDF.js.
+- `research_answer_preview(topic, agent, refs=None, question_id=None, excerpt_ids=None, model=None, effort=None)` resolves 2–8 selected passages spanning at least two works. A paper's revisions count as one work. Use one question ID for saved selections. Show the question, titles and passage text for approval. Do not include notes or surrounding paragraphs.
+- `research_answer(topic, agent, confirmation, refs=None, question_id=None, excerpt_ids=None, model=None, effort=None)` requires the same settings and a fresh single-use preview token. It checks the selections again, asks the chosen agent and validates each evidence ID and quote before saving. An answer contains findings, limitations and a copy of each selected passage. Citations establish text matches only.
+- `research_answers(question_id=None)` lists saved answers newest first. `research_answer_detail(id)` opens one. `remove_research_answer(id)` removes it and its passage copies. Removing an article or question leaves answers intact.
+- `research_recommendations(id)` ranks cached entries for a question. `rate_research_source(id, source, vote)` marks a feed ID useful (1), excluded (−1) or unrated (0) on this question only. Both calls work offline.
+
+### Project cases and controlled trials
+
+- `link_research_case(project, question_id, id, revision, linked=True)` records a link to a trace in the specified project. Use `linked=False` to unlink it. `research_cases(project, question_id)` reads the current versions, baseline counts and protected cases from that project.
+- `research_trial_preview(project, id, revision, current, version, max_trials, agent, model=None, effort=None)` prepares two messages on one regression suite. Show the messages and total request limit before asking for approval.
+- `run_research_trials(project, id, revision, current, version, max_trials, agent, stamp, preview, model=None, effort=None)` uses the stamp and message from the approved preview. One to five paired trials are allowed.
+- `research_trials(project, source)` returns the history for a source trace. `stop_research_trials(project, id)` requests cancellation by run ID. See [controlled trials](research-trials.md) for result fields and stopping conditions.
 
 ### Deep research
 
@@ -631,6 +646,8 @@ Use these calls in one process. Temporary IDs are single-use, expire after 30 mi
 3. After approval, call `draft_code(id, agent, model=None, effort=None, approved=False)` with the preview ID and `approved=True`. A successful reply replaces the previous draft. Review the returned summary and per-file diffs against disk. No files have been written.
 4. `discard_code(id)` drops a handle or requests cancellation using the in-flight preview ID. A provider may already have received the request.
 5. After separate confirmation, `apply_code(id, approved=False)` with the draft ID and `approved=True` checks the source again, writes the reviewed changes and returns an `undo` ID. Use `undo_code(id, approved=False)` with that ID and `approved=True` to restore the prior contents if the edited files are still unchanged. Neither operation runs a test or records a passing result.
+
+Before applying a draft, `check_code(id)` compares Python and JSON syntax on the selected snapshots. `run_code_tests(id, approved=False)` needs separate explicit approval to run unchanged Python unit tests in two short-lived Docker containers. Use `stop_code_tests(id)` with the draft ID to stop them. Neither check writes project files. See [draft checks](research.md#check-a-code-change).
 
 ## Automatic agent connections
 
