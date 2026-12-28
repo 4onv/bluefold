@@ -106,6 +106,11 @@ try {
   }
   const shot = async name => {
     await page.evaluate(() => document.fonts.ready)
+    // The popover repositions after its contents resize. Wait for layout even without screenshots.
+    if (await menu.isVisible()) await menu.evaluate(async el => {
+      await Promise.all(el.getAnimations().map(a => a.finished.catch(() => {})))
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    })
     if (screens) await page.screenshot({ path: join(screens, name + ".png"), animations: "disabled" })
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name)
     if (await menu.isVisible()) assert.ok(await menu.evaluate(el => {
