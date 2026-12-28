@@ -1,10 +1,18 @@
-# Bluefold
+# Bluefold — An agent that builds better AI.
 
-**Build better agents and models.** Bluefold is an open-source desktop app for evaluating AI agents and fine-tuning language models on macOS, Windows and Linux. Trace a failed task, test a fix on the same cases and catch regressions even when the overall score goes up.
+**Build better agents. Improve models. Optimize inference.**
 
-Work manually or ask Codex, Claude Code or a local model for help. [Connect your app](docs/connect.md), [turn research into an experiment](#from-paper-to-experiment) or [analyze a training run](#try-fine-tuning).
+Start with a failed task or a performance goal. Bluefold helps you test a change on the same inputs and shows which answers improved, which broke, and what each successful task cost.
 
-[Download Bluefold](https://bluefold-ai.github.io/bluefold/#download) · [Try the browser demo](https://bluefold-ai.github.io/bluefold/#example) · [Test your own agent](#test-your-own-agent) · [Website](https://bluefold-ai.github.io/bluefold/) · [Python API](docs/api.md) · [Community](#community)
+[Download Bluefold](https://bluefold-ai.github.io/bluefold/#download) · [Try the browser demo](https://bluefold-ai.github.io/bluefold/#example) · [Website](https://bluefold-ai.github.io/bluefold/) · [Python API](docs/api.md) · [Community](#community)
+
+| Where to start | First experiment |
+| --- | --- |
+| [**Agents**](#test-your-own-agent) | Trace a failed tool call. Test a new prompt against the failure and a case that already passed. |
+| [**Models**](#try-fine-tuning) | Inspect a fine-tuning run, try fewer steps, and compare both models on the same practice questions. |
+| [**Inference**](#optimize-inference) | Compare latency and cost per successful task. Check whether the faster configuration still gets the same answers right. |
+
+Bluefold is an open-source desktop app for macOS, Windows, and Linux. Work manually or connect [Codex, Claude Code, or a local model](#your-agent-your-own-sign-in) to investigate failures and [turn research into experiments](#from-paper-to-experiment). You review what goes to your assistant and decide which changes to keep.
 
 ## Turn failures into tests
 
@@ -67,8 +75,6 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 
 **Investigate retries.** On a regression trace with a suggested change, open **Diagnose → Harness diagnostics → Optimize**. [Review one setting](docs/eval.md#harness-optimization) yourself or ask your agent for a draft. [Try the offline workflow](docs/harness-workflows.md) before using your own test environment.
 
-**Check a time limit.** In the recorded refund comparison, expand **Scoring rules**, set **Deadline (s)** to **2** and choose **Apply**. Both versions now pass only **4/8** in time. The correct answer for RF-018 took 2.75 seconds.
-
 [Follow a live trace](docs/trace-watch.md) · [Check efficiency and repeatability](examples/agent-eval/README.md) · [Record a decision](docs/eval.md#record-a-decision)
 
 ### Catch regressions before merging
@@ -126,11 +132,17 @@ Start in **Agent** to investigate a failure. **Home** brings back your planned c
 | **Improve** | [Compare two prompts](docs/eval.md#compare-two-prompts) or [plan a change](docs/eval.md#plan-and-verify-a-change) to a tool, memory, workflow, or model. Link a [research report](docs/research.md#deep-research) or [fine-tune on separate examples](docs/eval.md#send-corrections-to-train). |
 | **Verify** | Check for regressions and bring back results from your test environment. [Check a suite goal](docs/eval.md#check-a-suite-goal) for pass rate, P95 duration, tokens per pass, or cost per pass. |
 
-Switch to [**Inference**](docs/desktop.md#compare-inference-results) to check whether a faster or cheaper version still passes the same tasks. In the refund sample, version 1.8 passes one more task overall and breaks RF-012. Choose **Save comparison** to keep those measurements alongside the experiment.
+### Optimize inference
+
+**How many correct answers arrive on time?** Select **2 s** in the [refund demo](https://bluefold-ai.github.io/bluefold/#example). The gain from 6/8 to 7/8 disappears. Both versions answer only 4/8 correctly within the deadline. To try this on desktop, expand **Scoring rules**, set **Deadline (s)** to **2** and choose **Apply**.
+
+With your own results, [compare P95 latency, tokens, and cost per pass](docs/eval.md#read-the-measurements). Failed attempts count toward the cost.
+
+The development build adds an [**Inference** workspace](docs/desktop.md#compare-inference-results). Choose **Save comparison** to keep measurements alongside your experiment.
 
 **Test a serving change.** In the development build, choose [**Inference → New benchmark**](docs/desktop.md#benchmark-a-model-server). Run identical prompts on two endpoints, including a [remote GPU over SSH](docs/remote-gpu.md#run-an-inference-benchmark). Inspect newly failing answers alongside P95 latency, throughput and estimated cost per pass. Review the prompts and request count before sending.
 
-**Find a serving configuration.** In the development build, [**Inference → Optimize inference**](docs/remote-gpu.md#optimize-inference) tests several concurrency levels against the same baseline. Compare deployed model variants, inspect first-token latency and GPU samples, then adjust your quality or latency limits locally without paying to run the workload again.
+**Find a serving configuration.** [**Inference → Optimize inference**](docs/remote-gpu.md#optimize-inference) tests several concurrency levels against the same baseline. [Inspect the results](site/assets/inference.png) for throughput, first-token latency, and new failures. Adjust your quality or latency limits locally to see which tested settings qualify without sending the requests again.
 
 ### Work manually or with your own agent
 
@@ -352,9 +364,9 @@ Uninstall the desktop app with your operating system, or use `uv tool uninstall 
 
 ## Long-term vision
 
-**An AI agent that helps you build better AI.**
+**Make AI systems more capable, reliable, and efficient through continuous, verifiable improvement.**
 
-Our goal is for Bluefold to use the failure cases and decisions in your project to suggest the next experiment and help you verify it against your evaluation set.
+Today you choose the experiment and decide what to keep. Our goal is for Bluefold to use the failures and decisions in your project to recommend where to intervene next, from a tool’s retry policy to a training recipe or a model server setting. Each recommendation should come with a way to test it on your tasks.
 
 ## Community
 

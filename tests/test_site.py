@@ -116,7 +116,7 @@ def test_workspace_tour():
     tour = Tour()
     tour.feed((root / "site/index.html").read_text(encoding="utf-8"))
     readme = (root / "README.md").read_text(encoding="utf-8")
-    assert set(tour.workflows) == {"connect", "research", "train"}
+    assert set(tour.workflows) == {"connect", "train", "inference", "research"}
     for src in tour.workflows.values():
         assert (root / "site" / src).is_file()
         assert f"](site/{src})" in readme
@@ -172,7 +172,8 @@ def test_community_links():
     assert {"community/", replay} <= page.links
     assert {"../" + replay, "../#stability"} <= projects.links
     assert {"areas", "review"} <= projects.ids and "order" in paper.ids
-    assert {"#community", "#stability", "#example", "#download", "#research", "#experiment", "#train"} <= page.links
+    assert {"#community", "#stability", "#example", "#download", "#experiment"} <= page.links
+    assert {"#connect", "#train", "#inference", "#research"} <= page.links
     repo = "https://github.com/bluefold-ai/bluefold/"
     hero = ("Star on GitHub", repo.rstrip("/"))
     result = ("Star Bluefold on GitHub", repo.rstrip("/"))
