@@ -2,6 +2,7 @@
 
 ## Next version
 
+- **Keep evidence with your question.** Preview papers and posts in **Research → Inbox**. Select a passage, choose **Add as evidence** and revisit the original from [**Questions**](docs/research.md#collect-evidence-for-a-question). Link a report to see your project's decisions and regressions alongside the research.
 - **Update when you’re ready.** Check the sidebar for a new version, read the release notes and download it while you work. Choose **Later** to keep the download for your next session. Bluefold waits for you to restart or open the installer.
 
 The new [update controls](docs/desktop.md#updating-bluefold) require a full desktop installation. Existing copies use their current update prompt for this upgrade.

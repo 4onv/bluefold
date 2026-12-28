@@ -133,10 +133,26 @@ try {
     await role(stage === "evaluate" ? "link" : "heading", milestone).waitFor()
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),stage)
   }
+  // A project switch must discard suggestions and consent from a previous handoff.
+  await page.setViewportSize({width:1250,height:820})
+  await side("Research")
+  await button("Use agent").click()
+  await button("Suggest keywords").waitFor()
+  await page.getByLabel("Research question").fill("PRIVATE A handoff")
+  await page.getByLabel("Paper search").fill("private keywords")
+  await page.getByTitle("Switch project").click()
+  await role("menuitem", "New project").click()
+  await page.getByLabel("Name", { exact:true }).fill("Separate review")
+  await button("Create").click()
+  await page.getByTitle("Switch project").filter({ hasText:"Separate review" }).waitFor()
+  await page.getByRole("button", {name:"Use agent", pressed:false}).waitFor()
+  await button("Use agent").click()
+  assert.equal(await page.getByLabel("Research question").inputValue(), "")
+  assert.equal(await page.getByLabel("Paper search").inputValue(), "")
   assert.equal(calls.filter(path=>path === "/api/diagnose_traces").length, 1)
   assert.equal(calls.filter(path=>path === "/api/run_prompt_trial").length, 1)
   assert.deepEqual(errors, [])
-  console.log("Passed agent consent, synthetic adapter, editable proposal, 8-case prompt simulation, selected candidate, research handoff and six narrow views.")
+  console.log("Passed agent consent, synthetic adapter, editable proposal, 8-case prompt simulation, selected candidate, research handoff, project isolation and six narrow views.")
 } catch (e) {
   if (page) console.error((await page.locator("body").innerText()).slice(-1100))
   throw e

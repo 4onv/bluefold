@@ -17,7 +17,7 @@ const INSIDE = "https://inside.invalid/?"
 const inert = (html: string) => new DOMParser().parseFromString(html, "text/html")
 
 /** The article in a downloaded page. Defuddle finds it, DOMPurify leaves nothing active in it, and its pictures come through Bluefold. */
-function article(html: string, id: string, url: string) {
+function article(html: string, id: string, url: string, offline: boolean) {
   const page = inert(html)
   // Defuddle reads one way of writing formulas per page, and leaves $x$ alone, as a dollar can be money. A page that says how it writes them is taken at its word.
   if (/inlineMath[^\n]{0,9}\[\s*["']\$["']|left:\s*["']\$["']/.test(html)) {
@@ -79,21 +79,21 @@ function article(html: string, id: string, url: string) {
   }
   for (const picture of body.querySelectorAll("img")) {
     const src = picture.getAttribute("src") ?? ""
-    if (/^https?:/i.test(src)) picture.setAttribute("src", `/posts/${id}?url=${encodeURIComponent(src.replace(/^http:/i, "https:"))}`)
+    if (!offline && /^https?:/i.test(src)) picture.setAttribute("src", `/posts/${id}?url=${encodeURIComponent(src.replace(/^http:/i, "https:"))}`)
     else if (!/^data:image\//i.test(src)) picture.remove()
   }
   return DOMPurify.sanitize(body.innerHTML, RULES)
 }
 
 /** A blog post as an article in the style of the window. */
-export default function Post({ html, id, url, failed }: { html: string; id: string; url: string; failed: React.ReactNode }) {
+export default function Post({ html, id, url, failed, offline = false }: { html: string; id: string; url: string; failed: React.ReactNode; offline?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   const text = useMemo(() => {
     try {
-      const found = article(html, id, url)
+      const found = article(html, id, url, offline)
       return (inert(found).body.textContent ?? "").trim().length < 200 ? null : found
     } catch { return null }
-  }, [html, id, url])
+  }, [html, id, url, offline])
 
   // A picture gets a second chance and then leaves its description. The post goes in after this listens, so that no picture can fail before.
   useLayoutEffect(() => {

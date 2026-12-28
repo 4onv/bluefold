@@ -111,10 +111,14 @@ def _find(id):
     raise Problem("This post is no longer in the list. Refresh it, or open the original.", "not_found")
 
 
-def read_post(id):
+def read_post(id, *, cached=False):
     """The page of a post from the list or the library. It is downloaded once and then read from this computer."""
+    if type(cached) is not bool:
+        raise Problem("Choose whether to open a cached page only")
     post, file = _find(id), _folder(id) / "page.html"
     if not file.is_file():
+        if cached:
+            raise Problem("This post is no longer available offline", "not_ready")
         try:
             page = blogs.page(post["url"], post["source"])
         except blogs.FAILURES as e:

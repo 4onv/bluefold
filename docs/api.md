@@ -246,7 +246,7 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 | `logRefresh` | 2, 5, 10 or 30 seconds |
 | `workflowAttempts` | Integer from 1 to 5 |
 | `trainingMethod` | `sft`, `dpo` |
-| `researchTab` | `discover`, `deep`, `library` |
+| `researchTab` | `discover` (Inbox), `deep`, `library`, `questions` |
 
 ## Projects and the first run
 
@@ -489,13 +489,29 @@ These calls work offline in the project's Eval database, including on native Win
 - `keep_reading_place(kind, id, position, mode)` remembers the selected paper view (`overview`, `text` or `pdf`) or blog view (`text`). Use `paper` or `post` for kind. Text mode records the scrolled fraction as an integer from 0 to 10000. Other modes preserve the previous fraction. Library items expose `readingPlace` as null or `{mode, position}`. This does not change PDF page numbers, note revisions or the read flag. Removing the item also removes its position.
 - `remove_paper(id, revision)` deletes the local record, annotations, downloaded text and PDF. Mutations can change revisions. Reload the library before another edit. Stale writes raise `changed`.
 
+- `reading_view()` returns local `views` and `dismissed` IDs. `keep_reading_view(tab, topic, kind, unread, item)` remembers the current item ID and filters for Inbox (`discover`) or Library (`library`). Use an empty topic for all, and `all`, `papers` or `blogs` for kind. Search text is not stored.
+- `dismiss_reading_item(id, dismissed)` hides a feed entry locally when true or restores it when false. It leaves saved items, excerpts and recommendation scores unchanged.
 - `reading_list()` returns the last list of papers and blog posts without a network request: `{topics, blogs, updatedAt, failed, papers, posts}`. `topics` names the six topics and `blogs` counts the sources. Each paper also has `votes` and `topics`, which can be empty. Each post has `id`, `url`, `title`, `source`, `published`, `summary` and `topics`. `near` names the saved paper or post that an entry is closest to, as `{title, score}` with a score up to 1, or is null when nothing is close.
 - `refresh_reading_list()` reads the public feeds and the daily list of Hugging Face Papers once and returns the new list. Sources that do not answer are named in `failed` and keep their earlier entries. Raises `busy` during another refresh and `paper_source` when no source answers.
-- `read_post(id)` returns `{html}`, the page of a post from the list or the library as its blog sent it. It is downloaded once, up to 12 MB, to `posts/` in the Bluefold home. The page is foreign and not cleaned, so do not show it or give it to an agent as it is. Raises `post_source` when the blog does not send it.
+- `read_post(id, cached=False)` returns `{html}`, the page of a post from the list or the library as its blog sent it. It is downloaded once, up to 12 MB, to `posts/` in the Bluefold home. The page is foreign and not cleaned, so do not show it or give it to an agent as it is. Raises `post_source` when the blog does not send it. Set `cached=True` to prohibit downloads and raise `not_ready` for a missing local page.
 - `save_post(id)` keeps a post from the list in the library. `saved_posts()` returns them, newest save first, with `savedAt`, `read`, `notes`, `hasPage` and `revision`.
 - `update_post(id, revision, notes, read)` and `remove_post(id, revision)` work as for papers. Removing a post deletes its page and pictures.
 
 Each paper has `id`, `title`, `authors`, `published`, `abstract`, `source`, `url`, `pdf` and `ref`. Pass one to twelve different paper references as `refs`. Use the returned references from a recommendation to save its guides. Unsaved results are held in the current service process only, up to 256 records. Re-run the search after a restart or eviction.
+
+### Research questions
+
+These records stay on this computer and are shared across projects. The calls below never contact a source or an agent. Read project-specific plans, decisions and regressions separately with `research_experiments(project, report_id)`.
+
+- `research_questions()` lists summaries by most recent edit. Each has `id`, `topic`, `updatedAt`, `excerptCount` and `reportIds`.
+- `research_question(id)` returns a summary plus its `excerpts`, newest first. Each saved excerpt has an `id` and `createdAt` in addition to the fields below.
+- `save_research_question(topic, id=None, excerpt=None)` creates a question of up to 500 characters, optionally with a first excerpt in the same transaction. Pass an existing ID to rename a question. Returns the full question.
+- `add_research_excerpt(id, excerpt)` takes `{kind, sourceId, title, url, mode, quote, context, section, page}` with an optional zero-based `offset` in the rendered text or PDF page. Use the exact title, ID and URL of a paper or post. Paper modes are `abstract`, `text` and `pdf`. Post modes are `summary` and `post`. Use the one-based page for PDF and null otherwise. Quote up to 4,000 characters. Context and section are strings of up to 1,000 and 300 characters. Repeating the same excerpt leaves one copy.
+- `remove_research_excerpt(id, excerpt_id)` removes one passage from a question. Adding or removing returns the full question.
+- `link_research_report(id, report_id, linked=True)` links a saved report or detaches it with `linked=False`. Returns the full question. Deleting the report removes the link.
+- `remove_research_question(id)` deletes the question, its excerpts and its links. The reports, experiments and library stay intact.
+
+The service checks the source against local records and matches abstract and summary quotations after normalizing whitespace. Passages selected in offline text, PDFs and blog pages are reader annotations. Excerpts survive library removal and are never included in agent requests.
 
 ### Deep research
 

@@ -12,13 +12,15 @@ type Plan = TraceSummary & { changeMetric: keyof typeof changeMetrics; changeThr
 const link = "w-fit rounded-sm underline underline-offset-2 focus-ring"
 
 /** Show this project's recorded outcomes separately from the agent's proposal and Markdown export. */
-export function StudyExperiments({ project, reportId }: { project: string; reportId: string }) {
+export function StudyExperiments({ project, reportId, embedded = false }: { project: string; reportId: string; embedded?: boolean }) {
   const { data, problem } = useCall<{ plans: Plan[]; decisions: (Iteration & { linkedRegressions: TraceSummary[] })[] }>(
     "research_experiments", { project, report_id: reportId })
-  if (!data || (!data.plans.length && !data.decisions.length)) return <ProblemNote problem={problem} />
+  if (problem) return <ProblemNote problem={problem} />
+  if (!data || (!data.plans.length && !data.decisions.length)) return embedded
+    ? <p className="text-xs text-muted-foreground">{data ? "No linked experiments in this project." : "Loading experiments…"}</p> : null
   const { plans, decisions } = data
-  return <section aria-label="Experiments in this project" className="grid min-w-0 gap-3 border-t border-border pt-4">
-    <h2 className="reading-heading">Experiments in this project</h2>
+  return <section aria-label="Experiments in this project" className={embedded ? "grid min-w-0 gap-3 border-l-2 border-border pl-3" : "grid min-w-0 gap-3 border-t border-border pt-4"}>
+    {!embedded && <h2 className="reading-heading">Experiments in this project</h2>}
     {plans.map(plan => <div key={plan.id} className="grid min-w-0 gap-1">
       <p className="font-medium">{plan.name} · {plan.version}{plan.example && " · Sample"}</p>
       <p className="text-muted-foreground">Planned · {plan.changeThreshold == null ? changeMetrics[plan.changeMetric]

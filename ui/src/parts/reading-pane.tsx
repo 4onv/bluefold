@@ -3,6 +3,7 @@ import { ArrowUp, ChevronDown, ChevronUp, List, Search, Undo2, X } from "lucide-
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { clearEvidence, revealEvidence, type ExcerptInput } from "@/parts/excerpt"
 import { ReadingOptions, type useReadingPlace } from "@/parts/reading-tools"
 
 type Progress = ReturnType<typeof useReadingPlace>
@@ -66,9 +67,9 @@ function Find({ body, close }: { body: RefObject<HTMLDivElement | null>; close: 
   </div>
 }
 
-export function ReadingPane({ title, lead, actions, byline, message, aside, progress, children }: {
+export function ReadingPane({ title, lead, actions, byline, message, aside, progress, evidence, children }: {
   title: string; lead: ReactNode; actions: ReactNode; byline: ReactNode; message?: ReactNode
-  aside?: ReactNode; progress: Progress; children: ReactNode
+  aside?: ReactNode; progress: Progress; evidence?: ExcerptInput; children: ReactNode
 }) {
   const box = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -132,7 +133,10 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
       setParts(headings)
       setMinutes(Math.max(1, Math.round((content.textContent ?? "").split(/\s+/).length / 230)))
       ready = true
-      restore()
+      if (evidence) {
+        revealEvidence(content.querySelector(".post, [data-reading-text]"), container, evidence)
+        update() // Pin this passage before an image or font changes the page length.
+      } else restore()
     }
     const resized = new ResizeObserver(restore)
     resized.observe(content)
@@ -151,13 +155,14 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
     }
     window.addEventListener("keydown", onKey)
     return () => {
+      if (evidence) clearEvidence()
       observer.disconnect()
       resized.disconnect()
       container.removeEventListener("scroll", scroll)
       cancelAnimationFrame(frame)
       window.removeEventListener("keydown", onKey)
     }
-  }, [progress.position])
+  }, [progress.position, evidence])
 
   return <>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5">

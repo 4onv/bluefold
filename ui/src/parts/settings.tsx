@@ -116,7 +116,7 @@ function General({ close }: { close: () => void }) {
     {!windows && <Choice name="homeMode" label="Default Home mode"
       options={[["manual", "Manual"], ["agent", "Agent"]]} />}
     <Choice name="researchTab" label="Research starts in"
-      options={[["discover", "Discover"], ["deep", "Deep research"], ["library", "Library"]]} />
+      options={[["discover", "Inbox"], ["library", "Library"], ["questions", "Questions"], ["deep", "Deep research"]]} />
     <Toggle name="sidebarCollapsed" label="Compact sidebar" description="Show only icons when docked." />
     <div className="grid gap-1 py-3">
       <h3 className="text-xm font-medium">Manage workspace</h3>

@@ -87,7 +87,7 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 2. **Check the claims.** Select two to eight sources. Choose **Review sources**, then **Create report** to send the question and selected public summaries to your assistant. [Check each excerpt](docs/research.md#check-the-findings-against-your-own-agent) against the original and mark conflicting evidence. Export the report as Markdown or start a follow-up search.
 3. **Test the proposal.** With a project open, choose **Review change**, select a regression case and open the change plan. Set a goal such as a lower cost per pass. Save the plan, run your revised agent and use **Verify** to check that tasks which needed a retry still pass. Reopen the report to see linked plans, decisions and regressions in this project.
 
-You can [read papers](docs/research.md#read-a-paper) and [blog posts](docs/research.md#read-a-blog-post) without an assistant. Switch between a paper’s text and PDF, adjust the reading font, take notes and return to saved articles offline.
+You can [read papers](docs/research.md#read-a-paper) and [blog posts](docs/research.md#read-a-blog-post) without an assistant. Select a passage and choose **Add as evidence** to save it under a [research question](docs/research.md#collect-evidence-for-a-question). Link a report to see which changes you tested and which cases regressed.
 
 #### Try a recorded experiment
 

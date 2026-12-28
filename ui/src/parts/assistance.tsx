@@ -107,7 +107,7 @@ export function Assistant({ project, traces, research, initialVersion = "", focu
       <Button variant="ghost" size="sm" aria-pressed={mode === "research"} disabled={act.going} onClick={() => choose("research")}><BookOpen />Find research</Button>
     </div>
     {mode === "research" ? <>
-      <p className="text-muted-foreground">Review the question in Research. Use Discover for a quick search or Deep research to compare sources and plan a test.</p>
+      <p className="text-muted-foreground">Review the question in Research. Use Inbox for a quick search or Deep research to compare sources and plan a test.</p>
       <Button className="justify-self-start" disabled={!question.trim()} onClick={() => research({
         question, keywords: "agent efficiency", guided: true, back: location.hash || at("home"), caseId: focused
       })}>Continue to Research<ArrowRight /></Button>

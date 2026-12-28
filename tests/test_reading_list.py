@@ -192,3 +192,30 @@ def test_one_refresh_at_a_time():
     with locked(home() / ".reading-list.lock"), pytest.raises(Problem) as busy:
         api.refresh_reading_list()
     assert busy.value.code == "busy"
+
+
+def test_inbox_filters_and_dismissals_are_local(monkeypatch):
+    assert api.reading_view() == {"views": {}, "dismissed": []}
+    monkeypatch.setattr(paper_sources, "daily", lambda: [(PAPER, 1)])
+    monkeypatch.setattr(blogs, "fetch", lambda: ([post()], []))
+    found = api.refresh_reading_list()
+    paper, blog = found["papers"][0], found["posts"][0]
+    api.save_post(blog["id"])
+    api.keep_reading_view("discover", "for-you", "papers", False, paper["id"])
+    api.keep_reading_view("library", "agents", "all", True, blog["id"])
+    api.dismiss_reading_item(blog["id"], True)
+    api.dismiss_reading_item(blog["id"], True)
+    api.refresh_reading_list()
+    view = api.reading_view()
+    assert view["views"]["discover"] == dict(topic="for-you", kind="papers", unread=False, item=paper["id"])
+    assert view["views"]["library"]["unread"] and view["dismissed"] == [blog["id"]]
+    assert api.saved_posts()[0]["id"] == blog["id"]
+    api.dismiss_reading_item(blog["id"], False)
+    assert not api.reading_view()["dismissed"]
+    with pytest.raises(Problem):
+        api.keep_reading_view("library", "agents", "all", True, "my private query")
+    with pytest.raises(Problem):
+        api.dismiss_reading_item("not in feed", True)
+    with pytest.raises(Problem):
+        api.dismiss_reading_item(blog["id"], 1)
+    assert api.reading_view()["views"] == view["views"]

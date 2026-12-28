@@ -230,4 +230,6 @@ def remove_research_report(id):
         _get(db, id)
         if papers._has(db, "research_finding_reviews"):
             db.execute("DELETE FROM research_finding_reviews WHERE id=?", (id,))
+        if papers._has(db, "research_question_reports"):
+            db.execute("DELETE FROM research_question_reports WHERE report=?", (id,))
         db.execute("DELETE FROM research_reports WHERE id=?", (id,))
