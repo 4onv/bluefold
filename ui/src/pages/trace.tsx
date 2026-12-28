@@ -110,9 +110,11 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
   const [, , intent, target, step] = useRoute()
   const code = intent === "finding" ? target : undefined
   const linked = trace?.findings.find(f => f.code === code)
-  const requested = Number(intent === "harness" ? target : step) - 1
+  const requested = Number(intent === "harness" || intent === "step" ? target : step) - 1
+  const fromDiagnosis = intent === "step" && trace && !trace.answerOnly && step === String(trace.revision)
+    && Number.isInteger(requested) && requested >= 0 && requested < trace.events.length
   const matched = intent === "harness" ? trace?.harnessDiagnostics?.findings.filter(f => f.steps.includes(requested)) : null
-  const evidence = matched?.length || linked?.steps.includes(requested) ? requested : linked?.steps[0]
+  const evidence = fromDiagnosis || matched?.length || linked?.steps.includes(requested) ? requested : linked?.steps[0]
   useEffect(() => {
     if (!trace) return
     if (intent === "plan") setDialog(current => current ?? "plan")
@@ -131,7 +133,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
     action.clear()
     if (intent === "plan" || intent === "review" || intent === "experiment") location.replace(at("eval", id))
   }
-  const selected = code ? linked : trace.findings[0]
+  const selected = code ? linked : (fromDiagnosis && trace.findings.find(f => f.steps.includes(requested))) || trace.findings[0]
   const total = tokens(trace)
   const metric = code === "token_outlier" && total != null ? total.toLocaleString("en") + " tokens"
     : code === "duration_outlier" && trace.durationMs != null ? elapsed(trace.durationMs) : null
@@ -166,6 +168,10 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
     <div className={trace.answerOnly ? "grid" : "grid items-start gap-6 @min-[52rem]:grid-cols-[minmax(0,1fr)_15rem]"}>
       {!trace.answerOnly && <div ref={timeline} className="min-w-0"><AgentMap trace={trace} focus={focus} /></div>}
       <div className="grid min-w-0 content-start justify-items-start gap-3">
+        {intent === "step" && <p className="text-xm">
+          {!fromDiagnosis && "This step or case revision is no longer available. "}
+          <a className="underline underline-offset-2 focus-ring" href={at("cycle", "diagnose", id)}>Back to diagnostics</a>
+        </p>}
         {matched?.length ? <div className="grid gap-1.5 text-xm">
           {matched.map(item => <div key={item.code}>
             <h3 className="font-medium">{item.title}</h3>

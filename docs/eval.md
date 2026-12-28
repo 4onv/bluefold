@@ -117,6 +117,24 @@ In the [sample project](#try-an-investigation), open **RF-018** from **1.7**. Th
 
 If a task is unverified, add evidence with **Label task**. A successful runtime alone cannot establish correctness. You can [ask an agent for a second opinion](#ask-your-own-agent) after reviewing the summary.
 
+### Automatic diagnosis
+
+Open **Evaluate** and choose a failure. Bluefold groups up to 100 recent failures by the main symptom it can observe. Older failures remain selectable under **Other failures**. Open **Diagnose** to inspect any case locally, without connecting an agent or running a workflow.
+
+Try **RF-018** in version **1.7** of the sample project.
+
+1. Follow **Step 3**, **Step 4** and **Step 6**. The same lookup failed twice and the agent still replied `settled`. Choose **Back to diagnostics** to return.
+2. Check **Other cases**. RF-013 also replied after a tool error and passed. Compare the fallback decisions before blaming the lookup. Separately, RF-011 shows where the same answer was correct.
+3. Under **Saved run**, the same task passed in **1.8**. **Replay & reproduce** shows the first visible difference at step 6. Recorded runs cannot establish what caused the difference.
+4. Choose **Review suggested change**. Edit the proposed rule and target. Nothing changes until you save. Existing plans stay intact.
+5. [Retest the case](#replay-and-reproduce-one-case) with an approved workflow. If the original failure recurs and the changed run passes, choose **Verify full suite**. A single success leaves the original grade and all regression checks intact.
+
+**Evidence limits.** Other cases are up to 100 graded regression traces in the same version and origin with comparable runtime evidence. A matching symptom in a passing case is a reason to investigate further. Steps alone cannot grade a task. A reply-only import cannot show how the agent used its tools. A state check with missing, replayed or simulated state needs a fresh read before a change is suggested.
+
+**Excluded run** explains why a passing grade for the same task cannot establish a fix. For example, the new version may check the wording of the reply while the original required a database write. Repeat both runs using the original check.
+
+**Retests** summarizes up to 100 recent controls for this case revision. If controls disagree, the failure disappears without the change, or the tests use different checks, investigate the discrepancy first. Editing a case or plan puts earlier tests out of date. Open **Replay & reproduce → Run history** to inspect them. Choose **Refresh diagnosis** after changes in another window.
+
 ### Harness diagnostics
 
 Open **Diagnose** on a saved run to see how the software around the model handled tools, context and delegation. **Monitor → Harness diagnostics** groups these observations across the latest 100 matching records. Select a run, then follow **Step** links to inspect the original sequence. These checks work offline and leave the task score unchanged.

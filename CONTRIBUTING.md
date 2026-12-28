@@ -70,6 +70,7 @@ Run these checks in `ui/` with the same Playwright setup. They use isolated proj
 | Command | Coverage |
 | --- | --- |
 | `node home.mjs` | Sample project, saved plan, paired verification and narrow Home layout |
+| `node automatic-diagnosis.mjs` | Local diagnosis, counterexamples, linked steps, proposal review and updated retest evidence |
 | `node reproduction.mjs` | Paired step playback, workflow approval, a real SQLite read-back, history and deletion |
 | `node verification.mjs` | External check identity, live and replayed state, evidence gaps and rechecking a fix |
 | `node cycle.mjs` | Suite goals, scoring limits, saved decisions and follow-up diagnosis |

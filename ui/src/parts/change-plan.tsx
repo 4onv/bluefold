@@ -16,7 +16,7 @@ type Metric = keyof typeof changeMetrics
 type Paper = NonNullable<Trace["changePaper"]>
 type Props = {
   project: string; trace: Trace; initialKind?: string; reload: () => void; close: () => void
-  suggestion?: { kind: Kind; note: string; target: string; metric: Metric; paper?: Paper; reportId?: string; requestGoal?: boolean }
+  suggestion?: { kind: Kind; note: string; target: string; metric: Metric; paper?: Paper; reportId?: string; requestGoal?: boolean; diagnosisStamp?: string }
 }
 
 const starters: Record<Kind, { experiment: string; check: string }> = {
@@ -113,6 +113,7 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
     threshold: trace.changeThreshold?.toString() ?? (proposed?.requestGoal ? "" : null),
     note: proposed?.note ?? trace.changeNote ?? "",
     target: proposed?.target ?? trace.changeTarget ?? "",
+    diagnosisStamp: proposed?.diagnosisStamp,
     reportId: proposed?.reportId ?? trace.changeReportId,
     paper: proposed?.paper ?? trace.changePaper ?? null
   })
@@ -151,6 +152,7 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
       project, id: trace.id, revision: trace.revision, kind: remove ? "" : kind, note: remove ? "" : note,
       metric: remove ? "correctness" : metric, target: remove ? "" : target, paper_id: remove ? "" : paper?.id ?? "",
       report_id: remove || !start.reportId ? undefined : linked ? start.reportId : "",
+      diagnosis_stamp: start.diagnosisStamp,
       threshold: remove || threshold === null ? undefined : Number(threshold)
     })
     reload()

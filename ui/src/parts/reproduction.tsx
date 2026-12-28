@@ -26,7 +26,7 @@ type Result = Run & {
   instruction?: string; patch?: HarnessPatch
   control: Seen; candidate?: Seen; originalComparison?: Comparison; changeComparison?: Comparison; effect?: keyof typeof effects
 }
-type Props = { project: string; trace: Trace; preferred?: string }
+type Props = { project: string; trace: Trace; preferred?: string; initialPage?: Page; onChange?: () => void }
 type Page = "Compare runs" | "Run again" | "Run history"
 const pages: Page[] = ["Compare runs", "Run again", "Run history"]
 const picker = "min-w-0 max-w-full truncate rounded-md border border-border bg-background px-2 py-1 text-xm"
@@ -204,8 +204,10 @@ function RunAgain({ project, trace, start }: Props & { start: (id: string) => vo
   </>
 }
 
-function Progress({ id, done, reset }: { id: string; done: (run: string) => void; reset: () => void }) {
-  const { data, problem } = useTask<{ run: string }>(id)
+type Running = { job: string; task: ReturnType<typeof useTask<{ run: string }>> }
+
+function Progress({ job, task, done, reset }: Running & { done: (run: string) => void; reset: () => void }) {
+  const { data, problem } = task
   const action = useAction()
   useWhenEnded(data?.state, () => { if (data?.result) done(data.result.run) })
   return <>
@@ -213,15 +215,15 @@ function Progress({ id, done, reset }: { id: string; done: (run: string) => void
     <p role="status">{data?.reason || "Starting workflow…"} · {data?.done ?? 0} / {data?.total ?? "—"}</p>
     {data && ended(data.state)
       ? <Button className="w-fit" variant="outline" onClick={reset}>Back to setup</Button>
-      : <Button className="w-fit" variant="outline" loading={action.going} onClick={() => void action.run(async () => { await call("cancel", { id }) })}>Cancel test</Button>}
+      : <Button className="w-fit" variant="outline" loading={action.going} onClick={() => void action.run(async () => { await call("cancel", { id: job }) })}>Cancel test</Button>}
     <p className="text-xs text-muted-foreground">Closing this window leaves the test running. Completed results appear in Run history.</p>
   </>
 }
 
-function Contents({ job, start, close, ...props }: Props & { job: string; start: (id: string) => void; close: () => void }) {
+function Contents({ job, task, start, close, ...props }: Props & Running & { start: (id: string) => void; close: () => void }) {
   const { project, trace } = props
   const { data, problem, reload } = useCall<Options>("replay_options", { project, id: trace.id, revision: trace.revision })
-  const [choice, choose] = useState<Page>()
+  const [choice, choose] = useState<Page | undefined>(props.initialPage)
   const [latest, setLatest] = useState("")
   const page = job ? "Run again" : choice ?? (data?.matches.length ? "Compare runs" : data?.history.length ? "Run history" : "Run again")
   return <DialogContent className="min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 p-4 text-xm [overflow-wrap:anywhere] sm:max-w-[min(51rem,calc(100vw-3rem))] sm:px-6 sm:py-4">
@@ -236,11 +238,11 @@ function Contents({ job, start, close, ...props }: Props & { job: string; start:
           className="cursor-pointer border-b-2 border-transparent py-2 text-muted-foreground focus-ring hover:text-foreground aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground"
           onClick={() => choose(name)}>{name}</button>)}
       </div>
-      {job ? <Progress id={job} reset={() => start("")} done={run => {
+      {job ? <Progress job={job} task={task} reset={() => start("")} done={run => {
         setLatest(run); choose("Run history"); start(""); reload()
       }} /> : page === "Compare runs" ? <Saved {...props} options={data} /> :
         page === "Run again" ? <RunAgain {...props} start={start} /> :
-        <History {...props} options={data} latest={latest} refresh={reload} />}
+        <History {...props} options={data} latest={latest} refresh={() => { reload(); props.onChange?.() }} />}
       {!job && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
         <span className="max-w-[32rem] text-xs text-muted-foreground">A single case helps investigate a failure. Check the full suite for regressions.</span>
         <Button variant="outline" size="sm" asChild><a href={trace.changeKind ? at("regression", "case-" + trace.id) : at("eval", trace.id, "plan", "workflow")}
@@ -253,10 +255,13 @@ function Contents({ job, start, close, ...props }: Props & { job: string; start:
 export function Reproduce(props: Props) {
   const [open, setOpen] = useState(false)
   const [job, start] = useState("")
+  // Keep the diagnosis up to date even if the dialog closes during a test.
+  const task = useTask<{ run: string }>(job && (open || props.onChange) ? job : null)
+  useWhenEnded(task.data?.state, () => { if (task.data?.result) props.onChange?.() })
   return <>
     <Button variant="ghost" size="sm" onClick={() => setOpen(true)}><Split />Replay &amp; reproduce</Button>
     <Dialog open={open} onOpenChange={setOpen}>
-      {open && <Contents {...props} job={job} start={start} close={() => setOpen(false)} />}
+      {open && <Contents {...props} job={job} task={task} start={start} close={() => setOpen(false)} />}
     </Dialog>
   </>
 }

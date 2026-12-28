@@ -38,7 +38,7 @@ try {
   const errors = [], calls = []
   page.on("pageerror", e => errors.push(e.message))
   page.on("response", r => { if (r.status() >= 400) errors.push(new URL(r.url()).pathname) })
-  const local = new Set(["platform", "projects", "tasks", "runs", "agent_preference", "client_preferences",
+  const local = new Set(["automatic_diagnosis", "platform", "projects", "tasks", "runs", "agent_preference", "client_preferences",
     "make_project", "example_traces", "traces", "trace", "case_contrast", "prompt_experiments",
     "harness_optimization_options", "harness_optimization_preview", "save_harness_optimization",
     "workflows", "workflow_preview", "run_workflow", "task", "agent_scorecard"])

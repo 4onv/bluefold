@@ -31,7 +31,7 @@ try {
   page = await browser.newPage({ userAgent: "Mozilla/5.0 (Macintosh) BluefoldDesktop/test", viewport: desktop })
   page.setDefaultTimeout(12000)
   page.on("pageerror", e => errors.push(e.message))
-  const local = new Set([
+  const local = new Set(["automatic_diagnosis", "diagnosis_groups",
     "platform", "projects", "tasks", "runs", "agent_preference", "client_preferences", "make_project", "example_traces",
     "traces", "agent_efficiency", "case_contrast", "monitor_insights", "prompt_experiments", "trace", "agent_scorecard", "plan_trace_change", "record_iteration", "iterations", "delete_iteration"
   ])

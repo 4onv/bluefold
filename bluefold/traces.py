@@ -285,7 +285,7 @@ def research_experiments(project, report_id):
         return dict(plans=plans, decisions=decisions)
 
 
-def plan_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None, report_id=None):
+def plan_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None, report_id=None, diagnosis_stamp=None):
     """Keep the plan with the original trace, separate from labels and agent input."""
     clear = kind == "" and note == ""
     if clear:
@@ -305,6 +305,12 @@ def plan_change(project, id, revision, kind, note, target="", paper_id="", metri
         target = field(target, 500, "a target", multiline=True, optional=True)
     with store(project, writing=True) as db:
         t = read(db, id, revision)
+        if diagnosis_stamp is not None:
+            from .automatic_diagnosis import report_for
+
+            report = report_for(db, t)
+            if clear or not report["proposal"] or diagnosis_stamp != report["stamp"]:
+                raise Problem("Diagnosis evidence changed. Reopen Diagnose and review the current findings before saving.", "not_ready")
         previous = t.get("changePaper")
         previous_report = t.get("changeReportId")
         if not clear and t.get("changeHarness"):

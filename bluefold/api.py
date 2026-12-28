@@ -35,6 +35,7 @@ from .agent_capture import (
     stop_agent_capture,
 )
 from .agent_discovery import inspect_agent_project, setup_preview, suggest_setup
+from .automatic_diagnosis import automatic_diagnosis, diagnosis_groups
 from .diagnosis import (
     diagnose_traces,
     diagnosis_preview,
@@ -104,7 +105,7 @@ __all__ = [
     "download_pdf", "keep_place", "keep_reading_place", "reading_list", "refresh_reading_list",
     "read_post", "save_post", "saved_posts", "update_post", "remove_post",
     "import_agent_run", "agent_efficiency", "case_contrast", "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "research_experiments", "record_iteration", "iterations", "delete_iteration",
-    "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
+    "automatic_diagnosis", "diagnosis_groups", "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
     "draft_preview", "draft_prompt", "experiment_preview", "run_experiment", "prompt_experiments", "experiment_result",
     "discover_sessions", "preview_session", "import_sessions", "link_trace",
     "preview_trace", "import_trace", "poll_trace", "save_trace_snapshot", "traces", "monitor_insights", "trace", "example_traces", "remove_trace", "label_trace", "trace_message", "review_trace", "compare_traces", "regression_suite", "score_traces", "trace_training_data",
@@ -641,9 +642,9 @@ def label_trace(project, id, revision, prompt, expected, actual, use):
 
 
 @call
-def plan_trace_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None, report_id=None):
+def plan_trace_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None, report_id=None, diagnosis_stamp=None):
     """Save a change. Omit report_id to preserve its link or pass an empty string to detach it."""
-    return _traces.plan_change(project, id, revision, kind, note, target, paper_id, metric, threshold, report_id)
+    return _traces.plan_change(project, id, revision, kind, note, target, paper_id, metric, threshold, report_id, diagnosis_stamp)
 
 
 @call
