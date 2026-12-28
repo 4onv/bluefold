@@ -2,12 +2,13 @@ import { useCall } from "@/api"
 import { SectionHeader } from "@/components/ui/page-header"
 import { ProblemNote } from "@/parts/state"
 import { StatusBadge, type TraceSummary } from "@/parts/trace"
+import { issues, type PairEvidence } from "@/parts/verification-evidence"
 
 type Stability = {
-  attempts: number; eligible: number; cases: number; unstable: number; versions: string[]
+  attempts: number; eligible: number; cases: number; unstable: number; evidenceGaps: number; versions: string[]
   passAt1: number | null; passAtK: number | null; passAllK: number | null
   metrics: { toolCalls: number | null; toolErrors: number | null }
-  rows: { name: string; outcomes: TraceSummary["outcome"][]; unstable: boolean }[]
+  rows: { name: string; outcomes: TraceSummary["outcome"][]; unstable: boolean; evidenceReason?: PairEvidence["evidenceReason"] }[]
 }
 
 const percent = (rate: number | null) => rate === null ? "—" : +(rate * 100).toFixed(1) + "%"
@@ -25,7 +26,8 @@ export function WorkflowStability({ project, version, select, sample }: { projec
     </dl>
     <p className="text-muted-foreground">{sample ? "Offline simulation. Round two adds a second timeout. Look for inconsistent cases, then choose Review report to check all three rounds." :
       "Rates include only fully scored cases. Attempts may be correlated. Switching attempts changes case details. Efficiency goals use all attempts."}</p>
-    <details className="min-w-0" open={report.unstable > 0}>
+    {report.evidenceGaps > 0 && <p className="text-warning">Rates exclude cases with incomparable checks or state evidence. Individual grades are shown below.</p>}
+    <details className="min-w-0" open={report.unstable > 0 || report.evidenceGaps > 0}>
       <summary className="w-fit cursor-pointer font-medium">Outcomes by attempt</summary>
       <div className="mt-2 min-w-0 overflow-auto">
         <table className="w-full table-fixed text-left text-xs" style={{ minWidth: 155 + 98 * report.attempts }}>
@@ -34,7 +36,8 @@ export function WorkflowStability({ project, version, select, sample }: { projec
               onClick={() => select(v)} title={v}>Attempt {i + 1}</button>
           </th>)}</tr></thead>
           <tbody>{report.rows.map(row => <tr key={row.name} className="border-t border-border">
-            <td className="py-2 pr-2 [overflow-wrap:anywhere]">{row.name}{row.unstable && <span className="block text-warning">Inconsistent</span>}</td>
+            <td className="py-2 pr-2 [overflow-wrap:anywhere]">{row.name}{row.unstable && <span className="block text-warning">Inconsistent</span>}
+              {row.evidenceReason && <span className="block text-warning" title={issues[row.evidenceReason][1]}>{issues[row.evidenceReason][0]}</span>}</td>
             {row.outcomes.map((o, i) => <td key={i}><StatusBadge value={o} task /></td>)}
           </tr>)}</tbody>
         </table>

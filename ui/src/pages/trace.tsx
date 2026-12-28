@@ -18,6 +18,7 @@ import { RefundDemo } from "@/parts/refund-demo"
 import { ProblemNote } from "@/parts/state"
 import { suiteGoalLabel } from "@/parts/suite-goal"
 import { changeKinds, changeMetrics, elapsed, Overview, sourceName, StatusBadge, taskOutcome, tokens, type Finding, type Trace } from "@/parts/trace"
+import { CheckOrigin } from "@/parts/verification-evidence"
 import { AgentMap } from "@/parts/agent-map"
 import { useNativeWindows } from "@/platform"
 import { at, go, useRoute } from "@/route"
@@ -153,6 +154,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
     <div className="flex flex-wrap items-center gap-4 border-y border-border py-3">
       <span className="flex items-center gap-2 text-xm text-muted-foreground">Task <StatusBadge value={taskOutcome(trace)} task /></span>
       <Overview trace={trace} highlight={code} />
+      <CheckOrigin trace={trace} />
       {trace.verdict && <span className="text-xm">External check · {trace.verdict === "unknown" ? "unverified" : trace.verdict}</span>}
     </div>
     {code && !linked && <p className="text-xm text-muted-foreground">

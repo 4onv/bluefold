@@ -49,7 +49,8 @@ def test_scorecard_preserves_original_labels_and_links_checks_to_cases(place):
     assert report["after"]["costPerPass"] == 0.5 and report["after"]["withinBudget"] == 1
     assert "PRIVATE" not in json.dumps(report)
     first, second, _, *missing = report["rows"]
-    assert first["change"] == "regressed" and first["after"]["outcome"] == "pass"
+    assert first["change"] == "unknown" and first["gradeChange"] == "regressed"
+    assert first["evidenceReason"] == "check_unknown" and first["after"]["outcome"] == "pass"
     assert first["after"]["checked"] == first["after"]["budget"] == "fail"
     assert second["after"]["checked"] == second["after"]["budget"] == "pass"
     assert all(row["change"] == "missing" and row["after"] is None for row in missing)
@@ -60,7 +61,8 @@ def test_scorecard_preserves_original_labels_and_links_checks_to_cases(place):
 
 def test_external_evidence_changes_paired_outcomes_and_missing_answers_still_cost():
     def scored(outcome, verdict):
-        return dict(outcome=outcome, verdict=verdict, costUsd=0.25, inputTokens=3, outputTokens=1, answerOnly=True, actual="PRIVATE")
+        return dict(outcome=outcome, verdict=verdict, costUsd=0.25, inputTokens=3, outputTokens=1,
+                    answerOnly=True, actual="PRIVATE", check=dict(id="task@1", fingerprint="same-rule"))
 
     rows = [
         pair("a", scored("pass", "pass"), scored("pass", "fail")),
@@ -90,7 +92,8 @@ def test_require_checks_does_not_turn_proven_failures_into_unknown():
     assert summarize(rows)["before"]["pass"] == 1
     report = summarize(rows, require_checks=True)
     assert report["before"]["unverified"] == report["after"]["unverified"] == 1
-    assert report["before"]["fail"] == report["after"]["pass"] == report["fixed"] == 1
+    assert report["before"]["fail"] == report["after"]["pass"] == 1
+    assert report["fixed"] == 0 and report["rows"][1]["gradeChange"] == "fixed"
     assert report["before"]["externalChecks"] == 0 and report["after"]["externalChecks"] == 1
 
 

@@ -1,6 +1,6 @@
 """Observed agreement and resource use across repeats of a single workflow job."""
 
-from . import agent_metrics, traces
+from . import agent_metrics, traces, verification
 from .engine import Problem
 
 
@@ -75,9 +75,9 @@ def _collect(attempts):
 def summarize(attempts, *, baseline_checks=()):
     """Compare observed outcomes without assuming the attempts were independent.
 
-    All three rates use the same fully judged cases. A pass and a failure establish
-    observed instability even when a third result is unknown. Efficiency includes
-    every attempted task, including failures and unresolved outcomes.
+    All three rates use the same fully judged, comparable cases. Comparable
+    passes and failures establish instability even with a third unknown grade.
+    Efficiency includes every attempt, including those with evidence gaps.
     """
     if not isinstance(attempts, list) or not 2 <= len(attempts) <= 5:
         raise Problem("Choose 2 to 5 workflow attempts")
@@ -85,13 +85,21 @@ def summarize(attempts, *, baseline_checks=()):
     rows, passes = [], []
     checked = set(baseline_checks)
     for name, records in _collect(attempts).items():
-        if any(t.get("verdict") is not None for t in records):
+        has_verdict = any(t.get("verdict") is not None for t in records)
+        if has_verdict:
             checked.add(name)
         outcomes = [agent_metrics.checked_outcome(t, name in checked) for t in records]
-        unstable = "pass" in outcomes and "fail" in outcomes
-        rows.append(dict(name=name, outcomes=outcomes, unstable=unstable))
-        if "unknown" not in outcomes:
+        reason = verification.compare(records[0], records[1], records).get("evidenceReason")
+        # Legacy jobs can omit every external grade required by their baseline.
+        if name in checked and not has_verdict:
+            reason = "check_unknown"
+        unstable = not reason and "pass" in outcomes and "fail" in outcomes
+        row = dict(name=name, outcomes=outcomes, unstable=unstable)
+        if reason:
+            row["evidenceReason"] = reason
+        elif "unknown" not in outcomes:
             passes.append(outcomes.count("pass"))
+        rows.append(row)
     rows.sort(key=lambda row: (not row["unstable"], row["name"]))
     eligible = len(passes)
     records = [trace for attempt in attempts for trace in attempt]
@@ -100,6 +108,7 @@ def summarize(attempts, *, baseline_checks=()):
         metrics[key] = sum(t[key] for t in records) if all(t.get(key + "Reported", True) for t in records) else None
     return dict(
         cases=len(rows), attempts=k, eligible=eligible, unscored=len(rows) - eligible,
+        evidenceGaps=sum("evidenceReason" in row for row in rows),
         unstable=sum(row["unstable"] for row in rows), rows=rows, metrics=metrics,
         passAt1=sum(passes) / (eligible * k) if eligible else None,
         passAtK=sum(n > 0 for n in passes) / eligible if eligible else None,

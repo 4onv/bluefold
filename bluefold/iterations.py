@@ -3,7 +3,14 @@
 import json
 import uuid
 
-from . import agent_metrics, decision_report, experiment_results, traces, workflows
+from . import (
+    agent_metrics,
+    decision_report,
+    experiment_results,
+    traces,
+    verification,
+    workflows,
+)
 from .agent_run import review_stamp
 from .engine import Problem
 from .engine.files import now
@@ -47,7 +54,8 @@ def _snapshot(db, source, candidate, stamp, deadline_ms, budget_usd, require_che
     if focus["change"] == "unknown":
         raise Problem("Verify both task results under the selected scoring rules before recording a decision")
     # Save aggregates and a few links, never other case names, answers or task text.
-    keys = ("cases", "excluded", "fixed", "regressed", "unknown", "limits", "goal", "checkGaps", "evidence", "efficiency")
+    keys = ("cases", "excluded", "fixed", "regressed", "unknown", "limits", "goal", "checkGaps", "evidence", "efficiency",
+            "evidenceGaps", "checkChanges", "replayCases")
     snapshot = {k: report[k] for k in keys if k in report}
     for side in ("before", "after"):
         snapshot[side] = {k: report[side][k] for k in (
@@ -103,6 +111,10 @@ def record(project, id, revision, candidate_id, candidate_revision, decision, no
             entry["suite"] = _snapshot(db, source, candidate, stamp, deadline_ms, budget_usd, require_checks)
         elif "changeThreshold" in source or deadline_ms is not None or budget_usd is not None or require_checks is not False:
             raise Problem("Review the suite goal and scoring rules first. Save with the current scorecard stamp.")
+        elif verification.compare(source, candidate).get("evidenceReason"):
+            raise Problem("Verify both task results with comparable checks and fresh evidence before recording a decision")
+        elif any(t.get("workflowAttempts", 1) > 1 for t in (source, candidate)):
+            raise Problem("Review all attempts first. Save with the current scorecard stamp.")
         db.execute("INSERT INTO iterations(id,source,candidate,record) VALUES(?,?,?,?)",
                    (entry["id"], id, candidate_id, json.dumps(entry)))
         traces.clear_change(source)

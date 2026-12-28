@@ -76,7 +76,7 @@ def _save(db, old, answer, version, metadata, *, sibling_check=False):
     if metadata.get("harnessApplied"):
         data.update(toolCallsReported=answer["toolCallsReported"], toolErrorsReported=answer["toolErrorsReported"])
         data["notes"].append("The workflow reported applying the approved harness patch. Bluefold cannot inspect how it was applied.")
-    data.update(traces._answer_evidence(answer))
+    data.update(traces.stored_evidence(answer))
     row = traces.make(data, old["name"], version, old["example"])
     if "verdict" not in row and (old.get("verdict") is not None or sibling_check):
         # The check remains unresolved in Monitor and when this version becomes a new baseline.

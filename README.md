@@ -59,6 +59,8 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 
 **Test a real change.** Keep a failed case alongside one that passed. Apply the change in your own agent, rerun the original inputs and use **Verify change → Score a new version** to [compare the results](docs/eval.md#walk-through-a-regression). You can also [run a trusted test workflow](docs/eval.md#run-a-workflow) after approving the inputs and repeat count. Use WSL 2 for external workflows on Windows.
 
+**Did the agent really save the item?** In the [SQLite example](examples/verified-save/) for source builds, three runs all return `saved`. One commits the write. Another passes by switching to a weaker check. Open **Regression** to see which change earned a fix and [how to supply evidence](docs/eval.md#did-the-check-change) from your own test harness.
+
 **Investigate retries.** On a regression trace with a suggested change, open **Diagnose → Harness diagnostics → Optimize**. [Review one setting](docs/eval.md#harness-optimization) yourself or ask your agent for a draft. [Try the offline workflow](docs/harness-workflows.md) before using your own test environment.
 
 **Check a time limit.** In the recorded refund comparison, expand **Scoring rules**, set **Deadline (s)** to **2** and choose **Apply**. Both versions now pass only **4/8** in time. The correct answer for RF-018 took 2.75 seconds.

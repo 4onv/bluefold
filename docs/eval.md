@@ -9,10 +9,18 @@ The four stages under **Improvement** are **Evaluate**, **Diagnose**, **Improve*
 Choose **Home → Import agent results**. Bring a UTF-8 JSONL file with one row per task, up to 5,000 rows and 8 MiB. Each row needs a stable text ID, input, expected answer and observed response. An empty response stays unverified unless a check establishes failure.
 
 ```json
-{"id":"R1","prompt":"Return A, receipt unavailable","expected":"unknown","response":"accepted","durationMs":320,"verdict":"fail"}
+{"id":"R1","prompt":"Return A, receipt unavailable","expected":"unknown","response":"accepted","durationMs":320}
 ```
 
-Bluefold keeps the selected fields in the local project. Review the text before saving. Only include information you intend to retain. A file of answers cannot establish what tools ran. Use a [session](#connect-an-agent) or [trace](#bring-a-real-trace) for that. For open-ended tasks, use a stable outcome label and return a separate task check in `verdict`. Bluefold cannot infer semantic correctness from free text.
+Bluefold keeps the selected fields in the local project. Review the text before saving. Only include information you intend to retain. A file of answers cannot establish what tools ran. Use a [session](#connect-an-agent) or [trace](#bring-a-real-trace) for that. For open-ended tasks, use a stable outcome label and supply a separate [external check](#did-the-check-change). Bluefold cannot infer semantic correctness from free text.
+
+### Did the check change?
+
+Run the [SQLite example](../examples/verified-save/) to compare three replies that all say `saved`. The baseline failed to write. One candidate committed the write and passed a fresh read. The other skipped the write and passed a weaker check on its reply. Only the first counts as a fix.
+
+In **Regression**, look at each version’s grade, the rule that produced it and the observed state. A passing grade can be accurate for the weaker rule while the original task remains broken. If the rules differ, the change stays unknown. The same applies when a verdict lacks a check identity, a state check lacks an observation, or a replay is compared with a live execution. A confirmed candidate failure still blocks the review.
+
+Include `verdict` and the same `check.id`, `check.kind` and `check.fingerprint` in both result files. For a state check, include `state` from a separate observation after the action. Give every execution a fresh `state.runId`. Record the actual outcome even if it contradicts the reply. [See the fields and a complete input row](api.md#external-checks-and-state-evidence).
 
 ### Walk through a regression
 
@@ -179,7 +187,7 @@ In a manual plan or a proposal from your agent, choose **Set a suite goal**. The
 
 All four goals require every previous pass to stay a pass. In the refund sample, set **Minimum pass rate (%)** to **85**. The candidate gets 7/8 right (87.5%) but loses RF-012. **Suite goal missed** flags the regression. Choose **Investigate RF-012** to open that case in **Diagnose**.
 
-Missing, edited or unverified results can leave the goal undecided. A known regression still counts against the goal. A reduction needs a positive baseline and complete measurements for both versions. Tokens and cost include unsuccessful attempts. For reliability, use **Check repeatability** with independent trials.
+Missing, edited or unverified results and [changes to the check](#did-the-check-change) can leave the goal undecided. A known regression still counts against the goal. A reduction needs a positive baseline and complete measurements for both versions. Tokens and cost include unsuccessful attempts. For reliability, use **Check repeatability** with independent trials.
 
 Deadlines and cost caps give a separate count of passes within the selected limits. **Require external checks** affects task outcomes. Apply or reset any pending rule changes before saving. The decision stays yours even when the goal is missed.
 
@@ -234,7 +242,7 @@ Add a trusted test program to `~/.bluefold/workflows.json` (or `$BLUEFOLD_HOME/w
 }
 ```
 
-Each process reads one JSON object from standard input with strings `task` and `instruction`. It writes one JSON object to standard output with a nonempty `response` string and optionally `inputTokens`, `outputTokens`, `costUsd`, `toolCalls`, `toolErrors` and `verdict` (pass, fail or unknown). Bluefold measures elapsed time including process startup. The expected answer and previous response stay local. Only enter text you are willing to send.
+Each process reads one JSON object from standard input with strings `task` and `instruction`. It writes one JSON object to standard output with a nonempty `response` string and optionally `inputTokens`, `outputTokens`, `costUsd`, `toolCalls`, `toolErrors` and `verdict` (pass, fail or unknown). For comparable external verdicts, return [the check identity and any state evidence](api.md#external-checks-and-state-evidence) on every attempt. Bluefold measures elapsed time including process startup. The expected answer and previous response stay local. Only enter text you are willing to send.
 
 The program runs without a shell in a temporary working directory with a temporary home, a minimal environment, a 60-second limit per case and a 128 KiB output limit. **Use a trusted test environment.** The process still runs as you. It can access files, call services, incur charges and change data. Keep credentials out of arguments. Use test accounts and make operations safe to repeat. Stopping a run cannot undo external actions.
 
@@ -248,7 +256,7 @@ Open a task to inspect its trace. A tool error alone cannot establish why the an
 
 ### Repeat a workflow
 
-Choose **Attempts** from 1 to 5 before approving. Eight tasks and three attempts launch 24 processes. Each attempt has its own version. Open **Regression** and choose any of those versions as the candidate to see **Workflow stability**. The table under **Outcomes by attempt** lists inconsistent cases first. Select a column heading to compare that attempt with the baseline.
+Choose **Attempts** from 1 to 5 before approving. Eight tasks and three attempts launch 24 processes. Each attempt has its own version. Open **Regression** and choose any of those versions as the candidate to see **Workflow stability**. The table under **Outcomes by attempt** lists inconsistent cases first. Select a column heading to compare that attempt with the baseline. A missing attempt, changed rule or contradictory read-back can leave the comparison unresolved even when the selected attempt passed. The stability table keeps individual grades visible and excludes cases with incomparable evidence from rates and inconsistency counts.
 
 **All attempts** pools baseline and candidate executions separately. Switching the selected attempt changes the detail rows. The token and cost goals divide total usage, including unsuccessful executions, by the number of passes. P95 uses the nearest rank across individual durations. Every execution must report the chosen measurement. Per-request limits still apply to each execution. The pass-rate target describes the selected attempt, and a known failure in another candidate attempt still blocks the review.
 
@@ -270,7 +278,7 @@ The request includes the proposed instruction and task inputs. Reference answers
 
 ### Record a decision
 
-Compare the same case, input, and expected answer across two versions with known outcomes. Check the target and look for regressions elsewhere in the suite. Use [Check repeatability](#evaluate-an-agent-under-limits) for reliability. One attempt per version cannot establish it.
+Compare the same case, input, and expected answer across two versions with known outcomes. Resolve any evidence gap on the selected case before saving a decision. Check the target and look for regressions elsewhere in the suite. Use [Check repeatability](#evaluate-an-agent-under-limits) for reliability. One attempt per version cannot establish it.
 
 In **Verify change**, confirm **Candidate includes this change** only if you know the candidate used it. Choose **Keep**, **Revise**, or **Revert**, enter a **Reason for decision**, and select **Save decision**. This closes the plan and records the choice locally. You handle any deployment or rollback yourself.
 
@@ -294,11 +302,13 @@ Alternatively select **Local run** and choose a finished run, then its base or t
 
 Open **Evidence → Regression** and expand **Scoring rules**. Enter a deadline in seconds or a cost cap in USD per request and choose **Apply**. A result must pass and meet every selected limit. A known overrun fails the limit check. Missing measurements leave it unresolved unless a failure is already known. These are retrospective checks. Enforcing a timeout during execution can produce different results.
 
-Use a separate test to check a receipt, a hidden test suite or unauthorized changes. Include its result as `verdict` alongside the response. When a baseline or another attempt supplies a verdict, a matching answer needs that check too. **Require external checks** extends this rule to all cases. Set `capped` or `truncated` to true for a reply cut short by a token limit. It fails even if the visible text matches. This setting affects this comparison only. The monitor uses the recorded evidence. Agent review remains advisory. Check the source of each verdict yourself.
+Use a separate test to check a receipt, a hidden test suite or unauthorized changes. Include its result as `verdict` alongside the response and [the rule that produced it](#did-the-check-change). When a baseline or another attempt supplies a verdict, a matching answer needs that check too. **Require external checks** extends this rule to all cases. Set `capped` or `truncated` to true for a reply cut short by a token limit. It fails even if the visible text matches. This setting affects this comparison only. The monitor uses the recorded evidence. Agent review remains advisory. Check the source of each verdict yourself.
 
 Store request totals including retries and failed work. Cost and tokens per pass divide the complete matched totals by passes, independent of limits. Missing telemetry stays unknown. Never assign a price of zero to an unpriced subscription. Editing an imported prompt or response clears its measurements. Changing the prompt, response or reference invalidates any external check.
 
 Use **Check repeatability** with independent trials of one configuration against the selected baseline. Repeated responses are processed locally without creating traces. Include every trial, even if the response was empty. Run each case from a clean state, keep tools and permissions fixed, and check the exclusion counts before comparing rates. [Try the sample files](../examples/agent-eval/README.md).
+
+Include the [same check and fresh observations](#did-the-check-change) on every attempt. If a rule changes or a live run is mixed with replays, Bluefold excludes that case from the rates. Older files with verdicts alone can still show how often one configuration passed. The results flag these cases because the rule identity is unknown.
 
 ## Send corrections to Train
 

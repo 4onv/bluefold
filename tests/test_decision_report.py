@@ -114,7 +114,9 @@ def test_supplied_checks_override_exact_match_and_proven_failures_are_decisive(t
     add(tmp_path, BASE)
     stamp = api.regression_suite(tmp_path, BASE)["stamp"]
     for verdict in ("pass", "fail", "unknown"):
-        api.score_traces(tmp_path, BASE, verdict, stamp, [dict(id="PRIVATE_CASE", response=GOLD, verdict=verdict)])
+        api.score_traces(tmp_path, BASE, verdict, stamp, [
+            dict(id="PRIVATE_CASE", response=GOLD, verdict=verdict, check=dict(id="save@1", fingerprint="read-back"))
+        ])
     result = report(tmp_path, "pass", "fail", require_checks=True)
     assert result["status"] == "blocked" and result["regressed"] == 1
     assert report(tmp_path, "fail", "pass", require_checks=True)["status"] == "review"

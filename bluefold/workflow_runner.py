@@ -19,7 +19,7 @@ from .engine.files import digest, home
 
 TIMEOUT = 60
 MAX_BYTES = 128 * 1024
-_FIELDS = {"response", "inputTokens", "outputTokens", "costUsd", "toolCalls", "toolErrors", "verdict"}
+_FIELDS = {"response", "inputTokens", "outputTokens", "costUsd", "toolCalls", "toolErrors", "verdict", "check", "state"}
 
 
 def _unique(items):

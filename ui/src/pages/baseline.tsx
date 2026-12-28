@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { PageHeader } from "@/components/ui/page-header"
 import { count } from "@/lib/words"
 import { readAnswers, type Answer } from "@/parts/eval-files"
+import { CheckGuide } from "@/parts/verification-evidence"
 import { ProblemNote } from "@/parts/state"
 import { at } from "@/route"
 
@@ -15,9 +16,12 @@ export default function BaselinePage({ project, ensureProject, onSaved }: Props)
   const [version, setVersion] = useState("")
   const [rows, setRows] = useState<Answer[]>([])
   const checks = rows.filter(r => r.verdict != null).length
+  const identified = rows.filter(r => r.check).length
+  const observations = rows.filter(r => r.state).length
   const missing = rows.filter(r => !r.response.trim()).length
   const capped = rows.filter(r => r.capped).length
   const notes = [rows[0]?.simulated && "Simulated", checks && count(checks, "external check"),
+    identified && count(identified, "identified check"), observations && count(observations, "state observation"),
     missing && count(missing, "missing answer"), capped && capped + " truncated"].filter(Boolean)
   const action = useAction()
   const open = (file: File) => {
@@ -56,6 +60,7 @@ export default function BaselinePage({ project, ensureProject, onSaved }: Props)
       })
     }}>
       {!!notes.length && <p>{notes.join(" · ")}</p>}
+      {checks > identified && <p className="text-xs text-warning">{count(checks - identified, "verdict")} without check identity. Include check.id and check.fingerprint on both versions to verify changes.</p>}
       <div className="min-w-0 overflow-auto">
         <table className="w-full table-fixed text-left [overflow-wrap:anywhere]">
           <caption className="mb-2 text-left text-xs text-muted-foreground">Local preview · First {Math.min(rows.length, 5)} of {rows.length}</caption>
@@ -80,6 +85,7 @@ export default function BaselinePage({ project, ensureProject, onSaved }: Props)
         <p className="mt-2">Keep IDs stable across versions. Bluefold trims outer whitespace before comparing answers.</p>
         <pre className="my-2 overflow-auto rounded-md bg-muted p-3 text-xs">{'{"id":"R1","prompt":"Refund with no receipt?","expected":"unknown","response":"settled"}\n{"id":"R2","prompt":"Receipt confirms settlement.","expected":"settled","response":"settled"}'}</pre>
         <p className="text-muted-foreground">Optional fields include <code>verdict</code> (pass, fail or unknown), <code>capped</code> (true for truncation), <code>durationMs</code>, <code>costUsd</code>, <code>inputTokens</code> and <code>outputTokens</code>. A failed check overrides a matching answer. Set <code>simulated</code> to true on every row for examples.</p>
+        <CheckGuide />
       </details>
       {!rows.length && <p className="text-muted-foreground">Have a runtime log? <a className="underline underline-offset-2 focus-ring" href={at("import")}>Import a trace</a></p>}
     </section>

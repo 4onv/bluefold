@@ -74,7 +74,8 @@ def test_imported_checks_and_costs_affect_report_without_rewriting_exact_matches
     assert strict["after"]["pass"] == strict["after"]["withinBudget"] == 1
     assert regular["after"]["costPerPass"] == 0.5
     assert strict["after"]["costPerPass"] == strict["after"]["totalCostUsd"] == 1
-    assert regular["rows"][0]["change"] == "regressed"
+    assert regular["rows"][0]["gradeChange"] == "regressed"
+    assert regular["rows"][0]["change"] == "unknown" and regular["evidence"]["status"] == "blocked"
     assert regular["rows"][0]["after"]["checked"] == "fail"
     assert strict["rows"][3]["after"]["checked"] == "fail"
     assert strict["rows"][-1]["change"] == "missing"

@@ -72,6 +72,16 @@ def summary(t):
     return {k: v for k, v in t.items() if k not in ("events", "notes", "workflow", "harness", "harnessDiagnostics", "prompt", "expected", "actual", "review", *_CHANGE_DETAILS)}
 
 
+def public_evidence(t):
+    """Keep check and state equality tokens inside local comparisons."""
+    result = t.copy()
+    if check := result.pop("check", None):
+        result["checkKind"] = check["kind"]
+    if state := result.pop("state", None):
+        result["stateSource"] = state["source"]
+    return result
+
+
 def persist(db, t):
     t["revision"] += 1
     db.execute("INSERT INTO traces VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET summary=excluded.summary, record=excluded.record",
@@ -95,7 +105,7 @@ def save(project, parsed, name, version):
 
 def listing(project):
     with store(project) as db:
-        return [] if db is None else [json.loads(s) for s, in db.execute("SELECT summary FROM traces ORDER BY rowid DESC")]
+        return [] if db is None else [public_evidence(json.loads(s)) for s, in db.execute("SELECT summary FROM traces ORDER BY rowid DESC")]
 
 
 def read(db, id, revision=...):
@@ -113,7 +123,8 @@ def _with_findings(trace):
     from .local_checks import findings
     if trace.get("generationMs") is not None:
         trace = {**trace, "notes": [*trace["notes"], f"Model generation only · {trace['generationMs']} ms. This excludes other request work."]}
-    result = {**trace, "findings": findings(trace)}
+    result = public_evidence(trace)
+    result["findings"] = findings(trace)
     result.pop("harness", None)
     if not trace.get("answerOnly"):
         result["harnessDiagnostics"] = harness.diagnose(trace)
@@ -200,6 +211,10 @@ def label(project, id, revision, prompt, expected, actual, use):
             changed_run = (prompt, actual) != (t["prompt"], t["actual"])
             if "verdict" in t and (changed_run or expected != t["expected"]):
                 t["verdict"] = "unknown"
+                if "check" in t:
+                    del t["check"]
+                    t.pop("state", None)
+                    t["checkMissing"] = True
                 t["notes"] = ["The labels changed. The original external check no longer applies. No runtime events were recorded."]
             if changed_run:
                 t.update(durationMs=None, inputTokens=None, outputTokens=None)
@@ -247,7 +262,7 @@ def research_experiments(project, report_id):
                              FROM traces WHERE json_extract(summary,'$.changeKind') IS NOT NULL
                                AND json_extract(record,'$.changeReportId')=? ORDER BY rowid DESC""", (report_id,))
         for raw, metric, threshold in rows:
-            plan = dict(json.loads(raw), changeMetric=metric or "correctness")
+            plan = dict(public_evidence(json.loads(raw)), changeMetric=metric or "correctness")
             if threshold is not None:
                 plan["changeThreshold"] = threshold
             plans.append(plan)
@@ -262,7 +277,7 @@ def research_experiments(project, report_id):
                 for ref in entry.get("suite", {}).get("regressions", []):
                     row = db.execute("SELECT summary FROM traces WHERE id=?", (ref["id"],)).fetchone()
                     if row and (trace := json.loads(row[0]))["revision"] == ref["revision"]:
-                        linked.append(trace)
+                        linked.append(public_evidence(trace))
                 decisions.append(dict(entry, linkedRegressions=linked))
         return dict(plans=plans, decisions=decisions)
 
@@ -328,9 +343,19 @@ def regression(db, version, *, summaries=False):
     return {t["name"]: t for t in records(db, "regression", version, summaries=summaries)}
 
 
+def public_pairs(rows):
+    """Remove equality tokens only after all comparisons have been computed."""
+    for row in rows:
+        for side in ("before", "after"):
+            if row[side]:
+                row[side] = public_evidence(row[side])
+    return rows
+
+
 def compare(project, before, after):
+    """Raw answer comparison. Use agent_scorecard to judge external checks."""
     with store(project) as db:
-        return comparison(db, before, after)[0]
+        return public_pairs(comparison(db, before, after)[0])
 
 
 def comparison(db, before, after, plan_id=None):
@@ -421,6 +446,38 @@ def answer_capped(row):
     return flag
 
 
+def _identity(value, label, size=256):
+    token = field(value, size, label)
+    if token != value:
+        raise Problem(f"Remove surrounding spaces from {label}")
+    return token
+
+
+def _external_check(row, evidence):
+    """Validate adapter metadata. Labels are optional and never used for matching."""
+    check = row.get("check")
+    if not isinstance(check, dict) or check.keys() - {"id", "fingerprint", "kind", "name"}:
+        raise Problem("Give check as an object with id, fingerprint and optional kind and name")
+    if "verdict" not in evidence:
+        raise Problem("Include a verdict with the external check")
+    if "name" in check:
+        _identity(check["name"], "check.name", 100)
+    kind = check.get("kind", "other")
+    if kind not in ("state", "reply", "other"):
+        raise Problem("Give check.kind as state, reply or other")
+    evidence["check"] = dict(id=_identity(check.get("id"), "check.id"), kind=kind,
+                             fingerprint=_identity(check.get("fingerprint"), "check.fingerprint"))
+    if "state" in row:
+        state = row["state"]
+        if not isinstance(state, dict) or state.keys() - {"source", "fingerprint", "runId"}:
+            raise Problem("Give state as an object with source, fingerprint and optional runId")
+        if state.get("source") not in ("live", "replay", "simulation"):
+            raise Problem("Give state.source as live, replay or simulation")
+        evidence["state"] = dict(source=state["source"], fingerprint=_identity(state.get("fingerprint"), "state.fingerprint"))
+        if "runId" in state:
+            evidence["state"]["runId"] = _identity(state["runId"], "state.runId")
+
+
 def _answer_evidence(row):
     """Keep only explicit completion flags, measurements and external checks."""
     evidence = {}
@@ -441,13 +498,26 @@ def _answer_evidence(row):
         if type(verdict) is not str or verdict not in ("pass", "fail", "unknown"):
             raise Problem("Give verdict as pass, fail or unknown, or omit it")
         evidence["verdict"] = verdict
+    if "check" in row or "state" in row:
+        _external_check(row, evidence)
+    return evidence
+
+
+def stored_evidence(row):
+    """Digest identifiers once at the storage boundary, including for workflow results."""
+    evidence = _answer_evidence(row)
+    for section, fields in (("check", ("id", "fingerprint")), ("state", ("fingerprint", "runId"))):
+        values = evidence.get(section, {})
+        for key in fields:
+            if key in values:
+                values[key] = digest([section, key, values[key]])
     return evidence
 
 
 def save_answer(db, old, version, row, *, simulation=False, trial_source=None, experiment=None):
     """Persist one answer in the caller's transaction. Trial metadata is assigned locally."""
     actual = field(row.get("response"), 16000, "the observed answer", multiline=True, optional=True)
-    evidence = _answer_evidence(row)
+    evidence = stored_evidence(row)
     note = "Any measurements or external check shown came with the answer." if evidence else "Answer only."
     if old.get("verdict") is not None and "verdict" not in evidence:
         evidence.update(verdict="unknown", checkMissing=True)

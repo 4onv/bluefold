@@ -32,6 +32,7 @@ def test_rates_weight_cases_equally_and_share_an_eligible_cohort():
     result = summarize(references, trials, 3)
     assert result == dict(
         k=3, cases=6, eligible=2, missing=1, unscored=2, insufficient=1,
+        evidenceGaps=0, legacyChecks=0,
         trials=15, passes=9, failures=4, unknown=2,
         passAt1=0.4, passAtK=0.5, passAllK=0.2,
     )
@@ -62,10 +63,62 @@ def test_checks_case_sensitive_matching_and_private_fields():
     ]
     result = summarize({"x": "PRIVATE_ANSWER", "y": "unknown"}, trials, 2)
     assert (result["eligible"], result["unscored"]) == (1, 1)
+    assert result["legacyChecks"] == 1 and result["evidenceGaps"] == 0
     # y has a verdict on one attempt, so omitting it on the other cannot produce a pass.
     assert (result["passes"], result["failures"], result["unknown"]) == (1, 3, 2)
     assert (result["passAt1"], result["passAtK"], result["passAllK"]) == (0.25, 0.5, 0)
     assert "PRIVATE" not in json.dumps(result)
+
+
+def checked_trials(name, n=3):
+    return [dict(t, verdict="pass", check=dict(id="PRIVATE_CHECK", fingerprint="PRIVATE_RULE", kind="state"),
+                 state=dict(source="live", fingerprint="PRIVATE_SUCCESS", runId=f"PRIVATE_RUN_{t['trial']}"))
+            for t in rows(name, ["yes"] * n)]
+
+
+@pytest.mark.parametrize("change", [
+    dict(check=dict(id="PRIVATE_CHECK", fingerprint="PRIVATE_CHANGED", kind="state")),
+    dict(state=dict(source="replay", fingerprint="PRIVATE_SUCCESS", runId="PRIVATE_NEW_RUN")),
+    dict(state=dict(source="simulation", fingerprint="PRIVATE_SUCCESS", runId="PRIVATE_NEW_RUN")),
+    dict(state=dict(source="live", fingerprint="PRIVATE_SUCCESS")),
+    dict(state=dict(source="live", fingerprint="PRIVATE_SUCCESS", runId="PRIVATE_RUN_1")),
+    dict(verdict="fail"),
+])
+def test_inconsistent_groups_are_excluded_whole_but_raw_grades_are_preserved(change):
+    trials = checked_trials("PRIVATE_CASE") + checked_trials("other")
+    trials[2].update(change)
+    expected = {"PRIVATE_CASE": "yes", "other": "yes"}
+    result = summarize(expected, trials, 2)
+    assert result == summarize(expected, trials[::-1], 2)
+    assert result["evidenceGaps"] == result["unscored"] == result["eligible"] == 1
+    assert result["legacyChecks"] == result["unknown"] == 0
+    assert result["trials"] == result["passes"] + result["failures"] == 6
+    assert result["failures"] == int(change.get("verdict") == "fail")
+    assert result["passAt1"] == result["passAtK"] == result["passAllK"] == 1
+    assert "PRIVATE" not in json.dumps(result)
+
+
+def test_legacy_and_text_rates_are_separate_from_unscored_structured_cases():
+    legacy = [dict(t, verdict="pass") for t in rows("old", ["yes", "no"])]
+    trial = checked_trials("partial", 1)[0]
+    mixed = [trial, dict(id="partial", trial="another", response="yes", verdict="pass")]
+    replay = checked_trials("replay", 2)
+    for t in replay:
+        t["state"]["source"] = "replay"
+    result = summarize(dict.fromkeys(("old", "text", "partial", "replay"), "yes"),
+                       legacy + rows("text", ["no", "no"]) + mixed + replay, 2)
+    assert result["eligible"] == result["unscored"] == result["evidenceGaps"] == 2
+    assert result["legacyChecks"] == 1
+    assert (result["passAt1"], result["passAtK"], result["passAllK"]) == (0.25, 0.5, 0)
+    assert (result["passes"], result["failures"], result["unknown"]) == (5, 3, 0)
+
+
+def test_large_structured_group_checks_every_execution():
+    trials = checked_trials("x", 5000)
+    assert summarize({"x": "yes"}, trials, 20)["passAllK"] == 1
+    trials[-1]["state"]["runId"] = trials[-2]["state"]["runId"]
+    result = summarize({"x": "yes"}, trials, 20)
+    assert result["evidenceGaps"] == 1 and result["passAllK"] is None
 
 
 @pytest.mark.parametrize("trials", [[], rows("a", ["yes"]), rows("a", ["yes", ""])])
@@ -88,6 +141,9 @@ def test_invalid_repeat_count(k):
     {"trial": 0}, {"trial": "  "}, {"trial": "a" * 81}, {"trial": "a\x00"},
     {"response": False}, {"response": None}, {"response": "a" * 16001}, {"response": "\x00"},
     {"verdict": None}, {"verdict": False}, {"verdict": []}, {"verdict": "yes"},
+    {"check": {"id": "PRIVATE_CHECK", "fingerprint": "PRIVATE_RULE"}},
+    {"verdict": "pass", "state": {"source": "live", "fingerprint": "PRIVATE_FP"}},
+    {"verdict": "pass", "check": {"id": "PRIVATE_CHECK", "fingerprint": "PRIVATE_RULE", "extra": "PRIVATE"}},
 ])
 def test_reject_invalid_trial_without_echoing_raw_values(bad):
     trial = {**dict(id="x", trial="PRIVATE_TRIAL", response="PRIVATE_TEXT"), **bad} if bad else None

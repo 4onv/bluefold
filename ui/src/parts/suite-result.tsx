@@ -1,5 +1,6 @@
 import { count, number } from "@/lib/words"
 import { efficiencyValues, repeatedWorkflow, type SuiteResult } from "@/parts/agent-scorecard"
+import { ComparisonCounts } from "@/parts/verification-evidence"
 import { cycleLink } from "@/parts/cycle"
 import { suiteGoalLabel, type SuiteGoal } from "@/parts/suite-goal"
 import { elapsed, type TraceSummary } from "@/parts/trace"
@@ -85,6 +86,7 @@ export function SuiteSummary({ result, regressions, saved = false }: {
   return <div className="grid min-w-0 gap-1.5 text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
     <EvidenceSummary evidence={result.evidence} saved={saved} />
     <EfficiencySummary result={result} saved={saved} />
+    {saved && <ComparisonCounts result={result} />}
     {repeated && <p className="mt-1 font-medium text-foreground">Selected attempt{repeats && ` ${repeats.selected} of ${repeats.attempts}`}</p>}
     {goal && (!result.efficiency || goal.metric === "correctness") && <Goal goal={goal} />}
     <p><span className="font-medium text-foreground">{before.pass}/{cases} → {after.pass}/{cases} passed</span>
