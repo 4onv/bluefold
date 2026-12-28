@@ -1,0 +1,379 @@
+import { useState } from "react"
+import { ArrowLeftRight, ArrowRight, FolderOpen, FolderPlus, Square, Trash2 } from "lucide-react"
+import { call, ended, useAction, useCall } from "@/api"
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { PageHeader, SectionHeader } from "@/components/ui/page-header"
+import { Progress } from "@/components/ui/progress"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { count } from "@/lib/words"
+import { BenchmarkResults, type Summary } from "@/parts/benchmark-results"
+import { ProblemNote } from "@/parts/state"
+import { useNativeWindows } from "@/platform"
+import { at, go } from "@/route"
+
+type Target = { cards?: { name: string; memory?: number; driver?: string }[]; name: string; transport: "server" | "ssh"; model: string; address: string; host: string | null; port: number | null; keyEnv: string | null }
+type Options = {
+  servers: (Target & { id: string; ready: boolean })[]
+  computers: { name: string; host: string; cards: { name: string }[] }[]
+  versions: { version: string; cases: number; sample?: boolean }[]
+}
+type Destination = { server: string } | { computer: string; port: number; model: string; keyEnv?: string | null }
+type Side = { servingNote?: string; target: Destination; maxTokens: number; temperature: number; inputPrice?: number | null; outputPrice?: number | null }
+type Config = { before: Side; after: Side; version: string | null; repeats: number; warmup: number; concurrency: number; timeout: number }
+type Preview = {
+  stamp: string; cases: { name: string; prompt: string }[]; requests: number; maxOutputTokens: number
+  before: Target; after: Target; warnings: string[]
+}
+type Result = {
+  id: string; state: "waiting" | "running" | "done" | "cancelled" | "failed"
+  createdAt: string; reason: string; done: number; total: number; names: string[]; stale: boolean; warnings: string[]
+  config: Config; before: Target; after: Target; summary: Summary | null
+}
+type Props = { project: string | null; id?: string; copyId?: string; onProject?: (which: "new" | "open") => void }
+
+const titles = { before: "Baseline", after: "Candidate" }
+const sides = ["before", "after"] as const
+const section = "grid min-w-0 gap-3 border-t border-border pt-4"
+const field = "grid min-w-0 gap-1.5 text-xs text-muted-foreground"
+const columns = "grid min-w-0 grid-cols-1 gap-x-7 gap-y-4 sm:grid-cols-2"
+const link = "rounded-sm underline underline-offset-2 focus-ring hover:text-foreground"
+
+function Numeric({ label, prefix, value, set, min = 0, max, step = 1, optional = false }: {
+  label: string; prefix?: string; value?: number | null; set: (n: number) => void
+  min?: number; max?: number; step?: number | "any"; optional?: boolean
+}) {
+  return <label className={field}>{label}
+    <Input type="number" size="sm" inputMode={step === 1 ? "numeric" : "decimal"} aria-label={prefix ? prefix + " " + label.toLowerCase() : label}
+      className="text-foreground tabular-nums" min={min} max={max} step={step} required={!optional} placeholder={optional ? "Unknown" : undefined}
+      value={value != null && Number.isFinite(value) ? value : ""} onChange={e => set(e.target.valueAsNumber)} />
+  </label>
+}
+
+function Endpoint({ title, side, options, update }: {
+  title: string; side: Side; options: Options; update: (patch: Partial<Side>) => void
+}) {
+  const { target } = side
+  const ssh = "computer" in target ? target : null
+  const machine = options.computers.find(c => c.name === ssh?.computer)
+  const server = "server" in target && options.servers.find(s => target.server === s.id)
+  function replace(next: Destination) {
+    update({ target: next, inputPrice: null, outputPrice: null, servingNote: "" })
+  }
+  function choose(value: string) {
+    replace(value.startsWith("ssh/") ? { computer: value.slice(4), port: 8000, model: "" } : { server: value.slice(7) })
+  }
+  return <section className="grid min-w-0 content-start gap-3">
+    <h3 className="font-medium">{title}</h3>
+    <div className={field}>
+      <Select value={server ? "server/" + server.id : machine ? "ssh/" + machine.name : ""} onValueChange={choose}>
+        <SelectTrigger aria-label={title + " endpoint"} className="min-w-0 text-foreground"><SelectValue placeholder="Choose endpoint" /></SelectTrigger>
+        <SelectContent position="popper" className="max-w-[min(25rem,85vw)]">
+          {options.servers.map(s => <SelectItem key={s.id} value={"server/" + s.id} disabled={!s.ready}>
+            <span className="truncate">{s.name} · {s.model}{!s.ready && " · Missing key"}</span>
+          </SelectItem>)}
+          {options.computers.map(c => <SelectItem key={c.name} value={"ssh/" + c.name}>
+            <span className="truncate">SSH · {c.name}</span>
+          </SelectItem>)}
+        </SelectContent>
+      </Select>
+      {server && <p>{server.address}{!server.ready && " · Missing key variable"}</p>}
+      {machine && <p>{machine.host}{machine.cards.length > 0 && " · " + machine.cards.map(c => c.name).join(", ")}</p>}
+    </div>
+    <div className="grid min-w-0 grid-cols-2 gap-3">
+      <Numeric prefix={title} label="Output limit" min={1} max={4096} value={side.maxTokens} set={maxTokens => update({ maxTokens })} />
+      <Numeric prefix={title} label="Temperature" max={2} step="any" value={side.temperature} set={temperature => update({ temperature })} />
+    </div>
+    {ssh && <div className="grid min-w-0 gap-3">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_6rem] gap-3">
+        <label className={field}>Model ID
+          <Input size="sm" className="text-foreground" required aria-label={title + " model ID"} maxLength={256} spellCheck={false}
+            placeholder="team/model" value={ssh.model} onChange={e => replace({ ...ssh, model: e.target.value })} />
+        </label>
+        <Numeric prefix={title} label="Port" value={ssh.port} min={1} max={65535} set={port => replace({ ...ssh, port })} />
+      </div>
+      <label className={field}>Key variable (optional)
+        <Input size="sm" className="text-foreground" aria-label={title + " key variable"} autoCapitalize="none" spellCheck={false}
+          pattern="BLUEFOLD_GPU_[A-Z0-9_]+" title="Enter a variable name starting with BLUEFOLD_GPU_" maxLength={128}
+          placeholder="BLUEFOLD_GPU_KEY" value={ssh.keyEnv ?? ""} onChange={e => update({ target: { ...ssh, keyEnv: e.target.value || null } })} />
+      </label>
+    </div>}
+  </section>
+}
+
+function Settings({ config, data }: { config: Config; data: Preview | Result }) {
+  return <section className={section}>
+    <div className={columns}>{sides.map(key => {
+      const t = data[key], side = config[key]
+      return <div key={key} className="grid min-w-0 content-start gap-1">
+        <h3 className="text-xs text-muted-foreground">{titles[key]} · {t.name}</h3>
+        <p className="font-medium">{t.model}</p>
+        <p>{t.transport === "ssh" ? "SSH · " + t.host + " → 127.0.0.1:" + t.port + "/v1" : t.address}</p>
+        {!!t.cards?.length && <p className="text-xs text-muted-foreground">Last known GPUs on this host · {t.cards.map(c =>
+          [c.name, c.memory && c.memory + " MiB", c.driver && "driver " + c.driver].filter(Boolean).join(" · ")).join(", ")}</p>}
+        {side.servingNote && <p className="text-xs text-muted-foreground">Serving note · {side.servingNote}</p>}
+        {t.keyEnv && <p className="text-xs text-muted-foreground">Key variable · {t.keyEnv}</p>}
+        <p className="text-xs text-muted-foreground">Output limit {side.maxTokens} tokens · Temperature {side.temperature}</p>
+        <p className="text-xs text-muted-foreground">{side.inputPrice != null && side.outputPrice != null ?
+          "$" + side.inputPrice + " input · $" + side.outputPrice + " output per million tokens" : "Pricing unknown"}</p>
+      </div>
+    })}</div>
+    <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <span>{config.version ?? "Refund example"}</span>
+      <span>{config.repeats}× per case</span><span>{count(config.warmup, "warmup")} per endpoint</span>
+      <span>Concurrency {config.concurrency}</span><span>Timeout {config.timeout} s</span>
+    </p>
+  </section>
+}
+
+function Review({ project, config, preview, edit }: { project: string; config: Config; preview: Preview; edit: () => void }) {
+  const start = useAction()
+  const [approved, approve] = useState(false)
+  function run() {
+    if (!approved || start.going) return
+    approve(false)
+    const from = location.hash
+    void start.run(async () => {
+      const { id } = await call<{ id: string }>("run_benchmark", { project, config, stamp: preview.stamp, approved: true })
+      if (location.hash === from) go("benchmark", id)
+    })
+  }
+  return <>
+    <PageHeader title="Review requests" description={count(preview.requests, "request") + " including warmup · Up to " + count(preview.maxOutputTokens, "output token")}
+      actions={<Button variant="outline" disabled={start.going} onClick={edit}>Edit settings</Button>} />
+    <Settings config={config} data={preview} />
+    <section className={section}>
+      <SectionHeader title={count(preview.cases.length, "prompt")} description="Only the prompts go to both endpoints. Bluefold checks exact matches locally. Reference answers stay here. Tools and external checks will not run." />
+      <ol aria-label="Prompts to send" className="max-h-60 min-w-0 divide-y divide-border overflow-y-auto border-y border-border">
+        {preview.cases.map((item, i) => <li key={i} className="grid gap-1 py-2">
+          <span className="text-xs text-muted-foreground">{i + 1} · {item.name}</span>
+          <p className="whitespace-pre-wrap">{item.prompt}</p>
+        </li>)}
+      </ol>
+      {config.warmup > 0 && <p className="text-xs text-muted-foreground">Warmups repeat the first prompt. Charges can apply even though these replies are excluded from measurements.</p>}
+      {preview.warnings.map(w => <p className="text-warning" key={w}>{w}</p>)}
+    </section>
+    <label className="flex items-start gap-2">
+      <input type="checkbox" checked={approved} disabled={start.going || !!start.problem} onChange={e => approve(e.target.checked)} className="mt-1 shrink-0" />
+      <span>I approve sending these prompts to both endpoints. Providers may charge for requests. Bluefold saves benchmark replies locally.</span>
+    </label>
+    <ProblemNote problem={start.problem}>Edit settings and preview the requests again before retrying.</ProblemNote>
+    <Button className="justify-self-start" disabled={!approved || !!start.problem} loading={start.going} onClick={run}>Run benchmark</Button>
+  </>
+}
+
+function initial(options: Options): Config {
+  const servers = options.servers.filter(s => s.ready)
+  const side = (index: number): Side => {
+    const selected = servers[index] ?? servers[0]
+    const target = selected ? { server: selected.id } : { computer: options.computers[0].name, port: 8000, model: "" }
+    return { target, maxTokens: 64, temperature: 0 }
+  }
+  return { before: side(0), after: side(1), version: null, repeats: 1, concurrency: 1, warmup: 1, timeout: 60 }
+}
+
+function Setup({ project, options, copy }: { project: string; options: Options; copy?: Config }) {
+  const [config, set] = useState<Config>(() => copy ?? initial(options))
+  const [preview, show] = useState<{ packet: Preview; config: Config }>()
+  const action = useAction()
+  const { before, after, version, repeats, warmup, concurrency, timeout } = config
+  const selected = options.versions.find(v => v.version === version)
+  const samples = version == null ? 8 : selected?.cases
+  const requests = samples && 2 * (samples * repeats + warmup)
+  const over = !!samples && (samples > 100 || !!requests && requests > 500)
+  const missing = sides.some(k => {
+    const t = config[k].target
+    return "computer" in t ? !options.computers.some(c => c.name === t.computer) : !options.servers.some(s => s.id === t.server && s.ready)
+  })
+  const partial = sides.some(k => (config[k].inputPrice == null) !== (config[k].outputPrice == null))
+  const ssh = sides.some(k => "computer" in config[k].target)
+  const same = JSON.stringify(before.target) === JSON.stringify(after.target) && before.maxTokens === after.maxTokens && before.temperature === after.temperature
+  function update(patch: Partial<Config>) {
+    action.clear()
+    set({ ...config, ...patch })
+  }
+  function change(key: keyof typeof titles, patch: Partial<Side>) {
+    update({ [key]: { ...config[key], ...patch } })
+  }
+  function previewRequests() {
+    if (over || missing || partial || !samples || action.going) return
+    void action.run(async () => {
+      const result = await call<Preview>("benchmark_preview", { project, config })
+      show({ packet: result, config })
+      window.scrollTo(0, 0)
+    })
+  }
+  if (preview) return <Review project={project} config={preview.config} preview={preview.packet} edit={() => { show(undefined); window.scrollTo(0, 0) }} />
+  return <>
+    <PageHeader title="Inference benchmark" description="Compare two models or serving configurations on the same prompts."
+      actions={<Button variant="ghost" size="sm" asChild><a href={at("inference")}>Back to inference</a></Button>} />
+    <form onSubmit={e => { e.preventDefault(); previewRequests() }} autoComplete="off" className="grid min-w-0 grid-cols-1 gap-5">
+      <fieldset className={section} disabled={action.going}>
+        <SectionHeader title="Endpoints" actions={<Button variant="ghost" size="sm" type="button"
+          onClick={() => update({ before: after, after: before })}><ArrowLeftRight />Swap endpoints</Button>} />
+        <div className={columns}>{sides.map(k => <Endpoint key={k} title={titles[k]} options={options} side={config[k]} update={patch => change(k, patch)} />)}</div>
+        {missing && <p className="text-warning">An endpoint is missing or unavailable. Choose a configured endpoint for each side.</p>}
+        {ssh && <p className="text-xs text-muted-foreground">Bluefold opens a temporary SSH tunnel to a running chat server on the remote computer. Enter only the name of a local key variable. Never paste a secret.</p>}
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <a className={link} href={at("agents")}>Add model server</a>
+          <a className={link} href={at("computers")}>Connect SSH computer</a>
+          <span>Output limits are in tokens.</span>
+        </div>
+        <details>
+          <summary className="w-fit cursor-pointer rounded-sm focus-ring">Serving details</summary>
+          <p className="my-2 text-xs text-muted-foreground">Optional notes stay in this project. Record the GPU, model revision or cache settings. Leave out credentials.</p>
+          <div className={columns}>{sides.map(k => <label key={k} className={field}>{titles[k]}
+            <Input size="sm" className="text-foreground" aria-label={titles[k] + " serving note"} maxLength={240}
+              value={config[k].servingNote ?? ""} onChange={e => change(k, { servingNote: e.target.value })} />
+          </label>)}</div>
+        </details>
+        <details>
+          <summary className="w-fit cursor-pointer rounded-sm focus-ring">Token pricing</summary>
+          <p className="my-2 text-xs text-muted-foreground">Optional USD per million tokens. Enter both prices for an endpoint or leave both blank. Changing a model or endpoint clears its prices.</p>
+          <div className={columns}>{sides.map(k => <div key={k} className="grid grid-cols-2 gap-3">
+            <h3 className="col-span-2 font-medium">{titles[k]}</h3>
+            <Numeric prefix={titles[k]} label="Input price" step="any" max={1000000} optional value={config[k].inputPrice}
+              set={n => change(k, { inputPrice: Number.isFinite(n) ? n : null })} />
+            <Numeric prefix={titles[k]} label="Output price" step="any" max={1000000} optional value={config[k].outputPrice}
+              set={n => change(k, { outputPrice: Number.isFinite(n) ? n : null })} />
+          </div>)}</div>
+        </details>
+        {partial && <p className="text-warning">Fill in the missing input or output price under Token pricing.</p>}
+      </fieldset>
+      <fieldset className={section} disabled={action.going}>
+        <SectionHeader title="Workload" />
+        <Select disabled={action.going} value={version == null ? "example" : selected ? "version/" + version : ""} onValueChange={v => update({ version: v === "example" ? null : v.slice(8) })}>
+          <SelectTrigger aria-label="Workload" className="min-w-0"><SelectValue placeholder="Choose a workload" /></SelectTrigger>
+          <SelectContent position="popper" className="max-w-[min(36rem,85vw)]">
+            <SelectItem value="example">Refund example · 8 synthetic cases</SelectItem>
+            {options.versions.map(v => <SelectItem key={v.version} value={"version/" + v.version}>
+              <span className="truncate">{v.version} · {count(v.cases, "case")}{v.sample && " · Sample"}</span>
+            </SelectItem>)}
+          </SelectContent>
+        </Select>
+        {!samples && <p className="text-warning">This workload is unavailable. Choose another to continue.</p>}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Numeric label="Repeats" min={1} max={5} value={repeats} set={repeats => update({ repeats })} />
+          <Numeric label="Concurrency" min={1} max={8} value={concurrency} set={concurrency => update({ concurrency })} />
+          <Numeric label="Warmup" max={3} value={warmup} set={warmup => update({ warmup })} />
+          <Numeric label="Timeout" min={5} max={120} value={timeout} set={timeout => update({ timeout })} />
+        </div>
+        <p className="text-xs text-muted-foreground">Repeats apply to each case. Warmup requests are per endpoint. Timeout is in seconds per request.</p>
+        {over && <p className="text-warning">Use at most 100 cases and 500 requests including warmups.</p>}
+        {same && <p>Both sides use the same settings. This tests repeatability.</p>}
+      </fieldset>
+      <ProblemNote problem={action.problem} />
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+        <span className="text-xs text-muted-foreground">{requests && Number.isFinite(requests) ? count(requests, "request") + " · " : ""}Preview stays local.</span>
+        <Button type="submit" loading={action.going} disabled={missing || !samples || over || partial}>Preview requests<ArrowRight /></Button>
+      </div>
+    </form>
+  </>
+}
+
+function Create({ project, copyId }: { project: string; copyId?: string }) {
+  const { data, problem, reload } = useCall<Options>("benchmark_options", { project })
+  const copy = useCall<Result>(copyId ? "benchmark_result" : null, { project, id: copyId })
+  if (problem || copy.problem) return <ProblemNote problem={problem ?? copy.problem}>
+    <Button variant="outline" size="sm" onClick={() => { reload(); copy.reload() }}>Try again</Button>
+  </ProblemNote>
+  if (!data || (copyId && !copy.data)) return <p role="status">Loading benchmark settings…</p>
+  if (data.computers.length || data.servers.some(s => s.ready)) return <Setup project={project} options={data} copy={copy.data?.config} />
+  return <>
+    <PageHeader title="Inference benchmark" description="Choose how to reach an OpenAI-compatible chat server. You can use the same model on both sides." />
+    {data.servers.length > 0 && <p className="text-warning">The saved servers need keys. Check their environment variables and restart Bluefold.</p>}
+    <section className={section}>
+      <SectionHeader title="Model server" description="Use an HTTPS endpoint or a local server on loopback."
+        actions={<Button asChild><a href={at("agents")}>Add model server<ArrowRight /></a></Button>} />
+    </section>
+    <section className={section}>
+      <SectionHeader title="Remote GPU over SSH" description="Start a model server on the remote computer. Bluefold can open a temporary tunnel to its local port."
+        actions={<Button asChild variant="outline"><a href={at("computers")}>Connect SSH computer<ArrowRight /></a></Button>} />
+    </section>
+    <p className="text-xs text-muted-foreground">Return here after setup to choose your endpoints and review the prompts.</p>
+  </>
+}
+
+function Saved({ project, id }: { project: string; id: string }) {
+  const windows = useNativeWindows()
+  const { data, problem, reload } = useCall<Result>("benchmark_result", { project, id }, r => r && ended(r.state) ? undefined : 1000)
+  const action = useAction()
+  const [stopping, stop] = useState(false)
+  if (problem) return <ProblemNote problem={problem}><Button variant="outline" size="sm" onClick={reload}>Refresh</Button></ProblemNote>
+  if (!data) return <p role="status">Loading benchmark…</p>
+  const active = !ended(data.state)
+  function cancel() {
+    void action.run(async () => {
+      await call("cancel_benchmark", { project, id })
+      stop(true)
+      reload()
+    })
+  }
+  function remove() {
+    const from = location.hash
+    void action.run(async () => {
+      await call("remove_benchmark", { project, id })
+      if (from === location.hash) go("inference")
+    })
+  }
+  return <>
+    <PageHeader title={active ? "Running benchmark" : "Benchmark results"}
+      description={(data.config.version ?? "Refund example") + " · " + count(data.names.length, "case") + " · " + new Date(data.createdAt).toLocaleString("en")}
+      actions={<>
+        <Button size="sm" variant="ghost" asChild><a href={at("experiments", "inference")}>All experiments</a></Button>
+        {!windows && !active && <Button size="sm" variant="outline" asChild><a href={at("benchmark", "copy", id)}>Run again</a></Button>}
+      </>} />
+    <ProblemNote problem={action.problem} />
+    {active ? <>
+      <section className={section}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p role="status">{stopping ? "Stopping after active requests…" : data.reason} · {data.done} of {count(data.total, "request")}</p>
+          {!windows && <Button variant="outline" size="sm" disabled={stopping} loading={action.going} onClick={cancel}><Square />Cancel benchmark</Button>}
+        </div>
+        <Progress value={data.done} max={data.total} aria-label="Benchmark progress" />
+        <p className="text-xs text-muted-foreground">You can reopen this benchmark in Experiments. After cancellation, requests already sent may still finish and incur charges.</p>
+      </section>
+      <Settings config={data.config} data={data} />
+    </> : <>
+      {data.state !== "done" && <p className="text-warning">{data.state === "cancelled" ? "Cancelled" : "Failed"} · {data.reason}</p>}
+      {data.stale && <p className="text-warning">The source cases changed or are unavailable. These results describe the earlier workload. Run again to review current inputs.</p>}
+      <div className="grid min-w-0 gap-2">
+        <details>
+          <summary className="w-fit cursor-pointer rounded-sm focus-ring">Run settings · {data.before.name} → {data.after.name}</summary>
+          <div className="mt-3"><Settings config={data.config} data={data} /></div>
+        </details>
+        {data.warnings.map(note => <p className="text-xs text-muted-foreground" key={note}>{note}</p>)}
+      </div>
+      {data.summary && <BenchmarkResults project={project} id={id} summary={data.summary} names={data.names}
+        repeats={data.config.repeats} before={data.before.model} after={data.after.model} />}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+        <span className="text-xs text-muted-foreground">Saved locally in this project.</span>
+        <AlertDialog>
+          <AlertDialogTrigger asChild><Button size="sm" variant="ghost" disabled={action.going}><Trash2 />Delete benchmark</Button></AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete this benchmark?</AlertDialogTitle>
+              <AlertDialogDescription>This removes the saved results and replies from this project. The original cases stay intact. You cannot undo this.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter><AlertDialogCancel>Keep</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={remove}>Delete</AlertDialogAction></AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+    </>}
+  </>
+}
+
+export default function BenchmarkPage({ project, id, copyId, onProject }: Props) {
+  const windows = useNativeWindows()
+  return <div className="mx-auto grid w-full min-w-0 max-w-[53rem] grid-cols-1 gap-5 pb-6 text-xm [overflow-wrap:anywhere]">
+    {!project ? <PageHeader title="Inference benchmark" description="Open a project to keep benchmark settings, measurements and replies together."
+      actions={onProject && <>
+        <Button onClick={() => onProject("new")}><FolderPlus />New project</Button>
+        <Button variant="outline" onClick={() => onProject("open")}><FolderOpen />Open folder</Button>
+      </>} />
+      : id ? <Saved project={project} id={id} />
+      : windows ? <PageHeader title="Inference benchmark" description="Use WSL 2 to run new benchmarks on Windows. Open existing results in Experiments." />
+      : <Create project={project} copyId={copyId} />}
+  </div>
+}

@@ -78,6 +78,7 @@ Run these checks in `ui/` with the same Playwright setup. They use isolated proj
 | `node connect.mjs` | Session discovery, private preview, import and comparison |
 | `node connect-app.mjs` | Local capture, live steps, saved run, responsive layout and OTLP. For the [LangGraph example](docs/connect.md), set `BLUEFOLD_TEST_ENV` to a test virtual environment with LangGraph, langchain-core, openinference-instrumentation-langchain and opentelemetry-sdk installed. |
 | `node workspaces.mjs` | Switch workspaces, save an inference comparison and organize experiments in one project |
+| `node inference-benchmark.mjs` | SSH destination preview, approved loopback inference, paired regressions and saved results |
 | `node training-workspace.mjs` | SFT and DPO checks, run comparisons, practice reviews and manual trials |
 | `node post-training.mjs` | SFT replay, live DPO metrics, agent review, trial drafts and planner selection |
 | `node eval.mjs` | Trace redaction, regression scoring, DPO handoff, and responsive layouts |

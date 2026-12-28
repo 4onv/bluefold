@@ -272,7 +272,7 @@ Use `project_experiments(project)` to read the local experiment list, with pinne
 
 - `agent` includes plans, prompt trials and pairs, workflows, single-case retests and decisions. A repeated workflow is one experiment.
 - `training` includes recorded model runs, imported training logs and saved practice reviews.
-- `inference` includes comparisons saved from recorded regression versions.
+- `inference` includes saved regression comparisons and benchmarks with a `ref.benchmarkId`.
 - `planned`, `running`, `review`, `attention`, `decided` and `stale` describe where to resume. Review means results are available to inspect. It does not certify an improvement.
 
 Call `organize_experiment(project, id, stamp, action)` with the returned identifiers and one of `pin`, `unpin`, `archive` or `restore`. Refresh before making a second change. Archiving clears a pin and hides the entry in the active list. All four actions leave the underlying run and verification evidence intact.
@@ -283,6 +283,43 @@ Call `organize_experiment(project, id, stamp, action)` with the returned identif
 2. `inference_preview(project, before, after)` aligns cases under Verify's evidence rules. Check `complete`, `excluded`, `evidenceGaps`, `unknown`, `regressed`, `sample` and `notes` before interpreting `metrics.before` and `metrics.after`. End-to-end P95 and generation P95 are separate. Missing measurements stay null. Repeated workflows use all eligible attempts. The preview never calls a model server.
 3. `save_inference_comparison(project, before, after, stamp)` revalidates the preview stamp and saves version labels and aggregates. Saving an unchanged comparison again returns the same ID.
 4. `inference_comparison(project, id)` reads the saved snapshot. If a source revision changed, `stale` is true and live case links are withheld.
+
+### Paired inference benchmarks
+
+Use [an existing model server or an SSH computer](remote-gpu.md#run-an-inference-benchmark) on macOS, Linux or WSL 2. The client can compare two model IDs or two settings for one model. The serving process must already be running.
+
+- `benchmark_options(project)` reads saved servers, SSH computers and eligible regression versions locally. A server's `ready` flag checks the key variable only.
+- `benchmark_preview(project, config)` returns the resolved destinations, prompt list, request count, output token ceiling, warnings and a fresh `stamp`. No model calls or SSH connections occur.
+- `run_benchmark(project, config, stamp, approved=False)` requires explicit approval of the exact preview. A changed input, setting or destination requires another review. Retrying the same approval returns the existing benchmark ID while the record exists.
+- `benchmark_result(project, id)` returns settings, progress, state, warnings and measured totals when available. Poll until `done`, `cancelled` or `failed`. The ID also works with `task(id)`.
+- `benchmark_case(project, id, case, attempt)` reads a pair of replies by zero-based indices. A missing request has a null reply. When sources change, `stale` is true on the result and the case omits the original prompt and reference.
+- `recent_benchmarks(project)` lists the three newest unarchived benchmarks. `project_experiments(project)` includes the full history.
+- `cancel_benchmark(project, id)` asks the worker to stop before the next batch. Active requests may complete and incur charges. `remove_benchmark(project, id)` deletes a finished, cancelled or failed run and its saved replies, leaving the regression suite intact.
+
+For example, use an existing project folder, a saved profile ID from `benchmark_options` and an SSH computer named `lab`. Review all prompts and both destinations before approving.
+
+```python
+import json
+from bluefold import api
+
+project = "/path/to/project"
+profile = api.benchmark_options(project)["servers"][0]["id"]
+config = {
+    "version": None, "repeats": 2, "warmup": 1, "concurrency": 2, "timeout": 60,
+    "before": {"target": {"server": profile}, "maxTokens": 64},
+    "after": {"target": {"computer": "lab", "port": 8000, "model": "team/model"}, "maxTokens": 64},
+}
+preview = api.benchmark_preview(project, config)
+print(json.dumps(preview, indent=2, ensure_ascii=False))
+print(config)
+if input("Send these requests to both endpoints? Type APPROVE to continue. ") == "APPROVE":
+    job = api.run_benchmark(project, config, preview["stamp"], approved=True)
+    print(job["id"])
+```
+
+Use `version=None` for eight synthetic cases or supply the name of a recorded regression version with 1–100 labeled cases. The limits are 1–5 repeats, 0–3 warmups per side, concurrency 1–8, a 5–120 second timeout per request and 500 requests overall. Warmups can incur charges but do not contribute to measurements.
+
+Each side accepts `maxTokens` (1–4096), `temperature` (0–2), optional `inputPrice` and `outputPrice` together in USD per million tokens and a local `servingNote` of up to 240 characters. The SSH target can include `keyEnv`, the name of a dedicated `BLUEFOLD_GPU_…` variable. Do not pass a secret. The model receives a single user message per prompt. Exact matching trims outer whitespace. Inspect `summary.paired`, `summary.expected`, `summary.regressed` and `summary.notes` before comparing `summary.before` and `summary.after`. Missing usage or price information leaves affected estimates null.
 
 ## Computers of your own
 

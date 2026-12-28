@@ -1,0 +1,168 @@
+// Exercise approval, SSH setup without connecting, a real local worker and saved results.
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { createServer } from "node:http"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { chromium } from "playwright"
+
+const root = fileURLToPath(new URL("../", import.meta.url))
+const home = realpathSync(mkdtempSync(join(tmpdir(), "bluefold-benchmark-")))
+const screens = process.argv[2]
+if (screens) mkdirSync(screens, { recursive: true })
+const calls = []
+const answers = ["settled", "pending", "unknown", "settled", "unknown", "pending", "settled", "unknown"]
+const endpoint = createServer(async (request, reply) => {
+  let text = ""
+  for await (const part of request) text += part
+  const data = JSON.parse(text)
+  calls.push({ path: request.url, key: request.headers.authorization, data })
+  const n = Number(data.messages[0].content.match(/^Refund (\d+)/)?.[1])
+  const content = n === 1 && data.model === "lab/fast" ? "pending" : answers[n - 1]
+  reply.end(JSON.stringify({
+    choices: [{ message: { role: "assistant", content }, finish_reason: "stop" }],
+    usage: { prompt_tokens: 20, completion_tokens: 2 },
+  }))
+})
+await new Promise(resolve => endpoint.listen(0, "127.0.0.1", resolve))
+const env = { HOME: home, BLUEFOLD_HOME: join(home, ".bluefold"), PATH: "/usr/bin:/bin", BLUEFOLD_GPU_KEY: "fixture-only" }
+const url = "http://127.0.0.1:" + endpoint.address().port + "/v1"
+const backend = spawn(join(root, ".venv/bin/python"), ["-I", "-c", `
+from bluefold import api, computers, server
+from bluefold.engine.files import write_json
+api.make_project("Serving experiments")
+write_json(computers.file(), {"lab": {"host": "gpu.example.invalid", "cards": [{"name":"Example GPU"}]}})
+api.add_model_server("Original", "${url}", "lab/base", "BLUEFOLD_GPU_KEY")
+api.add_model_server("Optimized", "${url}", "lab/fast", "BLUEFOLD_GPU_KEY")
+server.serve(None, 0, False)
+`], { cwd: home, env })
+backend.stderr.on("data", chunk => process.stderr.write(chunk))
+let browser, page
+try {
+  const address = await new Promise((resolve, reject) => {
+    let text = ""
+    backend.stdout.on("data", part => {
+      text += part
+      const match = text.match(/open at (http:\S+)/)
+      if (match) resolve(match[1])
+    })
+    backend.on("error", reject)
+    backend.once("exit", () => reject(Error("Could not start Bluefold")))
+  })
+  browser = await chromium.launch()
+  page = await browser.newPage({ viewport: { width: 1250, height: 850 }, userAgent: "Mozilla/5.0 (Macintosh) BluefoldDesktop/test" })
+  page.setDefaultTimeout(13000)
+  const errors = []
+  page.on("pageerror", error => errors.push(error.message))
+  const role = (kind, name) => page.getByRole(kind, { name, exact: typeof name === "string" })
+  const button = name => role("button", name)
+  const link = name => role("link", name)
+  const heading = name => role("heading", name).waitFor()
+  const choose = async (name, match) => {
+    await role("combobox", name).click()
+    await role("option", match).click()
+  }
+  const shot = async (name, width = 1250) => {
+    await page.setViewportSize({ width, height: 850 })
+    await page.mouse.move(0, 0)
+    await page.evaluate(() => { window.scrollTo(0, 0); return document.fonts.ready })
+    assert.ok(await page.locator("main").evaluate(el => el.scrollWidth <= el.clientWidth + 1), name)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), name)
+    if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: true, animations: "disabled" })
+  }
+  await page.goto(address)
+  await button("Switch workspace").click()
+  await role("menuitemradio", "Inference").click()
+  await heading("Inference")
+  await link("New benchmark").click()
+  await heading("Inference benchmark")
+  await choose("Baseline endpoint", /Original/)
+  await choose("Candidate endpoint", /SSH · lab/)
+  await page.getByLabel("Candidate model ID").fill("lab/fast")
+  await role("spinbutton", "Candidate port").fill("8123")
+  await role("spinbutton", "Repeats").fill("2")
+  await role("spinbutton", "Concurrency").fill("3")
+  await role("spinbutton", "Warmup").fill("1")
+  await shot("ssh-setup")
+  await shot("ssh-narrow", 390)
+  await button("Preview requests").click()
+  await heading("Review requests")
+  await page.getByText(/gpu.example.invalid.+8123/).waitFor()
+  await page.getByText(/Last known GPUs on this host · Example GPU/).waitFor()
+  await button("Edit settings").click()
+  await choose("Candidate endpoint", /Optimized/)
+  await page.getByText("Token pricing", { exact: true }).click()
+  for (const side of ["Baseline", "Candidate"]) {
+    await role("spinbutton", side + " input price").fill("2")
+    await role("spinbutton", side + " output price").fill("4")
+  }
+  await page.getByText("Token pricing", { exact: true }).click()
+  await page.getByText("Serving details", { exact: true }).click()
+  await page.getByLabel("Baseline serving note").fill("Cache disabled")
+  await page.getByText("Serving details", { exact: true }).click()
+  await shot("setup")
+  await button("Preview requests").click()
+  await heading("Review requests")
+  await page.getByText(/34 requests including warmup/).waitFor()
+  assert.equal(await role("list", "Prompts to send").getByRole("listitem").count(), 8)
+  assert.ok(await button("Run benchmark").isDisabled())
+  assert.deepEqual(calls, [])
+  await shot("approval")
+  await role("checkbox", /I approve/).click()
+  await button("Run benchmark").click()
+  await heading("Benchmark results")
+  await role("table", "Benchmark measurements").waitFor()
+  await page.getByText("2 regressions", { exact: true }).waitFor()
+  assert.equal(calls.length, 34)
+  for (const item of calls) {
+    assert.equal(item.path, "/v1/chat/completions")
+    assert.equal(item.key, "Bearer fixture-only")
+    assert.ok(!JSON.stringify(item.data).includes("Cache disabled"))
+    assert.equal(item.data.messages.length, 1)
+    assert.equal(item.data.messages[0].role, "user")
+  }
+  await shot("results")
+  await button(/^Case 1 · /).click()
+  await page.getByText("Candidate · failed", { exact: true }).waitFor()
+  await button("Attempt 2").click()
+  await page.getByText("Candidate · failed", { exact: true }).waitFor()
+  await shot("case", 390)
+  await shot("regression")
+  await link("All experiments").click()
+  await role("list", "Project experiments").getByRole("link", { name: /Inference benchmark/ }).click()
+  await link("View benchmark").click()
+  await heading("Benchmark results")
+  await link("Run again").click()
+  await heading("Inference benchmark")
+  assert.equal(await role("spinbutton", "Repeats").inputValue(), "2")
+  await page.getByText("Serving details", { exact: true }).click()
+  assert.equal(await page.getByLabel("Baseline serving note").inputValue(), "Cache disabled")
+  await link("Back to inference").click()
+  await heading("Recent benchmarks")
+  await shot("home")
+  await link(/lab\/base.*lab\/fast/).click()
+  await heading("Benchmark results")
+  await button("Delete benchmark").click()
+  await button("Delete").click()
+  await heading("Inference")
+  await page.reload()
+  await heading("Benchmark a model server")
+  assert.equal(await link(/lab\/base.*lab\/fast/).count(), 0)
+  assert.equal(calls.length, 34)
+  assert.deepEqual(errors, [])
+  console.log("Benchmark SSH preview, approval, 34 loopback calls, regression review, copy and deletion passed")
+} catch (error) {
+  if (page) console.error((await page.locator("main").innerText({ timeout: 1500 }).catch(() => "")).slice(0, 1500))
+  throw error
+} finally {
+  await browser?.close()
+  endpoint.close()
+  if (backend.exitCode === null && backend.pid) {
+    const exit = new Promise(resolve => backend.once("exit", resolve))
+    backend.kill("SIGINT")
+    await exit
+  }
+  rmSync(home, { recursive: true, force: true })
+}

@@ -26,7 +26,7 @@ export function useWorkspace(page: string, route: string[]) {
   const [last, setLast] = useState(prefs.workspace)
   let current = last
   if (page === "home") current = workspaceId(route[1]) ?? prefs.workspace
-  else if (page === "inference") current = "inference"
+  else if (page === "inference" || page === "benchmark") current = "inference"
   else if (["runs", "examples", "new", "watch", "improve", "prepare", "training-compare", "training-review"].includes(page)) current = "training"
   else if (page === "cycle") current = route[2]?.startsWith("run:") ? "training" : "agent"
   else if (["connect", "eval", "live", "import", "regression"].includes(page)) current = "agent"
@@ -104,6 +104,7 @@ export function WorkspaceNav({ workspace, page, detail, focus, runs }: Props) {
       {item("compare", "Compare", <GitCompareArrows />)}
     </SidebarGroup>}
     {workspace === "inference" && <SidebarGroup label="Inference">
+      {!windows && item("benchmark", "Benchmark", <Gauge />)}
       <SidebarItem label="Import results" href={at("baseline", "inference")} icon={<Upload />} active={page === "baseline"} />
       {item("compare", "Compare files", <GitCompareArrows />)}
       {!windows && item("agents", "Model servers", <Server />)}

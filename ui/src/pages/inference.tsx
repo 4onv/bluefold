@@ -6,6 +6,7 @@ import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { count } from "@/lib/words"
 import { cycleLink } from "@/parts/cycle"
+import { usePreferences } from "@/parts/preferences"
 import { ProblemNote } from "@/parts/state"
 import { issues } from "@/parts/verification-evidence"
 import { useNativeWindows } from "@/platform"
@@ -176,8 +177,32 @@ function Comparison({ project, versions }: { project: string; versions: Version[
   </>
 }
 
+type Recent = { id: string; title: string; subtitle: string; detail: string; status: string; updatedAt: string }
+
+function RecentBenchmarks({ project }: { project: string }) {
+  const { data, problem } = useCall<Recent[]>("recent_benchmarks", { project },
+    items => items?.some(row => row.status === "running") ? 2000 : undefined)
+  if (problem) return <ProblemNote problem={problem} />
+  if (!data?.length) return null
+  return <section className="grid min-w-0 grid-cols-1 gap-2">
+    <SectionHeader title="Recent benchmarks" />
+    <div className="divide-y divide-border border-t border-border">
+      {data.map(row => <a key={row.id} href={at("benchmark", row.id)}
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-sm py-2 focus-ring hover:bg-muted/50 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+        <div className="min-w-0">
+          <p className="truncate font-medium" title={row.title}>{row.title}</p>
+          <p className="truncate text-xs text-muted-foreground">{row.subtitle} · {new Date(row.updatedAt).toLocaleString("en")}</p>
+        </div>
+        <span className={row.status === "attention" ? "text-xs text-warning" : "text-xs text-muted-foreground"}>{row.detail}</span>
+        <ChevronRight className="col-start-2 row-span-2 row-start-1 size-3.5 text-muted-foreground sm:col-start-3 sm:row-span-1" aria-hidden />
+      </a>)}
+    </div>
+  </section>
+}
+
 function Choose({ project }: { project: string | null }) {
   const windows = useNativeWindows()
+  const { prefs } = usePreferences()
   const { data, problem } = useCall<Version[]>(project ? "inference_versions" : null, { project })
   const recorded = (data ?? []).filter(v => !v.trial && !v.mixed)
   const samples = recorded.filter(v => v.sample).length
@@ -185,10 +210,14 @@ function Choose({ project }: { project: string | null }) {
   const versions = recorded.filter(eligible)
   const waiting = recorded.find(v => !eligible(v))
   return <>
-    <PageHeader title="Inference" description="Compare task quality, latency and cost on recorded runs." actions={<>
+    <PageHeader title="Inference" description={windows ? "Compare task quality, latency and cost on recorded runs." :
+      "Compare models on the same inputs or review recorded results."} actions={<>
       <Button size="sm" variant="ghost" asChild><a href={at("experiments", "inference")}>All experiments</a></Button>
       <Button size="sm" variant="outline" asChild><a href={at("baseline", "inference")}>Import results</a></Button>
+      {!windows && <Button size="sm" asChild><a href={at("benchmark")}>New benchmark</a></Button>}
     </>} />
+    {project && prefs.showRecent && <RecentBenchmarks project={project} />}
+    {project && versions.length > 0 && <SectionHeader title="Recorded results" />}
     <ProblemNote problem={problem} />
     {project && !data && !problem && <p role="status">Loading recorded versions…</p>}
     {versions.length > 0 && waiting && <p className="text-muted-foreground [overflow-wrap:anywhere]">
@@ -196,7 +225,12 @@ function Choose({ project }: { project: string | null }) {
     </p>}
     {project && versions.length > 0 ? <Comparison key={project} project={project} versions={versions} /> :
       (!project || data) && <section className="grid gap-2 border-t border-border pt-4">
-        <SectionHeader title={recorded.length ? "Add another version" : "Start with two versions"} />
+        {!windows && <>
+          <SectionHeader title="Benchmark a model server" />
+          <p>Choose a saved endpoint or an SSH computer running a model. Try eight sample cases or use a recorded regression suite.</p>
+          <p className="mb-2 border-b border-border pb-4 text-muted-foreground">Review the prompts, destinations and request count before anything is sent.</p>
+        </>}
+        <SectionHeader title={recorded.length ? "Add another version" : "Compare recorded results"} />
         <p>{recorded.length ? "Import a JSONL file for the next run" : "Import two JSONL files"} with the same case IDs, inputs and expected answers. Give each run a different version name.</p>
         {!!recorded.length && <p>Recorded so far · {recorded.map(v => v.version).join(", ")}</p>}
         <p className="text-muted-foreground">Include durationMs, generationMs, inputTokens, outputTokens and costUsd where available. Recorded results stay local.</p>

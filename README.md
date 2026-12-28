@@ -128,6 +128,8 @@ Start in **Agent** to investigate a failure. **Home** brings back your planned c
 
 Switch to [**Inference**](docs/desktop.md#compare-inference-results) to check whether a faster or cheaper version still passes the same tasks. In the refund sample, version 1.8 passes one more task overall and breaks RF-012. Choose **Save comparison** to keep those measurements alongside the experiment.
 
+**Test a serving change.** In the development build, choose [**Inference → New benchmark**](docs/desktop.md#benchmark-a-model-server). Run identical prompts on two endpoints, including a [remote GPU over SSH](docs/remote-gpu.md#run-an-inference-benchmark). Inspect newly failing answers alongside P95 latency, throughput and estimated cost per pass. Review the prompts and request count before sending.
+
 ### Work manually or with your own agent
 
 Use [Codex, Claude Code or a local model](#your-agent-your-own-sign-in). You can also [connect a remote GPU](docs/remote-gpu.md).

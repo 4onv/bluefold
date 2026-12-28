@@ -28,7 +28,7 @@ Open **Monitor** and [select a finding](eval.md#understand-your-traces) to see w
 
 ### Find a tool
 
-Choose the workspace name at the top of the sidebar. **Agent** has the four improvement stages and **Evidence**. **Post-training** checks training data, tracks runs and compares practice answers. **Inference** compares recorded results. [Experiments](#experiments), **Research** and **Resources** are available across workspaces.
+Choose the workspace name at the top of the sidebar. **Agent** has the four improvement stages and **Evidence**. **Post-training** checks training data, tracks runs and compares practice answers. **Inference** runs paired benchmarks and compares recorded results. [Experiments](#experiments), **Research** and **Resources** are available across workspaces.
 
 **Compare trained models.** In **Post-training → Runs**, choose [**Compare runs**](post-training.md#compare-practice-answers). Inspect the changes against another run or the base model. Save the decision in **Experiments** and run any final test separately.
 
@@ -36,7 +36,7 @@ Choose the workspace name at the top of the sidebar. **Agent** has the four impr
 
 **Start with a paper.** Open **Research** to [search for papers](research.md#find-something-worth-testing) or look one up by arXiv ID. Save a paper and write down one change you could test. You can [attach the citation](eval.md#plan-and-verify-a-change) to an evaluation plan. Use [Deep research](research.md#deep-research) to compare several sources and bring one proposed experiment into a case plan. Check the quoted passages, save your assessment and [return to the report](research.md#check-the-findings-against-your-own-agent) after verification to see decisions and regressions. Research never starts a run.
 
-**Use a remote GPU.** Choose **Inference → Model servers → Remote GPU → Add model server** for inference over HTTPS or an SSH tunnel. On Windows, [switch to WSL 2](#train-with-wsl-2) first. Choose **Resources → Computers** to train over SSH. [Set up a remote connection](remote-gpu.md).
+**Use a remote GPU.** Choose **Inference → Model servers** for HTTPS. Add an SSH computer in **Resources → Computers** and select it in [**Inference → Benchmark**](#benchmark-a-model-server) for automatic forwarding. On Windows, [switch to WSL 2](#train-with-wsl-2) first. [Set up a remote connection](remote-gpu.md).
 
 ### Test a change
 
@@ -97,7 +97,7 @@ The [Research library](research.md) and [reading positions](research.md#read-a-p
 
 ### Experiments
 
-Open **Experiments** to see the active work in this project. Existing projects populate the list from their saved records. **New experiment** offers a change plan, a results import, a training run or an inference comparison. Native Windows offers training data preparation until you switch to WSL 2.
+Open **Experiments** to see the active work in this project. Existing projects populate the list from their saved records. **New experiment** offers a change plan, a results import, a training run, an inference benchmark or a recorded comparison. Native Windows offers training data preparation until you switch to WSL 2.
 
 ![A pinned change plan, an inference regression, a training run and a recorded decision in the same project](pictures/experiments.png)
 
@@ -108,6 +108,14 @@ Open **Experiments** to see the active work in this project. Existing projects p
 - Saved training reviews show the decision at the time of review. Open one to recheck the practice evidence. Training status uses the latest local information, including previously synchronized remote jobs. The list opens without connecting to a training computer.
 
 The [project API](api.md#project-experiments) exposes the same list and organization controls.
+
+### Benchmark a model server
+
+1. Choose **Inference → New benchmark**. Pick two saved model servers or [connect to a model on a GPU host over SSH](remote-gpu.md#run-an-inference-benchmark). To compare settings on one model, select the same endpoint twice. Start with one change.
+2. Select the eight synthetic refund cases or a recorded regression suite. Set the number of repeats, concurrent requests, warmups and timeout. Add **Serving details** or **Token pricing** if available.
+3. Choose **Preview requests** and inspect the prompts, request limits and destinations. Approval sends the prompts to both endpoints. A warmup can cost money. Bluefold saves measured replies locally. You can leave the page and return through **Experiments → Inference**.
+4. Check how many attempts were paired. Expand a regression and compare individual replies before considering latency, throughput or cost per correct answer. Network time is included. This checks single responses with exact references. Use **Agent** for tool calls and multi-turn workflows.
+5. **Run again** copies settings into a new draft for review. **Delete benchmark** removes that run and its replies. **Archive** simply hides it from the active list.
 
 ### Compare inference results
 
