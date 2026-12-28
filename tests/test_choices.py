@@ -1,5 +1,6 @@
 """Models, plan usage and the count of our own questions. The stand-ins answer in the words of the real programs, with made-up accounts."""
 
+import contextlib
 import datetime
 import json
 import os
@@ -233,6 +234,89 @@ def test_an_agent_that_says_nothing(programs_, monkeypatch):  # noqa: F811
     assert found["models"] == first["models"] and found["modelsNote"] is None and found["usage"] is None and "did not report how much" in found["usageNote"]
 
 
+def test_discovery_forgets_only_a_signed_out_program(programs_, monkeypatch):  # noqa: F811
+    say(programs_, **CLAUDE, **CODEX)
+    first = api.agent_choices("claude", refresh="all")
+    other = api.agent_choices("codex", refresh="all")
+    preference = api.set_agent_preference("claude", "big")
+    asked(programs_)
+    with monkeypatch.context() as m:
+        m.setattr(agents, "text_of", lambda *args: (1, '{"error":"unknown status"}'))
+        assert agents.look("claude")["signedIn"] is None
+        assert api.agent_choices("claude") == first
+    (programs_ / "mood").write_text("out")
+    assert agents.look("claude")["signedIn"] is False
+    assert "claude" not in choices.kept() and api.agent_choices("claude") is None
+    assert api.agent_choices("codex") == other and api.agent_preference() == preference
+    assert not asked(programs_)
+    (programs_ / "mood").write_text("")
+    assert api.agent_choices("claude", refresh="old")["models"] and asked(programs_) == ["claude initialize", "claude get_usage"]
+
+
+@pytest.mark.parametrize("via", ["discovery", "choices", "question"])
+def test_missing_program_forgets_its_choices(programs_, monkeypatch, via):  # noqa: F811
+    say(programs_, **CODEX)
+    api.agent_choices("codex", refresh="all")
+    monkeypatch.setenv("PATH", str(programs_))
+    (programs_ / "codex").unlink()
+    if via == "discovery":
+        assert not agents.look("codex")["installed"]
+    else:
+        with pytest.raises(Problem) as error:
+            if via == "choices":
+                api.agent_choices("codex", refresh="old")
+            else:
+                agents.ask("codex", "?", agents.HELLO)
+        assert error.value.code == "agent_missing"
+    assert "codex" not in choices.kept() and api.agent_choices("codex") is None
+
+
+def test_rejected_question_forgets_choices_but_ordinary_errors_do_not(programs_):  # noqa: F811
+    say(programs_, **CODEX)
+    first = api.agent_choices("codex", refresh="all")
+    for mood, code in (("crash", "agent_failed"), ("expired", "agent_signed_out")):
+        (programs_ / "mood").write_text(mood)
+        with pytest.raises(Problem) as error:
+            agents.ask("codex", "?", agents.HELLO)
+        assert error.value.code == code
+        assert api.agent_choices("codex") == (first if mood == "crash" else None)
+    assert "codex" not in choices.kept()
+
+
+def test_a_late_refresh_cannot_restore_the_signed_out_plan(programs_, monkeypatch):  # noqa: F811
+    say(programs_, **CODEX)
+    api.agent_choices("codex", refresh="all")
+    original = choices.ASK["codex"]
+
+    def during_refresh(*args):
+        answer = original(*args)
+        (programs_ / "mood").write_text("out")
+        assert agents.look("codex")["signedIn"] is False
+        return answer
+
+    monkeypatch.setitem(choices.ASK, "codex", during_refresh)
+    assert api.agent_choices("codex", refresh="all") is None
+    assert "codex" not in choices.kept()
+
+
+@pytest.mark.parametrize("busy", [False, True])
+def test_a_locked_cache_cannot_hide_sign_out(programs_, monkeypatch, busy):  # noqa: F811
+    say(programs_, **CLAUDE)
+    api.agent_choices("claude", refresh="all")
+    (programs_ / "mood").write_text("out")
+
+    def unavailable(path, wait=None):
+        assert wait == 0
+        if busy:
+            return contextlib.nullcontext(None)
+        raise OSError("read only")
+
+    monkeypatch.setattr(choices, "locked", unavailable)
+    with pytest.raises(Problem) as error:
+        api.agent_choices("claude", refresh="all")
+    assert error.value.code == "agent_signed_out" and api.agent_choices("claude") is None
+
+
 def test_who_cannot_be_asked(programs_, monkeypatch):  # noqa: F811
     say(programs_, **CLAUDE)
     api.agent_choices("claude", refresh="all")
@@ -265,6 +349,11 @@ def test_a_server(monkeypatch, tmp_path):
     assert api.agent_choices("ollama") is None
     found = api.agent_choices("ollama", refresh="old")
     assert [m["id"] for m in found["models"]] == ["qwen3:4b", "gemma3:1b"] and found["usual"] == "qwen3:4b" and "no plan to use up" in found["usageNote"]
+    with monkeypatch.context() as m:
+        m.setattr(agents, "ask_server", lambda *a, **kw: (_ for _ in ()).throw(Problem("Bad key", "agent_signed_out")))
+        with pytest.raises(Problem, match="Bad key"):
+            agents.ask("ollama", "?", agents.HELLO)
+        assert api.agent_choices("ollama") == found
     monkeypatch.setattr(agents, "served", lambda a, seconds: [])  # what it has can change at any time
     found = api.agent_choices("ollama", refresh="old")
     assert found["models"] == [] and "no model yet" in found["modelsNote"]

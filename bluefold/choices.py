@@ -237,7 +237,7 @@ def understood(read, otherwise):
 def of_program(id, a, path, listing, last):
     """What its program says now about the usage, and about its models if they are wanted, over what it said last."""
     if a["account"](path)[0] is False:
-        keep(id, None)  # who signs in next can have another plan
+        forget(id)  # who signs in next can have another plan
         raise Problem(f"{a['name']} is not signed in. Sign in with: {a['sign_in']}", "agent_signed_out", link=a["link"])
     found = {**last, "agent": id, "program": stamp(path)}
     with tempfile.TemporaryDirectory(prefix="bluefold-agent-") as folder:
@@ -286,13 +286,33 @@ def kept():
     return {id: x for id, x in found.items() if isinstance(x, dict) and x.keys() == NOTHING.keys()} if isinstance(found, dict) else {}
 
 
+# Serialize only the short cache writes. Sign-out must not wait for a CLI
+# refresh, and an older response must not put a previous account's data back.
+WRITING = threading.Lock()
+INVALIDATED = {}
+
+
+def forget(id):
+    if id in ASK:
+        with WRITING, contextlib.suppress(OSError, ValueError):
+            INVALIDATED[id] = object()
+            if (home() / "agent-choices.json").is_file():
+                with locked(home() / "agent-choices.lock", wait=0) as mine:
+                    if mine:
+                        keep(id, None)
+
+
+def cached(id):
+    found = kept().get(id)
+    return None if id in INVALIDATED else found
+
+
 def keep(id, found):
     path = home() / "agent-choices.json"
-    with locked(home() / "agent-choices.lock"):
-        every = kept()
-        if found or id in every:
-            write_json(path, {**{k: v for k, v in every.items() if k != id}, **({id: found} if found else {})})
-            path.chmod(0o600)
+    every = kept()
+    if found or id in every:
+        write_json(path, {**{k: v for k, v in every.items() if k != id}, **({id: found} if found else {})})
+        path.chmod(0o600)
 
 
 def new(last, part):
@@ -319,7 +339,7 @@ def look(id, refresh=None):
         found = dict(NOTHING, agent=id, takesModel=not own, usageNote=f"{a['name']} does not report how much of your plan is used",
                      modelsNote=f"{a['name']} is a command of your own, and it chooses its model itself" if own else f"{a['name']} does not list its models. You can type the ID of one")  # fmt: skip
     elif not refresh:
-        found = kept().get(id)
+        found = cached(id)
     else:
         lock = ASKING.setdefault(id, threading.Lock())
         waited = not lock.acquire(blocking=False)
@@ -333,17 +353,24 @@ def look(id, refresh=None):
 
 
 def refreshed(id, a, refresh):
+    previous = INVALIDATED.get(id)
     if "address" in a:
         found = of_server(id, a)
     else:
-        path, last = shutil.which(a["program"]), kept().get(id, NOTHING)
+        path = shutil.which(a["program"])
         if not path:
+            forget(id)
             raise Problem(f"{a['name']} is not installed on this computer", "agent_missing", link=a["link"])
+        last = cached(id) or NOTHING
         listing = refresh == "all" or not new(last, "models") or last["program"] != stamp(path)
         if not listing and (id in QUIET or refresh == "old" and new(last, "usage")):
             return last
         found = of_program(id, a, path, listing, last)
-    keep(id, found)
+    with locked(home() / "agent-choices.lock"), WRITING:
+        if previous is not INVALIDATED.get(id):
+            return None
+        keep(id, found)
+        INVALIDATED.pop(id, None)
     return found
 
 

@@ -190,21 +190,22 @@ export function UsageLine({ agent, choices, model }: { agent: string; choices: C
 }
 
 /** How much of the plan is used, in the agent's own numbers, and when each limit starts again. */
-export function PlanUsage({ agent, reading, model, onAgain, className, columns }: { agent: string; reading: Reading; model: string | null; onAgain?: () => void; className?: string; columns?: boolean }) {
+export function PlanUsage({ agent, reading, model, onAgain, className, columns, account }: { agent: string; reading: Reading; model: string | null; onAgain?: () => void; className?: string; columns?: boolean; account?: string | null }) {
   const now = useNow()
   const { data: choices, asking, problem } = reading
   const retry = onAgain && <Button type="button" size="icon-xs" variant="ghost" aria-label={`Refresh ${agent} usage`} title="Refresh usage" disabled={asking} onClick={onAgain}><RotateCw aria-hidden="true" className={cn(asking && "motion-safe:animate-spin")} /></Button>
   if (problem && !asking) return <p role="status" className={cn("flex items-start gap-2 text-xs text-pretty text-muted-foreground", className)}><span className="min-w-0 flex-1 py-0.5 [overflow-wrap:anywhere]">{problem.message}.</span>{retry}</p>
   if (!choices) return asking ? <p role="status" className={cn("flex items-center gap-2 text-xs text-muted-foreground", className)}><Spinner />Checking models and usage…</p> : null
+  const plan = choices.usage?.plan ? `${choices.usage.plan} plan` : "Your plan"
   return (
     <div className={cn("grid gap-2.5", className)}>
       <div className="flex min-h-6 items-center gap-2 text-xm">
-        <span className="min-w-0 truncate font-medium">{choices.usage?.plan ? `${choices.usage.plan} plan` : "Your plan"}</span>
+        <span className="min-w-0 truncate font-medium">{account === plan ? "Plan usage" : plan}</span>
         {choices.usageAt && <span className="ml-auto shrink-0 text-xs text-muted-foreground" title={moment(choices.usageAt)}>{asking ? "Updating…" : `Updated ${ago(choices.usageAt, now)}`}</span>}
         {retry}
       </div>
       {!!choices.usage?.windows.length && (
-        <ul className={cn("grid gap-3", columns && "gap-x-8 sm:grid-cols-2")}>
+        <ul className={cn("grid gap-3", columns && choices.usage.windows.length > 1 && "gap-x-8 sm:grid-cols-2")}>
           {limits(choices, model, now).map(l => (
             <li key={l.name} className="grid min-w-0 content-start gap-1 text-xs">
               <span className="flex items-baseline justify-between gap-3"><span className="truncate">{l.name}</span><span className={cn("shrink-0 tabular-nums", l.tone ? tones[l.tone] : "text-muted-foreground")}>{l.again ? "Not known" : `${Math.round(l.used)}% used`}</span></span>
