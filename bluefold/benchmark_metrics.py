@@ -28,6 +28,9 @@ def _index(rows, cases, repeats):
             raise Problem("A benchmark request was recorded twice for the same case and attempt.")
         if row["status"] != "error" and not _nonnegative(row.get("elapsedMs")):
             raise Problem("Completed requests need a finite, nonnegative duration.")
+        ttft = row.get("ttftMs")
+        if ttft is not None and (not _nonnegative(ttft) or ttft > row["elapsedMs"]):
+            raise Problem("First-token time must fall inside the request duration.")
         for key in ("inputTokens", "outputTokens"):
             value = row.get(key)
             if value is not None and (type(value) is not int or value < 0):
@@ -59,25 +62,31 @@ def _case(index, repeats, before, after):
                 unstable=any(len(observed) > 1 for observed in seen))
 
 
-def _side(records, seconds, expected):
+def _side(records, seconds, expected, hourly):
     counts = Counter(row["status"] for row in records)
     completed = [row for row in records if row["status"] != "error"]
     latency = sorted(row["elapsedMs"] for row in completed)
+    first = sorted(row["ttftMs"] for row in completed if row.get("ttftMs") is not None)
     tokens = [r["inputTokens"] + r["outputTokens"] for r in completed
               if r.get("inputTokens") is not None and r.get("outputTokens") is not None]
     output = [r["outputTokens"] for r in completed if r.get("outputTokens") is not None]
     costs = [r["costUsd"] for r in completed if r.get("costUsd") is not None]
     total = sum(tokens) if len(tokens) == expected else None
     cost = math.fsum(costs) if len(costs) == expected else None
+    if hourly is not None:
+        cost = seconds * hourly / 3600 if seconds and len(completed) == expected else None
     # Keep all failed grades in the numerator. Missing grades and zero passes
     # make the per-pass denominator unknown or undefined.
     passes = counts["passed"] if counts["passed"] + counts["failed"] == expected else 0
     return dict(count=len(records), **{s: counts[s] for s in _STATUSES},
+                p50TtftMs=first[math.ceil(.5 * expected) - 1] if len(first) == expected else None,
+                p95TtftMs=first[math.ceil(.95 * expected) - 1] if len(first) == expected else None,
+                ttftCount=len(first), activeSeconds=seconds,
                 p50Ms=latency[math.ceil(.50 * len(latency)) - 1] if latency else None,
                 p95Ms=latency[math.ceil(.95 * len(latency)) - 1] if latency else None,
                 requestsPerSecond=len(completed) / seconds if seconds else None,
                 outputTokensPerSecond=sum(output) / seconds if seconds and len(output) == expected else None,
-                tokenCount=len(tokens), costCount=len(costs), totalTokens=total, totalCostUsd=cost,
+                tokenCount=len(tokens), costCount=expected if hourly is not None and cost is not None else len(costs), totalTokens=total, totalCostUsd=cost,
                 tokensPerPass=total / passes if total is not None and passes else None,
                 costPerPass=cost / passes if cost is not None and passes else None)
 
@@ -124,7 +133,7 @@ def _guidance(a, b, cases, repeats, paired, regressed, unstable):
     return "review", "Review task outcomes alongside latency, throughput and cost under the same load.", notes
 
 
-def summarize(rows, cases, repeats, before_seconds, after_seconds):
+def summarize(rows, cases, repeats, before_seconds, after_seconds, *, before_hourly=None, after_hourly=None):
     """Aggregate zero-based case and attempt pairs. Wall times exclude warmups.
 
     Latencies use nearest ranks among completed responses. Throughput uses the
@@ -137,8 +146,8 @@ def summarize(rows, cases, repeats, before_seconds, after_seconds):
         raise Problem("Measured wall times must be finite, nonnegative seconds.")
     before, after = _index(rows, cases, repeats)
     expected = cases * repeats
-    a = _side(before.values(), before_seconds, expected)
-    b = _side(after.values(), after_seconds, expected)
+    a = _side(before.values(), before_seconds, expected, before_hourly)
+    b = _side(after.values(), after_seconds, expected, after_hourly)
     details = [_case(index, repeats, before, after) for index in range(cases)]
     totals = {key: sum(row[key] for row in details) for key in ("paired", "fixed", "regressed", "unstable")}
     status, step, notes = _guidance(a, b, cases, repeats, totals["paired"], totals["regressed"], totals["unstable"])

@@ -214,6 +214,7 @@ function Choose({ project }: { project: string | null }) {
       "Compare models on the same inputs or review recorded results."} actions={<>
       <Button size="sm" variant="ghost" asChild><a href={at("experiments", "inference")}>All experiments</a></Button>
       <Button size="sm" variant="outline" asChild><a href={at("baseline", "inference")}>Import results</a></Button>
+      {!windows && <Button size="sm" variant="outline" asChild><a href={at("benchmark", "optimize")}>Optimize inference</a></Button>}
       {!windows && <Button size="sm" asChild><a href={at("benchmark")}>New benchmark</a></Button>}
     </>} />
     {project && prefs.showRecent && <RecentBenchmarks project={project} />}
@@ -228,7 +229,7 @@ function Choose({ project }: { project: string | null }) {
         {!windows && <>
           <SectionHeader title="Benchmark a model server" />
           <p>Choose a saved endpoint or an SSH computer running a model. Try eight sample cases or use a recorded regression suite.</p>
-          <p className="mb-2 border-b border-border pb-4 text-muted-foreground">Review the prompts, destinations and request count before anything is sent.</p>
+          <p className="mb-2 border-b border-border pb-4 text-muted-foreground">Use Optimize inference to test several concurrency levels and find a configuration that meets your quality and latency goals.</p>
         </>}
         <SectionHeader title={recorded.length ? "Add another version" : "Compare recorded results"} />
         <p>{recorded.length ? "Import a JSONL file for the next run" : "Import two JSONL files"} with the same case IDs, inputs and expected answers. Give each run a different version name.</p>

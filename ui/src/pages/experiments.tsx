@@ -17,7 +17,7 @@ import { at, go } from "@/route"
 const scopes = { all: "All", agent: "Agent", training: "Post-training", inference: "Inference" }
 const kinds = {
   plan: "Change plan", prompt: "Prompt experiment", trial: "Prompt trial", workflow: "Workflow", retest: "Retest",
-  decision: "Decision", run: "Training run", training_review: "Training review", comparison: "Inference comparison", benchmark: "Inference benchmark"
+  decision: "Decision", run: "Training run", training_review: "Training review", comparison: "Inference comparison", benchmark: "Inference benchmark", optimization: "Inference optimization"
 }
 const statuses = {
   planned: "Planned", running: "Running", review: "Ready for review", decided: "Decided", attention: "Needs attention", stale: "Out of date"
@@ -54,6 +54,7 @@ function destinations({ kind, ref, status }: Experiment): [string, string][] {
   const { traceId, candidateId, version } = ref
   if (kind === "training_review" && ref.reviewId) return [["View review", at("training-review", ref.reviewId)]]
   if (kind === "run" && ref.run) return [["Open run", at("runs", ref.run)]]
+  if (kind === "optimization" && ref.benchmarkId) return [["View optimization", at("benchmark", ref.benchmarkId)]]
   if (kind === "benchmark" && ref.benchmarkId) return [["View benchmark", at("benchmark", ref.benchmarkId)]]
   if (kind === "comparison" && ref.comparisonId) return [["View comparison", at("inference", ref.comparisonId)]]
   if (kind === "decision" && ref.decisionId) return [["View decision", at("cycle", "repeat", ref.decisionId)]]

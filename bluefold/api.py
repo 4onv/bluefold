@@ -44,6 +44,7 @@ from .benchmarks import (
     cancel_benchmark,
     recent_benchmarks,
     remove_benchmark,
+    review_optimization,
     run_benchmark,
 )
 from .diagnosis import (
@@ -117,7 +118,7 @@ from .workflows import run_workflow, workflow_preview, workflow_stability, workf
 
 __all__ = [
     "project_experiments", "organize_experiment", "inference_versions", "inference_preview", "inference_comparison", "save_inference_comparison",
-    "benchmark_options", "benchmark_preview", "run_benchmark", "benchmark_result", "benchmark_case", "cancel_benchmark", "remove_benchmark", "recent_benchmarks",
+    "benchmark_options", "benchmark_preview", "run_benchmark", "benchmark_result", "benchmark_case", "cancel_benchmark", "remove_benchmark", "recent_benchmarks", "review_optimization",
     "training_data_audit", "training_comparison", "training_comparison_case", "training_comparison_example", "record_training_review", "training_review",
     "training_log", "training_workflow", "review_training", "draft_training_trial",
     "inspect_agent_project", "setup_preview", "suggest_setup", "capture_preview", "run_agent_capture", "agent_capture", "stop_agent_capture", "receive_agent_traces",

@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
 import { ProblemNote } from "@/parts/state"
 
-type Measurements = {
+export type Measurements = {
+  p50TtftMs?: number | null; p95TtftMs?: number | null; ttftCount?: number; activeSeconds?: number; hourlyPrice?: number | null
   count: number; passed: number; failed: number; capped: number; error: number; ungraded: number
   p50Ms: number | null; p95Ms: number | null; requestsPerSecond: number | null; outputTokensPerSecond: number | null
   totalTokens: number | null; tokensPerPass: number | null; totalCostUsd: number | null; costPerPass: number | null
@@ -18,20 +19,20 @@ export type Summary = {
   fixed: number; regressed: number; unstable: number; before: Measurements; after: Measurements; cases: Pair[]
 }
 type Answer = {
-  response: string; error: string | null; status: string; elapsedMs: number
+  response: string; ttftMs?: number | null; error: string | null; status: string; elapsedMs: number
   inputTokens: number | null; outputTokens: number | null; costUsd: number | null
 }
 type Detail = { prompt: string | null; expected: string | null; before: Answer | null; after: Answer | null }
-type Source = { project: string; id: string; repeats: number }
+type Source = { project: string; id: string; repeats: number; level?: number }
 const states = { review: "Ready to review", attention: "Needs attention", incomplete: "Incomplete comparison" }
 
-function number(n: number) {
+export function number(n: number) {
   return n.toLocaleString("en", n > 0 && n < 1 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 })
 }
-function usd(n: number) {
+export function usd(n: number) {
   return "$" + n.toLocaleString("en", { maximumSignificantDigits: 5 })
 }
-function latency(n: number) {
+export function latency(n: number) {
   return n >= 1000 ? number(n / 1000) + " s" : number(n) + " ms"
 }
 
@@ -70,6 +71,10 @@ function MeasurementsTable({ summary, before, after }: { summary: Summary; befor
         {(a.capped > 0 || b.capped > 0) && row("Token limit hit", "capped")}
         {(a.ungraded > 0 || b.ungraded > 0) && row("Ungraded", "ungraded")}
         {(a.count !== expected || b.count !== expected) && row("Recorded", "count")}
+        {!!(a.ttftCount || b.ttftCount) && <>
+          {row("P50 first token", "p50TtftMs", latency)}
+          {row("P95 first token", "p95TtftMs", latency)}
+        </>}
         {row("P50 latency", "p50Ms", latency)}
         {row("P95 latency", "p95Ms", latency)}
         {row("Requests / s", "requestsPerSecond")}
@@ -81,7 +86,7 @@ function MeasurementsTable({ summary, before, after }: { summary: Summary; befor
       </tbody>
     </table>
     {paired < expected && <p className="mt-2 text-xs text-muted-foreground">Pass counts use graded replies only. Changes require every planned pair to be graded.</p>}
-    <p className="mt-2 text-xs leading-relaxed text-muted-foreground">Latency and throughput include network time. Costs use reported tokens and your prices. Warmups are excluded. A dash means unavailable.</p>
+    <p className="mt-2 text-xs leading-relaxed text-muted-foreground">Latency and throughput include network time. {a.hourlyPrice || b.hourlyPrice ? "Hourly estimates use active batch time and exclude idle time. Token estimates use reported usage." : "Costs use reported tokens and your prices."} Warmups are excluded. A dash means unavailable.</p>
     {summary.notes.length > 0 && <details className="mt-2 text-xs">
       <summary className="w-fit cursor-pointer rounded-sm focus-ring">Measurement notes ({summary.notes.length})</summary>
       <ul className="mt-2 grid list-disc gap-1 pl-5 text-muted-foreground">{summary.notes.map(note => <li key={note}>{note}</li>)}</ul>
@@ -95,6 +100,7 @@ function Reply({ title, answer }: { title: string; answer: Answer | null }) {
     <h4 className="font-medium">{title} · {answer?.status ?? "No request recorded"}</h4>
     {answer && <>
       <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+        {answer.ttftMs != null && "First token " + latency(answer.ttftMs) + " · "}
         {latency(answer.elapsedMs)} · {answer.inputTokens ?? "—"} in / {answer.outputTokens ?? "—"} out
         {answer.costUsd != null && " · " + usd(answer.costUsd)}
       </p>
@@ -104,9 +110,9 @@ function Reply({ title, answer }: { title: string; answer: Answer | null }) {
   </div>
 }
 
-function Inspect({ project, id, repeats, row }: Source & { row: Pair }) {
+function Inspect({ project, id, repeats, row, level }: Source & { row: Pair }) {
   const [attempt, select] = useState(row.firstRegression ?? 0)
-  const { data, problem } = useCall<Detail>("benchmark_case", { project, id, case: row.case, attempt })
+  const { data, problem } = useCall<Detail>("benchmark_case", { project, id, case: row.case, attempt, level })
   return <div className="grid min-w-0 grid-cols-1 gap-3 bg-muted/40 p-3">
     {repeats > 1 && <div className="flex flex-wrap gap-1">{Array.from({ length: repeats }, (_, i) =>
       <Button key={i} size="xs" variant={i === attempt ? "secondary" : "ghost"} aria-pressed={i === attempt} onClick={() => select(i)}>Attempt {i + 1}</Button>)}

@@ -1,7 +1,7 @@
 // Exercise approval, SSH setup without connecting, a real local worker and saved results.
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { writeFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -21,13 +21,25 @@ const endpoint = createServer(async (request, reply) => {
   calls.push({ path: request.url, key: request.headers.authorization, data })
   const n = Number(data.messages[0].content.match(/^Refund (\d+)/)?.[1])
   const content = n === 1 && data.model === "lab/fast" ? "pending" : answers[n - 1]
+  if (data.stream) {
+    reply.writeHead(200, { "Content-Type": "text/event-stream" })
+    const send = data => reply.write("data: " + JSON.stringify(data) + "\n\n")
+    send({ choices: [{ delta: { role: "assistant" } }] })
+    await new Promise(resolve => setTimeout(resolve, data.model === "lab/fast" ? 24 : 45))
+    send({ choices: [{ delta: { content } }] })
+    send({ choices: [{ delta: {}, finish_reason: "stop" }] })
+    send({ choices: [], usage: { prompt_tokens: 20, completion_tokens: 2 } })
+    reply.end("data: [DONE]\n\n")
+    return
+  }
   reply.end(JSON.stringify({
     choices: [{ message: { role: "assistant", content }, finish_reason: "stop" }],
     usage: { prompt_tokens: 20, completion_tokens: 2 },
   }))
 })
 await new Promise(resolve => endpoint.listen(0, "127.0.0.1", resolve))
-const env = { HOME: home, BLUEFOLD_HOME: join(home, ".bluefold"), PATH: "/usr/bin:/bin", BLUEFOLD_GPU_KEY: "fixture-only" }
+writeFileSync(join(home, "nvidia-smi"), "#!/bin/sh\necho '0, Example GPU, 3790, 16384, 62'\n", { mode: 0o700 })
+const env = { HOME: home, BLUEFOLD_HOME: join(home, ".bluefold"), PATH: home + ":/usr/bin:/bin", BLUEFOLD_GPU_KEY: "fixture-only" }
 const url = "http://127.0.0.1:" + endpoint.address().port + "/v1"
 const backend = spawn(join(root, ".venv/bin/python"), ["-I", "-c", `
 from bluefold import api, computers, server
@@ -151,6 +163,75 @@ try {
   await heading("Benchmark a model server")
   assert.equal(await link(/lab\/base.*lab\/fast/).count(), 0)
   assert.equal(calls.length, 34)
+  await link("Optimize inference").click()
+  await heading("Inference optimization")
+  await choose("Baseline endpoint", /Original/)
+  await choose("Candidate endpoint", /Optimized/)
+  await page.getByLabel("Baseline quantization").fill("BF16")
+  await page.getByLabel("Candidate quantization").fill("INT4")
+  await choose("Optimization goal", "Lowest cost per pass")
+  assert.ok(await button("Preview requests").isDisabled())
+  await page.getByText("Pricing", { exact: true }).click()
+  await role("spinbutton", "Baseline hourly price").fill("2")
+  await role("spinbutton", "Candidate hourly price").fill("1")
+  assert.ok(await role("spinbutton", "Candidate input price").isDisabled())
+  await page.getByText("Pricing", { exact: true }).click()
+  await role("checkbox", "Stream replies").check()
+  await role("checkbox", "Sample NVIDIA GPUs").check()
+  await role("spinbutton", "Maximum P95 TTFT (ms)").fill("5000")
+  await role("spinbutton", "Minimum pass rate (%)").fill("80")
+  await button("Concurrency 1").click()
+  await button("Concurrency 2").click()
+  assert.ok(await button("Preview requests").isDisabled())
+  await button("Concurrency 1").click()
+  await button("Concurrency 2").click()
+  await shot("optimize-narrow", 390)
+  await shot("optimize")
+  await button("Preview requests").click()
+  await heading("Review requests")
+  await page.getByText(/54 requests including warmup/).waitFor()
+  assert.equal(calls.length, 34)
+  assert.ok(await button("Run optimization").isDisabled())
+  await role("checkbox", /I approve/).check()
+  await button("Run optimization").click()
+  await heading("Optimization results")
+  assert.equal(calls.length, 88)
+  for (const item of calls.slice(34)) {
+    assert.equal(item.data.stream_options.include_usage, true)
+    assert.doesNotMatch(JSON.stringify(item.data), /INT4|BF16|hourlyPrice/)
+  }
+  const table = role("table", "Tested configurations")
+  assert.match(await table.innerText(), /Lost RF-001/)
+  const winner = table.getByRole("row").filter({ hasText: "Recommended" })
+  assert.match(await winner.innerText(), /Baseline/)
+  await role("radio", "Throughput").click()
+  await shot("curve")
+  await role("radio", "TTFT").click()
+  await button("Inspect Candidate at concurrency 2").click()
+  await heading("Concurrency 2 · Paired results")
+  await page.getByText("P95 first token", { exact: true }).waitFor()
+  await heading("GPU samples")
+  await button(/^Case 1 · /).click()
+  await page.getByText("Candidate · failed", { exact: true }).waitFor()
+  await shot("optimization-results")
+  await shot("optimization-narrow", 390)
+  await button("Adjust limits").click()
+  await role("spinbutton", "Maximum P95 (ms)").fill("0.01")
+  await button("Recalculate").click()
+  await heading("No recommendation")
+  assert.equal(calls.length, 88)
+  await button("Restore original").click()
+  await winner.waitFor()
+  await page.setViewportSize({ width: 1250, height: 850 })
+  await link("All experiments").click()
+  await role("list", "Project experiments").getByRole("link", { name: /Inference optimization/ }).click()
+  await link("View optimization").click()
+  await heading("Optimization results")
+  await link("Run again").click()
+  await heading("Inference optimization")
+  assert.equal(await page.getByLabel("Candidate quantization").inputValue(), "INT4")
+  assert.equal(calls.length, 88)
+  console.log("Optimization approval, streamed load curve, limits, telemetry, saved results and local review passed")
   assert.deepEqual(errors, [])
   console.log("Benchmark SSH preview, approval, 34 loopback calls, regression review, copy and deletion passed")
 } catch (error) {

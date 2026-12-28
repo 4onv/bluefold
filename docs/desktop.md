@@ -117,6 +117,12 @@ The [project API](api.md#project-experiments) exposes the same list and organiza
 4. Check how many attempts were paired. Expand a regression and compare individual replies before considering latency, throughput or cost per correct answer. Network time is included. This checks single responses with exact references. Use **Agent** for tool calls and multi-turn workflows.
 5. **Run again** copies settings into a new draft for review. **Delete benchmark** removes that run and its replies. **Archive** simply hides it from the active list.
 
+### Find a serving configuration
+
+Choose **Inference → Optimize inference**. Compare two deployed model variants under several loads. Set a quality floor, choose a cost, throughput or latency goal and select the concurrency levels. Enable streaming to measure time to first token. GPU sampling is optional and requires a loopback endpoint or SSH access.
+
+Bluefold rejects settings that lose any pass from the baseline at the lowest concurrency. Open a point on the curve to inspect individual replies. Choose **Adjust limits** to rank the saved results locally under different thresholds. [Read the pricing, hardware and measurement details](remote-gpu.md#optimize-inference).
+
 ### Compare inference results
 
 1. Choose **Inference → Import results**. Use [one JSONL file per version](eval.md#start-with-your-own-results) with matching case IDs, inputs and expected answers. Include `durationMs` for the entire request, `generationMs` for model time alone, `inputTokens`, `outputTokens` and `costUsd` where available. Review coverage, enter a unique version name and choose **Import version**. Repeat for the second version. You can also select versions already in the project.

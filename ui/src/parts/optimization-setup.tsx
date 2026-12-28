@@ -1,0 +1,115 @@
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+
+const goals = { throughput: "Highest throughput", latency: "Lowest P95 latency", cost: "Lowest cost per pass" }
+
+export type Plan = {
+  levels: number[]; goal: keyof typeof goals; minPassRate: number; maxP95Ms: number | null
+  minRequestsPerSecond: number | null; maxTtftMs: number | null; stream: boolean; gpu: boolean
+}
+export const defaultPlan: Plan = {
+  levels: [1, 2, 4], goal: "throughput", minPassRate: 90, maxP95Ms: null,
+  minRequestsPerSecond: null, maxTtftMs: null, stream: false, gpu: false,
+}
+
+export function sampleHosts(targets: Array<{ host?: string | null; address?: string } | undefined>) {
+  const hosts = new Set<string>()
+  for (const target of targets) {
+    if (target?.host) hosts.add(target.host)
+    else if (/^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(target?.address ?? "")) hosts.add("this computer")
+  }
+  return [...hosts]
+}
+
+export function invalidLimit(plan: Plan) {
+  return [plan.maxP95Ms, plan.minRequestsPerSecond, plan.maxTtftMs].some(n => n != null && n <= 0)
+}
+
+const field = "grid min-w-0 gap-1.5 text-xs text-muted-foreground"
+
+export function Numeric({ label, prefix, value, set, min = 0, max, step = 1, optional = false, disabled, placeholder }: {
+  label: string; prefix?: string; value?: number | null; set: (n: number) => void
+  min?: number; max: number; step?: number | "any"; optional?: boolean; disabled?: boolean; placeholder?: string
+}) {
+  return <label className={field}>{label}
+    <Input type="number" size="sm" inputMode={step === 1 ? "numeric" : "decimal"} aria-label={prefix ? prefix + " " + label.toLowerCase() : label}
+      className="text-foreground tabular-nums disabled:opacity-40" min={min} max={max} step={step} required={!optional}
+      disabled={disabled} placeholder={placeholder ?? (optional ? "Unknown" : undefined)}
+      value={value != null && Number.isFinite(value) ? value : ""} onChange={e => set(e.target.valueAsNumber)} />
+  </label>
+}
+
+export function LevelButtons({ plan, samples, update }: { plan: Plan; samples?: number; update: (plan: Plan) => void }) {
+  const { levels } = plan
+  return <div className={field}>
+    Concurrency levels
+    <div role="group" aria-label="Concurrency levels" className="grid grid-cols-8 gap-1">
+      {[1, 2, 3, 4, 5, 6, 7, 8].map(n => {
+        const active = levels.includes(n)
+        return <Button key={n} size="sm" variant="outline" type="button" aria-label={"Concurrency " + n} aria-pressed={active}
+          disabled={!active && n > (samples ?? 0)}
+          className="min-w-0 px-0 tabular-nums aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-chart-4/60 aria-pressed:font-semibold aria-pressed:text-chart-4 disabled:opacity-40"
+          onClick={() => update({ ...plan, levels: active ? levels.filter(k => k !== n) : [...levels, n].sort((a, b) => a - b) })}>{n}</Button>
+      })}
+    </div>
+  </div>
+}
+
+export function OptimizationSetup({ plan, hosts = [], update, reviewOnly = false }: {
+  plan: Plan; hosts?: string[]; update: (plan: Plan) => void; reviewOnly?: boolean
+}) {
+  function change(patch: Partial<Plan>) { update({ ...plan, ...patch }) }
+  function limit(label: string, key: "maxP95Ms" | "minRequestsPerSecond" | "maxTtftMs") {
+    return <Numeric label={label} optional placeholder="No limit" step="any" max={1000000} value={plan[key]}
+      set={value => change({ [key]: Number.isFinite(value) ? value : null })} />
+  }
+  return <>
+    <div className="grid min-w-0 items-end gap-x-7 gap-y-3 sm:grid-cols-2">
+      <div className={field}>Optimization goal
+        <Select value={plan.goal} onValueChange={goal => change({ goal: goal as Plan["goal"] })}>
+          <SelectTrigger aria-label="Optimization goal" className="min-w-0 text-foreground"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {Object.entries(goals).map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <Numeric label="Minimum pass rate (%)" max={100} step="any" value={plan.minPassRate} set={minPassRate => change({ minPassRate })} />
+    </div>
+    <p className="text-xs text-muted-foreground">A configuration must also pass every attempt the baseline passed at the lowest concurrency.</p>
+    <div className={"grid grid-cols-2 items-end gap-y-3 " + (plan.stream ? "gap-x-3 sm:grid-cols-3" : "gap-x-7")}>
+      {limit("Maximum P95 (ms)", "maxP95Ms")}
+      {limit("Minimum requests / s", "minRequestsPerSecond")}
+      {plan.stream && limit("Maximum P95 TTFT (ms)", "maxTtftMs")}
+    </div>
+    {invalidLimit(plan) && <p className="text-warning">Enter positive limits or leave them blank.</p>}
+    {!reviewOnly && <div className="grid min-w-0 gap-x-7 gap-y-3 sm:grid-cols-2">
+      <label className="flex min-w-0 items-start gap-2">
+        <input type="checkbox" className="mt-1 shrink-0" aria-label="Stream replies" checked={plan.stream}
+          onChange={e => change({ stream: e.target.checked, maxTtftMs: null })} />
+        <span>Stream replies<span className="block text-xs text-muted-foreground">Measure time to first token (TTFT). Both endpoints must support streaming.</span></span>
+      </label>
+      <label className="flex min-w-0 items-start gap-2">
+        <input type="checkbox" className="mt-1 shrink-0" aria-label="Sample NVIDIA GPUs" disabled={!hosts.length} checked={plan.gpu}
+          onChange={e => change({ gpu: e.target.checked })} />
+        <span>Sample NVIDIA GPUs<span className="block text-xs text-muted-foreground">
+          {hosts.length ? "Run nvidia-smi on " + hosts.join(" and ") + ". Samples include other workloads." :
+            "Requires an SSH computer or a loopback server."}
+        </span></span>
+      </label>
+    </div>}
+  </>
+}
+
+export function PlanSummary({ plan, hosts }: { plan: Plan; hosts: string[] }) {
+  return <div className="grid gap-1 text-xs text-muted-foreground">
+    <p className="font-medium text-foreground">{goals[plan.goal]} · Pass rate ≥ {plan.minPassRate}%
+      {plan.maxP95Ms != null && " · P95 ≤ " + plan.maxP95Ms + " ms"}
+      {plan.minRequestsPerSecond != null && " · ≥ " + plan.minRequestsPerSecond + " requests/s"}
+      {plan.maxTtftMs != null && " · P95 TTFT ≤ " + plan.maxTtftMs + " ms"}
+    </p>
+    <p>Each configuration must retain every baseline pass at concurrency {plan.levels[0]}.</p>
+    <p>{plan.stream ? "Streaming on · Measure time to first token" : "Streaming off"} · {plan.gpu ?
+      "Run nvidia-smi on " + hosts.join(" and ") + " for host-wide GPU samples" : "GPU sampling off"}</p>
+  </div>
+}

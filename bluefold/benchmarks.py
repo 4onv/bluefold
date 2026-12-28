@@ -8,7 +8,13 @@ from datetime import UTC, datetime
 from itertools import islice
 from pathlib import Path
 
-from . import computers, inference_experiments, platforms, traces
+from . import (
+    benchmark_optimization,
+    computers,
+    inference_experiments,
+    platforms,
+    traces,
+)
 from .engine import Problem, tasks
 from .engine.api import call
 from .engine.files import digest, now, read_json
@@ -33,7 +39,7 @@ def _settings(config):
             raise Problem(f"Set {label} between {low} and {high}.")
         return value
 
-    if not isinstance(config, dict) or config.keys() - {*_SIDES, "version", "repeats", "warmup", "concurrency", "timeout"}:
+    if not isinstance(config, dict) or config.keys() - {*_SIDES, "version", "repeats", "warmup", "concurrency", "timeout", "optimization"}:
         raise Problem("Check the benchmark settings.")
     version = config.get("version")
     if version is not None:
@@ -42,9 +48,10 @@ def _settings(config):
                   warmup=number(config.get("warmup", 0), "warmup requests", 0, 3, True),
                   concurrency=number(config.get("concurrency", 1), "concurrency", 1, 8, True),
                   timeout=number(config.get("timeout", 30), "timeout in seconds", 5, 120, True))
+    extra = {"quantization", "hourlyPrice"} if "optimization" in config else set()
     for key in _SIDES:
         side = config.get(key)
-        if not isinstance(side, dict) or side.keys() - {"target", "maxTokens", "temperature", "inputPrice", "outputPrice", "servingNote"}:
+        if not isinstance(side, dict) or side.keys() - {"target", "maxTokens", "temperature", "inputPrice", "outputPrice", "servingNote", *extra}:
             raise Problem("Choose a model server or an SSH computer on both sides.")
         prices = [side.get("inputPrice"), side.get("outputPrice")]
         if prices != [None, None]:
@@ -54,6 +61,14 @@ def _settings(config):
                            temperature=number(side.get("temperature", 0), "temperature", 0, 2),
                            inputPrice=prices[0], outputPrice=prices[1],
                            servingNote=traces.field(side.get("servingNote", ""), 240, "a serving note", optional=True))
+        if extra:
+            result[key].update(hourlyPrice=side.get("hourlyPrice"),
+                               quantization=traces.field(side.get("quantization", ""), 48, "a precision label", optional=True))
+    if extra:
+        result["optimization"] = options = benchmark_optimization.settings(config["optimization"], result)
+        if "concurrency" in config and config["concurrency"] != options["levels"][0]:
+            raise Problem("Start concurrency at the lowest selected level.")
+        result["concurrency"] = options["levels"][0]
     return result
 
 
@@ -118,6 +133,11 @@ def packet(project, config, stamp=None):
         rows = _workload(db, config["version"])
     questions = check_reserved(project, rows)
     requests = 2 * (len(rows) * config["repeats"] + config["warmup"])
+    optimization = config.get("optimization")
+    if optimization:
+        if optimization["levels"][-1] > len(rows):
+            raise Problem("Each concurrency level needs at least that many different cases.")
+        requests *= len(optimization["levels"])
     if requests > 500:
         raise Problem("Reduce repeats or choose a smaller suite. A benchmark can send up to 500 requests including warmup.")
     warnings = []
@@ -129,6 +149,13 @@ def packet(project, config, stamp=None):
         warnings.append("Both sides use the same destination. Server caching may affect repeated requests.")
     if config["concurrency"] > len(rows):
         warnings.append("Concurrency is limited by the number of cases in one attempt.")
+    if optimization and optimization["gpu"]:
+        from .benchmark_gpu import location
+
+        hosts = {t["host"] if location(t) == "ssh" else "this computer" for t in targets.values() if location(t)}
+        if not hosts:
+            raise Problem("GPU sampling requires a saved SSH host or a loopback endpoint.")
+        warnings.append("nvidia-smi measures all GPU workloads on " + ", ".join(sorted(hosts)) + ".")
     if stamp is not None and (not isinstance(stamp, str) or not re.fullmatch("[0-9a-f]{96}", stamp)):
         raise Problem(_CHANGED, "not_ready")
     # The nonce makes retries of one submission idempotent while allowing deliberate reruns.
@@ -139,6 +166,8 @@ def packet(project, config, stamp=None):
     preview = dict(**targets, stamp=seal, cases=[dict(name=r["name"], prompt=r["prompt"]) for r in rows],
                    requests=requests, maxOutputTokens=requests // 2 * sum(config[k]["maxTokens"] for k in _SIDES),
                    warnings=warnings)
+    if optimization:
+        preview["optimization"] = optimization
     return preview, config, rows
 
 
@@ -237,22 +266,50 @@ def benchmark_result(project, id):
     with traces.store(project) as db:
         result = _live(get(db, id), project)
         stale = _current(db, result) is None
+    if stale and result.get("optimization"):
+        result["optimization"].update(recommendation=None, reason="The workload changed. Review a fresh run.")
     return dict(result, stale=stale)
 
 
 @call
-def benchmark_case(project, id, case, attempt):
+def review_optimization(project, id, limits):
+    """Change the goal and thresholds on existing evidence without calling either target."""
+    allowed = {"goal", "minPassRate", "maxP95Ms", "maxTtftMs", "minRequestsPerSecond"}
+    if not isinstance(limits, dict) or limits.keys() - allowed:
+        raise Problem("Only the optimization goal and limits can be changed in a review.")
+    with traces.store(_project(project)) as db:
+        record = get(db, id)
+        if record["state"] != "done" or not record.get("optimization") or _current(db, record) is None:
+            raise Problem("Choose a completed optimization with unchanged cases.", "not_ready")
+    config = record["config"]
+    options = benchmark_optimization.settings({**config["optimization"], **limits}, config)
+    return benchmark_optimization.rank(options, record["optimization"]["levels"], True)
+
+
+def answer_slot(config, level, attempt):
+    """Use a contiguous block of attempts per level in the existing answer store."""
+    if "optimization" not in config and level is None:
+        return attempt
+    levels = config.get("optimization", {}).get("levels", [])
+    if type(level) is not int or level not in levels:
+        raise Problem("Choose a concurrency level from this benchmark.")
+    return levels.index(level) * config["repeats"] + attempt
+
+
+@call
+def benchmark_case(project, id, case, attempt, level=None):
     with traces.store(_project(project)) as db:
         record = get(db, id)
         if not (type(case) is int and 0 <= case < len(record["names"]) and type(attempt) is int
                 and 0 <= attempt < record["config"]["repeats"]):
             raise Problem("Choose a case and attempt from this benchmark.")
+        slot = answer_slot(record["config"], level, attempt)
         source = _current(db, record)
         row = source[case] if source else {}
         result = dict(name=record["names"][case], prompt=row.get("prompt"), expected=row.get("expected"),
                       before=None, after=None)
         for side, raw in db.execute("SELECT side,answer FROM benchmark_answers WHERE benchmark=? AND item=? AND attempt=?",
-                                    (id, case, attempt)):
+                                    (id, case, slot)):
             result[side] = json.loads(raw)
         return result
 
@@ -298,7 +355,17 @@ def entries(db, project):
         if state == "done" and summary:
             status = "review" if summary["status"] == "review" else "attention"
             detail = f"{summary['paired']} paired · {summary['fixed']} fixed · {summary['regressed']} regressed"
-        yield dict(id=key, workspace="inference", kind="benchmark", status=status, ref=dict(benchmarkId=key),
+        optimizing = "optimization" in entry["config"]
+        if state == "done" and (report := entry.get("optimization")):
+            if _current(db, entry) is None:
+                status, detail = "stale", "The workload changed · Review a fresh run"
+            elif best := report["recommendation"]:
+                status = "review"
+                label = "Baseline" if best["side"] == "before" else "Candidate"
+                detail = f"{label} · Concurrency {best['level']} · {len(report['levels'])} levels tested"
+            else:
+                detail = "No recommendation · Review limits"
+        yield dict(id=key, workspace="inference", kind="optimization" if optimizing else "benchmark", status=status, ref=dict(benchmarkId=key),
                    title=f"{entry['before']['model']} → {entry['after']['model']}",
                    subtitle=f"{entry['config']['version'] or 'Refund example'} · {state}",
                    updatedAt=entry["createdAt"], detail=detail)

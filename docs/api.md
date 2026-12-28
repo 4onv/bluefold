@@ -272,7 +272,7 @@ Use `project_experiments(project)` to read the local experiment list, with pinne
 
 - `agent` includes plans, prompt trials and pairs, workflows, single-case retests and decisions. A repeated workflow is one experiment.
 - `training` includes recorded model runs, imported training logs and saved practice reviews.
-- `inference` includes saved regression comparisons and benchmarks with a `ref.benchmarkId`.
+- `inference` includes saved regression comparisons, benchmarks and optimization runs. Both live experiment types use `ref.benchmarkId`.
 - `planned`, `running`, `review`, `attention`, `decided` and `stale` describe where to resume. Review means results are available to inspect. It does not certify an improvement.
 
 Call `organize_experiment(project, id, stamp, action)` with the returned identifiers and one of `pin`, `unpin`, `archive` or `restore`. Refresh before making a second change. Archiving clears a pin and hides the entry in the active list. All four actions leave the underlying run and verification evidence intact.
@@ -320,6 +320,32 @@ if input("Send these requests to both endpoints? Type APPROVE to continue. ") ==
 Use `version=None` for eight synthetic cases or supply the name of a recorded regression version with 1–100 labeled cases. The limits are 1–5 repeats, 0–3 warmups per side, concurrency 1–8, a 5–120 second timeout per request and 500 requests overall. Warmups can incur charges but do not contribute to measurements.
 
 Each side accepts `maxTokens` (1–4096), `temperature` (0–2), optional `inputPrice` and `outputPrice` together in USD per million tokens and a local `servingNote` of up to 240 characters. The SSH target can include `keyEnv`, the name of a dedicated `BLUEFOLD_GPU_…` variable. Do not pass a secret. The model receives a single user message per prompt. Exact matching trims outer whitespace. Inspect `summary.paired`, `summary.expected`, `summary.regressed` and `summary.notes` before comparing `summary.before` and `summary.after`. Missing usage or price information leaves affected estimates null.
+
+### Inference optimization
+
+Use the same preview, approval and task calls to compare both endpoints at multiple loads. This example adapts the configuration above. Preview again after every change. The labels describe models that are already deployed.
+
+```python
+config["concurrency"] = 1
+config["optimization"] = {
+    "levels": [1, 2, 4], "stream": True, "gpu": False,
+    "goal": "cost", "minPassRate": 90, "maxP95Ms": 2000,
+    "maxTtftMs": 600, "minRequestsPerSecond": 1,
+}
+config["before"].update(quantization="BF16", hourlyPrice=2.0)
+config["after"].update(quantization="INT4", hourlyPrice=1.0)
+preview = api.benchmark_preview(project, config)
+print(json.dumps({"config": config, "preview": preview}, indent=2, ensure_ascii=False))
+```
+
+- `levels` must be strictly increasing and contain at least two integers from 1 to 8. Each must fit the workload. Omit `concurrency` or set it to the first level. The total request count is `2 * len(levels) * (cases * repeats + warmup)`, with a maximum of 500. The same approval covers all levels. Changing the levels invalidates approval.
+- `stream` and `gpu` default to false. Streaming requires text chat completions over SSE. GPU sampling runs a fixed `nvidia-smi` query on approved SSH or loopback hosts. [Read the sampling and timing limits](remote-gpu.md#optimize-inference).
+- `goal` can be `throughput` (default), `latency` or `cost`. `minPassRate` is a percentage from 0 to 100, default 90. The other three thresholds accept a positive number up to 1,000,000 or null. `maxTtftMs` requires streaming.
+- Per side, `quantization` is an optional label up to 48 characters. Enter a positive `hourlyPrice` in USD per host hour or both token prices. Cost optimization requires pricing for both sides.
+
+Read `benchmark_result(project, id)["optimization"]`. Each item in `levels` pairs a `level` with a `summary` for that concurrency. Each side includes `p50TtftMs`, `p95TtftMs`, `activeSeconds`, `gpu`, lost baseline attempts in `lost`, and any exclusion `reasons`. The top-level `recommendation` identifies a measured side and level or is null. Check `reason` and the original result's `stale` flag. Pass `level` to `benchmark_case(project, id, case, attempt, level=2)` to inspect replies from one level. Omit it for a single benchmark.
+
+Call `review_optimization(project, id, limits)` with a partial dictionary of goals and thresholds, for example `{"goal": "latency", "minPassRate": 95}`. This ranks a completed run locally against its original baseline. It cannot change the workload, pricing or measurements and does not write to the saved run. Each review starts from the original settings.
 
 ## Computers of your own
 

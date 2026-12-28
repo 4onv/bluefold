@@ -104,7 +104,7 @@ function NavigationToggle() {
   return <SidebarTrigger />
 }
 
-function ProjectDialog({ kind, onDone, next }: { kind: "new" | "open" | null; onDone: () => void; next: string }) {
+function ProjectDialog({ kind, onDone, next }: { kind: "new" | "open" | null; onDone: () => void; next: string[] }) {
   const windows = useNativeWindows()
   const [text, setText] = useState("")
   const { going, problem, run, clear } = useAction()
@@ -113,7 +113,7 @@ function ProjectDialog({ kind, onDone, next }: { kind: "new" | "open" | null; on
   return (
     <Dialog open={kind !== null} onOpenChange={open => { if (!open) onDone() }}>
       <DialogContent>
-        <form className="grid gap-5" onSubmit={event => { event.preventDefault(); void run(async () => { await call(fresh ? "make_project" : "open_project", fresh ? { name: text } : { folder: text }); onDone(); go(next) }) }}>
+        <form className="grid gap-5" onSubmit={event => { event.preventDefault(); void run(async () => { await call(fresh ? "make_project" : "open_project", fresh ? { name: text } : { folder: text }); onDone(); go(...next) }) }}>
           <DialogHeader>
             <DialogTitle>{fresh ? "New project" : "Open a folder"}</DialogTitle>
             <DialogDescription>{fresh ? "Bluefold saves traces, labels and runs in a local project under your home folder." : "Choose an existing project or an empty folder."}</DialogDescription>
@@ -131,7 +131,7 @@ function ProjectDialog({ kind, onDone, next }: { kind: "new" | "open" | null; on
   )
 }
 
-function ProjectMenu({ projects, onChange, onProject, next }: { projects: Project[]; onChange: () => void; onProject: (kind: "new" | "open") => void; next: string }) {
+function ProjectMenu({ projects, onChange, onProject, next }: { projects: Project[]; onChange: () => void; onProject: (kind: "new" | "open") => void; next: string[] }) {
   const current = projects[0]
   return (
     <>
@@ -145,7 +145,7 @@ function ProjectMenu({ projects, onChange, onProject, next }: { projects: Projec
         <DropdownMenuContent align="start" className="w-64">
           {projects.length > 0 && <DropdownMenuLabel>Projects</DropdownMenuLabel>}
           {projects.slice(0, 8).map(p => (
-            <DropdownMenuItem key={p.folder} onSelect={() => { void call("open_project", { folder: p.folder }).then(() => { onChange(); go(next) }) }}>
+            <DropdownMenuItem key={p.folder} onSelect={() => { void call("open_project", { folder: p.folder }).then(() => { onChange(); go(...next) }) }}>
               <span className="min-w-0 flex-1 truncate" title={p.folder}>{p.name}</span>{p === current && <Check aria-label="Open now" className="ml-auto" />}
             </DropdownMenuItem>
           ))}
@@ -197,8 +197,9 @@ export function App() {
   const page = windows && ![...evalPages, "cycle", "home", "experiments", "inference", "benchmark", "research", "runs", "watch", "compare", "training-compare", "training-review", "tools", "prepare"].includes(requested) ? "runs" : requested
   const detail = page === requested ? route[1] : undefined
   const workspace = useWorkspace(page, route)
-  const next = page === "cycle" ? "home" : evalPages.includes(page) ? "eval"
+  const nextPage = page === "cycle" ? "home" : evalPages.includes(page) ? "eval"
     : ["home", "research", "compare", "prepare", "new", "improve", "experiments", "inference", "benchmark", "training-compare", "training-review"].includes(page) ? page : "runs"
+  const next = page === "benchmark" && detail === "optimize" ? [nextPage, detail] : [nextPage]
   const { data: projects, problem, reload } = useCall<Project[]>("projects")
   const project = projects?.[0]?.folder ?? null
   const research: ResearchAction = intent => {
@@ -267,7 +268,7 @@ export function App() {
                   : page === "experiments" ? <ExperimentsPage key={project} project={project} scope={workspaceId(detail) ?? "all"} focus={route[2]} />
                   : page === "training-compare" || page === "training-review" ? <TrainingComparisonPage key={JSON.stringify([project, page, detail, route[2]])} project={project} runs={runs ?? []} candidate={page === "training-compare" ? detail : undefined} baseline={route[2]} reviewId={page === "training-review" ? detail : undefined} />
                   : page === "benchmark" ? <BenchmarkPage key={JSON.stringify([project, detail, route[2]])} project={project}
-                    id={detail === "copy" ? undefined : detail} copyId={detail === "copy" ? route[2] : undefined} onProject={setDialog} />
+                    optimize={detail === "optimize"} id={detail === "copy" || detail === "optimize" ? undefined : detail} copyId={detail === "copy" ? route[2] : undefined} onProject={setDialog} />
                   : page === "inference" || page === "home" && workspace === "inference" ? <InferencePage key={JSON.stringify([project, page, detail])} project={project} id={page === "inference" ? detail : undefined} />
                   : page === "home" && workspace === "training" ? <TrainingHome key={project} project={project} runs={runs} />
                   : page === "home" ? <HomePage research={research} key={project} project={project} onSample={openTraces} />

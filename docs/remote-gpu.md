@@ -4,6 +4,7 @@ You can keep Bluefold on a laptop and run inference or training on hardware you 
 
 | Goal | Where to start | What runs remotely |
 | --- | --- | --- |
+| [Find a serving configuration](#optimize-inference) | **Inference → Optimize inference** | Several concurrency levels, with optional NVIDIA sampling |
 | [Benchmark two models or settings](#run-an-inference-benchmark) | **Inference → Benchmark** | The same prompts on both endpoints |
 | Ask a research question, review a trace or compare prompts | **Agents → Remote GPU** | Chat completions on a model server |
 | [Run the paper experiment](../examples/paper-to-experiment/README.md#run-on-a-remote-gpu) | `record.py --base-url` | One greedy answer and seven samples for each of 16 questions |
@@ -30,6 +31,32 @@ If the server requires a token, set it in Bluefold’s launch environment. Enter
 Open a case to inspect paired replies. Bluefold checks exact answers after trimming outer whitespace. Tools and external checks do not run. Only attempts graded on both sides count toward fixes or regressions. Resolve errors and token limits before comparing speed.
 
 Latency and throughput include network time. Cost estimates use reported token counts and your prices per million tokens. Warmups are excluded. Repeats reveal instability on the same cases. Use **Run again** to review current inputs and settings. Use **Serving details** to record the model revision, hardware, serving configuration, cache state and competing load. These notes stay local. For SSH hosts, the saved GPU list comes from the last computer check. It cannot identify which device handled an individual request.
+
+## Optimize inference
+
+Open **Inference → Optimize inference** in the development build. Start with one change, for example a BF16 baseline and an INT4 deployment of the same model revision. Choose two endpoints that already serve these variants. **Quantization** records your label. It cannot convert weights, switch a model on the server or verify what the server loaded.
+
+1. Choose **Lowest cost per pass**, **Highest throughput** or **Lowest P95 latency**. Set a minimum pass rate and any limits on P95 latency, first-token latency or requests per second. Start with a workload you already understand.
+2. Under **Pricing**, enter the price per host hour or both token rates per million for each side. A cost goal requires rates for both endpoints. Record the actual model revision, server version, GPU allocation and caching policy under **Serving details**.
+3. Pick at least two concurrency levels. For example, levels 1, 2 and 4 with eight cases, one repeat and one warmup per endpoint at each level use 54 requests, including six warmups. The preview counts all requests against the 500-request limit. Each level must fit the number of cases.
+4. Review the prompts, limits, destinations and optional GPU query. **Run optimization** starts a single experiment. Bluefold measures one side at a time, alternating batches. It steps up concurrency in ascending order. The last batch may be smaller. This measures batches of concurrent requests from the client. Production traffic and server queues can behave differently.
+5. Use the curve to compare throughput, P95 latency, P95 time to first token (TTFT) or cost per pass. Select a concurrency level to see the paired replies and individual GPU samples summarized by device. The curve connects measured points. Only tested settings are eligible for a recommendation.
+
+### Timing and hardware
+
+**Stream replies** requests OpenAI-compatible chat completions over server-sent events, including usage when supplied. Both endpoints must accept streaming with `stream_options.include_usage`. The client measures through the first nonempty text delta. Connection setup, network transit and server queues contribute to TTFT. A text chunk can contain several tokens. Role messages, comments and reasoning events do not stop the clock. A malformed or incomplete stream fails without an automatic retry. A missing reading leaves that configuration's TTFT percentiles unavailable.
+
+**Sample NVIDIA GPUs** runs a fixed `nvidia-smi` query on the SSH computer or this computer for a loopback profile. An SSH target needs permission to run the query in addition to port forwarding. For a manual tunnel saved as localhost, readings describe the client machine. Use a saved SSH computer to measure the remote host. Hosted HTTPS endpoints do not expose hardware through the model API.
+
+Only samples that start and finish inside an active measurement batch count. The sampler attempts at most five readings per second per endpoint. The results include observed peak memory and mean and peak utilization for each device across the host. Other processes can contribute. Missing tools, unavailable access and very short measurement windows can leave no samples. A missing reading stays unavailable. Monitoring is optional and its absence does not invalidate text answers.
+
+### How a setting qualifies
+
+The reference is the baseline at the lowest selected concurrency. Every candidate, including a higher-load baseline, must preserve each reference pass on the same case and repeat. A configuration needs full grades, at least one pass and all requested limits. An extra fix cannot offset a lost reference pass. The selected level's paired comparison also shows what changed between the endpoints at that particular load.
+
+Hourly estimates multiply the configured host rate by measured batch seconds divided by 3,600. Token estimates use reported usage and rates. Cost per pass divides measured cost, including failed grades, by the number of passes. Warmup, idle capacity, provisioning, storage and other provider charges are outside this estimate. Check that the price bases are comparable. If a qualifying setting lacks cost evidence, Bluefold withholds the cost recommendation.
+
+**Adjust limits → Recalculate** ranks saved results locally. No requests are sent and the original settings stay intact. A cancelled run, changed source cases or an incomplete reference cannot produce a recommendation. When results are close, repeat the experiment under comparable load and inspect failures before making a deployment change. Bluefold leaves the deployment unchanged.
 
 ## Choose a model endpoint
 
@@ -76,5 +103,7 @@ Training copies the job, training data and practice rows to that computer. Bluef
 We ran the benchmark through OpenSSH on one Mac with a synthetic chat server. The 34-request example above detected both deliberately wrong candidate replies. A separate run cancelled during warmup stopped after one request.
 
 We also ran the eight synthetic refund cases through two OpenSSH tunnels on one Apple M4 Pro. Qwen2.5 1.5B Instruct ran locally on Metal with temperature 0, concurrency 1 and one warmup per side. With output limits of 32 and 8 tokens, all 18 requests completed. Both configurations returned the same answers and passed four of eight cases. No reply hit its limit. This verifies the workflow on a local GPU. Eight synthetic cases cannot establish a speed or quality advantage on a remote host.
+
+For the load test we used two isolated SSH forwards to the same local Qwen model on Metal. Two runs of 36 requests each covered concurrency 1 and 2 with streaming. Every configuration scored 4/8 with no truncated replies. The test server serialized model execution. Missing NVIDIA telemetry left the measurements unavailable and the sweep continued. Automated tests also use simulated NVIDIA readings. These checks do not establish remote hardware performance.
 
 We tested an isolated SSH connection with both ends on the same Apple silicon Mac, using a loopback chat service backed by Qwen2.5 1.5B Instruct. A desktop connection test succeeded and all 128 paper requests completed. We also tested the controls with a stand-in server. We have not verified this workflow on a separate NVIDIA host or a paid GPU provider.

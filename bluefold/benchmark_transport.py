@@ -125,36 +125,118 @@ class _Forwarded(http.client.HTTPConnection):
         self.sock.connect(self.path)
 
 
+def _content(message):
+    if (message.get("role", "assistant") != "assistant" or message.get("tool_calls")
+            or message.get("function_call") or message.get("refusal")):
+        raise ValueError
+    return message.get("content")
+
+
+def _usage(used):
+    if used is None:
+        return None, None
+    counts = used.get("prompt_tokens"), used.get("completion_tokens")
+    if any(n is not None and (type(n) is not int or n < 0 or n > 10**9) for n in counts):
+        raise ValueError
+    return counts
+
+
+def _answer(answer, finish, key, counts):
+    if not isinstance(answer, str) or finish not in ("stop", "length") or len(answer.encode("utf-8")) > _MAX_ANSWER:
+        raise ValueError
+    if key and (f"Bearer {key}" in answer or len(key) >= 8 and key in answer):
+        raise ValueError
+    return dict(response=answer, inputTokens=counts[0], outputTokens=counts[1], capped=finish == "length")
+
+
 def _reply(raw, key):
     try:
         result = json.loads(raw.decode("utf-8"))
         choices = result["choices"]
         if not isinstance(choices, list) or len(choices) != 1 or result.get("error"):
             raise ValueError
-        message, finish = choices[0]["message"], choices[0]["finish_reason"]
-        answer = message["content"]
-        if (not isinstance(answer, str) or finish not in ("stop", "length") or message.get("role", "assistant") != "assistant"
-                or message.get("tool_calls") or message.get("function_call") or message.get("refusal")):
-            raise ValueError
-        if len(answer.encode("utf-8")) > _MAX_ANSWER:
-            raise ValueError
-        if key and (f"Bearer {key}" in answer or len(key) >= 8 and key in answer):
-            raise ValueError
-        used = result.get("usage")
-        if used is None:
-            used = {}
-        counts = used.get("prompt_tokens"), used.get("completion_tokens")
-        if any(n is not None and (type(n) is not int or n < 0 or n > 10**9) for n in counts):
-            raise ValueError
-        return dict(response=answer, inputTokens=counts[0], outputTokens=counts[1], capped=finish == "length")
+        choice = choices[0]
+        return _answer(_content(choice["message"]), choice["finish_reason"], key, _usage(result.get("usage")))
     except (ValueError, AttributeError, KeyError, TypeError, RecursionError):
         raise Problem("The server returned an invalid chat completion. Check support for non-streaming text replies.",
                       "agent_reply") from None
 
 
-def _post(url, path, body, key, timeout):
+def _events(response):
+    """Read complete SSE events without waiting for the whole response or buffering an unbounded line."""
+    if response.headers.get_content_type() != "text/event-stream":
+        raise ValueError
+    remaining = _MAX_BODY
+    data = []
+    while True:
+        raw = response.readline(remaining + 1)
+        remaining -= len(raw)
+        if remaining < 0 or not raw.endswith(b"\n"):
+            raise ValueError
+        line = raw.decode("utf-8").rstrip("\r\n")
+        if not line:
+            if data:
+                yield "\n".join(data)
+                data.clear()
+            continue
+        field, _, value = line.partition(":")
+        if field == "data":
+            data.append(value.removeprefix(" "))
+        elif field == "event" and value.strip() == "error":
+            raise ValueError
+        elif field not in ("", "event", "id", "retry"):
+            raise ValueError
+
+
+def _stream_reply(response, key, started):
+    """Only the first nonempty text delta counts toward TTFT. Require a finish and the end marker."""
+    fragments = []
+    size = 0
+    first = finish = None
+    counts = None, None
+    try:
+        for payload in _events(response):
+            if payload == "[DONE]":
+                return dict(_answer("".join(fragments), finish, key, counts), ttftMs=first)
+            event = json.loads(payload)
+            choices = event["choices"]
+            if not isinstance(choices, list) or event.get("error"):
+                raise ValueError
+            if event.get("usage") is not None:
+                counts = _usage(event["usage"])
+                if not choices:  # The final usage event has no delta.
+                    if finish is None:
+                        raise ValueError
+                    continue
+            if len(choices) != 1 or finish is not None:
+                raise ValueError
+            choice = choices[0]
+            finish = choice.get("finish_reason")
+            if choice.get("index", 0) != 0 or finish not in (None, "stop", "length"):
+                raise ValueError
+            text = _content(choice["delta"])
+            if text is None or text == "":
+                continue
+            if not isinstance(text, str):
+                raise ValueError
+            if first is None:
+                first = (time.monotonic() - started) * 1000
+            size += len(text.encode("utf-8"))
+            if size > _MAX_ANSWER:
+                raise ValueError
+            fragments.append(text)
+    except (ValueError, AttributeError, KeyError, TypeError, RecursionError):
+        raise Problem("Invalid or incomplete streaming reply. Check support for streaming text and usage, "
+                      "or disable streaming and review the requests again.", "agent_reply") from None
+
+
+def _post(url, path, body, key, timeout, stream=False):
     """A fresh direct connection for each request. Bound total time even on a slow trickle."""
+    started = time.monotonic()
+    deadline = started + timeout
     headers = {"Content-Type": "application/json"}
+    if stream:
+        headers["Accept"] = "text/event-stream"
     if key:
         headers["Authorization"] = f"Bearer {key}"
     result = queue.Queue()
@@ -168,13 +250,16 @@ def _post(url, path, body, key, timeout):
             with contextlib.closing(conn):
                 conn.connect()
                 connected.append(conn.sock)
-                if expired.is_set():
+                if expired.is_set() or time.monotonic() >= deadline:
                     return
                 conn.request("POST", url.path + "/chat/completions", body, headers)
                 with conn.getresponse() as response:
                     if response.status != 200:
                         code = {401: "agent_signed_out", 403: "agent_signed_out", 429: "agent_limit"}.get(response.status, "agent_failed")
                         raise Problem(f"The model server returned HTTP {response.status}.", code)
+                    if stream:
+                        result.put(_stream_reply(response, key, started))
+                        return
                     raw = response.read(_MAX_BODY + 1)
                     if len(raw) > _MAX_BODY or response.length:
                         raise Problem("The server returned an oversized or incomplete response.", "agent_reply")
@@ -188,7 +273,7 @@ def _post(url, path, body, key, timeout):
 
     threading.Thread(target=send, daemon=True).start()
     try:
-        reply = result.get(timeout=timeout)
+        reply = result.get(timeout=max(0, deadline - time.monotonic()))
     except queue.Empty:
         expired.set()
         if connected:
@@ -214,7 +299,7 @@ def open_target(frozen):
     key = _credential(target["keyEnv"])
     active = True
     with _forward(target) if target["transport"] == "ssh" else contextlib.nullcontext((None, None)) as (path, process):
-        def chat(messages, max_tokens, temperature, timeout):
+        def chat(messages, max_tokens, temperature, timeout, stream=False):
             if not active or process and process.poll() is not None:
                 raise Problem("The benchmark connection is closed.", "no_internet")
             if (not isinstance(messages, list) or not messages or any(
@@ -225,11 +310,16 @@ def open_target(frozen):
             if (type(max_tokens) is not int or not 1 <= max_tokens <= 4096 or type(temperature) not in (int, float)
                     or not 0 <= temperature <= 2 or type(timeout) is not int or not 5 <= timeout <= 120):
                 raise Problem("Check the benchmark token, temperature and timeout limits.")
-            body = json.dumps(dict(model=target["model"], messages=messages, stream=False, max_tokens=max_tokens,
-                                   temperature=temperature)).encode()
+            if type(stream) is not bool:
+                raise Problem("Choose whether to measure streaming responses.")
+            request = dict(model=target["model"], messages=messages, stream=stream, max_tokens=max_tokens,
+                           temperature=temperature)
+            if stream:
+                request["stream_options"] = {"include_usage": True}
+            body = json.dumps(request).encode()
             if len(body) > _MAX_BODY:
                 raise Problem("The benchmark input is too large.")
-            return _post(url, path, body, key, timeout)
+            return _post(url, path, body, key, timeout, stream)
 
         try:
             yield chat

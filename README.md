@@ -130,6 +130,8 @@ Switch to [**Inference**](docs/desktop.md#compare-inference-results) to check wh
 
 **Test a serving change.** In the development build, choose [**Inference → New benchmark**](docs/desktop.md#benchmark-a-model-server). Run identical prompts on two endpoints, including a [remote GPU over SSH](docs/remote-gpu.md#run-an-inference-benchmark). Inspect newly failing answers alongside P95 latency, throughput and estimated cost per pass. Review the prompts and request count before sending.
 
+**Find a serving configuration.** In the development build, [**Inference → Optimize inference**](docs/remote-gpu.md#optimize-inference) tests several concurrency levels against the same baseline. Compare deployed model variants, inspect first-token latency and GPU samples, then adjust your quality or latency limits locally without paying to run the workload again.
+
 ### Work manually or with your own agent
 
 Use [Codex, Claude Code or a local model](#your-agent-your-own-sign-in). You can also [connect a remote GPU](docs/remote-gpu.md).
