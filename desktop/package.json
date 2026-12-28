@@ -1,8 +1,8 @@
 {
   "name": "bluefold-desktop",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
-  "description": "Build better agents and models. Find what makes your agent better, faster, and cheaper. Verify every change.",
+  "description": "Build better agents and models. Trace failures, turn research into experiments and verify changes on the same tasks.",
   "main": "main.cjs",
   "author": "Bluefold",
   "license": "Apache-2.0",

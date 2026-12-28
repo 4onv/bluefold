@@ -84,6 +84,7 @@ def test_site_release_links():
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert all(link in readme for link in links)
     assert f"Desktop release · {version}" in html
+    assert f"New in {version}" in html
 
 
 def test_workspace_tour():
@@ -94,16 +95,31 @@ def test_workspace_tour():
         def __init__(self):
             super().__init__()
             self.views = {}
+            self.workflows = {}
+            self.current = None
 
         def handle_starttag(self, tag, attrs):
             fields = dict(attrs)
             if tag == "details" and "data-view" in fields:
                 self.views[fields["id"]] = fields["data-view"]
+            if tag == "article" and fields.get("class") == "path":
+                self.current = fields["id"]
+            if tag == "img" and self.current:
+                assert fields.get("alt")
+                self.workflows[self.current] = fields["src"]
+
+        def handle_endtag(self, tag):
+            if tag == "article":
+                self.current = None
 
     root = Path(__file__).resolve().parents[1]
     tour = Tour()
     tour.feed((root / "site/index.html").read_text(encoding="utf-8"))
     readme = (root / "README.md").read_text(encoding="utf-8")
+    assert set(tour.workflows) == {"connect", "research", "train"}
+    for src in tour.workflows.values():
+        assert (root / "site" / src).is_file()
+        assert f"](site/{src})" in readme
     steps = ["evaluate", "diagnose", "improve", "verify"]
     assert list(tour.views)[:4] == steps
     for step, view in tour.views.items():

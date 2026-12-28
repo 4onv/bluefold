@@ -1,6 +1,8 @@
 # Bluefold
 
-**Build better agents and models.** Bluefold is an open-source desktop app for evaluating agents and fine-tuning models. Find out why a task failed and check your fix against the same test cases. Available for macOS, Windows and Linux. Bring your own Codex, Claude Code or local model when you want help.
+**Build better agents and models.** Bluefold is an open-source desktop app for evaluating AI agents and fine-tuning language models on macOS, Windows and Linux. Trace a failed task, test a fix on the same cases and catch regressions even when the overall score goes up.
+
+Work manually or ask Codex, Claude Code or a local model for help. [Connect your app](docs/connect.md), [turn research into an experiment](#from-paper-to-experiment) or [analyze a training run](#try-fine-tuning).
 
 [Download Bluefold](https://bluefold-ai.github.io/bluefold/#download) · [Try the browser demo](https://bluefold-ai.github.io/bluefold/#example) · [Test your own agent](#test-your-own-agent) · [Website](https://bluefold-ai.github.io/bluefold/) · [Python API](docs/api.md) · [Community](#community)
 
@@ -21,19 +23,19 @@ On a fresh [**Home** screen](site/assets/home.png), choose **Open sample project
 
 **The sample compares two recorded versions.** It shows how a higher score can hide a regression. Your proposed prompt still needs a [fresh experiment](docs/eval.md#compare-two-prompts). You can also [compare the eight cases in your browser](https://bluefold-ai.github.io/bluefold/#example).
 
-## Download Bluefold 0.1.5
+## Download Bluefold 0.1.6
 
-**On 0.0.1–0.1.4?** Choose **Bluefold → Check for Updates… → Update**.
+**On 0.0.1–0.1.5?** This release updates the desktop runtime. Stop local training first. Choose **Bluefold → Check for Updates…** and follow the prompts to install the full package, or download it below.
 
-**On 0.2.0–0.6.0?** We reset the version number. [Install 0.1.5 manually once](docs/desktop.md#updating-bluefold) to resume in-app updates.
+**On 0.2.0–0.6.0?** We reset the version number. [Install 0.1.6 manually once](docs/desktop.md#updating-bluefold) to resume in-app updates.
 
 | Platform | Installer |
 | --- | --- |
-| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.5/Bluefold-0.1.5-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.5/Bluefold-0.1.5-mac-x64.dmg) |
-| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.5/Bluefold-0.1.5-win-x64.exe) |
-| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.5/Bluefold-0.1.5-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.5/Bluefold-0.1.5-linux-x64.deb) |
+| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/Bluefold-0.1.6-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/Bluefold-0.1.6-mac-x64.dmg) |
+| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/Bluefold-0.1.6-win-x64.exe) |
+| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/Bluefold-0.1.6-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/Bluefold-0.1.6-linux-x64.deb) |
 
-[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.5/bluefold-0.1.5-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.5/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.1.5)
+[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/bluefold-0.1.6-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.1.6)
 
 Each installer includes Python and uv. Download training tools and model weights when you need them. The Mac app is ad hoc signed without Apple notarization. The Windows installer is unsigned. If your system blocks installation, keep its protections in place and use the [command line](#command-line) where permitted.
 
@@ -48,11 +50,14 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 | What you have | Choose on Home | Next step |
 | --- | --- | --- |
 | Expected answers and responses | [Import agent results](docs/eval.md#start-with-your-own-results) | Choose a JSONL file, enter a baseline version and select **Evaluate baseline**. [Try three example tasks](examples/agent-eval/baseline.jsonl). |
-| A Python app or an OTLP exporter (development build) | [Connect an agent](docs/connect.md) | Detect the entry point and approve one test run, or receive traces from your app. |
+| [A Python agent](site/assets/connect.png) | [Connect an agent → My app](docs/connect.md#run-your-own-script) | Choose **Detect** to inspect the project locally. Check the script, interpreter and tracing adapter before **Run and capture**. Only run code you trust. |
+| An app that exports OpenTelemetry traces | [Connect an agent → Receive traces](docs/connect.md#receive-traces) | Choose **Start receiver**. Point your OTLP/HTTP exporter at the local endpoint, run a task and choose **Finish and save**. |
 | Local Codex or Claude Code sessions | [Connect an agent](docs/eval.md#connect-an-agent) | Choose **Find sessions**, select a project and preview the steps before importing. |
 | A runtime log | [Import a trace](docs/eval.md#bring-a-real-trace) | Open **Monitor** to inspect tool calls and timing. For an unverified task, choose **Label task** to record expected and observed answers. |
 
-**Test a real change.** Save a failed case alongside one that passed. Apply the change in your own agent, rerun the original inputs and use **Verify change → Score a new version** to [compare the results](docs/eval.md#walk-through-a-regression). You can also [run a trusted test workflow](docs/eval.md#run-a-workflow) after approving the inputs and repeat count. Use WSL 2 for external workflows on Windows.
+**Trace a failure.** [Try a LangGraph refund lookup](docs/connect.md#try-a-refund-lookup) with a simulated model. Watch a tool fail and retry, compare the call durations and see which branch the agent skipped. Bluefold also supports the OpenAI Agents SDK and OpenTelemetry. Captures save call structure, timing, status and available token counts. Choose **Label task** to add the expected and observed answers.
+
+**Test a real change.** Keep a failed case alongside one that passed. Apply the change in your own agent, rerun the original inputs and use **Verify change → Score a new version** to [compare the results](docs/eval.md#walk-through-a-regression). You can also [run a trusted test workflow](docs/eval.md#run-a-workflow) after approving the inputs and repeat count. Use WSL 2 for external workflows on Windows.
 
 **Investigate retries.** On a regression trace with a suggested change, open **Diagnose → Harness diagnostics → Optimize**. [Review one setting](docs/eval.md#harness-optimization) yourself or ask your agent for a draft. [Try the offline workflow](docs/harness-workflows.md) before using your own test environment.
 
@@ -70,6 +75,16 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 
 ### From paper to experiment
 
+*Would fewer retries cut costs without losing successful tasks?* Open [**Research → Deep research**](site/assets/research.png) to investigate a question like this with your own assistant.
+
+1. **Find evidence.** Write your own keywords or choose **Plan searches**. Review the terms before searching public papers or your local library. [Save a draft](docs/research.md#resume-work-offline) to resume later.
+2. **Check the claims.** Select two to eight sources. Choose **Review sources**, then **Create report** to send the question and selected public summaries to your assistant. [Check each excerpt](docs/research.md#check-the-findings-against-your-own-agent) against the original and mark conflicting evidence. Export the report as Markdown or start a follow-up search.
+3. **Test the proposal.** With a project open, choose **Review change**, select a regression case and open the change plan. Set a goal such as a lower cost per pass. Save the plan, run your revised agent and use **Verify** to check that tasks which needed a retry still pass. Reopen the report to see linked plans, decisions and regressions in this project.
+
+You can [read papers](docs/research.md#read-a-paper) and [blog posts](docs/research.md#read-a-blog-post) without an assistant. Switch between a paper’s text and PDF, adjust the reading font, take notes and return to saved articles offline.
+
+#### Try a recorded experiment
+
 **[Can five answers beat one?](https://bluefold-ai.github.io/bluefold/paper/)** Try the idea behind [self-consistency](https://arxiv.org/abs/2203.11171v4) on 16 math problems. Your browser replays recorded Qwen2.5 1.5B Instruct answers. Change the vote size, inspect a question and save the report. No account or model download required.
 
 [![Bluefold compares greedy decoding and a five-sample vote on the same math problems](site/paper/share.png)](https://bluefold-ai.github.io/bluefold/paper/)
@@ -77,10 +92,6 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 The vote improved exact matches from **3/16 to 8/16** at **4.9×** the token use. Four of the five fixes started with an unparsed answer. [Inspect the one numerical correction](https://bluefold-ai.github.io/bluefold/paper/?k=5&q=Q02) or [replay the study in Bluefold](examples/paper-to-experiment/README.md). [Watch the walkthrough](https://bluefold-ai.github.io/bluefold/paper/walkthrough.mp4).
 
 **Have a GPU server?** [Run the 16 questions remotely](examples/paper-to-experiment/README.md#run-on-a-remote-gpu) and choose **Load recording** in the browser demo. You can inspect the results without uploading the file.
-
-**Explore a research question.** In **Research**, [load the latest papers and blog posts](docs/research.md#follow-papers-and-blogs) by topic, search by keyword, or look up an arXiv ID. Read [PDFs](docs/research.md#read-a-paper) and [blog posts](docs/research.md#read-a-blog-post) in the window. Save a paper and record one hypothesis in your notes. With **Use agent** enabled, you can ask for a proposed experiment based on the abstract. Check the original paper before you [design the comparison](docs/research.md#from-a-paper-to-an-experiment).
-
-**Compare evidence with [Deep research](docs/research.md#deep-research)** (source build). Save a search plan and shortlist, check each finding against cited excerpts and mark any conflicting evidence. Turn a proposal into a case plan. Return to the report to see which changes met their goals and which cases regressed.
 
 ## How it works
 
@@ -90,7 +101,7 @@ Return to **Home** to pick up a planned change or review your last result. The s
 | --- | --- |
 | **Evaluate** | Compare answers on matched tasks. Check [latency, cost, and repeatability](docs/eval.md#evaluate-an-agent-under-limits). |
 | **Diagnose** | [Explore findings in Monitor](docs/eval.md#understand-your-traces) or [ask your own agent](docs/eval.md#ask-your-own-agent) to identify patterns across recent traces. |
-| **Improve** | [Compare two prompts](docs/eval.md#compare-two-prompts) or [plan a change](docs/eval.md#plan-and-verify-a-change) to a tool, memory, workflow, or model. Attach a [saved paper](docs/research.md) or [fine-tune on separate examples](docs/eval.md#send-corrections-to-train). |
+| **Improve** | [Compare two prompts](docs/eval.md#compare-two-prompts) or [plan a change](docs/eval.md#plan-and-verify-a-change) to a tool, memory, workflow, or model. Link a [research report](docs/research.md#deep-research) or [fine-tune on separate examples](docs/eval.md#send-corrections-to-train). |
 | **Verify** | Check for regressions and bring back results from your test environment. [Check a suite goal](docs/eval.md#check-a-suite-goal) for pass rate, P95 duration, tokens per pass, or cost per pass. |
 
 ### Work manually or with your own agent
@@ -109,7 +120,9 @@ Bluefold sends no telemetry. You can [work offline](#without-internet) once your
 
 ### Try fine-tuning
 
-In the development build, choose **Home → Analyze training → Explore example** to [inspect a simulated run](docs/post-training.md) without a GPU, or open your own training logs.
+**Inspect a run without a GPU.** Choose **Home → Analyze training → Explore example**. In this [simulated run](site/assets/training.png), validation loss starts rising after step 60 while training loss keeps falling. Would a shorter run give better answers?
+
+**Try one change.** [Open your own logs](docs/post-training.md#open-your-own-run) to inspect the recipe and replay the metrics. For eligible local Bluefold runs, choose **Review trial → Create draft** to change one setting. Start training separately and compare both runs on the same practice questions. For external runs, copy the experiment plan to your trainer.
 
 On Apple silicon, Linux, or [WSL 2](docs/desktop.md#train-with-wsl-2), choose **Train → Runs → Train on the sample** in an empty project. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
 
@@ -117,10 +130,10 @@ All sample messages follow the same 20 patterns. In one trial the model got all 
 
 ### Command line
 
-For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.5/bluefold-0.1.5-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step. If you already installed Bluefold with uv, use `uv tool install --reinstall` in the command below.
+For a separate terminal installation, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [release wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/bluefold-0.1.6-py3-none-any.whl) or install the tagged source with Git as shown below. The desktop app does not require this step. If you already installed Bluefold with uv, use `uv tool install --reinstall` in the command below.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.1.5
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.1.6
 bluefold
 ```
 
@@ -213,7 +226,7 @@ Training, planning with the fixed plan or a model on your computer, the last che
 | You [run a local app](docs/connect.md) | Your package index and services the app uses | Missing tracing package names if downloads are enabled. Your app controls its own outbound requests. |
 | You download a model | Hugging Face, or the address in `HF_ENDPOINT` | the model's name, and the Hugging Face login of this computer if there is one |
 | You test or use a remote GPU profile | Your model endpoint, including through an SSH tunnel | A connection test or the prompt and inputs for the requested task. The paper recorder sends the questions and a worked example. |
-| You start an agent that runs in the cloud | its maker, through its own program | training summaries including approved [post-training reviews](docs/post-training.md#optional-agent-review) in the development build, approved setup summaries, trace reviews or analyses, prompt tests with task inputs, or research questions and [public paper metadata](docs/research.md) |
+| You start an agent that runs in the cloud | its maker, through its own program | training summaries for plans or [post-training reviews](docs/post-training.md#optional-agent-review), setup summaries, trace analyses, prompt tests with task inputs, or research questions and selected [public paper or blog summaries](docs/research.md#deep-research) |
 | You search or look up a paper | arXiv, with Hugging Face Papers as a fallback | the search keywords or arXiv ID |
 | You load or refresh the latest papers and posts | Hugging Face Papers and [the public feeds of 23 blogs](docs/research.md#follow-papers-and-blogs) | the version of Bluefold |
 | You read a paper’s PDF or a blog post, or follow an original link | arXiv, or the blog and the servers of its pictures | the arXiv ID or the address of the post, through Bluefold for reading or your browser for a link |
@@ -244,8 +257,6 @@ bluefold run run-0001 --on mybox
 That computer is a Mac, or runs Linux and has an NVIDIA card. It needs uv, and an SSH key that works without a password. Bluefold copies the job there, trains it with the tool you chose, and brings back what was trained. If the connection breaks, the training goes on, and Bluefold picks it up again.
 
 Cards from before the RTX 30 and A10, such as the T4, V100 and RTX 20, train in float16, and the run says so. They need more memory for the same model, and only TRL jobs do this. Jobs of LlamaFactory, ms-swift and Unsloth stop there before the first step and tell you.
-
-We rent out no graphics cards and send you to nobody.
 
 ## Tools
 
@@ -304,7 +315,7 @@ If something here does not work for you, please open an issue. The output of the
 ## Where things are
 
 - **Your project** is a normal folder. `history.jsonl` holds what happened and is only ever added to, `runs/` has a folder for each run, `improve/` every message to an agent, `models/` the whole models you made.
-- **`~/.bluefold`** holds the research library with its PDFs and posts, your agent preference, what each agent last reported about its models and your plan, the count of Bluefold’s requests, the tools, the models you downloaded, and the key for other programs on this computer. Set `BLUEFOLD_HOME` to put it elsewhere.
+- **`~/.bluefold`** holds your research library, drafts, reports and reading progress, your agent preference, what each agent last reported about its models and your plan, the count of Bluefold’s requests, the tools, the models you downloaded, and the key for other programs on this computer. Set `BLUEFOLD_HOME` to put it elsewhere.
 - **The interface** connects to a service on this computer only. The desktop app requests a free local port. The browser interface started by the CLI defaults to port 4680. Each new service generates a fresh session key.
 
 Uninstall the desktop app with your operating system, or use `uv tool uninstall bluefold` for a CLI installation. Keep your projects and `~/.bluefold` if you plan to use them again. See [where the desktop app stores files](docs/desktop.md#local-files).

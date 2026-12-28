@@ -1,5 +1,15 @@
 # Changes
 
+## 0.1.6
+
+- **Watch your agent run.** Choose [**Home → Connect an agent**](docs/connect.md) to detect a Python project and review the launch before running it, or receive OpenTelemetry traces from an instrumented app. Inspect calls, retries and timing. Label the task to check whether the agent got the answer right.
+- **Compare sources.** In [**Research → Deep research**](docs/research.md#deep-research), review search terms, search public papers or your library and select two to eight sources. Ask your agent to draft a report, check each claim against the quoted passages and export your assessments to Markdown.
+- **Test a finding on your own cases.** Choose [**Review change**](docs/research.md#check-the-findings-against-your-own-agent) to link a proposed experiment to a case. Set a goal, verify the change on the same cases and return to the report to see decisions and investigate regressions.
+- **Pick up where you left off.** Adjust reading fonts independently of the interface. Resume saved [papers](docs/research.md#read-a-paper) and posts where you stopped. Save a study draft or follow up on gaps in a previous report.
+- **Investigate a training run.** Choose [**Home → Analyze training**](docs/post-training.md) to replay training and validation curves. For supported local Bluefold runs, draft a trial that changes one setting and compare practice scores. Starting training takes a separate action.
+
+**This release requires the full desktop installer** for runtime 3. Save your work and stop local training first. On 0.0.1–0.1.5, choose **Bluefold → Check for Updates… → Update**, then finish the installation or replace your AppImage. From the previous 0.2.0–0.6.0 series, [install 0.1.6 manually once](docs/desktop.md#updating-bluefold).
+
 ## 0.1.5
 
 - **Start with one failed task.** Choose **Home → Open sample project** to investigate a refund error and test a fix on eight cases offline. You can also [import your own results](docs/eval.md#start-with-your-own-results), connect a session or open a trace.

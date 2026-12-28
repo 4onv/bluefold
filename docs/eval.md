@@ -6,7 +6,7 @@ The four stages under **Improvement** are **Evaluate**, **Diagnose**, **Improve*
 
 ## Start with your own results
 
-In the source build, choose **Home → Import agent results**. Bring a UTF-8 JSONL file with one row per task, up to 5,000 rows and 8 MiB. Each row needs a stable text ID, input, expected answer and observed response. An empty response stays unverified unless a check establishes failure.
+Choose **Home → Import agent results**. Bring a UTF-8 JSONL file with one row per task, up to 5,000 rows and 8 MiB. Each row needs a stable text ID, input, expected answer and observed response. An empty response stays unverified unless a check establishes failure.
 
 ```json
 {"id":"R1","prompt":"Return A, receipt unavailable","expected":"unknown","response":"accepted","durationMs":320,"verdict":"fail"}
@@ -36,7 +36,7 @@ Select **Plan a change** and choose **Prompt**. Enter “Report unknown when nei
 
 ## Connect an agent
 
-In the development build, [capture a Python test run or receive OpenTelemetry traces](connect.md) to explore calls, timing and available workflow paths as the app runs.
+[Capture a Python test run or receive OpenTelemetry traces](connect.md) to explore calls, timing and available workflow paths as the app runs.
 
 Use a saved Codex or Claude Code session to investigate a failed tool call or a retry. Bluefold reads files on this computer. You can do this offline without signing in to an assistant.
 
