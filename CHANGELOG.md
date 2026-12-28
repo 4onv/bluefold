@@ -1,5 +1,14 @@
 # Changes
 
+## 0.1.5
+
+- **Start with one failed task.** Choose **Home → Open sample project** to investigate a refund error and test a fix on eight cases offline. You can also [import your own results](docs/eval.md#start-with-your-own-results), connect a session or open a trace.
+- **Find the next step.** Home helps you resume an investigation or check a change. The sidebar keeps **Evaluate**, **Diagnose**, **Improve** and **Verify** in view. Expand **Evidence**, **Train** or **Workspace** for more tools.
+- **See why a task failed.** Review failures by cause and compare the expected and observed answers. Expand the scoring rules when you need to check how a result was judged.
+- **Focus on the run you’re planning.** Review the selected computer and training tool first, then expand advanced options to adjust the run.
+
+On 0.0.1–0.1.4, choose **Bluefold → Check for Updates… → Update**. From the previous 0.2.0–0.6.0 series, [install 0.1.5 manually once](docs/desktop.md#updating-bluefold).
+
 ## 0.1.4
 
 - **Evaluate your own agent.** [Import labelled results](docs/eval.md#start-with-your-own-results) from a JSONL file or connect a local session. Diagnose a failed case beside one that passed and turn it into a regression test.
