@@ -1,7 +1,41 @@
 export type Answer = {
   simulated?: boolean; prompt?: string; expected?: string; capped?: boolean
   id: string; response: string; trial?: string; verdict?: "pass" | "fail" | "unknown"
-  durationMs?: number; costUsd?: number; inputTokens?: number; outputTokens?: number
+  check?: { id: string; fingerprint: string; kind?: "reply" | "state" | "other"; name?: string }
+  state?: { source: "live" | "replay" | "simulation"; fingerprint: string; runId?: string }
+  durationMs?: number; generationMs?: number; costUsd?: number; inputTokens?: number; outputTokens?: number
+}
+
+// Reject unexpected nested content rather than forwarding whole tool or database records.
+function fields(value: unknown, keys: string[], where: string): Record<string, string> {
+  if (typeof value !== "object" || !value || Array.isArray(value) ||
+    Object.entries(value).some(([k, v]) => !keys.includes(k) || typeof v !== "string" || !v.trim() || v.trim() !== v)) {
+    throw new Error(`${where} accepts only text fields (${keys.join(", ")}).`)
+  }
+  const fields = value as Record<string, string>
+  for (const [key, entry] of Object.entries(fields)) {
+    const max = key === "name" ? 100 : 256
+    if (entry.length > max * 2 || [...entry].length > max || /[\p{C}\p{Z}]/u.test(entry.replaceAll(" ", "")))
+      throw new Error(`${where}.${key} needs up to ${max} printable characters.`)
+  }
+  return fields
+}
+
+function readEvidence(row: Record<string, unknown>, answer: Answer, where: string) {
+  if (row.check !== undefined) {
+    const check = fields(row.check, ["id", "fingerprint", "kind", "name"], where + " check")
+    if (!answer.verdict || !check.id || !check.fingerprint)
+      throw new Error(`${where} needs verdict, check.id and check.fingerprint for an external check.`)
+    if (check.kind && !["reply", "state", "other"].includes(check.kind))
+      throw new Error(`${where} needs reply, state or other for check.kind.`)
+    answer.check = check as Answer["check"]
+  }
+  if (row.state !== undefined) {
+    const state = fields(row.state, ["source", "fingerprint", "runId"], where + " state")
+    if (!answer.check || !state.fingerprint || !["live", "replay", "simulation"].includes(state.source))
+      throw new Error(`${where} needs a check, state.fingerprint and a state.source of live, replay or simulation.`)
+    answer.state = state as Answer["state"]
+  }
 }
 
 /** Only forward the permitted fields to the local service. Never copy a results file to uploads. */
@@ -40,12 +74,13 @@ export async function readAnswers(file: File, repeated = false): Promise<Answer[
         throw new Error(`${where} needs a verdict of pass, fail or unknown. Omit verdict for exact match only.`)
       answer.verdict = row.verdict
     }
+    readEvidence(row, answer, where)
     if (repeated) {
       if (typeof row.trial !== "string" || !row.trial.trim()) throw new Error(`${where} needs a trial ID as text.`)
       answer.trial = row.trial
     } else {
       if (row.trial !== undefined) throw new Error("Use Check repeatability to evaluate trials.")
-      for (const key of ["durationMs", "costUsd", "inputTokens", "outputTokens"] as const) {
+      for (const key of ["durationMs", "generationMs", "costUsd", "inputTokens", "outputTokens"] as const) {
         const v = row[key]
         if (v == null) continue
         if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > Number.MAX_SAFE_INTEGER || key.endsWith("Tokens") && !Number.isInteger(v))

@@ -12,6 +12,10 @@ Did an agent or model really improve? Check whether a scoring rule, a trace impo
 
 We prioritize changes that make this comparison easier to reproduce or prevent an unsupported conclusion. Research and training features should show which failure they address and how the result will be tested.
 
+### Did the agent improve or did the test get easier?
+
+[Try the SQLite example](examples/verified-save/) and [review the cases in issue #12](https://github.com/bluefold-ai/bluefold/issues/12). Include the rule, observed state and whether the run was live or replayed. Can you construct a case where identical grades should lead to different decisions? Use synthetic data and omit private identifiers.
+
 ### Which ties matter in an evaluation?
 
 [Try the order comparison](https://bluefold-ai.github.io/bluefold/paper/?k=3&q=Q08#order). With three samples per question, reversing the same answers changes the score from **8/16 to 5/16**. Both orders use 10,273 recorded tokens. When several answers tie for the most votes, the first of those answers wins.

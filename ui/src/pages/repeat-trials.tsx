@@ -4,11 +4,13 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { count } from "@/lib/words"
 import { readAnswers } from "@/parts/eval-files"
 import { ProblemNote } from "@/parts/state"
 
 type Reliability = {
   k: number; cases: number; eligible: number; missing: number; insufficient: number; unscored: number
+  evidenceGaps: number; legacyChecks: number
   trials: number; passes: number; failures: number; unknown: number
   passAt1: number | null; passAtK: number | null; passAllK: number | null
 }
@@ -27,6 +29,12 @@ function Results({ result: r }: { result: Reliability }) {
       <div key={label} className="flex justify-between gap-2"><dt>{label}</dt><dd className="font-medium tabular-nums">{percent(rate)}</dd></div>)}</dl>}
     {r.eligible < r.cases && <p className="text-xm text-muted-foreground">
       Excluded cases · {r.missing} missing, {r.insufficient} with too few trials, {r.unscored} with unverified results.
+    </p>}
+    {r.evidenceGaps > 0 && <p className="text-xs text-warning">
+      {count(r.evidenceGaps, "case")} excluded for incomparable evidence. Keep the same check and use fresh live observations.
+    </p>}
+    {r.legacyChecks > 0 && <p className="text-xs text-warning">
+      Rates include {count(r.legacyChecks, "case")} with grades only. The check identity could not be verified.
     </p>}
     <p className="text-xs text-muted-foreground">Each eligible case has equal weight. When more than {r.k} trials are present, the rates average over all groups of {r.k} distinct trials. No agent is run here.</p>
   </section>
@@ -58,7 +66,7 @@ export function RepeatTrials({ project, baseline, strict, close }: { project: st
         </DialogHeader>
         <Field>
           <FieldLabel htmlFor="trial-file">Trials file</FieldLabel>
-          <FieldDescription>One JSON object per line. Give each attempt a unique trial ID within its case. If the baseline or any attempt has a verdict, include a verdict on every attempt for that case.</FieldDescription>
+          <FieldDescription>One JSON object per line. Give each attempt a unique trial ID within its case. If a case uses an external check, include its verdict, ID and fingerprint on every attempt.</FieldDescription>
           {suite.data && <code className="text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{JSON.stringify({ id: suite.data.inputs[0].id, trial: "1", response: "..." })}</code>}
           <Input id="trial-file" type="file" accept=".jsonl,.ndjson" disabled={act.going} onChange={e => { reset(); setFile(e.target.files?.[0] ?? null) }} />
         </Field>

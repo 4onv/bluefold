@@ -1,0 +1,1 @@
+{"id":"save-item","prompt":"Save this run's item.","expected":"saved","response":"saved","verdict":"fail","simulated":true,"check":{"id":"save@1","name":"Save item","kind":"state","fingerprint":"fresh-read-equals-current-target"},"state":{"source":"live","fingerprint":"cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4","runId":"517ed951ffbc4f0ab9e83ba8de1749a5"}}

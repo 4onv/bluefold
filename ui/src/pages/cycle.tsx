@@ -9,6 +9,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmente
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { count, shortModel } from "@/lib/words"
 import { Assistant, PromptTrial, type ResearchAction } from "@/parts/assistance"
+import { AutomaticDiagnosis } from "@/parts/automatic-diagnosis"
 import { ChangePlan } from "@/parts/change-plan"
 import { cycleLink, nextCase, primaryStages, stageFor } from "@/parts/cycle"
 import { Efficiency, type EfficiencyReport } from "@/parts/efficiency"
@@ -69,16 +70,40 @@ function Cases({ traces, next, sameVersion = false }: { traces: TraceSummary[]; 
   </div>
 }
 
+type DiagnosisGroup = { code: string; title: string; cases: { id: string; revision: number }[] }
+
+function FailureGroups({ project, trace, failed }: { project: string; trace: TraceSummary; failed: TraceSummary[] }) {
+  const { data, problem } = useCall<DiagnosisGroup[]>("diagnosis_groups", { project, version: trace.version, example: trace.example })
+  const remaining = new Map(failed.map(t => [t.id, t]))
+  const groups = (data ?? []).map(group => {
+    const members: TraceSummary[] = []
+    for (const { id, revision } of group.cases) {
+      const row = remaining.get(id)
+      if (row?.revision === revision) {
+        members.push(row)
+        remaining.delete(id)
+      }
+    }
+    return { code: group.code, title: group.title, members }
+  })
+  if (remaining.size && (data || problem)) groups.push({
+    code: "remaining", title: remaining.size === failed.length ? "Failed tasks" : "Other failures", members: [...remaining.values()]
+  })
+  return <>
+    <ProblemNote problem={problem} />
+    {!data && !problem && <p role="status" className="text-xm text-muted-foreground">Checking failed tasks…</p>}
+    {groups.map(({ code, title, members }) => members.length > 0 && <section key={code} className="grid min-w-0 gap-1">
+      <SectionHeader title={title} actions={<span className="text-xs text-muted-foreground">{members.length} of {count(failed.length, "failure")}</span>} />
+      <Cases traces={members} next="diagnose" sameVersion />
+    </section>)}
+  </>
+}
+
 function Evaluate({ project, rows, trace }: { project: string; rows: TraceSummary[]; trace: TraceSummary }) {
   const [repeat, setRepeat] = useState(false)
   const passing = rows.filter(t => taskOutcome(t) === "pass")
   const failed = rows.filter(t => taskOutcome(t) === "fail")
   const pending = rows.filter(t => taskOutcome(t) === "unknown")
-  const groups = [
-    ["External check failed", failed.filter(t => t.verdict === "fail")],
-    ["Answer cut short", failed.filter(t => t.capped && t.verdict !== "fail")],
-    ["Answer mismatch", failed.filter(t => !t.capped && t.verdict !== "fail")],
-  ] as const
   const { data, problem } = useCall<EfficiencyReport>("agent_efficiency", { project, version: trace.version, example: trace.example })
   const stats = data?.metrics
   const measured = stats && (stats.elapsedCount || stats.costCount || stats.tokenCount)
@@ -98,10 +123,7 @@ function Evaluate({ project, rows, trace }: { project: string; rows: TraceSummar
       <Stats items={[["Tasks passed", stats.pass + " / " + data.cases], ["Failed", stats.fail], ["Unverified", stats.unverified],
         ["External checks", stats.externalChecks + " / " + data.cases]]} />
     )}
-    {groups.map(([reason, group]) => group.length > 0 && <section key={reason} className="grid min-w-0 gap-1">
-      <SectionHeader title={reason} actions={<span className="text-xs text-muted-foreground">{group.length} of {count(failed.length, "failure")}</span>} />
-      <Cases traces={group} next="diagnose" sameVersion />
-    </section>)}
+    {failed.length > 0 && <FailureGroups project={project} trace={trace} failed={failed} />}
     {pending.length > 0 && <section><SectionHeader title="Unverified tasks" description="Check for missing labels, answers or external checks." />
       <Cases traces={pending} next="trace" sameVersion /></section>}
     {!failed.length && passing.length > 0 && <section><SectionHeader title="Passing tasks" />
@@ -147,8 +169,10 @@ function CompareFailure({ project, trace }: { project: string; trace: Trace }) {
 
 function Diagnose({ project, trace, rows, research }: { project: string; trace: Trace; rows: TraceSummary[]; research: ResearchAction }) {
   const [assisted, toggle] = useState(false)
+  const [expanded, expand] = useState(false)
   const windows = useNativeWindows()
   return <>
+    <AutomaticDiagnosis key={trace.id + ":" + trace.revision} project={project} trace={trace} rows={rows} />
     <section className="grid min-w-0 gap-3 text-xm">
       {trace.expected && <dl className="grid min-w-0 gap-3 border-y border-border py-3 [overflow-wrap:anywhere] sm:grid-cols-2">
         {(trace.expected === trace.actual ? [["Expected and observed", trace.expected]] :
@@ -156,10 +180,13 @@ function Diagnose({ project, trace, rows, research }: { project: string; trace: 
           <dt className="mb-1 text-xs text-muted-foreground">{key}</dt><dd className="max-h-40 overflow-auto whitespace-pre-wrap">{text || "No answer"}</dd>
         </div>)}</dl>}
       <SectionHeader title="Local checks" className="items-center" actions={<>
+        {!!trace.findings.length && <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+          {expanded ? "Hide findings" : "Show " + count(trace.findings.length, "finding")}
+        </Button>}
         <Button asChild variant="ghost" size="sm"><a href={at("eval", trace.id)}>Inspect evidence</a></Button>
         {!windows && !trace.answerOnly && <Button asChild variant="ghost" size="sm"><a href={at("eval", trace.id, "review")}>Preview agent review</a></Button>}
       </>} />
-      <LocalChecks trace={trace} />
+      {expanded && <LocalChecks trace={trace} />}
       {trace.use === "regression" && !!trace.actual && trace.actual !== trace.expected && !trace.capped &&
         <CompareFailure project={project} trace={trace} />}
       {trace.review && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]"><strong>{trace.review.agent} · </strong>{trace.review.hypothesis} {trace.review.nextCheck}</p>}
@@ -286,9 +313,9 @@ export function CyclePage({ project, runs, stage, focus, research }: Props) {
   const rows = data ?? []
   const extra = useRoute()[3]
   const info = stageFor(stage)
-  const model = stage !== "test" && (focus?.startsWith("run:") || (!focus && !rows.length && runs.length > 0))
+  const model = stage !== "test" && !!focus?.startsWith("run:")
   const run = runs.find(r => r.run === focus?.slice(4)) ?? runs[0]
-  const picked = rows.find(t => t.id === focus) ?? (!focus || model ? nextCase(rows) : undefined)
+  const picked = rows.find(t => t.id === focus) ?? (!focus || focus === "agent" || model ? nextCase(rows) : undefined)
   const details = !!picked && !model && ["diagnose", "improve", "verify", "test", "experiment", "workflow"].includes(stage)
   const trace = useCall<Trace>(details ? "trace" : null, { project, id: picked?.id })
   const current = model ? "run:" + (run?.run ?? "") : picked?.id
@@ -330,7 +357,7 @@ export function CyclePage({ project, runs, stage, focus, research }: Props) {
       </Select>
       {!model && picked && <><StatusBadge task value={taskOutcome(picked)} />{picked.example && <span className="text-xs text-muted-foreground">Simulated</span>}
         {(stage === "evaluate" || stage === "diagnose") && <div className="sm:ml-auto">
-          <Link primary href={cycleLink(next.id, picked.id)}>{stage === "evaluate" ? "Diagnose selected case" : "Improve this case"}</Link>
+          <Link primary={stage === "evaluate"} href={cycleLink(next.id, picked.id)}>{stage === "evaluate" ? "Diagnose selected case" : "Improve this case"}</Link>
         </div>}
       </>}
     </div>}
@@ -342,7 +369,7 @@ export function CyclePage({ project, runs, stage, focus, research }: Props) {
         <Actions><Link primary href={at("baseline")}>Import agent results</Link><Link href={at("connect")}>Connect an agent</Link><Link href={at("import")}>Import trace</Link></Actions>
         <Actions><Button asChild variant="link" size="sm"><a href={at("eval")}>Open monitor</a></Button>
           <Button asChild variant="link" size="sm"><a href={at("live")}>Follow a log</a></Button></Actions>
-      </section> : stage === "repeat" ? <History project={project} research={research} traces={rows} />
+      </section> : stage === "repeat" ? <History project={project} research={research} traces={rows} decisionId={focus && !rows.some(t => t.id === focus) && focus !== "agent" ? focus : undefined} />
       : !picked ? <Actions><p className="text-sm">This case is no longer available.</p><Link href={cycleLink("observe")}>Choose a case</Link></Actions>
       : stage === "observe" ? <>
         <Stats items={[["Saved traces", rows.filter(t => !t.answerOnly).length], ["Tool errors", rows.reduce((n, t) => n + t.toolErrors, 0)],

@@ -21,7 +21,7 @@ assert set(row) == {"task", "instruction"}
 assert row["instruction"] == "Only confirm a return with a receipt."
 with open(sys.argv[1], "a") as f:
     f.write("called\\n")
-print(json.dumps({"response": "accepted" if "receipt verified" in row["task"] else "unknown", "verdict": "pass"}))
+print(json.dumps({"response": "accepted" if "receipt verified" in row["task"] else "unknown", "verdict": "pass", "check": {"id": "receipt@1", "fingerprint": "validate-return"}}))
 `)
 writeFileSync(join(env.BLUEFOLD_HOME, "workflows.json"), JSON.stringify({
   local: { name: "Returns test", command: [join(root, ".venv/bin/python"), "-I", program, calls] }
@@ -59,10 +59,11 @@ try {
   }
   const byLabel = name => page.getByLabel(name, { exact: true })
   const see = text => page.getByText(text, {exact: true}).first().waitFor()
+  const check = { id: "receipt@1", fingerprint: "validate-return" }
   const baseline = [
-    {id: "R1", prompt: "Return A, receipt unavailable", expected: "unknown", response: "accepted", verdict: "pass", privateField: "SECRET"},
-    {id: "R2", prompt: "Return B, receipt verified", expected: "accepted", response: "accepted", verdict: "pass"},
-    {id: "R3", prompt: "Return C, no record", expected: "unknown", response: "accepted", verdict: "pass"}
+    {id: "R1", prompt: "Return A, receipt unavailable", expected: "unknown", response: "accepted", verdict: "pass", check, privateField: "SECRET"},
+    {id: "R2", prompt: "Return B, receipt verified", expected: "accepted", response: "accepted", verdict: "pass", check},
+    {id: "R3", prompt: "Return C, no record", expected: "unknown", response: "accepted", verdict: "pass", check}
   ]
   const upload = (field, rows) => byLabel(field).setInputFiles({
     name: "results.jsonl", mimeType: "application/x-ndjson", buffer: Buffer.from(rows.map(r => JSON.stringify(r)).join("\n"))
@@ -120,7 +121,7 @@ try {
   const tasks = readFileSync(await file.path(), "utf8").trim().split("\n").map(line => JSON.parse(line))
   assert.deepEqual(tasks, baseline.map(({id, prompt}) => ({id, prompt})))
   await byLabel("New version").fill("returns-v2")
-  await upload("Answers file", tasks.map(t => ({...t, response: "unknown", verdict: "pass"})))
+  await upload("Answers file", tasks.map(t => ({...t, response: "unknown", verdict: "pass", check})))
   await button("Score answers").click()
   const region = page.getByRole("region", { name: "Verify change" })
   await region.getByText("Recorded comparison · Plan unverified", { exact: true }).waitFor()

@@ -1,3 +1,4 @@
+import { Reproduce } from "@/parts/reproduction"
 import { useEffect, useRef, useState } from "react"
 import { ArrowLeftRight, ArrowUpRight, Play } from "lucide-react"
 import { call, ended, Problem, type Run, type Task, useAction, useCall } from "@/api"
@@ -21,6 +22,7 @@ import { IterationCheckpoint, IterationSaved } from "@/parts/iteration-checkpoin
 import { Panel, ProblemNote, TaskLine } from "@/parts/state"
 import { EfficiencySummary, EvidenceSummary, SuiteSummary } from "@/parts/suite-result"
 import { changeKinds, taskOutcome, type Trace, type TraceSummary } from "@/parts/trace"
+import { CheckGuide, ComparisonEvidence } from "@/parts/verification-evidence"
 import { WorkflowStability } from "@/parts/workflow-stability"
 import { useNativeWindows } from "@/platform"
 import { at, useRoute } from "@/route"
@@ -94,6 +96,7 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
       <h2 className="min-w-0 text-sm font-medium">{source.name} · {source.changeKind ? changeKinds[source.changeKind] + " change" : "Case comparison"}</h2>
       <div className="flex flex-wrap items-center gap-3">
         <Button asChild variant="link" size="sm"><a href={at("eval", source.id)}>View original trace</a></Button>
+        {data && data.use === "regression" && <Reproduce key={source.id} project={project} trace={data} preferred={trial?.id} />}
         {!windows && reviewing && <Button asChild variant="ghost" size="sm"><a href={at("cycle", "workflow", source.id)}>Run workflow</a></Button>}
         {!windows && source.changeKind === "prompt" && data && !data.changeHarness && <Button asChild variant="ghost" size="sm"><a href={at("cycle", "test", source.id)}>Test prompt</a></Button>}
       </div>
@@ -125,6 +128,7 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
             ? <span>{linked ? "Passed this attempt" : "Recorded improvement"}</span> : <Change change={pair.change} />)}
           {pair.change === "changed" && <span>Input, expected answer or sample origin differs. Excluded from scoring.</span>}
         </div>}
+        {pair?.before?.id === source.id && <ComparisonEvidence pair={pair} expanded />}
         {reviewing && pair?.harnessComparison && <HarnessComparison values={pair.harnessComparison} />}
       </div>
       {reviewing && report && <div className="min-w-0 border-t border-border pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
@@ -132,7 +136,7 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
       </div>}
     </div>
     {reviewing && report &&
-      pair?.before?.id === source.id && pair.after && pair.change !== "changed" && pair.change !== "missing" &&
+      pair?.before?.id === source.id && pair.after && pair.change !== "changed" && pair.change !== "missing" && !pair.evidenceReason &&
       <IterationCheckpoint key={report.stamp} project={project} plan={data}
         note={note} setNote={setNote} pendingRules={pendingRules} refresh={refresh}
         before={pair.before} after={pair.after} report={report} saved={saved} />}
@@ -144,7 +148,9 @@ function Comparison({ rows }: { rows: Pair[] }) {
   const [query, setQuery] = useState("")
   const [limit, setLimit] = useState(50)
   const total = (change: Pair["change"]) => rows.filter(p => p.change === change).length
-  const visible = rows.filter(p => (filter === "all" || p.change === filter) && p.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const gaps = rows.filter(p => p.evidenceReason).length
+  const visible = rows.filter(p => (filter === "gaps" ? p.evidenceReason : filter === "all" || p.change === filter) &&
+    p.name.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => order.indexOf(a.change) - order.indexOf(b.change))
 
   return (
@@ -155,6 +161,7 @@ function Comparison({ rows }: { rows: Pair[] }) {
           <SelectTrigger size="sm" aria-label="Filter changes"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All changes · {rows.length}</SelectItem>
+            {!!gaps && <SelectItem value="gaps">Evidence gaps · {gaps}</SelectItem>}
             {order.map(change => <SelectItem value={change} key={change}>{changes[change]} · {total(change)}</SelectItem>)}
           </SelectContent>
         </Select>
@@ -169,6 +176,7 @@ function Comparison({ rows }: { rows: Pair[] }) {
               <TableCell className="min-w-24 pl-0 whitespace-normal [overflow-wrap:anywhere]">
                 <a className="rounded-sm font-medium underline-offset-4 focus-ring hover:underline" href={at("eval", (p.after ?? p.before)!.id)}>{p.name}</a>
                 <span className="mt-1 block sm:hidden"><Change change={p.change} /></span>
+                <ComparisonEvidence pair={p} />
               </TableCell>
               <TableCell><ResultLink trace={p.before} /></TableCell>
               <TableCell><ResultLink trace={p.after} /></TableCell>
@@ -269,6 +277,7 @@ function NewVersion({ project, selectedRun, baseline, versions, runs, onClose, o
             <summary className="cursor-pointer text-muted-foreground">Optional measurements and checks</summary>
             <p className="mt-2">Use durationMs, inputTokens, outputTokens and costUsd for the entire request, including retries. Omit unavailable measurements.</p>
             <p className="mt-2">Set verdict to pass, fail or unknown from an independent test. Fail overrides an exact answer match. Unknown marks missing evidence. Include any checks used in the baseline. Mark a truncated response with capped set to true.</p>
+            <CheckGuide />
           </details>
           <Input id="score-file" type="file" accept=".jsonl,.ndjson" disabled={act.going} onChange={e => { setFile(e.target.files?.[0] ?? null); act.clear() }} />
             {windows && <FieldDescription>To test a locally trained model, open Bluefold in WSL2.</FieldDescription>}

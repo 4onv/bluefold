@@ -2,17 +2,25 @@
 
 The desktop and browser windows share a local project. No GPU or agent account is required to read a trace, monitor a file, label an answer or compare results. Choose **Manual** on **Home** to work without an agent, or **Agent** to ask for help with traces or research. The free-standing [collector](trace-watch.md) is optional.
 
-The four stages under **Improvement** are **Evaluate**, **Diagnose**, **Improve** and **Verify**. Under **Evidence**, **Observe** shows activity and **Repeat** holds the decision history. Research and model training remain available when a failure points to them.
+In the **Agent** workspace, the four stages under **Improvement** are **Evaluate**, **Diagnose**, **Improve** and **Verify**. Under **Evidence**, **Observe** shows activity and **Repeat** holds the decision history. Open [Experiments](desktop.md#experiments) to resume a saved test or switch to [Inference](desktop.md#compare-inference-results) to compare quality, cost and latency on the same tasks.
 
 ## Start with your own results
 
 Choose **Home → Import agent results**. Bring a UTF-8 JSONL file with one row per task, up to 5,000 rows and 8 MiB. Each row needs a stable text ID, input, expected answer and observed response. An empty response stays unverified unless a check establishes failure.
 
 ```json
-{"id":"R1","prompt":"Return A, receipt unavailable","expected":"unknown","response":"accepted","durationMs":320,"verdict":"fail"}
+{"id":"R1","prompt":"Return A, receipt unavailable","expected":"unknown","response":"accepted","durationMs":320}
 ```
 
-Bluefold keeps the selected fields in the local project. Review the text before saving. Only include information you intend to retain. A file of answers cannot establish what tools ran. Use a [session](#connect-an-agent) or [trace](#bring-a-real-trace) for that. For open-ended tasks, use a stable outcome label and return a separate task check in `verdict`. Bluefold cannot infer semantic correctness from free text.
+Bluefold keeps the selected fields in the local project. Review the text before saving. Only include information you intend to retain. A file of answers cannot establish what tools ran. Use a [session](#connect-an-agent) or [trace](#bring-a-real-trace) for that. For open-ended tasks, use a stable outcome label and supply a separate [external check](#did-the-check-change). Bluefold cannot infer semantic correctness from free text.
+
+### Did the check change?
+
+Run the [SQLite example](../examples/verified-save/) to compare three replies that all say `saved`. The baseline failed to write. One candidate committed the write and passed a fresh read. The other skipped the write and passed a weaker check on its reply. Only the first counts as a fix.
+
+In **Regression**, look at each version’s grade, the rule that produced it and the observed state. A passing grade can be accurate for the weaker rule while the original task remains broken. If the rules differ, the change stays unknown. The same applies when a verdict lacks a check identity, a state check lacks an observation, or a replay is compared with a live execution. A confirmed candidate failure still blocks the review.
+
+Include `verdict` and the same `check.id`, `check.kind` and `check.fingerprint` in both result files. For a state check, include `state` from a separate observation after the action. Give every execution a fresh `state.runId`. Record the actual outcome even if it contradicts the reply. [See the fields and a complete input row](api.md#external-checks-and-state-evidence).
 
 ### Walk through a regression
 
@@ -33,6 +41,19 @@ Choose **Open sample project** on a fresh **Home** screen. Bluefold creates a se
 Select **Plan a change** and choose **Prompt**. Enter “Report unknown when neither lookup returns a receipt.” Choose **Save change**, then **Verify change**. Bluefold opens **Regression** with the original version as the baseline. The sample already includes version 1.8, so this comparison uses recorded results. Two fixes and one regression move the number of passes from 6/8 to 7/8. Open RF-012 to inspect the new failure. [Try the comparison in your browser](https://bluefold-ai.github.io/bluefold/#example). Use the project menu to open a separate project for your own data.
 
 ![Paired scores show a regression alongside two fixes](pictures/regression.png)
+
+## Replay and reproduce one case
+
+Open a labelled regression trace and choose **Replay & reproduce**. For a quick comparison, open **RF-018** from sample version **1.7** and choose **Compare runs** with **1.8**. The lookup and retry still fail. The first recorded difference is the reply at step 6.
+
+**Compare runs** reads saved records locally. It matches the case name, input, reference answer and sample origin across versions. It aligns recorded steps by kind, label and status, then checks parent links. Timing and local aliases do not identify a call. A matching sequence can hide different arguments or results. Answer files and workflows that supply only totals have no step comparison. Playback never executes a recorded action.
+
+**Run again** starts a fresh test on macOS, Linux or WSL 2. [Register a trusted workflow](#run-a-workflow) or [try the SQLite example](../examples/reproduce-save/).
+
+1. Select a **Workflow**. The control receives the original task and an empty instruction. To test a proposal, choose **Plan a change** on the trace, save it and enable **Test saved change**. This adds a second call with the proposed instruction and any approved harness patch.
+2. Choose **Review inputs**, check the task, instruction and number of calls, then approve and choose **Run test**. The program runs with your permissions. Reset test data for each call. For state checks, include a distinct `state.runId` in the original and every new observation. A temporary process cannot undo external actions.
+3. Check whether the control reproduced the original failure. A different failure, an unexpected pass or [incomparable evidence](#did-the-check-change) leaves the effect of the change unresolved. Inspect the two fresh runs for the first recorded difference and check the task verdict separately.
+4. Reopen **Run history** to review saved tests. Expand **Tested instruction** to see exactly what the second process received alongside the task. A changed trace revision makes earlier tests historical. Choose **Verify full suite** to check for regressions on other cases. A single retest leaves the suite, plan and release decision unchanged.
 
 ## Connect an agent
 
@@ -95,6 +116,24 @@ Select an issue under **Needs attention** and open an affected trace. In **Local
 In the [sample project](#try-an-investigation), open **RF-018** from **1.7**. The runtime finished successfully, but both lookups failed. Use **Reply after a tool error** to compare the failed retry in step 4 with the reply in step 6. In **RF-016**, a later call succeeded. Check whether it supplied the missing receipt.
 
 If a task is unverified, add evidence with **Label task**. A successful runtime alone cannot establish correctness. You can [ask an agent for a second opinion](#ask-your-own-agent) after reviewing the summary.
+
+### Automatic diagnosis
+
+Open **Evaluate** and choose a failure. Bluefold groups up to 100 recent failures by the main symptom it can observe. Older failures remain selectable under **Other failures**. Open **Diagnose** to inspect any case locally, without connecting an agent or running a workflow.
+
+Try **RF-018** in version **1.7** of the sample project.
+
+1. Follow **Step 3**, **Step 4** and **Step 6**. The same lookup failed twice and the agent still replied `settled`. Choose **Back to diagnostics** to return.
+2. Check **Other cases**. RF-013 also replied after a tool error and passed. Compare the fallback decisions before blaming the lookup. Separately, RF-011 shows where the same answer was correct.
+3. Under **Saved run**, the same task passed in **1.8**. **Replay & reproduce** shows the first visible difference at step 6. Recorded runs cannot establish what caused the difference.
+4. Choose **Review suggested change**. Edit the proposed rule and target. Nothing changes until you save. Existing plans stay intact.
+5. [Retest the case](#replay-and-reproduce-one-case) with an approved workflow. If the original failure recurs and the changed run passes, choose **Verify full suite**. A single success leaves the original grade and all regression checks intact.
+
+**Evidence limits.** Other cases are up to 100 graded regression traces in the same version and origin with comparable runtime evidence. A matching symptom in a passing case is a reason to investigate further. Steps alone cannot grade a task. A reply-only import cannot show how the agent used its tools. A state check with missing, replayed or simulated state needs a fresh read before a change is suggested.
+
+**Excluded run** explains why a passing grade for the same task cannot establish a fix. For example, the new version may check the wording of the reply while the original required a database write. Repeat both runs using the original check.
+
+**Retests** summarizes up to 100 recent controls for this case revision. If controls disagree, the failure disappears without the change, or the tests use different checks, investigate the discrepancy first. Editing a case or plan puts earlier tests out of date. Open **Replay & reproduce → Run history** to inspect them. Choose **Refresh diagnosis** after changes in another window.
 
 ### Harness diagnostics
 
@@ -179,7 +218,7 @@ In a manual plan or a proposal from your agent, choose **Set a suite goal**. The
 
 All four goals require every previous pass to stay a pass. In the refund sample, set **Minimum pass rate (%)** to **85**. The candidate gets 7/8 right (87.5%) but loses RF-012. **Suite goal missed** flags the regression. Choose **Investigate RF-012** to open that case in **Diagnose**.
 
-Missing, edited or unverified results can leave the goal undecided. A known regression still counts against the goal. A reduction needs a positive baseline and complete measurements for both versions. Tokens and cost include unsuccessful attempts. For reliability, use **Check repeatability** with independent trials.
+Missing, edited or unverified results and [changes to the check](#did-the-check-change) can leave the goal undecided. A known regression still counts against the goal. A reduction needs a positive baseline and complete measurements for both versions. Tokens and cost include unsuccessful attempts. For reliability, use **Check repeatability** with independent trials.
 
 Deadlines and cost caps give a separate count of passes within the selected limits. **Require external checks** affects task outcomes. Apply or reset any pending rule changes before saving. The decision stays yours even when the goal is missed.
 
@@ -234,7 +273,7 @@ Add a trusted test program to `~/.bluefold/workflows.json` (or `$BLUEFOLD_HOME/w
 }
 ```
 
-Each process reads one JSON object from standard input with strings `task` and `instruction`. It writes one JSON object to standard output with a nonempty `response` string and optionally `inputTokens`, `outputTokens`, `costUsd`, `toolCalls`, `toolErrors` and `verdict` (pass, fail or unknown). Bluefold measures elapsed time including process startup. The expected answer and previous response stay local. Only enter text you are willing to send.
+Each process reads one JSON object from standard input with strings `task` and `instruction`. It writes one JSON object to standard output with a nonempty `response` string and optionally `inputTokens`, `outputTokens`, `costUsd`, `toolCalls`, `toolErrors` and `verdict` (pass, fail or unknown). For comparable external verdicts, return [the check identity and any state evidence](api.md#external-checks-and-state-evidence) on every attempt. To compare individual calls in **Replay & reproduce**, return [recorded steps](api.md#workflow-steps) alongside the response. Bluefold measures elapsed time including process startup. The expected answer and previous response stay local. Only enter text you are willing to send.
 
 The program runs without a shell in a temporary working directory with a temporary home, a minimal environment, a 60-second limit per case and a 128 KiB output limit. **Use a trusted test environment.** The process still runs as you. It can access files, call services, incur charges and change data. Keep credentials out of arguments. Use test accounts and make operations safe to repeat. Stopping a run cannot undo external actions.
 
@@ -248,7 +287,7 @@ Open a task to inspect its trace. A tool error alone cannot establish why the an
 
 ### Repeat a workflow
 
-Choose **Attempts** from 1 to 5 before approving. Eight tasks and three attempts launch 24 processes. Each attempt has its own version. Open **Regression** and choose any of those versions as the candidate to see **Workflow stability**. The table under **Outcomes by attempt** lists inconsistent cases first. Select a column heading to compare that attempt with the baseline.
+Choose **Attempts** from 1 to 5 before approving. Eight tasks and three attempts launch 24 processes. Each attempt has its own version. Open **Regression** and choose any of those versions as the candidate to see **Workflow stability**. The table under **Outcomes by attempt** lists inconsistent cases first. Select a column heading to compare that attempt with the baseline. A missing attempt, changed rule or contradictory read-back can leave the comparison unresolved even when the selected attempt passed. The stability table keeps individual grades visible and excludes cases with incomparable evidence from rates and inconsistency counts.
 
 **All attempts** pools baseline and candidate executions separately. Switching the selected attempt changes the detail rows. The token and cost goals divide total usage, including unsuccessful executions, by the number of passes. P95 uses the nearest rank across individual durations. Every execution must report the chosen measurement. Per-request limits still apply to each execution. The pass-rate target describes the selected attempt, and a known failure in another candidate attempt still blocks the review.
 
@@ -270,7 +309,7 @@ The request includes the proposed instruction and task inputs. Reference answers
 
 ### Record a decision
 
-Compare the same case, input, and expected answer across two versions with known outcomes. Check the target and look for regressions elsewhere in the suite. Use [Check repeatability](#evaluate-an-agent-under-limits) for reliability. One attempt per version cannot establish it.
+Compare the same case, input, and expected answer across two versions with known outcomes. Resolve any evidence gap on the selected case before saving a decision. Check the target and look for regressions elsewhere in the suite. Use [Check repeatability](#evaluate-an-agent-under-limits) for reliability. One attempt per version cannot establish it.
 
 In **Verify change**, confirm **Candidate includes this change** only if you know the candidate used it. Choose **Keep**, **Revise**, or **Revert**, enter a **Reason for decision**, and select **Save decision**. This closes the plan and records the choice locally. You handle any deployment or rollback yourself.
 
@@ -294,16 +333,18 @@ Alternatively select **Local run** and choose a finished run, then its base or t
 
 Open **Evidence → Regression** and expand **Scoring rules**. Enter a deadline in seconds or a cost cap in USD per request and choose **Apply**. A result must pass and meet every selected limit. A known overrun fails the limit check. Missing measurements leave it unresolved unless a failure is already known. These are retrospective checks. Enforcing a timeout during execution can produce different results.
 
-Use a separate test to check a receipt, a hidden test suite or unauthorized changes. Include its result as `verdict` alongside the response. When a baseline or another attempt supplies a verdict, a matching answer needs that check too. **Require external checks** extends this rule to all cases. Set `capped` or `truncated` to true for a reply cut short by a token limit. It fails even if the visible text matches. This setting affects this comparison only. The monitor uses the recorded evidence. Agent review remains advisory. Check the source of each verdict yourself.
+Use a separate test to check a receipt, a hidden test suite or unauthorized changes. Include its result as `verdict` alongside the response and [the rule that produced it](#did-the-check-change). When a baseline or another attempt supplies a verdict, a matching answer needs that check too. **Require external checks** extends this rule to all cases. Set `capped` or `truncated` to true for a reply cut short by a token limit. It fails even if the visible text matches. This setting affects this comparison only. The monitor uses the recorded evidence. Agent review remains advisory. Check the source of each verdict yourself.
 
 Store request totals including retries and failed work. Cost and tokens per pass divide the complete matched totals by passes, independent of limits. Missing telemetry stays unknown. Never assign a price of zero to an unpriced subscription. Editing an imported prompt or response clears its measurements. Changing the prompt, response or reference invalidates any external check.
 
 Use **Check repeatability** with independent trials of one configuration against the selected baseline. Repeated responses are processed locally without creating traces. Include every trial, even if the response was empty. Run each case from a clean state, keep tools and permissions fixed, and check the exclusion counts before comparing rates. [Try the sample files](../examples/agent-eval/README.md).
 
+Include the [same check and fresh observations](#did-the-check-change) on every attempt. If a rule changes or a live run is mixed with replays, Bluefold excludes that case from the rates. Older files with verdicts alone can still show how often one configuration passed. The results flag these cases because the rule identity is unknown.
+
 ## Send corrections to Train
 
 1. Select **Training examples** in the label editor for a reviewed input and its corrected answer. Only enter material suitable for training. Raw log content is never turned into a training example automatically.
-2. In **Train → Training examples**, choose SFT or DPO and select individual examples. DPO also needs an observed answer different from the preferred answer. Verify that preference yourself.
+2. In **Post-training → Training examples**, choose SFT or DPO and select individual examples. DPO also needs an observed answer different from the preferred answer. Verify that preference yourself.
 3. Choose **Continue to Train**. Bluefold writes a separate training file and fills in the method and file on the new run. Choose an independent practice file and, optionally, a reserved test file. Check the model, compute target and settings before starting.
 4. After training, use **Open regression** to compare answers on the same labelled inputs.
 

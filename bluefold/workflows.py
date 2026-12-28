@@ -70,13 +70,16 @@ def _save(db, old, answer, version, metadata, *, sibling_check=False):
     # Aggregate tool counters have no order or timestamps. Do not synthesize spans.
     data = dict(source="bluefold", status="ok", events=events, inputTokens=None, outputTokens=None,
                 notes=["Elapsed time includes process startup. Tool totals and usage come from the workflow."])
-    if metadata.get("samplePolicy"):
+    if "steps" in answer:
+        data.update(events=answer["steps"], workflowSteps=True)
+        data["notes"].append("The workflow supplied the recorded order and labels. Individual step times are unavailable.")
+    elif metadata.get("samplePolicy"):
         events[0]["label"] = "Offline refund simulation"
         data.update(durationMs=None, notes=["Simulated lookup counts. No provider, real tool, timing or cost measurements."])
     if metadata.get("harnessApplied"):
         data.update(toolCallsReported=answer["toolCallsReported"], toolErrorsReported=answer["toolErrorsReported"])
         data["notes"].append("The workflow reported applying the approved harness patch. Bluefold cannot inspect how it was applied.")
-    data.update(traces._answer_evidence(answer))
+    data.update(traces.stored_evidence(answer))
     row = traces.make(data, old["name"], version, old["example"])
     if "verdict" not in row and (old.get("verdict") is not None or sibling_check):
         # The check remains unresolved in Monitor and when this version becomes a new baseline.

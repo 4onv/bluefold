@@ -4,11 +4,10 @@ from .repeats import judge
 
 
 def _reply(trace, event):
-    # Both sides of a native conversation use the message kind. Only the
-    # reader's fixed role label or the built-in example identifies a reply.
-    return event["kind"] == "message" and event["status"] == "ok" and (
-        event.get("label") == "Agent reply" or trace.get("source") == "bluefold" and trace.get("example")
-    )
+    # The built-in example labels only replies as messages. Workflows run
+    # on those same inputs still need an explicit role for each message.
+    sample = trace.get("source") == "bluefold" and trace.get("example") and not trace.get("workflowSteps")
+    return event["kind"] == "message" and event["status"] == "ok" and (event.get("label") == "Agent reply" or sample)
 
 
 def _after_error(trace, failed, last_tool):

@@ -1,0 +1,197 @@
+// Run after npm run build. Synthetic training and refund records share one offline project.
+import assert from "node:assert/strict"
+import { spawn, execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { chromium } from "playwright"
+
+const root = fileURLToPath(new URL("../", import.meta.url))
+const place = realpathSync(mkdtempSync(join(tmpdir(), "bluefold-workspaces-")))
+const screens = process.argv[2]
+if (screens) mkdirSync(screens, { recursive: true })
+const env = { PATH: "/usr/bin:/bin", HOME: place, BLUEFOLD_HOME: join(place, ".bluefold"), UV_OFFLINE: "1" }
+const python = join(root, ".venv/bin/python")
+mkdirSync(env.BLUEFOLD_HOME)
+execFileSync(python, ["-I", "-c", `
+from pathlib import Path
+from bluefold import api
+from bluefold.engine.files import write, lines
+from bluefold.engine.project import Project
+model = Path("models--test--receipt/snapshots") / ("a" * 40)
+model.mkdir(parents=True)
+(model / "config.json").write_text("{}")
+(model / "model.safetensors").write_text("stub")
+(model / "tokenizer_config.json").write_text('{"chat_template": "{{ messages }}"}')
+for part in ("train", "practice"):
+    write(Path(part), lines([dict(prompt=f"{part} PRIVATE {i}", response="yes") for i in range(40)]))
+project = api.make_project("Receipt tuning")["folder"]
+p = Project(project)
+run = api.create_run(project, "train", "practice", model_dir=str(model.resolve()), device="cpu", settings={"maxSteps":120})["run"]
+with p.lock():
+    p.add("ended", run, state="finished", endedBy="done", step=120, practiceLossAfter=1.26)
+api.example_traces(project)
+cases = {(t["name"], t["version"]): t for t in api.traces(project)}
+for name in ("RF-018", "RF-014"):
+    source = cases[name, "1.7"]
+    plan = api.plan_trace_change(project, source["id"], source["revision"], "workflow", "PRIVATE_PLAN")
+    if name == "RF-014":
+        other = cases[name, "1.8"]
+        api.record_iteration(project, plan["id"], plan["revision"], other["id"], other["revision"], "revise", "PRIVATE_DECISION")
+`], { cwd: place, env })
+const backend = spawn(join(root, ".venv/bin/bluefold"), ["open", "--no-browser", "--port", "0"], { cwd: place, env })
+let browser, page
+try {
+  const address = await new Promise((resolve, reject) => {
+    let text = ""
+    backend.stdout.on("data", chunk => {
+      text += chunk
+      const found = text.match(/open at (http:\S+)/)
+      if (found) resolve(found[1])
+    })
+    backend.on("error", reject)
+    backend.on("exit", () => reject(Error("Test service exited")))
+  })
+  const errors = []
+  browser = await chromium.launch()
+  page = await browser.newPage({ userAgent: "Mozilla/5.0 (Macintosh) BluefoldDesktop/test", viewport: { width: 1250, height: 820 } })
+  page.setDefaultTimeout(13000)
+  page.on("pageerror", e => errors.push(e.message))
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url())
+    if (url.origin !== new URL(address).origin || ["/api/start", "/api/improve", "/api/begin", "/api/run_reproduction", "/api/agents"].includes(url.pathname)) {
+      errors.push("Unexpected request to " + url.pathname)
+      return route.abort()
+    }
+    return route.continue()
+  })
+  const button = name => page.getByRole("button", { name, exact: typeof name === "string" })
+  const heading = name => page.getByRole("heading", { name, exact: true })
+  const link = name => page.getByRole("link", { name, exact: typeof name === "string" })
+  const shot = async name => {
+    await page.mouse.move(0, 0)
+    await page.evaluate(() => document.fonts.ready)
+    assert.ok(await page.locator("main").evaluate(el => el.scrollWidth <= el.clientWidth + 1), name)
+    if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: true, animations:"disabled" })
+  }
+  const choose = name => page.getByRole("menuitemradio", { name, exact: true }).click()
+  const workspace = button("Switch workspace")
+  const row = name => page.getByRole("list", { name: "Project experiments" }).getByRole("link", { name })
+  const view = name => page.getByRole("radio", { name, exact: true }).click()
+  const scope = name => page.getByRole("navigation", { name: "Experiment workspace" }).getByRole("link", { name }).click()
+  await page.goto(address)
+  await workspace.click()
+  await shot("switcher")
+  await choose("Post-training")
+  await link(/^Analyze training/).waitFor()
+  await shot("training")
+  await workspace.click()
+  await choose("Inference")
+  const table = page.getByRole("table", { name: "Inference measurements" })
+  await table.waitFor()
+  assert.match(await page.locator("main").innerText(), /RF-012/)
+  await button("Swap versions").click()
+  await page.getByRole("combobox", { name: "Baseline" }).filter({ hasText: "1.8" }).waitFor()
+  await button("Swap versions").click()
+  await page.getByRole("combobox", { name: "Baseline" }).filter({ hasText: "1.7" }).waitFor()
+  await shot("inference")
+  await button("Save comparison").click()
+  await heading("Saved comparison").waitFor()
+  const saved = page.url()
+  await link("All experiments").click()
+  await row(/1\.7 → 1\.8/).waitFor()
+  assert.equal(await row(/RF-018/).count(), 0)
+  await scope("All")
+  await row(/RF-018/).click()
+  await button("Pin").click()
+  await button("Unpin").waitFor()
+  await page.reload()
+  await button("Unpin").waitFor()
+  assert.match(await row(/./).first().innerText(), /RF-018/)
+  assert.doesNotMatch(await page.locator("main").innerText(), /PRIVATE/)
+  await shot("experiments")
+  await button("Archive").click()
+  await row(/RF-018/).waitFor({ state: "detached" })
+  await view("Archived")
+  await row(/RF-018/).click()
+  await button("Restore").click()
+  await heading("No archived experiments").waitFor()
+  await view("Active")
+  await page.getByRole("combobox", { name: "Experiment status" }).click()
+  await page.getByRole("option", { name: "Planned" }).click()
+  await row(/RF-018/).waitFor()
+  assert.equal(await row(/./).count(), 1)
+  await row(/RF-018/).click()
+  await link("Open plan").click()
+  await page.getByText("PRIVATE_PLAN", { exact: true }).waitFor()
+  assert.equal(await workspace.innerText(), "Agent")
+  await link("Experiments").click()
+  const search = page.getByRole("searchbox", { name: "Search experiments" })
+  await search.fill("RF-014")
+  await row(/RF-014/).click()
+  await link("View decision").click()
+  await link("All decisions").waitFor()
+  await page.getByRole("region", { name: "Decision history" }).getByText("PRIVATE_DECISION").waitFor()
+  await link("Experiments").click()
+  await scope("Post-training")
+  await row(/Training run/).click()
+  await link("Open run").click()
+  await page.waitForURL(/#\/runs\//)
+  await heading("run-0001").waitFor()
+  assert.equal(await workspace.innerText(), "Post-training")
+  await link("Experiments").click()
+  await row(/Inference comparison/).click()
+  await page.setViewportSize({ width: 390, height: 810 })
+  await shot("narrow")
+  await link("View comparison").click()
+  await heading("Saved comparison").waitFor()
+  await table.waitFor()
+  assert.equal(page.url(), saved)
+  await shot("inference-narrow")
+  await page.setViewportSize({ width: 1250, height: 820 })
+  await page.goto(address)
+  await heading("Inference").waitFor()
+  await workspace.click()
+  await choose("Agent")
+  await link("Experiments").click()
+  await button("New experiment").click()
+  await page.getByRole("menuitem", { name: "Compare inference" }).click()
+  await table.waitFor()
+  // Exercise the same JSONL import as a developer with two sets of measurements.
+  for (const [version, ms] of [["standard", 200], ["cached", 150]]) {
+    await page.locator("main").getByRole("link", { name: "Import results" }).click()
+    await heading("Import inference results").waitFor()
+    const item = { id: "R1", prompt: "No receipt", expected: "unknown", response: "unknown",
+      inputTokens: 20, outputTokens: 10, durationMs: ms, generationMs: ms / 2, costUsd: ms / 10000 }
+    await page.getByLabel("Inference results JSONL").setInputFiles({
+      name: version + ".jsonl", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(item))
+    })
+    const coverage = page.getByRole("region", { name: "Measurement coverage" })
+    await coverage.getByText("Generation 1/1").waitFor()
+    await page.getByLabel("Version name", { exact: true }).fill(version)
+    await button("Import version").click()
+    await heading("Inference").waitFor()
+    if (version === "standard") await page.getByText(/import a second recorded version/i).waitFor()
+  }
+  await table.getByText("P95 generation").waitFor()
+  assert.match(await table.innerText(), /75 ms/)
+  assert.equal(await table.getByText("−25%", { exact: true }).count(), 3)
+  await shot("metrics")
+  await button("Save comparison").click()
+  await heading("Saved comparison").waitFor()
+  await table.getByText("75 ms", { exact: true }).waitFor()
+  assert.deepEqual(errors, [])
+  console.log("Workspace persistence, experiment filters, pin/archive, original records and inference snapshots passed.")
+} catch (e) {
+  if (page) console.error((await page.locator("body").innerText()).slice(-1600))
+  throw e
+} finally {
+  await browser?.close()
+  if (backend.exitCode === null && backend.pid) {
+    const end = new Promise(resolve => backend.once("exit", resolve))
+    backend.kill("SIGINT")
+    await end
+  }
+  rmSync(place, { recursive: true, force: true })
+}

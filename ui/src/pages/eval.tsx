@@ -190,7 +190,7 @@ export function EvalPage({ page, detail, project, runs, refresh, handoff }: {
   const newProject = async (name: string) => (await call<Project>("make_project", { name: `${name} ${crypto.randomUUID().slice(0, 6)}` })).folder
   const connection = { project, ensureProject: async () => project ?? await newProject("Agent eval"), onSaved: (id: string) => { refresh(); reload(); go("eval", id) } }
   if (page === "baseline") return <Suspense fallback={<p role="status">Loading import…</p>}>
-    <BaselinePage {...connection} onSaved={id => { refresh(); go("cycle", "evaluate", id) }} />
+    <BaselinePage {...connection} inference={detail === "inference"} onSaved={id => { refresh(); if (detail === "inference") go("inference"); else go("cycle", "evaluate", id) }} />
   </Suspense>
   if (page === "import") return <ImportPage {...connection} />
   if (page === "live") return <LivePage {...connection} />

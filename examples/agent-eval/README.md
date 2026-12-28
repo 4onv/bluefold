@@ -26,7 +26,9 @@ Open RF-018. The correct answer arrives after two failed lookups in 1.8. In this
 
 Reset the limits. Choose **Score a new version**, name it **audit**, select [checks.jsonl](checks.jsonl) and choose **Score answers**. The numbers and independent checks in this file are simulated. All eight answers match the expected text. RF-018 fails a separate check and RF-012 has insufficient evidence. The candidate has six passes, one failure and one unverified case. Its total spend is $0.14, including failed and unverified work. At $0.02 per request, four pass within the limit.
 
-In a real workflow, have a separate test runner compare the ledger before and after each task and check the write history. Record a failure for a duplicate transfer even if the answer text is correct. Send Bluefold just the verdict and measurements. Keep the raw ledger private. Bluefold does not run the external test for you.
+The audit file contains only verdicts and measurements. It shows how the candidate scored. To claim a fix, run the same check on both versions and supply its [identity and evidence](../../docs/api.md#external-checks-and-state-evidence). A separate test runner could read the ledger after a refund and fail duplicate transfers even if the reply was correct. Keep the raw ledger private.
+
+The [three-case walkthrough](../../docs/eval.md#walk-through-a-regression) uses the same `return-format@1` check in the baseline and both candidates. It only verifies that the response is `accepted` or `unknown`. The reference answer for each case determines which of the two is correct. To see how a passing verdict can hide a skipped write, try the [SQLite example](../verified-save/).
 
 ## Test consistency
 

@@ -28,13 +28,13 @@ Open **Monitor** and [select a finding](eval.md#understand-your-traces) to see w
 
 ### Find a tool
 
-The sidebar keeps **Evaluate**, **Diagnose**, **Improve** and **Verify** together. Expand **Evidence** for logs and comparisons, **Train** for model runs and **Workspace** for tools and connections. A link opens its group while you work there. A group you expand yourself stays open when you switch pages.
+Choose the workspace name at the top of the sidebar. **Agent** has the four improvement stages and **Evidence**. **Post-training** has model runs and log analysis. **Inference** compares recorded results. [Experiments](#experiments), **Research** and **Resources** are available across workspaces.
 
-**Inspect a training run.** Choose **Home → Analyze training** to [replay your metrics](post-training.md), compare training and validation loss, and design a trial with one changed setting. Choose **Explore example** to try it without a GPU.
+**Inspect a training run.** Choose **Post-training → Home → Analyze training** to [replay your metrics](post-training.md), compare training and validation loss, and design a trial with one changed setting. Choose **Explore example** to try it without a GPU.
 
 **Start with a paper.** Open **Research** to [search for papers](research.md#find-something-worth-testing) or look one up by arXiv ID. Save a paper and write down one change you could test. You can [attach the citation](eval.md#plan-and-verify-a-change) to an evaluation plan. Use [Deep research](research.md#deep-research) to compare several sources and bring one proposed experiment into a case plan. Check the quoted passages, save your assessment and [return to the report](research.md#check-the-findings-against-your-own-agent) after verification to see decisions and regressions. Research never starts a run.
 
-**Use a remote GPU.** Choose **Workspace → Agents → Remote GPU → Add model server** for inference over HTTPS or an SSH tunnel. On Windows, [switch to WSL 2](#train-with-wsl-2) first. Choose **Workspace → Computers** to train over SSH. [Set up a remote connection](remote-gpu.md).
+**Use a remote GPU.** Choose **Inference → Model servers → Remote GPU → Add model server** for inference over HTTPS or an SSH tunnel. On Windows, [switch to WSL 2](#train-with-wsl-2) first. Choose **Resources → Computers** to train over SSH. [Set up a remote connection](remote-gpu.md).
 
 ### Test a change
 
@@ -43,7 +43,7 @@ Start a new project for your own data. [Choose a local session](eval.md#connect-
 - **To compare two prompts**, open [**Improve → Prompt experiment**](eval.md#compare-two-prompts). Write a candidate instruction or ask your agent for a draft. Review and approve two requests to test both instructions on the same inputs. Bluefold scores the replies locally and shows fixes and regressions.
 - **To test just the proposed instruction**, save a **Prompt** plan and choose [**Verify change → Test prompt**](eval.md#test-a-prompt). This sends one request.
 - **To test an agent change**, [record a plan](eval.md#plan-and-verify-a-change) and apply it in your own agent. Choose **Verify change → Score a new version**, run the cases in your test environment, and [import the answers](eval.md#keep-a-regression-suite).
-- **To test a model change**, [prepare corrections from separate examples](eval.md#send-corrections-to-train) and fine-tune a model. In **Train → Plan runs**, use **Fixed plan** to work without an agent or **Use agent** for suggested settings. Check the model against the same regression cases, then test the full agent separately.
+- **To test a model change**, [prepare corrections from separate examples](eval.md#send-corrections-to-train) and fine-tune a model. In **Post-training → Plan runs**, use **Fixed plan** to work without an agent or **Use agent** for suggested settings. Check the model against the same regression cases, then test the full agent separately.
 
 Once you have results for the same case, [record your decision](eval.md#record-a-decision) and open **Repeat** to plan the next change.
 
@@ -98,11 +98,36 @@ If an old window keeps returning, save your work and press **⌘Q** to quit Blue
 
 ## Workspace
 
-On **Home**, choose **Manual** to work without an agent. Choose **Agent** to ask a question with **Analyze traces** or **Find research**. Review the request before sending. On Windows, [restart with WSL 2](#train-with-wsl-2) to use an agent.
+The development build opens in **Agent** by default. Switching workspaces changes the sidebar and Home page while keeping the current project. Use the project menu in the toolbar to change folders. Opening a specific result takes you to the relevant workspace. Only an explicit workspace selection changes your Home preference.
+
+On **Agent → Home**, choose **Manual** to work without an agent. Choose **Agent** to ask a question with **Analyze traces** or **Find research**. Review the request before sending. On Windows, [restart with WSL 2](#train-with-wsl-2) to use an agent.
 
 The **Improvement** group follows four stages. **Evaluate** scores your agent’s tasks. **Diagnose** links failures to evidence. **Improve** lets you plan a change or compare prompts. **Verify** checks the results against the same tasks. Under **Evidence**, choose **Observe** for recorded activity and **Repeat** for decision history. **Research** stays available from any stage.
 
-Use the project menu in the toolbar to switch the active folder for [evaluation and training](eval.md). The [Research library](research.md) and [reading positions](research.md#read-a-paper) are shared across projects in the same Bluefold home.
+The [Research library](research.md) and [reading positions](research.md#read-a-paper) are shared across projects in the same Bluefold home.
+
+### Experiments
+
+Open **Experiments** to see the active work in this project. Existing projects populate the list from their saved records. **New experiment** offers a change plan, a results import, a training run or an inference comparison. Native Windows offers training data preparation until you switch to WSL 2.
+
+![A pinned change plan, an inference regression, a training run and a recorded decision in the same project](pictures/experiments.png)
+
+- Choose a workspace filter, search for a case or version, or select a status. **Ready for review** means results are available. Check regressions and evidence before accepting a change.
+- Expand a row to open its original case, comparison, retest, decision or run. A workflow with multiple attempts gets one entry. Opening a saved retest plays back the original evidence without starting another test.
+- **Pin** moves a row to the top. **Archive** clears the pin and hides the row from **Active**. Choose **Archived → Restore** to bring it back. These actions leave the evidence intact and any running jobs continue.
+- A saved decision closes its plan. Editing a plan keeps its pin. Clearing it and starting another plan creates a new entry. **Out of date** flags results whose source records changed or disappeared.
+- Training status uses the latest local information, including previously synchronized remote jobs. The list opens without connecting to a training computer.
+
+The [project API](api.md#project-experiments) exposes the same list and organization controls.
+
+### Compare inference results
+
+1. Choose **Inference → Import results**. Use [one JSONL file per version](eval.md#start-with-your-own-results) with matching case IDs, inputs and expected answers. Include `durationMs` for the entire request, `generationMs` for model time alone, `inputTokens`, `outputTokens` and `costUsd` where available. Review coverage, enter a unique version name and choose **Import version**. Repeat for the second version. You can also select versions already in the project.
+2. Select **Baseline** and **Candidate**. Check regressions and exclusions first. Open a case to investigate it in **Diagnose**. Bluefold reads recorded results locally. This comparison makes no inference requests.
+3. Read pass-rate changes in percentage points and resource changes relative to the baseline. P95 duration covers the whole request. Tokens and cost per pass include resources spent on failed attempts. Missing measurements stay unavailable. For repeated workflows, check whether the table includes all attempts.
+4. Choose **Save comparison**. Bluefold keeps version names and aggregate results in the project. Find the snapshot under **Experiments → Inference**. After source edits, the old figures remain visible with an **Out of date** status and links to changed cases disappear.
+
+Samples stay separate from real runs. Prompt simulations belong in **Agent**. The table hides changes for samples and comparisons with incomplete evidence. A lower cost per pass can still hide a regression.
 
 ### Switch agents
 
@@ -115,7 +140,7 @@ The toolbar shows the agent, its model and the limit you are closest to. The men
 
 If an agent is missing, choose **Manage agents** to check setup. After signing in, choose **Refresh agents**. If your saved agent is unavailable, choose another explicitly.
 
-For example, ask Codex to review a trace, then switch to Claude Code to study a paper. **Train → Plan runs** starts with **Fixed plan**. Choose **Use agent** if you want the selected agent to propose settings. See [agent setup](../README.md#your-agent-your-own-sign-in).
+For example, ask Codex to review a trace, then switch to Claude Code to study a paper. **Post-training → Plan runs** starts with **Fixed plan**. Choose **Use agent** if you want the selected agent to propose settings. See [agent setup](../README.md#your-agent-your-own-sign-in).
 
 ### Settings
 
@@ -124,7 +149,7 @@ Choose the gear in the top right or press **⌘,** on macOS and **Ctrl+,** on Wi
 | Section | What you can change |
 | --- | --- |
 | Appearance | Choose a color theme and a light or dark mode. Preview the interface font, text size and code font. Reduce motion across the app. A missing font uses a local fallback. |
-| General | Pick the launch page, default Home mode and first Research tab. Collapse the docked sidebar or open the pages for tools, models and computers. Direct links still open the requested page. |
+| General | Choose **Experiments** or another launch page. Set the Home workspace, default Agent Home mode and first Research tab. Collapse the docked sidebar or open the pages for tools, models and computers. Direct links still open the requested page. |
 | Agents | [Select an agent](#switch-agents), its model and its reasoning effort when available. Refresh the list or open **Manage agents** for setup. The toolbar always uses the same choice. |
 | Workflows | Set refresh intervals for Live trace and Watch. Set the number of attempts for new workflow verifications and the default method for new training runs. Data sent from Eval keeps its own method. Existing plans keep their approval requirements. |
 | Privacy | Hide recent activity and suggestions on Home. Stop remembering log paths to clear the Watch shortcuts from this browser or desktop session. The log files stay on disk. |

@@ -127,7 +127,9 @@ def test_measures_respect_external_verdict_and_missing_values(place, metric, lef
         ("B", dict(verdict="pass", costUsd=0.02, inputTokens=0)),
         ("C", dict(verdict="unknown")),
     ]:
-        api.score_traces(place, "v1", version, stamp, [dict(id="Refund", response="pending", **extra)])
+        api.score_traces(place, "v1", version, stamp, [
+            dict(id="Refund", response="pending", check=dict(id="refund@1", fingerprint="same-rule"), **extra)
+        ])
     unknown, candidate, failed = api.traces(place)[:3]
     active = plan(place, failed, metric=metric)
     with pytest.raises(Problem, match="Verify"):

@@ -38,6 +38,7 @@ def test_reordered_cases_and_same_denominator_for_all_rates():
     before = deepcopy(attempts)
     report = summarize(attempts)
     assert attempts == before
+    assert report["evidenceGaps"] == 0
     assert (report["cases"], report["attempts"], report["eligible"], report["unscored"], report["unstable"]) == (4, 3, 3, 1, 2)
     assert report["passAt1"] == 5 / 9 and report["passAtK"] == 2 / 3 and report["passAllK"] == 1 / 3
     assert report["rows"] == [
@@ -68,6 +69,9 @@ def test_missing_harness_counts_are_unknown_across_attempts():
 
 def test_external_checks_override_success_but_cannot_erase_a_known_failure():
     attempts = run(A=["pass", "pass"], B=["fail", "fail"], C=["pass", "pass"])
+    for attempt in attempts:
+        for t in attempt:
+            t["check"] = dict(id="PRIVATE_CHECK", fingerprint="PRIVATE_RULE")
     attempts[0][0]["verdict"] = "fail"
     attempts[1][0]["verdict"] = "pass"
     attempts[0][2]["verdict"] = "pass"
@@ -75,6 +79,7 @@ def test_external_checks_override_success_but_cannot_erase_a_known_failure():
     attempts[1][1]["verdict"] = "unknown"
     attempts[1][2]["verdict"] = "unknown"
     report = summarize(attempts)
+    assert report["evidenceGaps"] == 0
     assert (report["eligible"], report["unstable"], report["unscored"]) == (2, 1, 1)
     assert report["passAt1"] == .25 and report["passAtK"] == .5 and report["passAllK"] == 0
     assert [row["outcomes"] for row in report["rows"]] == [["fail", "pass"], ["fail", "fail"], ["pass", "unknown"]]
@@ -86,11 +91,54 @@ def test_one_omitted_check_cannot_establish_repeatability():
     attempts[1][0]["verdict"] = "pass"
     attempts[1][1]["verdict"] = "pass"
     report = summarize(attempts, baseline_checks={"C"})
-    assert report["eligible"] == report["unstable"] == 1
-    assert report["passAllK"] == 0
+    assert report["eligible"] == report["unstable"] == 0
+    assert report["evidenceGaps"] == report["unscored"] == 3
+    assert all(row["evidenceReason"] == "check_unknown" for row in report["rows"])
+    assert report["passAt1"] is report["passAtK"] is report["passAllK"] is None
     assert report["metrics"]["unverified"] == 3
     rows = {r["name"]: r["outcomes"] for r in report["rows"]}
     assert rows == {"A": ["unknown", "pass"], "B": ["fail", "pass"], "C": ["unknown", "unknown"]}
+
+
+@pytest.mark.parametrize("reason", [
+    "check_unknown", "check_changed", "state_missing", "state_reused", "state_conflict", "replay", "simulation",
+])
+def test_incomparable_grades_count_towards_usage_but_never_rates_or_instability(reason):
+    attempts = run(A=["pass", "pass"], B=["pass", "pass"])
+    for index, (t, _) in enumerate(attempts):
+        t["verdict"] = ("fail", "pass")[index]
+        if reason == "check_unknown":
+            continue
+        t["check"] = dict(id="PRIVATE_CHECK", kind="state", fingerprint="PRIVATE_RULE")
+        if reason == "check_changed" and index:
+            t["check"]["fingerprint"] = "PRIVATE_NEW"
+        if reason == "state_missing" and index:
+            continue
+        t["state"] = dict(source=reason if reason in ("replay", "simulation") else "live",
+                          fingerprint="PRIVATE_STATE" if reason == "state_conflict" else f"PRIVATE_STATE_{index}",
+                          runId="PRIVATE_RUN" if reason == "state_reused" else f"PRIVATE_RUN_{index}")
+    report = summarize(attempts)
+    assert report["eligible"] == report["evidenceGaps"] == report["unscored"] == 1
+    assert report["unstable"] == 0
+    assert report["passAt1"] == report["passAtK"] == report["passAllK"] == 1
+    assert report["rows"][0] == dict(name="A", outcomes=["fail", "pass"], unstable=False, evidenceReason=reason)
+    metrics = report["metrics"]
+    assert (metrics["pass"], metrics["fail"], metrics["externalChecks"]) == (3, 1, 2)
+    assert (metrics["totalTokens"], metrics["totalCostUsd"], metrics["elapsedCount"]) == (48, .5, 4)
+    assert "PRIVATE" not in json.dumps(report)
+
+
+def test_all_attempts_must_be_comparable_even_when_the_first_two_agree():
+    attempts = run(A=["pass"] * 3)
+    for index, (t,) in enumerate(attempts):
+        t.update(verdict="pass", check=dict(id="PRIVATE_CHECK", fingerprint="PRIVATE_RULE", kind="state"),
+                 state=dict(source="live", fingerprint="PRIVATE_SNAPSHOT", runId=f"PRIVATE_RUN_{index}"))
+    assert summarize(attempts)["passAllK"] == 1
+    attempts[2][0]["state"]["runId"] = attempts[1][0]["state"]["runId"]
+    report = summarize(attempts)
+    assert report["evidenceGaps"] == 1 and report["eligible"] == 0
+    assert report["rows"][0]["evidenceReason"] == "attempt_mismatch"
+    assert report["passAt1"] is report["passAtK"] is report["passAllK"] is None
 
 
 def test_incomplete_usage_and_no_eligible_cases_do_not_produce_zero_rates():

@@ -161,7 +161,7 @@ try {
   await field("Require external checks").check()
   await button("Apply").click()
   await see("0 / 8")
-  await metric("Unverified", "6", "7")
+  await metric("Unverified grade", "6", "7")
   await button("Reset").click()
   await see("6 / 8")
   assert.equal(await field("Deadline (s)").inputValue(), "")
@@ -174,6 +174,20 @@ try {
   await see("100%")
   await see("0%")
   await shot("repeat")
+  const trials = [1, 2, 3].map(n => ({ id: "RF-018", trial: String(n), response: "unknown", verdict: "pass",
+    check: { id: "receipt", fingerprint: "lookup", kind: "state" },
+    state: { source: "live", fingerprint: "no-receipt", runId: "run-" + n } }))
+  const repeat = async rows => {
+    await field("Trials file").setInputFiles(batch("observations.jsonl", rows))
+    await button("Evaluate trials").click()
+  }
+  await repeat([trials[0], trials[1], { ...trials[2], state: { ...trials[2].state, source: "replay" } }])
+  await see("1 case excluded for incomparable evidence. Keep the same check and use fresh live observations.")
+  await repeat(trials)
+  await see("1 of 8 cases qualify. 3 trials submitted.")
+  await see("100%")
+  await repeat(trials.map(({ id, trial, response, verdict }) => ({ id, trial, response, verdict })))
+  await see("Rates include 1 case with grades only. The check identity could not be verified.")
   await page.keyboard.press("Escape")
   await button("Score a new version").click()
   await field("New version").fill("release-candidate")
@@ -183,9 +197,10 @@ try {
   await see("0 / 1")
   await button("Score a new version").click()
   await field("New version").fill("measured")
+  const check = { id: "receipt@1", fingerprint: "validate-refund" }
   await field("Answers file").setInputFiles(batch("checks.jsonl", [
-    { id: "RF-011", response: "settled", verdict: "fail", costUsd: 0.08, durationMs: 200, extra: "PRIVATE_EXTRA" },
-    { id: "RF-012", response: "settled", verdict: "pass", costUsd: 0.02, durationMs: 150 },
+    { id: "RF-011", response: "settled", verdict: "fail", check, costUsd: 0.08, durationMs: 200, extra: "PRIVATE_EXTRA" },
+    { id: "RF-012", response: "settled", verdict: "pass", check, costUsd: 0.02, durationMs: 150 },
   ]))
   await button("Score answers").click()
   await see("Check failed")
@@ -250,7 +265,8 @@ try {
   await page.reload()
   await see("Tool failure detected.")
   await see("PRIVATE_PLAN")
-  await button("Train").click()
+  await button("Switch workspace").click()
+  await page.getByRole("menuitemradio", { name: "Post-training", exact: true }).click()
   await nav("Training examples").click()
   await page.getByRole("radio", { name: "DPO" }).click()
   await field("Select Delivery · v1").check()
@@ -277,6 +293,8 @@ try {
   assert.equal(row.chosen, "Pending")
   assert.equal(row.rejected, "Delivered")
   assert.doesNotMatch(JSON.stringify(row), /PRIVATE_PLAN/)
+  await button("Switch workspace").click()
+  await page.getByRole("menuitemradio", { name: "Agent", exact: true }).click()
   await button("Evidence").click()
   await nav("Live trace").click()
   await field("Log file path").fill(join(root, "tests/files/trace-otlp.json"))

@@ -3,6 +3,7 @@
 import math
 from collections import Counter
 
+from . import verification
 from .engine import Problem
 from .engine.files import digest
 from .repeats import judge
@@ -61,7 +62,7 @@ def measurements(traces, *, checked_cases=()):
     return {k: v for k, v in side.items() if k not in ("withinBudget", "budgetUnknown")}
 
 
-def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False, *, checked_cases=(), baseline_checks=()):
+def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False, *, checked_cases=(), baseline_checks=(), cohorts=None):
     """Assess rows from traces.compare. Keep unknown outcomes for coverage and cost.
 
     Deadlines and dollar caps are inclusive per request. They filter observed results
@@ -72,6 +73,7 @@ def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False, *, 
             raise Problem(f"Give the {name} as a nonnegative number below 2^53 or omit it")
 
     pairs = [r for r in rows if r["change"] not in ("missing", "changed")]
+    attempts = verification.group_attempts(cohorts or {})
     assessed = []
     gaps = 0
     for pair in pairs:
@@ -88,9 +90,18 @@ def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False, *, 
             change = "same"
         else:
             change = "fixed" if after["outcome"] == "pass" else "regressed"
-        assessed.append(dict(name=pair["name"], before=before, after=after, change=change))
+        evidence = verification.compare(pair["before"], pair["after"], attempts.get(pair["name"], ()))
+        if evidence:
+            evidence["gradeChange"] = change
+            if evidence["evidenceReason"]:
+                change = "unknown"
+        assessed.append(dict(name=pair["name"], before=before, after=after, change=change, **evidence))
     changes = Counter(r["change"] for r in assessed)
     result = dict(cases=len(pairs), excluded=len(rows) - len(pairs), rows=assessed, checkGaps=gaps,
+                  evidenceGaps=sum(bool(row.get("evidenceReason")) for row in assessed),
+                  checkChanges=sum(row.get("checkComparison") == "changed" or row.get("attemptCheckChanged", False)
+                                   for row in assessed),
+                  replayCases=sum(row.get("hasReplay", False) for row in assessed),
                   fixed=changes["fixed"], regressed=changes["regressed"],
                   unchanged=changes["same"], unknown=changes["unknown"])
     for side in ("before", "after"):
@@ -116,6 +127,9 @@ def _efficiency(pairs, cohorts, deadline_ms, budget_usd, require_checks):
             stats["p95Ms"] = None
         group[side] = stats
         group[side + "Attempts"] = records[0].get("workflowAttempts", 1)
+    # A failure on a different check still counts in the observed totals.
+    # It cannot establish that this version regressed.
+    regressions.difference_update(p["name"] for p in pairs if p.get("evidenceReason"))
     return dict(group, regressed=len(regressions))
 
 
@@ -132,7 +146,7 @@ def _goal(report, plan, stale=False):
     )
     if stale:
         reason = "stale"
-    elif not n or report["excluded"] or before["unverified"] or after["unverified"]:
+    elif not n or report["excluded"] or report["evidenceGaps"] or before["unverified"] or after["unverified"]:
         reason = "coverage"
     elif any(side and side.get("trialEdited") for pair in report["rows"] for side in (pair["before"], pair["after"])):
         reason = "edited"
@@ -167,11 +181,11 @@ def scorecard(pairs, plan, deadline_ms, budget_usd, require_checks, *, cohorts, 
     baseline = {t["name"] for t in cohorts.get("before", []) if t.get("verdict") is not None}
     checked = baseline | {t["name"] for t in cohorts.get("after", []) if t.get("verdict") is not None}
     result = summarize(pairs, deadline_ms, budget_usd, require_checks=require_checks,
-                       checked_cases=checked, baseline_checks=baseline)
+                       checked_cases=checked, baseline_checks=baseline, cohorts=cohorts)
     checks = {row["name"]: row for row in result["rows"]}
     for pair in pairs:
         if row := checks.get(pair["name"]):
-            pair["change"] = row["change"]
+            pair.update({key: value for key, value in row.items() if key not in ("before", "after")})
             for side in ("before", "after"):
                 pair[side].update(checked=row[side]["outcome"], budget=row[side]["budget"])
     result["rows"] = pairs

@@ -6,10 +6,11 @@ import { CopyButton } from "@/components/ui/copy-button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import type { Limits, SuiteResult } from "@/parts/agent-scorecard"
 import { ProblemNote } from "@/parts/state"
+import { ComparisonCounts, type EvidenceCounts } from "@/parts/verification-evidence"
 import { EfficiencySummary } from "@/parts/suite-result"
 
 const states = { incomplete: "Incomplete evidence", review: "Ready for human review", blocked: "Blocked" }
-type Report = Pick<SuiteResult, "efficiency" | "goal" | "cases" | "fixed" | "regressed" | "excluded"> &
+type Report = EvidenceCounts & Pick<SuiteResult, "efficiency" | "goal" | "cases" | "fixed" | "regressed" | "excluded"> &
   { status: keyof typeof states; markdown: string; reasons: string[] }
 type Props = { project: string; before: string; after: string; plan_id?: string; stamp: string } & Limits
 
@@ -46,6 +47,7 @@ export function DecisionReport({ args, disabled }: { args: Props; disabled: bool
               {[["Matched", data.cases], ["Fixed", data.fixed], ["Regressed", data.regressed], ["Excluded", data.excluded]].map(([k, v]) =>
                 <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="mt-1 text-base font-medium">{v}</dd></div>)}
             </dl>
+            <ComparisonCounts result={data} />
             <ul className="grid list-disc gap-2 pl-4 marker:text-muted-foreground">{data.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
             <details className="min-w-0"><summary className="w-fit cursor-pointer font-medium">Preview Markdown</summary>
               <pre className="mt-2 max-h-60 overflow-auto rounded-md bg-muted p-3 text-xs" tabIndex={0}>{data.markdown}</pre>

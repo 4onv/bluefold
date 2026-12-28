@@ -1,3 +1,4 @@
+import { Reproduce } from "@/parts/reproduction"
 import { ReportLink } from "@/parts/report-link"
 import { useEffect, useRef, useState } from "react"
 import { ArrowRight, Bot, Check, CircleAlert, PencilLine, Trash2 } from "lucide-react"
@@ -18,6 +19,7 @@ import { RefundDemo } from "@/parts/refund-demo"
 import { ProblemNote } from "@/parts/state"
 import { suiteGoalLabel } from "@/parts/suite-goal"
 import { changeKinds, changeMetrics, elapsed, Overview, sourceName, StatusBadge, taskOutcome, tokens, type Finding, type Trace } from "@/parts/trace"
+import { CheckOrigin } from "@/parts/verification-evidence"
 import { AgentMap } from "@/parts/agent-map"
 import { useNativeWindows } from "@/platform"
 import { at, go, useRoute } from "@/route"
@@ -108,9 +110,11 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
   const [, , intent, target, step] = useRoute()
   const code = intent === "finding" ? target : undefined
   const linked = trace?.findings.find(f => f.code === code)
-  const requested = Number(intent === "harness" ? target : step) - 1
+  const requested = Number(intent === "harness" || intent === "step" ? target : step) - 1
+  const fromDiagnosis = intent === "step" && trace && !trace.answerOnly && step === String(trace.revision)
+    && Number.isInteger(requested) && requested >= 0 && requested < trace.events.length
   const matched = intent === "harness" ? trace?.harnessDiagnostics?.findings.filter(f => f.steps.includes(requested)) : null
-  const evidence = matched?.length || linked?.steps.includes(requested) ? requested : linked?.steps[0]
+  const evidence = fromDiagnosis || matched?.length || linked?.steps.includes(requested) ? requested : linked?.steps[0]
   useEffect(() => {
     if (!trace) return
     if (intent === "plan") setDialog(current => current ?? "plan")
@@ -129,7 +133,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
     action.clear()
     if (intent === "plan" || intent === "review" || intent === "experiment") location.replace(at("eval", id))
   }
-  const selected = code ? linked : trace.findings[0]
+  const selected = code ? linked : (fromDiagnosis && trace.findings.find(f => f.steps.includes(requested))) || trace.findings[0]
   const total = tokens(trace)
   const metric = code === "token_outlier" && total != null ? total.toLocaleString("en") + " tokens"
     : code === "duration_outlier" && trace.durationMs != null ? elapsed(trace.durationMs) : null
@@ -140,6 +144,8 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
   return <div className="@container grid min-w-0 gap-5">
     <PageHeader title={trace.name} description={`${sourceName[trace.source]} · ${trace.version} · ${new Date(trace.createdAt).toLocaleString()}${trace.example ? " · Example" : ""}`}
       actions={<>
+        {trace.use === "regression" && <Reproduce key={intent === "retest" ? trace.id + target : trace.id} project={project} trace={trace}
+          savedTest={intent === "retest" ? target : undefined} initialPage={intent === "retest" ? "Run history" : undefined} />}
         <Button variant="ghost" className="text-muted-foreground" aria-label="Delete trace" title="Delete trace" size="icon-sm" onClick={() => setDialog("remove")}><Trash2 /></Button>
         {!windows && <Button variant="ghost" onClick={() => setDialog("agent")}><Bot />Agent review</Button>}
         {!trace.workflowId && <Button variant={trace.use === "none" ? "default" : "ghost"} onClick={() => setDialog("label")}><PencilLine />{trace.use === "none" ? "Label task" : "Edit labels"}</Button>}</>} />
@@ -153,6 +159,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
     <div className="flex flex-wrap items-center gap-4 border-y border-border py-3">
       <span className="flex items-center gap-2 text-xm text-muted-foreground">Task <StatusBadge value={taskOutcome(trace)} task /></span>
       <Overview trace={trace} highlight={code} />
+      <CheckOrigin trace={trace} />
       {trace.verdict && <span className="text-xm">External check · {trace.verdict === "unknown" ? "unverified" : trace.verdict}</span>}
     </div>
     {code && !linked && <p className="text-xm text-muted-foreground">
@@ -162,6 +169,10 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
     <div className={trace.answerOnly ? "grid" : "grid items-start gap-6 @min-[52rem]:grid-cols-[minmax(0,1fr)_15rem]"}>
       {!trace.answerOnly && <div ref={timeline} className="min-w-0"><AgentMap trace={trace} focus={focus} /></div>}
       <div className="grid min-w-0 content-start justify-items-start gap-3">
+        {intent === "step" && <p className="text-xm">
+          {!fromDiagnosis && "This step or case revision is no longer available. "}
+          <a className="underline underline-offset-2 focus-ring" href={at("cycle", "diagnose", id)}>Back to diagnostics</a>
+        </p>}
         {matched?.length ? <div className="grid gap-1.5 text-xm">
           {matched.map(item => <div key={item.code}>
             <h3 className="font-medium">{item.title}</h3>
@@ -221,7 +232,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
         {dialog === "link" && <LinkBaseline {...editor} />}
         {(dialog === "label" || dialog === "regression") && <Label {...editor} forRegression={dialog === "regression"} forExperiment={intent === "experiment" && !windows} />}
         {dialog === "remove" && <>
-          <DialogHeader><DialogTitle>Delete this trace?</DialogTitle><DialogDescription>Removes this trace, its plan, reviews, linked decisions and experiments started from it. Other answer traces and exported files stay in place.{trace.experimentId && " Deleting this answer invalidates its paired comparison."}</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Delete this trace?</DialogTitle><DialogDescription>Removes this trace, its plan, reviews, linked decisions, reproductions and experiments started from it. Other answer traces and exported files stay in place.{trace.experimentId && " Deleting this answer invalidates its paired comparison."}</DialogDescription></DialogHeader>
           <ProblemNote problem={action.problem} />
           <DialogFooter><Button variant="outline" onClick={close}>Cancel</Button><Button variant="destructive" loading={action.going} onClick={() => void action.run(async () => {
             await call("remove_trace", { project, id, revision: trace.revision }); onChange(); go("eval")

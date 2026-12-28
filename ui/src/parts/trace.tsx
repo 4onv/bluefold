@@ -49,6 +49,7 @@ type HarnessDiagnostics = {
 }
 export const changeMetrics = { correctness: "Correctness", latency: "Latency", cost: "Cost", tokens: "Tokens", reliability: "Reliability" }
 export type TraceSummary = Runtime & {
+  checkKind?: "state" | "reply" | "other"; stateSource?: "live" | "replay" | "simulation"
   reviewedWith?: string; capped?: boolean; checkMissing?: boolean
   changeKind?: keyof typeof changeKinds
   experimentArm?: "control" | "candidate"; experimentId?: string; experimentStale?: boolean

@@ -94,7 +94,12 @@ def mark_reviewed(rows, decisions):
         baseline = []
         if suite.get("efficiency", {}).get("beforeAttempts", 1) > 1:
             baseline = workflows.get(next(iter(before.values())).get("workflowId"), [])
-        if review_stamp([*before.values(), *after.values(), *baseline, *cohort]) != suite.get("reviewStamp"):
+        matched = [*before.values(), *after.values(), *baseline, *cohort]
+        # An older review compared external grades without checking which rules ran.
+        # Preserve its history but leave the failure visible for a fresh comparison.
+        if "evidenceGaps" not in suite and any(t.get("verdict") is not None for t in matched):
+            continue
+        if review_stamp(matched) != suite.get("reviewStamp"):
             continue
         for name, t in before.items():
             if name in after and not t.get("changeKind") and judge(t["outcome"], t.get("verdict")) == "fail":

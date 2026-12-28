@@ -48,6 +48,18 @@ def _assess(card, plan, stale_plan, cohorts):
         gaps.append("Some cases are missing or differ in input, reference answer or origin.")
     if card["checkGaps"]:
         gaps.append("The candidate is missing external checks used by the baseline or another attempt. Rerun those checks.")
+    if card["evidenceGaps"]:
+        reasons = {r.get("evidenceReason") for r in card["rows"]}
+        if card["checkChanges"]:
+            gaps.append("The external check changed. Rerun both versions with the same check ID, rule and configuration.")
+        if "check_unknown" in reasons:
+            gaps.append("External grades lack a matching check identity. Supply the same check ID and fingerprint on both sides.")
+        if card["replayCases"] or reasons & {"simulation", "source_changed"}:
+            gaps.append("Replay, simulation or different evidence sources cannot verify a live change. Compare two live runs.")
+        if reasons & {"state_missing", "state_reused", "run_unconfirmed", "state_conflict"}:
+            gaps.append("State evidence is missing, reused or inconsistent. Read back each run’s result under the same rule.")
+        if "attempt_mismatch" in reasons:
+            gaps.append("Another workflow attempt lacks comparable evidence. Inspect every attempt before retrying.")
     if any(s["unverified"] for s, _ in totals):
         gaps.append("Verify the unknown task outcomes in both versions.")
     if limits["require_checks"] and any(s["externalChecks"] < count for s, count in totals):
@@ -114,12 +126,17 @@ def _markdown(card, status, reasons):
     n, limits = card["cases"], card["limits"]
     sides = (card["before"], card["after"])
     repeated = any(t and t.get("workflowAttempts", 1) > 1 for row in card["rows"] for t in (row["before"], row["after"]))
+    checked = any(r.get("checkComparison") for r in card["rows"])
+    coverage = "Matched tasks" if checked else "Comparable cases"
     lines = [
         "# Change review", "", f"**{_STATUS[status]}**", "",
         *(f"- {reason}" for reason in reasons), "",
-        f"Comparable cases {n} of {n + card['excluded']} · Excluded {card['excluded']}",
+        f"{coverage} {n} of {n + card['excluded']} · Excluded {card['excluded']}",
         "", f"Fixed {card['fixed']} · Regressed {card['regressed']} · Unchanged {card['unchanged']} · Unknown {card['unknown']}",
     ]
+    if checked:
+        lines.extend(["", f"Evidence gaps {card['evidenceGaps']} · Changed checks {card['checkChanges']} · Cases with replay {card['replayCases']}",
+                      "Pass and fail counts show individual grades. Only comparable evidence counts toward fixes and regressions."])
     if n:
         heading = "Selected attempt" if repeated else "Matched cases"
         lines.extend(["", f"| {heading} | Baseline | Candidate |", "| --- | ---: | ---: |"])
@@ -226,7 +243,9 @@ def preview(project, before, after, plan_id, deadline_ms, budget_usd, require_ch
             # A removed plan must not silently turn into a successful unplanned comparison.
             pairs, plan = traces.comparison(db, before, after)
         context = workflow_context(db, pairs, plan, missing_plan=plan_id is not None and plan is None)
-    return assessed_scorecard(pairs, plan, context, deadline_ms, budget_usd, require_checks)
+    card = assessed_scorecard(pairs, plan, context, deadline_ms, budget_usd, require_checks)
+    traces.public_pairs(card["rows"])
+    return card
 
 
 def report(project, before, after, plan_id=None, deadline_ms=None, budget_usd=None, require_checks=False, stamp=None):
@@ -237,7 +256,8 @@ def report(project, before, after, plan_id=None, deadline_ms=None, budget_usd=No
     status, reasons = card["evidence"]["status"], card["evidence"]["reasons"]
     result = dict(status=status, reasons=reasons, markdown=_markdown(card, status, reasons),
                   cases=card["cases"], excluded=card["excluded"], fixed=card["fixed"],
-                  regressed=card["regressed"], unknown=card["unknown"])
+                  regressed=card["regressed"], unknown=card["unknown"], checkChanges=card["checkChanges"],
+                  evidenceGaps=card["evidenceGaps"], replayCases=card["replayCases"])
     if "efficiency" in card:
         result.update({k: card[k] for k in ("efficiency", "goal") if k in card})
     return result

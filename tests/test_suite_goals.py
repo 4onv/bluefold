@@ -31,17 +31,20 @@ def measured(place, *, first=None, other=None, baseline=None):
               prompt="PRIVATE_INPUT " + name, expected="PRIVATE_EXPECTED", actual="PRIVATE_EXPECTED")
     stamp = api.regression_suite(place, "reference")["stamp"]
 
-    def answer(name, duration, tokens, cost):
-        return dict(id=name, response="PRIVATE_EXPECTED", verdict="pass", durationMs=duration,
-                    inputTokens=tokens - 1, outputTokens=1, costUsd=cost)
+    def answer(name, duration, tokens, cost, changes):
+        row = dict(id=name, response="PRIVATE_EXPECTED", verdict="pass", durationMs=duration,
+                   inputTokens=tokens - 1, outputTokens=1, costUsd=cost) | (changes or {})
+        if row["verdict"] is not None:
+            row["check"] = dict(id="task@1", fingerprint="same-rule")
+        return row
 
     api.score_traces(place, "reference", "A", stamp, [
-        answer("Refund", 10, 10, 1) | dict(response="PRIVATE_WRONG") | (baseline or {}),
-        answer("PRIVATE_CASE", 200, 10, 3) | (baseline or {}),
+        answer("Refund", 10, 10, 1, dict(response="PRIVATE_WRONG") | (baseline or {})),
+        answer("PRIVATE_CASE", 200, 10, 3, baseline),
     ])
-    answers = [answer("Refund", 50, 15, 2) | (first or {})]
+    answers = [answer("Refund", 50, 15, 2, first)]
     if other is not False:
-        answers.append(answer("PRIVATE_CASE", 100, 15, 2) | (other or {}))
+        answers.append(answer("PRIVATE_CASE", 100, 15, 2, other))
     api.score_traces(place, "reference", "B", stamp, answers)
     return trace(place, "A"), trace(place, "B")
 
@@ -229,6 +232,7 @@ def test_dropping_a_baseline_check_cannot_earn_a_fix_or_a_decision(place, verdic
 def test_dropped_check_does_not_hide_a_wrong_answer(place):
     source, _ = measured(place, other={"response": "wrong", "verdict": None})
     card = api.agent_scorecard(place, "A", "B", plan_id=plan(place, source, 50)["id"])
-    assert card["regressed"] == card["checkGaps"] == 1
-    assert card["goal"]["status"] == "missed"
+    assert card["unknown"] == card["checkGaps"] == 1
+    assert card["regressed"] == 0 and card["after"]["fail"] == 1
+    assert card["goal"]["status"] == "incomplete"
     assert card["evidence"]["status"] == "blocked"

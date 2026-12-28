@@ -35,6 +35,7 @@ from .agent_capture import (
     stop_agent_capture,
 )
 from .agent_discovery import inspect_agent_project, setup_preview, suggest_setup
+from .automatic_diagnosis import automatic_diagnosis, diagnosis_groups
 from .diagnosis import (
     diagnose_traces,
     diagnosis_preview,
@@ -51,6 +52,12 @@ from .engine.api import call
 from .engine.models import find_model
 from .engine.project import Project
 from .experiments import experiment_preview, run_experiment
+from .inference_experiments import (
+    inference_comparison,
+    inference_preview,
+    inference_versions,
+    save_inference_comparison,
+)
 from .optimization import (
     harness_optimization_options,
     harness_optimization_preview,
@@ -58,8 +65,16 @@ from .optimization import (
 )
 from .optimization_agent import draft_harness, harness_draft_preview
 from .preferences import client_preferences, set_client_preferences
+from .project_experiments import organize_experiment, project_experiments
 from .prompt_draft import draft_preview, draft_prompt
 from .refund_demo import try_refund_fix
+from .replay import replay_case, replay_options
+from .reproduction import (
+    remove_reproduction,
+    reproduction_preview,
+    reproduction_result,
+    run_reproduction,
+)
 from .studies import (
     remove_research_report,
     research_brief,
@@ -85,9 +100,11 @@ from .training_workflow import (
 from .workflows import run_workflow, workflow_preview, workflow_stability, workflows
 
 __all__ = [
+    "project_experiments", "organize_experiment", "inference_versions", "inference_preview", "inference_comparison", "save_inference_comparison",
     "training_log", "training_workflow", "review_training", "draft_training_trial",
     "inspect_agent_project", "setup_preview", "suggest_setup", "capture_preview", "run_agent_capture", "agent_capture", "stop_agent_capture", "receive_agent_traces",
     "harness_optimization_options", "harness_optimization_preview", "save_harness_optimization", "harness_draft_preview", "draft_harness",
+    "replay_options", "replay_case", "reproduction_preview", "run_reproduction", "reproduction_result", "remove_reproduction",
     "try_refund_fix", "workflows", "workflow_preview", "run_workflow", "workflow_stability",
     "client_preferences", "set_client_preferences",
     "agent_preference", "set_agent_preference", "add_model_server", "forget_model_server", "model_servers",
@@ -97,7 +114,7 @@ __all__ = [
     "download_pdf", "keep_place", "keep_reading_place", "reading_list", "refresh_reading_list",
     "read_post", "save_post", "saved_posts", "update_post", "remove_post",
     "import_agent_run", "agent_efficiency", "case_contrast", "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "research_experiments", "record_iteration", "iterations", "delete_iteration",
-    "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
+    "automatic_diagnosis", "diagnosis_groups", "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
     "draft_preview", "draft_prompt", "experiment_preview", "run_experiment", "prompt_experiments", "experiment_result",
     "discover_sessions", "preview_session", "import_sessions", "link_trace",
     "preview_trace", "import_trace", "poll_trace", "save_trace_snapshot", "traces", "monitor_insights", "trace", "example_traces", "remove_trace", "label_trace", "trace_message", "review_trace", "compare_traces", "regression_suite", "score_traces", "trace_training_data",
@@ -640,9 +657,9 @@ def label_trace(project, id, revision, prompt, expected, actual, use):
 
 
 @call
-def plan_trace_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None, report_id=None):
+def plan_trace_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None, report_id=None, diagnosis_stamp=None):
     """Save a change. Omit report_id to preserve its link or pass an empty string to detach it."""
-    return _traces.plan_change(project, id, revision, kind, note, target, paper_id, metric, threshold, report_id)
+    return _traces.plan_change(project, id, revision, kind, note, target, paper_id, metric, threshold, report_id, diagnosis_stamp)
 
 
 @call

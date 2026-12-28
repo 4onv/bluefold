@@ -70,10 +70,14 @@ Run these checks in `ui/` with the same Playwright setup. They use isolated proj
 | Command | Coverage |
 | --- | --- |
 | `node home.mjs` | Sample project, saved plan, paired verification and narrow Home layout |
+| `node automatic-diagnosis.mjs` | Local diagnosis, counterexamples, linked steps, proposal review and updated retest evidence |
+| `node reproduction.mjs` | Paired step playback, workflow approval, a real SQLite read-back, history and deletion |
+| `node verification.mjs` | External check identity, live and replayed state, evidence gaps and rechecking a fix |
 | `node cycle.mjs` | Suite goals, scoring limits, saved decisions and follow-up diagnosis |
 | `node assistant.mjs` | Agent consent, editable proposals, prompt trials and research handoff |
 | `node connect.mjs` | Session discovery, private preview, import and comparison |
 | `node connect-app.mjs` | Local capture, live steps, saved run, responsive layout and OTLP. For the [LangGraph example](docs/connect.md), set `BLUEFOLD_TEST_ENV` to a test virtual environment with LangGraph, langchain-core, openinference-instrumentation-langchain and opentelemetry-sdk installed. |
+| `node workspaces.mjs` | Switch workspaces, save an inference comparison and organize experiments in one project |
 | `node post-training.mjs` | SFT replay, live DPO metrics, agent review, trial drafts and planner selection |
 | `node eval.mjs` | Trace redaction, regression scoring, DPO handoff, and responsive layouts |
 | `node switch-agent.mjs` | Agent, model and effort selection across Eval, Train, and Research, plan usage, saved preferences, and consent |

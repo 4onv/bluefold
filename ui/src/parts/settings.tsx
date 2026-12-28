@@ -111,7 +111,8 @@ function General({ close }: { close: () => void }) {
   const windows = useNativeWindows()
   const shortcuts = windows ? [["tools", "Tools"]] : [["tools", "Tools"], ["models", "Models"], ["computers", "Computers"]]
   return <>
-    <Choice name="startPage" label="Open on launch" options={[["home", "Home"], ["eval", "Monitor"], ["runs", "Runs"], ["research", "Research"]]} />
+    <Choice name="startPage" label="Open on launch" options={[["home", "Home"], ["experiments", "Experiments"], ["eval", "Monitor"], ["runs", "Runs"], ["research", "Research"]]} />
+    <Choice name="workspace" label="Home workspace" options={[["agent", "Agent"], ["training", "Post-training"], ["inference", "Inference"]]} />
     {!windows && <Choice name="homeMode" label="Default Home mode"
       options={[["manual", "Manual"], ["agent", "Agent"]]} />}
     <Choice name="researchTab" label="Research starts in"
@@ -125,7 +126,7 @@ function General({ close }: { close: () => void }) {
         </Button>)}
       </div>
     </div>
-    <Reset keys={windows ? ["startPage", "researchTab", "sidebarCollapsed"] : ["startPage", "homeMode", "researchTab", "sidebarCollapsed"]} />
+    <Reset keys={windows ? ["startPage", "workspace", "researchTab", "sidebarCollapsed"] : ["startPage", "workspace", "homeMode", "researchTab", "sidebarCollapsed"]} />
   </>
 }
 

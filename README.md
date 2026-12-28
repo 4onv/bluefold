@@ -59,6 +59,12 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 
 **Test a real change.** Keep a failed case alongside one that passed. Apply the change in your own agent, rerun the original inputs and use **Verify change → Score a new version** to [compare the results](docs/eval.md#walk-through-a-regression). You can also [run a trusted test workflow](docs/eval.md#run-a-workflow) after approving the inputs and repeat count. Use WSL 2 for external workflows on Windows.
 
+**Did the agent really save the item?** In the [SQLite example](examples/verified-save/) for source builds, three runs all return `saved`. One commits the write. Another passes by switching to a weaker check. Open **Regression** to see which change earned a fix and [how to supply evidence](docs/eval.md#did-the-check-change) from your own test harness.
+
+**Diagnose a failure locally.** In the development build, open [**Diagnose**](docs/eval.md#automatic-diagnosis) on RF-018. RF-013 passed despite the same pattern of tool errors. Inspect both replies, review a proposed change and check whether the original failure repeats. No agent account is required.
+
+**Reproduce a failure.** Open a regression trace and choose [**Replay & reproduce**](docs/eval.md#replay-and-reproduce-one-case). Compare the first step that changed across saved runs without invoking your agent. In a source build, [run the SQLite test](examples/reproduce-save/) with and without the proposed change. Both runs say `saved`. Only one writes the item. Check the full suite before deciding.
+
 **Investigate retries.** On a regression trace with a suggested change, open **Diagnose → Harness diagnostics → Optimize**. [Review one setting](docs/eval.md#harness-optimization) yourself or ask your agent for a draft. [Try the offline workflow](docs/harness-workflows.md) before using your own test environment.
 
 **Check a time limit.** In the recorded refund comparison, expand **Scoring rules**, set **Deadline (s)** to **2** and choose **Apply**. Both versions now pass only **4/8** in time. The correct answer for RF-018 took 2.75 seconds.
@@ -95,7 +101,9 @@ The vote improved exact matches from **3/16 to 8/16** at **4.9×** the token use
 
 ## How it works
 
-Return to **Home** to pick up a planned change or review your last result. The sidebar keeps the four **Improvement** steps in view. Expand **Evidence** for logs, comparisons and [decision history](docs/eval.md#record-a-decision), **Train** for model runs or **Workspace** for [tools](#tools) and connections.
+**One project, three workspaces.** In the development build, use the switcher at the top of the sidebar to move between **Agent**, **Post-training** and **Inference**. Open [**Experiments**](docs/desktop.md#experiments) from any workspace to find a plan, reopen a retest, review a training run or compare versions. Pinned and archived entries stay with the project.
+
+Start in **Agent** to investigate a failure. **Home** brings back your planned change or last result. Expand **Evidence** for logs, comparisons and [decision history](docs/eval.md#record-a-decision).
 
 | Stage | What to do |
 | --- | --- |
@@ -104,13 +112,15 @@ Return to **Home** to pick up a planned change or review your last result. The s
 | **Improve** | [Compare two prompts](docs/eval.md#compare-two-prompts) or [plan a change](docs/eval.md#plan-and-verify-a-change) to a tool, memory, workflow, or model. Link a [research report](docs/research.md#deep-research) or [fine-tune on separate examples](docs/eval.md#send-corrections-to-train). |
 | **Verify** | Check for regressions and bring back results from your test environment. [Check a suite goal](docs/eval.md#check-a-suite-goal) for pass rate, P95 duration, tokens per pass, or cost per pass. |
 
+Switch to [**Inference**](docs/desktop.md#compare-inference-results) to check whether a faster or cheaper version still passes the same tasks. In the refund sample, version 1.8 passes one more task overall and breaks RF-012. Choose **Save comparison** to keep those measurements alongside the experiment.
+
 ### Work manually or with your own agent
 
 Use [Codex, Claude Code or a local model](#your-agent-your-own-sign-in). You can also [connect a remote GPU](docs/remote-gpu.md).
 
 Open [Settings](docs/desktop.md#settings) with the toolbar gear, **⌘,** or **Ctrl+,** to choose fonts, a theme, an agent and workflow defaults.
 
-Use **Manual** for local checks. After a local training run finishes, **Train → Plan runs** offers **Fixed plan**. Use **Train → Watch** to follow logs, including jobs you started elsewhere.
+Use **Manual** for local checks. After a local training run finishes, **Post-training → Plan runs** offers **Fixed plan**. Use **Post-training → Watch** to follow logs, including jobs you started elsewhere.
 
 On **Home**, choose **Agent** to **Analyze traces** or **Find research**. On Windows, first choose **Bluefold → Restart with WSL 2**. Try “How often did tasks fail even when the runtime reported success?” Preview the request and approve what goes to the selected agent. Review its evidence and edit the proposed change before saving. Use **Choose agent** in the toolbar to select an assistant. Its menu lets you choose a model and shows [how much of your plan is used](#choose-a-model-and-check-your-usage). [See what your agent receives](#your-agent-your-own-sign-in).
 
@@ -120,11 +130,11 @@ Bluefold sends no telemetry. You can [work offline](#without-internet) once your
 
 ### Try fine-tuning
 
-**Inspect a run without a GPU.** Choose **Home → Analyze training → Explore example**. In this [simulated run](site/assets/training.png), validation loss starts rising after step 60 while training loss keeps falling. Would a shorter run give better answers?
+**Inspect a run without a GPU.** Choose **Post-training → Home → Analyze training → Explore example**. In this [simulated run](site/assets/training.png), validation loss starts rising after step 60 while training loss keeps falling. Would a shorter run give better answers?
 
 **Try one change.** [Open your own logs](docs/post-training.md#open-your-own-run) to inspect the recipe and replay the metrics. For eligible local Bluefold runs, choose **Review trial → Create draft** to change one setting. Start training separately and compare both runs on the same practice questions. For external runs, copy the experiment plan to your trainer.
 
-On Apple silicon, Linux, or [WSL 2](docs/desktop.md#train-with-wsl-2), choose **Train → Runs → Train on the sample** in an empty project. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
+On Apple silicon, Linux, or [WSL 2](docs/desktop.md#train-with-wsl-2), choose **Post-training → Runs → Train on the sample** in an empty project. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
 
 All sample messages follow the same 20 patterns. In one trial the model got all 40 test questions right, but only 13 of 20 reworded messages. Use the sample to learn the workflow.
 
@@ -160,7 +170,7 @@ Every command after it prints the next one, too, up to the last check.
 
 Sign in through the agent’s own program. Open **Choose agent** in the toolbar and choose the program or model server you want to use. Open the same menu under its new name to switch agents or choose **No agent** to clear the preference. Bluefold saves the agent ID with your model and effort locally. The choice applies to future requests. Running jobs keep their original settings.
 
-After a local training run finishes, **Train → Plan runs** starts with **Fixed plan**. Choose **Use agent** to have the selected agent propose the next run. In **Research**, choose **Use agent** to ask for keywords or a [reading guide](docs/research.md).
+After a local training run finishes, **Post-training → Plan runs** starts with **Fixed plan**. Choose **Use agent** to have the selected agent propose the next run. In **Research**, choose **Use agent** to ask for keywords or a [reading guide](docs/research.md).
 
 For [trace analysis](docs/eval.md#ask-your-own-agent), preview your question and the redacted summary of up to 100 recent executions. Sign-in and model discovery may contact your configured providers.
 
@@ -177,7 +187,7 @@ Write a prompt locally or [ask an agent for a draft](docs/eval.md#compare-two-pr
 | Ollama | a model you downloaded with it | | yes |
 | llama.cpp | a model you downloaded | | yes |
 | LM Studio | a model you downloaded | | no |
-| Remote GPU server | [Add a model server](docs/remote-gpu.md) in **Workspace → Agents** | Optional key from an environment variable | no |
+| Remote GPU server | [Add a model server](docs/remote-gpu.md) in **Inference → Model servers** | Optional key from an environment variable | no |
 | Any other program or OpenAI-compatible server | a line in `~/.bluefold/agents.json` | | no |
 
 ```sh
@@ -246,7 +256,7 @@ Then copy the folder over and run `sh install.sh` in it. It needs no internet, n
 
 ## A graphics card of your own
 
-[Connect a remote model for inference](docs/remote-gpu.md) in **Workspace → Agents**. For training, use **Workspace → Computers** and select the SSH host when you create a run.
+[Connect a remote model for inference](docs/remote-gpu.md) in **Inference → Model servers**. For training, use **Resources → Computers** and select the SSH host when you create a run.
 
 ```sh
 bluefold computers add mybox me@192.168.1.20
@@ -262,7 +272,7 @@ Cards from before the RTX 30 and A10, such as the T4, V100 and RTX 20, train in 
 
 Bluefold runs TRL, LlamaFactory, ms-swift, and MLX-LM in separate environments with pinned packages. For Axolotl and Unsloth, export a job to run on an NVIDIA computer. After training, merge the adapter into a model for local use or [serve it to evaluation tools](docs/api.md#the-address-for-other-tools).
 
-The table covers all platforms combined. Available actions depend on your operating system and hardware. See **Workspace → Tools** or run `bluefold tools show NAME` for details.
+The table covers all platforms combined. Available actions depend on your operating system and hardware. See **Resources → Tools** or run `bluefold tools show NAME` for details.
 
 | | Train | Evaluate | Watch | Data | Serve |
 | --- | --- | --- | --- | --- | --- |

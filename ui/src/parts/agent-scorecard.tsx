@@ -1,10 +1,11 @@
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { ComparisonCounts, type EvidenceCounts, type PairEvidence } from "@/parts/verification-evidence"
 import type { SuiteGoal } from "@/parts/suite-goal"
 import { elapsed, type TraceSummary } from "@/parts/trace"
 
 type Checked = TraceSummary & { checked?: TraceSummary["outcome"]; budget?: TraceSummary["outcome"] }
-export type Pair = {
+export type Pair = PairEvidence & {
   name: string; before: Checked | null; after: Checked | null; change: "regressed" | "fixed" | "same" | "changed" | "missing" | "unknown"
   harnessComparison?: Partial<Record<"afterSuccess" | "retries" | "failedRetries" | "peakInput" | "childTokens", [number, number]>>
 }
@@ -15,7 +16,7 @@ type Metrics = {
   totalCostUsd: number | null; costPerPass: number | null; withinBudget: number; budgetUnknown: number
 }
 type Efficiency = { before: Metrics; after: Metrics; beforeAttempts: number; afterAttempts: number; regressed: number }
-export type Report = {
+export type Report = EvidenceCounts & {
   before: Metrics; after: Metrics; cases: number; excluded: number; unknown: number
   fixed: number; regressed: number; unchanged: number; rows: Pair[]
   stamp: string; limits: Limits; goal?: SuiteGoal
@@ -28,7 +29,7 @@ export type Report = {
   }
 }
 type SavedMetrics = Pick<Metrics, "pass" | "withinBudget" | "budgetUnknown" | "tokensPerPass" | "costPerPass" | "p95Ms" | "elapsedCount">
-export type SuiteResult = Pick<Report, "cases" | "excluded" | "unknown" | "fixed" | "regressed" | "limits" | "goal" | "checkGaps" | "evidence" | "efficiency"> & {
+export type SuiteResult = EvidenceCounts & Pick<Report, "cases" | "excluded" | "unknown" | "fixed" | "regressed" | "limits" | "goal" | "checkGaps" | "evidence" | "efficiency"> & {
   before: SavedMetrics; after: SavedMetrics
 }
 export type Limits = { deadline_ms: number | null; budget_usd: number | null; require_checks: boolean }
@@ -111,6 +112,10 @@ export function Scorecard({ report, limits }: { report: Report; limits: Limits }
     </div>
     {excluded > 0 && <p className="text-sm text-warning">Partial comparison. {excluded} of {report.rows.length} cases are missing or changed and excluded from both columns.</p>}
     {!!report.checkGaps && <p className="text-sm text-warning">Missing external checks on {report.checkGaps} of {n} matched cases. Rerun the checks used on the baseline or another attempt.</p>}
+    {!!report.evidenceGaps && <div className="grid gap-1">
+      <ComparisonCounts result={report} />
+      <p className="text-xs text-muted-foreground">Each column shows that version’s grades. Only comparable results count as fixes or regressions. Expand a warning in Cases to see what to rerun.</p>
+    </div>}
     {n > 0 && <>
       <table aria-label="Agent metrics" className="w-full table-fixed text-right text-sm tabular-nums [overflow-wrap:anywhere]">
         <thead><tr className="border-b border-border text-xs text-muted-foreground">
@@ -119,7 +124,7 @@ export function Scorecard({ report, limits }: { report: Report; limits: Limits }
         <tbody>
           {stat("Passed", s => fraction(s.pass))}
           {stat("Failed", s => amount(s.fail))}
-          {stat("Unverified", s => amount(s.unverified))}
+          {stat("Unverified grade", s => amount(s.unverified))}
           {caps.length > 0 && stat(`Passed within ${caps.join(" and ")}`, s => fraction(s.withinBudget))}
           {caps.length > 0 && !!(before.budgetUnknown || after.budgetUnknown) && stat("Limit result unknown", s => amount(s.budgetUnknown))}
           {stat("Tokens per pass", s => repeated ? efficiencyValues(s).tokens : amount(s.tokensPerPass))}

@@ -43,7 +43,7 @@ A call that cannot do what was asked raises `api.Problem`: `str(e)` is one plain
  "startedAt": "…", "endedAt": null, "about": {"tool": "trl", "version": "1.20.0"}, "result": null}
 ```
 
-`state` is `waiting`, `running`, `done`, `failed` or `cancelled`. `reason` is a sentence. `done` and `total` can be null, and `total` can still grow. `unit` is `bytes`, `packages`, `questions` or null. `result` is filled when the state is `done`.
+`state` is `waiting`, `running`, `done`, `failed` or `cancelled`. `reason` is a sentence. `done` and `total` can be null, and `total` can still grow. `unit` can be `bytes`, `packages`, `questions`, `calls` or null. `result` is filled when the state is `done`.
 
 | Call | Result |
 | --- | --- |
@@ -239,7 +239,8 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 | `readingFont` | `app` or `serif` |
 | `codeFont` | `system`, `menlo`, `consolas`, `courier` |
 | `reduceMotion`, `sidebarCollapsed`, `showRecent`, `rememberLogs` | Boolean |
-| `startPage` | `home`, `eval`, `runs`, `research` |
+| `startPage` | `home`, `eval`, `runs`, `research`, `experiments` |
+| `workspace` | `agent`, `training`, `inference` |
 | `homeMode` | `manual`, `agent` |
 | `liveRefresh` | 1, 2, 5 or 10 seconds |
 | `logRefresh` | 2, 5, 10 or 30 seconds |
@@ -265,6 +266,24 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 `split` reads JSON, JSON Lines, CSV and TSV: OpenAI messages and preferences, ShareGPT, Alpaca, prompt and completion, question and answer, text and label, chosen and rejected, and exports from Label Studio and Argilla. From Argilla only what people answered counts, not what a model suggested.
 
 `create_run` needs no `revision` here if exactly one model of that name is on this computer.
+
+## Project experiments
+
+Use `project_experiments(project)` to read the local experiment list, with pinned entries first. Each entry has an opaque `id`, a `stamp`, `workspace`, `kind`, `status`, `title`, `subtitle`, `updatedAt`, `detail`, `ref`, `pinned`, `archived` and optionally `metric`. The reference identifies the original case, run, decision or saved comparison. The index omits prompts, replies, change text, decision notes and training log text.
+
+- `agent` includes plans, prompt trials and pairs, workflows, single-case retests and decisions. A repeated workflow is one experiment.
+- `training` includes recorded model runs and imported training logs.
+- `inference` includes comparisons saved from recorded regression versions.
+- `planned`, `running`, `review`, `attention`, `decided` and `stale` describe where to resume. Review means results are available to inspect. It does not certify an improvement.
+
+Call `organize_experiment(project, id, stamp, action)` with the returned identifiers and one of `pin`, `unpin`, `archive` or `restore`. Refresh before making a second change. Archiving clears a pin and hides the entry in the active list. All four actions leave the underlying run and verification evidence intact.
+
+### Recorded inference comparisons
+
+1. `inference_versions(project)` lists regression versions and case counts. Keep samples separate from real data and text-only prompt trials.
+2. `inference_preview(project, before, after)` aligns cases under Verify's evidence rules. Check `complete`, `excluded`, `evidenceGaps`, `unknown`, `regressed`, `sample` and `notes` before interpreting `metrics.before` and `metrics.after`. End-to-end P95 and generation P95 are separate. Missing measurements stay null. Repeated workflows use all eligible attempts. The preview never calls a model server.
+3. `save_inference_comparison(project, before, after, stamp)` revalidates the preview stamp and saves version labels and aggregates. Saving an unchanged comparison again returns the same ID.
+4. `inference_comparison(project, id)` reads the saved snapshot. If a source revision changed, `stale` is true and live case links are withheld.
 
 ## Computers of your own
 
@@ -385,22 +404,61 @@ Read [Agent Eval](eval.md) for the local workflow. The window sends the selected
 - `compare_traces(project, before, after)` pairs regression cases by name and checks that inputs and targets match. `regression_suite(project, version)` returns inputs with id and prompt plus a stamp. `score_traces(project, baseline, version, stamp, answers)` records a new version from a list of objects with id and response. Missing cases stay missing. No recorded actions are executed.
 - An answer may include `durationMs`, `inputTokens`, `outputTokens`, `costUsd` and `verdict`. Use whole token counts, nonnegative numbers below 2^53 and an external verdict of `pass`, `fail` or `unknown`. Omit absent values. These measurements are reported by the caller. They do not imply a successful runtime. `outcome` and `compare_traces` keep their exact-match meaning.
 - `agent_scorecard(project, before, after, deadline_ms=None, budget_usd=None, require_checks=False, plan_id=None)` returns matched case counts, exclusions, fixes, regressions, and summaries for `before` and `after`. Each matched entry in `rows` links the original summaries with the combined `checked` result and the per-request `budget` result. Limits are inclusive. `pass` and `withinBudget` are counts out of `cases`, including unverified cases. `externalChecks` counts decisive verdicts. `elapsedCount`, `tokenCount` and `costCount` show coverage. Missing price or token coverage leaves the corresponding total and cost per pass null. `p95Ms` uses timed cases.
-- For complete matching suites with repeated workflows on either side, `agent_scorecard`, `decision_report` and new decision snapshots also return `efficiency`. Its `before` and `after` summaries pool every execution. `beforeAttempts` and `afterAttempts` give the number of attempts per side. `regressed` counts distinct tasks with a baseline pass and a candidate failure on any attempt. Resource goals use these pooled measurements. The original top-level summaries and correctness target describe the selected pair. Invalid or missing members prevent a group result and invalidate the previous stamp.
+- For complete matching suites with repeated workflows on either side, `agent_scorecard`, `decision_report` and new decision snapshots also return `efficiency`. Its `before` and `after` summaries pool every execution. `beforeAttempts` and `afterAttempts` give the number of attempts per side. `regressed` counts distinct comparable tasks with a baseline pass and a candidate failure on any attempt. Resource goals use these pooled measurements. The original top-level summaries and correctness target describe the selected pair. Invalid or missing members prevent a group result and invalidate the previous stamp.
 - When a baseline or another attempt supplied a verdict for a case, every candidate attempt needs one to pass. `checkGaps` counts omitted checks on the selected attempt. Both the scorecard and saved `suite` include `evidence.status` (`blocked`, `incomplete`, `review`), `reasons`, and optional `repeats` with attempts, selected, passed and total. Older decisions may lack this context.
 - Answers and independent trials can include a boolean `capped` or `truncated`. A truncated answer fails even if its visible text matches. `generationMs` measures model generation alone and does not count toward end-to-end timing. If a candidate repeats the `prompt` or `expected` field, each must match the baseline after trimming.
-- `trace_reliability(project, baseline, stamp, trials, k, require_checks=False)` checks up to 5,000 rows in memory against the stamped baseline. Supply `id`, `trial` (unique text per case), `response` and optionally `verdict`. Use 2–20 for `k`. With `require_checks=True`, a missing external verdict leaves a matching answer unresolved. `passAt1`, `passAtK` and `passAllK` are fractions across eligible cases or null if none qualify. `missing`, `insufficient` and `unscored` count mutually exclusive exclusions. See [the worked example](../examples/agent-eval/README.md).
+- `trace_reliability(project, baseline, stamp, trials, k, require_checks=False)` checks up to 5,000 rows in memory against the stamped baseline. Supply `id`, `trial` (unique text per case), `response` and optionally `verdict` with [check and state evidence](#external-checks-and-state-evidence). Use 2–20 for `k`. With `require_checks=True`, a missing external verdict leaves a matching answer unresolved. `passAt1`, `passAtK` and `passAllK` are fractions across eligible cases or null if none qualify. `missing`, `insufficient` and `unscored` count mutually exclusive exclusions. See [the worked example](../examples/agent-eval/README.md).
 - `trace_training_data(project, method, ids)` takes sft or dpo and a list of objects with id and revision. Writes only selected training examples to a JSONL file. Returns path, name, method and rows. Supply separate practice and optional test files in Train.
+
+### External checks and state evidence
+
+For `import_agent_run`, `score_traces` and trusted [workflow outputs](#workflow-verification), include the rule that produced each external verdict. A baseline row can look like this.
+
+```json
+{
+  "id": "save-item",
+  "prompt": "Save this run's item.",
+  "expected": "saved",
+  "response": "saved",
+  "verdict": "fail",
+  "check": {"id": "save@1", "kind": "state", "fingerprint": "fresh-read-equals-current-target", "name": "Save item"},
+  "state": {"source": "live", "fingerprint": "observed-old-value", "runId": "attempt-101"}
+}
+```
+
+Use one object per line for JSONL. For workflow output, return the response and evidence fields without the task ID, prompt or answer key. Try the [runnable SQLite example](../examples/verified-save/) to produce all three result files offline.
+
+| Field | Meaning |
+| --- | --- |
+| `check.id`, `check.fingerprint` | Both required with `check`. Supply a stable, versioned rule ID and a fingerprint of its logic, configuration and expectation. Keep the rule “read this run’s exact value” stable while supplying the fresh target separately to the harness. |
+| `check.kind`, `check.name` | Optional. Use `state` for an observed effect, `reply` for a response check, or `other` (default). A change to the kind changes the check. A display name alone has no effect. |
+| `state.source`, `state.fingerprint` | Both required with `state`. Use `live`, `replay` or `simulation` and an opaque token representing the observed state. The `simulated` flag on the task separately identifies sample data. |
+| `state.runId` | Optional. Use a distinct ID for each execution. One missing ID in a pair or the same ID on both sides cannot establish a fresh comparison. If both omit IDs, Bluefold cannot check for reuse. |
+
+A `check` requires a `verdict`. A `state` requires a `check`. IDs and fingerprints take 1–256 printable characters without surrounding spaces. A name takes 1–100 printable characters without surrounding spaces. Unknown fields inside these two objects are rejected. Keep raw state and secrets in your harness. Bluefold stores digests for the identifiers and fingerprints and discards the display name. Matching metadata relies on the caller’s evidence. Bluefold cannot verify what an external program actually checked.
+
+Use `agent_scorecard` to distinguish the reported grades from a comparable change. For matched rows with external evidence, `gradeChange` compares the two grades (`fixed`, `regressed`, `same`, `unknown`). `checkComparison` reports `same`, `changed` or `unknown`. `stateComparison` reports `same`, `different`, `unknown` or `none`. `evidenceReason` is null when the checks are comparable. Ordinary text-only rows omit these fields. Each side can include `checkKind` and `stateSource`. For an inconclusive comparison, `change` is `unknown` even if both grades are decisive. It counts toward neither fixes nor regressions. A known candidate failure still blocks the review.
+
+| Evidence reason | What to check |
+| --- | --- |
+| `check_changed`, `check_unknown` | Rerun the same rule on both sides and include its identity. Historical verdicts without identity can describe a grade but cannot establish a fix. |
+| `state_missing`, `state_conflict` | Supply observations for state checks. For the same state rule, investigate conflicting pass and fail verdicts on identical state fingerprints. |
+| `state_reused`, `run_unconfirmed` | Collect two fresh executions and identify both. |
+| `replay`, `simulation`, `source_changed` | Compare two live executions. Replay divergence or simulated state alone cannot establish an agent change. |
+| `attempt_mismatch` | Check the evidence across all attempts of the workflow. |
+
+The scorecard, [decision report](#change-review) and new suite snapshots summarize `checkChanges`, `replayCases` and `evidenceGaps`. Counts overlap. A case can include both a changed rule and a replay and still have just one evidence gap. For repeated workflows, `attemptCheckChanged` flags a different check on another attempt. `hasReplay` flags replay evidence in any attempt. For independent trials, `trace_reliability` compares structured evidence across every attempt of a case, including the baseline if it has a verdict. Incomparable cases count toward both `unscored` and `evidenceGaps`. The original counts of passes, failures and unknowns include all submitted trials. If the entire case uses only legacy verdicts, `legacyChecks` counts cases included in the rates without a verified rule identity. These rates describe recorded grades for one configuration. They cannot verify an improvement.
 
 ### Change plans and decisions
 
 These calls work offline in the project's Eval database, including on native Windows. Saving a decision records your judgment. Apply or undo the actual change in your agent or model.
 
-- `plan_trace_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None, report_id=None)` saves one proposal on the source trace. Choose `prompt`, `tools`, `context`, `memory`, `routing`, `workflow`, `model`, `data`, `finetune`, `rl` or `other`. Write 1–2,000 characters for the proposal and up to 500 for the measurement target. To clear a plan pass `""` for both `kind` and `note` and omit the optional fields.
+- `plan_trace_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None, report_id=None, diagnosis_stamp=None)` saves one proposal on the source trace. Choose `prompt`, `tools`, `context`, `memory`, `routing`, `workflow`, `model`, `data`, `finetune`, `rl` or `other`. Write 1–2,000 characters for the proposal and up to 500 for the measurement target. To clear a plan pass `""` for both `kind` and `note` and omit the optional fields.
 - The optional `threshold` is a percentage from 0 to 100 for a [suite goal](eval.md#check-a-suite-goal). Correctness uses the minimum candidate pass rate. Latency, tokens and cost use the minimum reduction in P95 duration, tokens per pass or cost per pass. Each goal also requires zero new failures. Reliability needs repeated trials. Omitting the threshold removes a previous goal.
 - The returned trace has a new revision. Active plans include `changeKind`, `changeNote`, `changeTarget`, `changeMetric` and `changePaper`, with `changeThreshold` only when set. Plans saved in earlier releases default to correctness with no target or citation. Pass a saved library ID to snapshot a paper's `{id, title}`, or an empty string for no citation. Removing a paper from the library leaves existing citations intact. Only `changeKind` appears in trace summaries. Plans and decisions stay out of trace review requests, regression inputs and training exports.
 - Pass the source trace ID as `plan_id` to `agent_scorecard` to evaluate its goal. The optional `goal` contains `metric`, `threshold`, measured percentage `value` (or null), `status` (`met`, `missed` or `incomplete`) and `reason`. Free text in the plan stays out of the scorecard.
-- `record_iteration(project, id, revision, candidate_id, candidate_revision, decision, note, stamp=None, deadline_ms=None, budget_usd=None, require_checks=False)` records `keep`, `revise` or `revert` with a reason of 1–2,000 characters. Check that the candidate includes the proposal first. Both revisions must be current. Use distinct regression versions with identical case names, inputs and expected answers. Both traces must come from sample cases or both from user cases. The selected rules must classify each as pass or fail, including any external verdict. A successful save clears the source plan and increments its revision in the same transaction. Read the source again before replanning.
-- Pass `stamp=report["stamp"], **report["limits"]` from the reviewed scorecard to save the suite comparison. Bluefold checks both versions and the applied rules again in the save transaction. A changed case, even outside the selected pair, invalidates the stamp. A stamp is required when a numerical goal or custom scoring rule is active. Legacy calls without a stamp save just the selected pair.
+- `record_iteration(project, id, revision, candidate_id, candidate_revision, decision, note, stamp=None, deadline_ms=None, budget_usd=None, require_checks=False)` records `keep`, `revise` or `revert` with a reason of 1–2,000 characters. Check that the candidate includes the proposal first. Both revisions must be current. Use distinct regression versions with identical case names, inputs and expected answers. Both traces must come from sample cases or both from user cases. The selected rules must classify each as pass or fail, including any external verdict. The selected pair must have comparable [check evidence](#external-checks-and-state-evidence). A successful save clears the source plan and increments its revision in the same transaction. Read the source again before replanning.
+- Pass `stamp=report["stamp"], **report["limits"]` from the reviewed scorecard to save the suite comparison. Bluefold checks both versions and the applied rules again in the save transaction. A changed case, even outside the selected pair, invalidates the stamp. A stamp is required when a numerical goal or custom scoring rule is active or either run belongs to a repeated workflow. Legacy calls without a stamp save just the selected pair.
 - The optional `suite` snapshot includes aggregate counts, measurements for both versions, scoring rules, the goal result when available, and up to five regressed candidate references (`id`, `revision`). It excludes other task names, prompts, answers and events.
 - To link a change to a local report, pass its ID as `report_id` to `plan_trace_change`. A new link requires a valid report. The full trace stores only `changeReportId`. Omit the argument to preserve it on edits, even after report deletion. Pass `""` to detach it. Recording a decision moves the ID to the saved iteration and clears the plan. General trace summaries, agent prompts and the shared decision report omit the ID.
 - `research_experiments(project, report_id)` returns `{plans, decisions}` from one local project snapshot. Open plans are trace summaries with `changeMetric` and, if set, `changeThreshold`. Matching decisions include `linkedRegressions` with only the trace summaries whose revisions still match. This query does not require access to the research library.
@@ -456,6 +514,18 @@ Each paper has `id`, `title`, `authors`, `published`, `abstract`, `source`, `url
 
 ## Diagnosis and prompt trials
 
+### Automatic diagnosis
+
+These two calls are read-only. They use the local project, never run a workflow or contact a model, and return no task text, event labels, check fingerprints or tool arguments.
+
+- `diagnosis_groups(project, version, example=False)` groups up to 100 recent failures from that version and origin by their primary observation. Each group has `code`, `title` and `cases` with trace IDs and revisions. Groups are ordered by size. A case appears at most once. Call the single-case API for any older record.
+- `automatic_diagnosis(project, id, revision)` returns `code`, `title`, `observations`, zero-based `steps`, an optional `hypothesis`, `nextCheck`, `action`, a nullable `proposal` and a review `stamp`. A hypothesis is a possible explanation. A missing hypothesis means the observations alone do not support one.
+- For a runtime pattern, `peers` counts up to 100 other graded regression traces in the same version and origin with comparable telemetry and check kinds. `partial` indicates more eligible cases. `passingId` and `failingId` point to examples that exhibit the same symptom. These cases can have different inputs. `recorded` instead links one comparable pass of the same task in another version, looking at up to ten recent matching names with passing replies. Replay checks apply. If no comparable pass is found, `comparisonGap` can identify an excluded grade and its `reason`, such as `check_changed`.
+- `retests` summarizes the latest 100 controls for this revision. It reports `status`, `count`, `total`, `stale`, `latestId`, the latest paired `effect` and `pairId`, `mixedEffects`, any first visible `difference`, and a more specific `nextCheck` when available. Use that check in preference to the original one. Use `reproduction_result` for the full pair.
+- `action` recommends inspection (`inspect`), a reviewed proposal (`plan`), another test (`reproduce`), revisiting a failed change (`improve`) or a full suite check (`verify`). Only a reviewed proposal should be passed to `plan_trace_change`. Pass the returned `stamp` as `diagnosis_stamp` alongside the source revision. Bluefold recomputes the diagnosis before saving, so an outdated suggestion cannot overwrite a plan or rely on a removed comparison. Refresh the diagnosis if the evidence changed.
+
+### Optional agent review
+
 - `diagnosis_preview(project, question, limit=100, version=None)` prepares a local message, stamp, counts, and anonymous row numbers for 1–100 recent saved execution traces. The optional version narrows the selection. Answer-only results are excluded. The question is included verbatim. The rows include measurements and statuses, with no case names, prompts, answers, notes, or tool text.
 - `diagnose_traces(project, question, stamp, preview, agent, model=None, limit=100, version=None, effort=None)` submits the approved message once, rejecting stale data. Pass the exact preview message and the same filters. Returns finding, hypothesis, proposal, target, kind, metric and cited rows linked to local trace IDs. Review the suggestion before calling `plan_trace_change`.
 - `prompt_preview(project, id, revision, scope="case")` prepares the saved instruction and one input, or use `scope="suite"` for the entire baseline up to 12 cases. It returns message, count and stamp. Expected and previous answers are excluded. Check the actual inputs for private content.
@@ -481,15 +551,56 @@ These calls require an original labelled regression trace with a matching diagno
 
 Saving a plan, asking an agent and launching a workflow are separate actions. Appended instructions need a compatible workflow that preserves the original prompt. A text-only prompt trial cannot apply this patch.
 
+## Replay and reproduction
+
+Start from a labelled regression trace and its current revision. [Compare saved runs or retest one case](eval.md#replay-and-reproduce-one-case). Reproduction results live in the project separately from regression versions and decisions.
+
+### Compare saved records
+
+- `replay_options(project, id, revision)` returns `matches` (trace `id`, `revision`, `version`), `excluded` and local reproduction `history`, newest first. Same-name cases with a different input, reference answer or sample origin count as excluded.
+- `replay_case(project, id, revision, other_id, other_revision)` reads a matching version locally without calling a program. It returns the other observation in `other` and a `comparison` with `before` and `after` grades, `sameAnswer`, `comparable`, [check evidence](#external-checks-and-state-evidence) where applicable and `steps`.
+
+When `steps.status` is `available`, each entry in `steps.rows` pairs zero-based event indices `before` and `after` (null for a gap). Its `change` is `same`, `changed`, `added` or `removed`. Changed rows list the affected `fields` among `Kind`, `Label`, `Status` and `Parent`. `steps.firstDifference` indexes the aligned rows, or is null when they match. The alignment ignores timing and local aliases. It cannot establish identical arguments or causes. Answer-only results, aggregate-only workflows and traces that exceed alignment limits return `unavailable` with a `reason` and empty rows. Step availability is independent of grade comparability.
+
+### Retest one task
+
+1. Choose a trusted [workflow](#workflow-verification). `reproduction_preview(project, id, revision, workflow, with_change=False)` returns `name`, `task`, `instruction`, `calls`, an optional `patch` and a `stamp`. Review the exact inputs and call count before requesting approval.
+2. `run_reproduction(project, id, revision, workflow, stamp, approved, with_change=False)` requires the matching preview and explicit approval. Poll `task(id)` using the returned task ID. On success, read `result.run`. The control receives the task and an empty instruction. With `with_change=True`, a second process receives the same task, saved instruction and any approved patch. Both calls must finish for the pair to be saved. Bluefold keeps the expected answer and previous response out of the request. Use disposable test data. A new process cannot reset external state or roll back a side effect.
+3. `reproduction_result(project, id, revision, run)` returns `control`, `originalComparison` and `status`. A paired result adds `candidate`, `changeComparison`, `effect`, the tested `instruction` and any `patch`. If the source revision has changed, pass the current revision. The historical result has `stale: true` and omits `originalComparison`.
+4. `remove_reproduction(project, id, revision, run)` deletes that local result. Removing the source trace deletes its reproduction history.
+
+For a fresh test with state evidence, give the original and each new observation a distinct `state.runId`. A test missing every execution ID also stays inconclusive. The preview binds the configured workflow command, case and change. Your harness is responsible for recording its own implementation, dependencies and environment.
+
+The control status is `reproduced`, `different_failure`, `not_reproduced`, `passed`, `new_failure` or `inconclusive`. A different failure, a changed control outcome or missing comparable evidence makes the effect `inconclusive`. Otherwise it is `passed_retest`, `still_fails`, `still_passes` or `regressed`. A passing retest covers this case only. Use [workflow verification](#workflow-verification) to test the full suite.
+
 ## Workflow verification
 
 - `try_refund_fix(project, id, revision, policy)` runs only on RF-018 in the synthetic 1.7 suite. Use `retry` or `unknown`. Saves one plan and three deterministic rounds locally and returns the first version name.
 
 - `workflows()` lists the IDs and display names of programs configured in the user's settings. Only entries with `harness: true` accept harness plans. In that case the preview and the program input include `patch`, and the program must return the exact `appliedPatch` on every call. A saved trace with `harnessApplied: true` records the program's own acknowledgement. See [Run a workflow](eval.md#run-a-workflow).
 - `workflow_preview(project, id, revision, workflow, version, attempts=1)` returns `name`, `version`, `instruction`, `inputs`, `count` and `stamp`. Previewing does not start the program. Present all inputs, the instruction, the destination and the number of calls before requesting consent.
-- `run_workflow(project, id, revision, workflow, version, stamp, approved, attempts=1)` starts an asynchronous task. Pass the same arguments, the stamp and explicit approval. Poll `task(id)` with the returned task ID or request `cancel(id)`. Only a complete result creates a new regression version. External side effects cannot be rolled back.
+- `run_workflow(project, id, revision, workflow, version, stamp, approved, attempts=1)` starts an asynchronous task. Pass the same arguments, the stamp and explicit approval. Poll `task(id)` with the returned task ID or request `cancel(id)`. Only a complete result creates a new regression version. The program can return [external check and state evidence](#external-checks-and-state-evidence) alongside its response. External side effects cannot be rolled back.
 - Set the same integer `attempts` in both calls (1–5). The preview lists all `versions`. The number of process launches is `count * attempts`.
-- `workflow_stability(project, version)` accepts any version from a completed multi-attempt workflow. Returns per-case outcomes, coverage, aggregate usage and observed pass rates. It refuses missing or mismatched groups. For harness workflows, `toolCallsReported` and `toolErrorsReported` distinguish explicitly supplied counts on each trace. A missing count makes its total null across repeated attempts.
+- `workflow_stability(project, version)` accepts any version from a completed multi-attempt workflow. Returns per-case outcomes, coverage, aggregate usage and observed pass rates. Cases with an `evidenceReason` count toward `evidenceGaps`. They keep their recorded grades and usage but are excluded from rates and instability counts. It refuses missing or mismatched groups. For harness workflows, `toolCallsReported` and `toolErrorsReported` distinguish explicitly supplied counts on each trace. A missing count makes its total null across repeated attempts.
+
+### Workflow steps
+
+For both reproduction and suite runs, a workflow may return 1–200 ordered `steps` alongside `response`. Each step accepts only `kind`, `label`, `status` (`ok`, `error` or `unknown`) and optional `parent` (null or the zero-based index of an earlier step).
+
+```json
+{"response":"saved","steps":[{"kind":"agent","label":"Agent run","status":"ok"},{"kind":"tool","label":"Read","status":"ok","parent":0}]}
+```
+
+| Kind | Allowed labels |
+| --- | --- |
+| `agent` | `Agent run` |
+| `tool` | `Tool call`, `Read`, `Write`, `Lookup`, `Retry`, `Check state` |
+| `model` | `Model call`, `Model request` |
+| `retrieval` | `Retrieval` |
+| `message` | `Message`, `Agent reply` |
+| `other` | `Step` |
+
+A capitalized kind followed by a space and a number from 1 to 200, such as `Tool 2`, is a run-local alias. Bluefold uses the first label in the row for alignment. Omit private names, arguments and outputs. Bluefold derives `toolCalls` and `toolErrors` from the steps and rejects conflicting totals. A successful tool call can still fail an [external check](#external-checks-and-state-evidence). See the [SQLite workflow](../examples/reproduce-save/).
 
 ## Change review
 

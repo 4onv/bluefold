@@ -16,7 +16,7 @@ import type { ResearchAction } from "@/parts/assistance"
 import { at } from "@/route"
 import { PatchDetails } from "@/parts/harness-patch"
 
-export function History({ project, research, traces }: { project: string; research: ResearchAction; traces: TraceSummary[] }) {
+export function History({ project, research, traces, decisionId }: { decisionId?: string; project: string; research: ResearchAction; traces: TraceSummary[] }) {
   const { data, problem, reload } = useCall<Iteration[]>("iterations", { project })
   const [remove, setRemove] = useState<Iteration>()
   const action = useAction()
@@ -27,7 +27,11 @@ export function History({ project, research, traces }: { project: string; resear
       <p className="mb-3 text-muted-foreground">No decisions yet. Verify a planned change and record whether to keep, revise, or revert it.</p>
       <Button variant="outline" asChild><a href={cycleLink("verify")}>Review changes</a></Button>
     </div>}
-    {data?.map(row => {
+    {decisionId && <div className="flex flex-wrap items-center gap-2">
+      {data && !data.some(row => row.id === decisionId) && <span>This decision is no longer available.</span>}
+      <Button asChild variant="link" size="sm"><a href={cycleLink("repeat")}>All decisions</a></Button>
+    </div>}
+    {data?.filter(row => !decisionId || row.id === decisionId).map(row => {
       const { source, candidate, decision, metric, paper } = row
       const next = decision === "revert" ? source : candidate
       const compare = [source, candidate].map(s => formatIterationValue(metric, s.value))
