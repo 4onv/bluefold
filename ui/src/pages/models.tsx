@@ -25,7 +25,7 @@ export function ModelsPage() {
   const failed = tasks?.find(t => t.state === "failed" && t.about.model === found?.name)
 
   return (
-    <div className="mx-auto grid max-w-4xl gap-5">
+    <div className="mx-auto grid max-w-workspace gap-5">
       <PageHeader title="Models" description="Bluefold reuses models in your local Hugging Face cache." />
       {live.map(t => <TaskLine key={t.id} task={t} onCancel={again} className="rounded-(--radius-panel) border border-border p-panel" />)}
       {models && models.length > 0 && (

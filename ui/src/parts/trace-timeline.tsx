@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Bot, ChevronLeft, ChevronRight, CircleDot, Cpu, Database, MessageSquare, Pause, Play, Wrench } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { SectionHeader } from "@/components/ui/page-header"
 import { cn } from "@/lib/utils"
 import { elapsed, StatusBadge, type Event, type Snapshot } from "@/parts/trace"
 
@@ -61,13 +60,20 @@ export function Timeline({ trace, focus, live = false, description, modes, chart
   }, [index, !!chart])
   if (!selected) return <p className="text-sm text-muted-foreground">Waiting for the first step.</p>
   return <section className="grid min-w-0 gap-3">
-    <SectionHeader title="Execution trace" description={description ?? scale} actions={live ?
-      <Button size="sm" variant="ghost" aria-pressed={position == null} onClick={() => setPosition(position == null ? index : undefined)}>Follow latest</Button> : <>
-      <Button size="icon-sm" variant="ghost" aria-label="Previous step" onClick={() => select(index - 1)} disabled={!index}><ChevronLeft /></Button>
-      <Button size="sm" variant="ghost" onClick={() => { if (index === events.length - 1) setPosition(0); setPlaying(!playing) }} disabled={events.length < 2}>{playing ? <><Pause />Pause replay</> : <><Play />Replay steps</>}</Button>
-      <Button size="icon-sm" variant="ghost" aria-label="Next step" onClick={() => select(index + 1)} disabled={index >= events.length - 1}><ChevronRight /></Button>
-    </>} />
-    {modes}
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-2">
+        <h2 className="text-section font-semibold">Execution trace</h2>
+        {modes}
+      </div>
+      <div data-slot="header-actions" className="flex items-center gap-1">
+        {live ? <Button size="sm" variant="ghost" aria-pressed={position == null} onClick={() => setPosition(position == null ? index : undefined)}>Follow latest</Button> : <>
+          <Button size="icon-sm" variant="ghost" aria-label="Previous step" onClick={() => select(index - 1)} disabled={!index}><ChevronLeft /></Button>
+          <Button size="sm" variant="ghost" onClick={() => { if (index === events.length - 1) setPosition(0); setPlaying(!playing) }} disabled={events.length < 2}>{playing ? <><Pause />Pause replay</> : <><Play />Replay steps</>}</Button>
+          <Button size="icon-sm" variant="ghost" aria-label="Next step" onClick={() => select(index + 1)} disabled={index >= events.length - 1}><ChevronRight /></Button>
+        </>}
+      </div>
+    </div>
+    {(!chart || description) && <p className="text-xs text-muted-foreground">{description ?? scale}</p>}
     <div className="min-w-0 overflow-hidden border-y border-border">
       {chart ? chart(index, select) : <div className="relative max-h-96 divide-y divide-border overflow-auto">
         {events.slice(group, group + 100).map((e, i) => {

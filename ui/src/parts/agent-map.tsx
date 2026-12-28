@@ -1,16 +1,16 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
-import { GitBranch, Network, Timer, Waypoints } from "lucide-react"
+import { GitBranch, Network, Timer } from "lucide-react"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { cn } from "@/lib/utils"
 import { elapsed, type Snapshot } from "@/parts/trace"
-import { eventIcons, StepStatus, Timeline } from "@/parts/trace-timeline"
+import { StepStatus, Timeline } from "@/parts/trace-timeline"
 
 type View = "calls" | "workflow" | "timing"
 type Point = { x: number; y: number }
-type Node = Point & { id: string; label: string; visits: number[] }
+type Node = Point & { id: string; label: string; visits: number[]; columns: number }
 type Edge = { from: string; to: string }
 
-const column = 196, rowHeight = 96, halfHeight = 30
+const column = 196, columnGap = 16, rowHeight = 96, halfHeight = 30
 
 // Use the recorded parent, never neighboring timestamps, to connect operations.
 // A workflow has its own edges and a node can have zero, one or many visits.
@@ -19,13 +19,13 @@ function diagram(trace: Snapshot, workflow: boolean, start: number) {
   const edges: Edge[] = []
   const graph = workflow && trace.workflow
   if (graph) {
-    for (const { id, label } of graph.nodes) nodes.set(id, { id, label, visits: [], x: 0, y: 0 })
+    for (const { id, label } of graph.nodes) nodes.set(id, { id, label, visits: [], x: 0, y: 0, columns: 1 })
     trace.events.forEach((_, i) => nodes.get(graph.steps[i])?.visits.push(i))
     for (const edge of graph.edges) if (nodes.has(edge.from) && nodes.has(edge.to)) edges.push(edge)
   } else {
     trace.events.slice(start, start + 100).forEach((event, offset) => {
       const i = start + offset, id = String(i)
-      nodes.set(id, { id, label: event.alias || event.label, visits: [i], x: 0, y: 0 })
+      nodes.set(id, { id, label: event.alias || event.label, visits: [i], x: 0, y: 0, columns: 1 })
       if (event.parent != null && event.parent >= start && event.parent < start + 100 && trace.events[event.parent]) {
         edges.push({ from: String(event.parent), to: id })
       }
@@ -61,6 +61,7 @@ function diagram(trace: Snapshot, workflow: boolean, start: number) {
   }
   const width = Math.max(1, ...ranks.map(row => row.length)) * column
   ranks.forEach(row => row.forEach((n, col) => {
+    n.columns = row.length
     n.x = (col + 0.5) * width / row.length
     n.y = (n.y + 0.5) * rowHeight
   }))
@@ -107,9 +108,7 @@ function Chart({ trace, workflow, index, select }: ChartProps) {
     observer.observe(box)
     return () => observer.disconnect()
   }, [selected, width, height, workflow])
-  return <div ref={viewport} className="max-h-96 min-w-0 overflow-auto bg-surface" style={{
-    backgroundImage: "radial-gradient(var(--gray-alpha-150) 1px, transparent 1px)", backgroundSize: "14px 14px"
-  }}>
+  return <div ref={viewport} className="max-h-96 min-w-0 overflow-auto">
     <div className="relative mx-auto max-w-full" style={{ width: width / 16 + "rem", minWidth: width / column * 9 + "rem", height: height / 16 + "rem" }}>
       <svg className="absolute inset-0 size-full text-muted-foreground" aria-hidden preserveAspectRatio="none" viewBox={`0 0 ${width} ${height}`}>
         {edges.map(({ from, to }, i) => {
@@ -124,25 +123,30 @@ function Chart({ trace, workflow, index, select }: ChartProps) {
         const active = selected === id
         const step = active ? visit : visits.at(-1)
         const e = step == null ? undefined : trace.events[step]
-        const Icon = e ? eventIcons[e.kind] : Waypoints
+        // Put HTTP failures on the status line so a long operation name never hides the code.
+        const http = e?.status === "error" && label.match(/^(.+) · HTTP (\d{3})$/)
+        // Workflows can have lateral edges. A call tree can use extra space on sparse rows.
+        const nodeWidth = (column - columnGap) / (workflow ? width : column * node.columns)
         const next = step === index ? visits[(visits.indexOf(index) + 1) % visits.length] : step
         return <button key={id} type="button" disabled={!e} aria-pressed={active}
           title={visits.length > 1 ? label + " · Click to cycle through visits" : label}
           onClick={() => { if (next != null) select(next) }}
           style={{ top: (node.y - halfHeight) / 16 + "rem", height: halfHeight / 8 + "rem",
-            left: node.x / width * 100 + "%", width: (column - 20) / width * 100 + "%" }}
-          className={cn("absolute grid -translate-x-1/2 content-center gap-1 rounded-(--radius-panel) border border-outline-border bg-background px-2.5 text-left text-xm shadow-card focus-ring transition-colors enabled:hover:border-outline-border-hover",
-            !e && "border-dashed bg-surface text-muted-foreground shadow-none",
-            e?.status === "error" && "border-destructive/45 bg-danger-surface",
+            left: node.x / width * 100 + "%", width: nodeWidth * 100 + "%", maxWidth: "11rem" }}
+          className={cn("absolute grid -translate-x-1/2 content-center gap-1 rounded-md border border-outline-border bg-background px-1.5 text-left text-xm focus-ring transition-colors enabled:hover:border-outline-border-hover",
+            !e && "border-dashed bg-surface text-muted-foreground",
+            e?.status === "error" && "border-destructive/25 bg-[color-mix(in_srgb,var(--destructive)_4%,var(--background))]",
             e?.running && "border-chart-4 bg-chart-primary-fill",
-            active && "border-chart-4 ring-2 ring-chart-4/25")}>
-          <span className="flex min-w-0 items-center gap-1.5 font-medium">
-            <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            <span className="truncate">{label}</span>
+            active && "border-action-ink bg-[color-mix(in_srgb,var(--action-ink)_5%,var(--background))] enabled:hover:border-action-ink")}>
+          <span className="flex min-w-0 items-center gap-0.5 font-medium">
+            <span className="truncate">{http ? http[1] : label}</span>
             {step != null && <span className="ml-auto font-mono text-2xs text-muted-foreground">#{step + 1}</span>}
           </span>
-          <span className="flex items-center justify-between gap-1 text-xs text-muted-foreground tabular-nums">
-            {e ? <><StepStatus event={e} /><span className="truncate">{visits.length > 1 ? visits.length + " visits" : elapsed(e.durationMs)}</span></> : label === "Start" || label === "End" ? "Boundary" : "Not observed"}
+          <span className="flex min-w-0 items-center justify-between gap-1 text-xs text-muted-foreground tabular-nums">
+            {e ? <>
+              {http && !e.running ? <span className="shrink-0 font-medium text-destructive"><span className="sr-only">Error </span>HTTP {http[2]}</span> : <StepStatus event={e} />}
+              <span className="truncate">{visits.length > 1 ? visits.length + " visits" : elapsed(e.durationMs)}</span>
+            </> : label === "Start" || label === "End" ? "Boundary" : "Not observed"}
           </span>
         </button>
       })}
@@ -164,7 +168,7 @@ export function AgentMap({ trace, live = false, focus }: { trace: Snapshot; live
   </SegmentedControl>
   const description = view === "workflow" ? "Possible paths. Recorded visits appear on the nodes." :
     view === "timing" ? undefined : !linked ? "No parent links recorded. Steps are shown separately." :
-    trace.events.length > 100 ? "Parent links within each group of 100 steps." : "Lines connect each recorded step to its parent."
+    trace.events.length > 100 ? "Parent links within each group of 100 steps." : undefined
   return <Timeline trace={trace} live={live} focus={focus} modes={modes} description={description}
     chart={view === "timing" ? undefined : (index, select) =>
       <Chart key={view} trace={trace} workflow={view === "workflow"} index={index} select={select} />} />

@@ -16,7 +16,7 @@ function Progress({ className, value, max = 100, ...props }: Omit<ComponentProps
     {...props}
   >
     <ProgressPrimitive.Indicator data-slot="progress-indicator"
-      className="h-full rounded-full bg-primary transition-[width] duration-(--duration-feedback) motion-reduce:transition-none data-[state=indeterminate]:mx-auto data-[state=indeterminate]:w-1/3 motion-safe:data-[state=indeterminate]:mx-0 motion-safe:data-[state=indeterminate]:animate-progress-sweep"
+      className="h-full rounded-full bg-action transition-[width] duration-(--duration-feedback) motion-reduce:transition-none data-[state=indeterminate]:mx-auto data-[state=indeterminate]:w-1/3 motion-safe:data-[state=indeterminate]:mx-0 motion-safe:data-[state=indeterminate]:animate-progress-sweep"
       style={current === null ? undefined : { width: (current / maximum) * 100 + "%" }}
     />
   </ProgressPrimitive.Root>

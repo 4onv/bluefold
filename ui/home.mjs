@@ -41,7 +41,7 @@ try {
   const button = name => page.getByRole("button", { name, exact: true })
   const link = name => page.getByRole("link", { name, exact: true })
   const shot = async name => {
-    if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: true })
+    if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: true, animations: "disabled" })
   }
   await page.goto(address)
   const sidebar = page.getByRole("navigation", { name: "Workspace" })
@@ -57,6 +57,13 @@ try {
   assert.deepEqual(await sidebar.getByRole("link").allTextContents(), ["Home", "Experiments", "Monitor", "Research", "Evaluate", "Diagnose", "Improve", "Verify"])
   for (const name of ["Evidence", "Resources"]) assert.equal(await group(name).getAttribute("aria-expanded"), "false")
   assert.equal(await page.locator("main").getByRole("link").count(), 4)
+  await page.evaluate(() => document.fonts.ready)
+  const layout = await page.locator("main").evaluate(main => {
+    const rows = [...main.querySelectorAll('[aria-label="Use your own data"] a')]
+    return [getComputedStyle(main.querySelector("h1")).fontSize,
+      getComputedStyle(rows[0]).fontSize, rows.every(row => row.getBoundingClientRect().height <= 44)]
+  })
+  assert.deepEqual(layout, ["18px", "13px", true], "desktop launch actions should occupy a single line")
   await shot("welcome")
   await narrow("welcome-narrow")
   await page.emulateMedia({ colorScheme: "dark" })

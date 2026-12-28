@@ -24,7 +24,7 @@ body { margin: 0; min-width: 320px; }
   --radius-menu: 11px;
   --radius-menu-item: 5px;
   --radius-dialog: 14px;
-  --bar-height: max(46px, env(titlebar-area-height, 0px));
+  --bar-height: max(44px, env(titlebar-area-height, 0px));
   --sidebar-size: 184px;
   --chrome: var(--sidebar);
   --toolbar: var(--background);
@@ -69,15 +69,16 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
 [data-slot="sheet-content"]:has(> [data-slot="sidebar-nav"]) > button[aria-label="Close"] {
   top: calc((var(--bar-height) - var(--control-height-sm)) / 2);
 }
-.lucide { stroke-width: 1.65; }
+.lucide { stroke-width: 1.55; }
+input:is([type="checkbox"], [type="radio"]) { accent-color: var(--action); }
 [data-slot="sidebar-nav"] { user-select: none; }
 [data-slot="sidebar-group"] ul { gap: 1px; }
-[data-slot="sidebar-group"]:has(> ul:not(.hidden)) { margin-bottom: 6px; }
+[data-slot="sidebar-group"]:has(> ul:not(.hidden)) { margin-bottom: 10px; }
 [data-slot="sidebar-group"] > button { min-height: max(28px, 1.75rem); }
-[data-slot="sidebar-item"] { font-size: var(--text-label); font-weight: 400; border-radius: 7px; }
-[data-slot="sidebar-item"] svg { color: var(--nav-icon); stroke-width: 1.7; }
+[data-slot="sidebar-item"] { font-size: var(--text-label); font-weight: 400; border-radius: 6px; }
+[data-slot="sidebar-item"] svg { color: var(--nav-icon); stroke-width: 1.5; width: 15px; height: 15px; }
 [data-slot="sidebar-item"][aria-current] { background: var(--selection-tint); font-weight: 500; }
-[data-slot="sidebar-item"][aria-current] svg { color: var(--sidebar-accent-foreground); }
+[data-slot="sidebar-item"][aria-current] svg { color: var(--action-ink); stroke-width: 1.7; }
 /* Use the same quiet disclosure mark in forms, reports and side panels. */
 :where(.workspace-pane, [role="dialog"]) details > summary:not(.flex) {
   list-style: none;
@@ -100,11 +101,27 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
 :where(.workspace-pane, [role="dialog"]) details[open] > summary:not(.flex)::before {
   transform: translateY(-.1em) rotate(135deg);
 }
-[data-slot="button"][data-variant="default"]:not(:disabled) { color: white; background: var(--action); }
-[data-slot="button"][data-variant="default"]:not(:disabled):hover { background: var(--action-hover); }
-[data-slot="button"][data-variant="outline"] { border-color: var(--border); box-shadow: 0 1px 2px #00000009; }
-[data-slot="button"][data-variant="outline"]:hover { background: var(--control-hover); }
-[data-slot="header-actions"] { gap: 6px; }
+/* Toolbar controls keep their full hit area. Only the primary action has a fill at rest. */
+[data-slot="header-actions"] :is([data-variant="ghost"], [data-variant="outline"]):not(:disabled, :hover, :focus-visible, [aria-pressed="true"], [data-state="open"]) {
+  color: color-mix(in srgb, var(--foreground) 48%, var(--muted-foreground));
+}
+.filter-bar [data-slot="select-trigger"] {
+  padding-inline: .375rem;
+}
+.filter-bar [data-slot="select-trigger"]:not(:hover, :focus-visible, [data-state="open"], [aria-invalid="true"]) {
+  background: transparent;
+  border-color: transparent;
+}
+[data-slot="segmented-control-item"][data-state="checked"]:not(:focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--segment-edge), 0 1px 2px #0000000d;
+}
+@media (forced-colors: active) {
+  [data-slot="segmented-control-item"][data-state="checked"],
+  [data-slot="sidebar-item"][aria-current], .settings-tabs button[data-state="active"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
 :is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-radio-item"]):focus,
 [data-slot="agent-row"]:is(:hover, :focus-visible), [data-slot="model-row"][data-highlighted] {
   background-color: var(--action);
@@ -115,12 +132,12 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
 
 @media (pointer: fine) {
   :root {
-    --control-height-xs: 22px;
-    --control-height-sm: 26px;
-    --control-height-md: 28px;
-    --control-height-lg: 32px;
-    --field-height: 30px;
-    --menu-item-height: 26px;
+    --control-height-xs: max(22px, 1.375rem);
+    --control-height-sm: max(26px, 1.625rem);
+    --control-height-md: max(28px, 1.75rem);
+    --control-height-lg: max(32px, 2rem);
+    --field-height: max(29px, 1.8125rem);
+    --menu-item-height: max(26px, 1.625rem);
     --panel-padding: 16px;
     --stack-gap: 12px;
   }
@@ -139,7 +156,7 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
 }
 @media (prefers-reduced-transparency: no-preference) {
   :root[data-color-theme="bluefold"]:has(.workspace-bar[data-mac]) {
-    --chrome: rgba(252,252,254,.9);
+    --chrome: rgba(247,248,250,.9);
     --toolbar: rgba(255,255,255,.92);
   }
   :root.dark[data-color-theme="bluefold"]:has(.workspace-bar[data-mac]) {
@@ -186,7 +203,7 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
 .settings-dialog {
   width: min(710px, 100vw - 2rem);
   max-width: none;
-  height: min(max(576px, 32.5rem), 100dvh - 2rem);
+  height: min(max(610px, 35rem), 100dvh - 2rem);
   padding: 0;
   overflow: hidden;
   display: block;
@@ -208,7 +225,7 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 7px 10px;
+  padding: 6px 10px;
   border-radius: 7px;
   font-size: var(--text-label);
   line-height: 1.375;
@@ -217,10 +234,11 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
 .settings-tabs svg { color: var(--nav-icon); flex-shrink: 0; }
 .settings-tabs button:hover { background: var(--sidebar-accent); }
 .settings-tabs button[data-state="active"] { background: var(--selection-tint); color: var(--foreground); font-weight: 500; }
-.settings-tabs button[data-state="active"] svg { color: currentColor; }
+.settings-tabs button[data-state="active"] svg { color: var(--action-ink); }
 .settings-header { display: flex; gap: 12px; align-items: center; padding: 15px 16px 12px 24px; }
 .settings-content { overflow-y: auto; overscroll-behavior: contain; min-width: 0; padding: 0 24px 20px; }
 .settings-content > * + * { border-top: 1px solid var(--border); }
+.settings-content > .settings-row + .settings-row { border-top: 0; }
 .settings-content [data-slot="switch"][data-state="checked"] { background: var(--action); }
 .settings-content [data-slot="switch"] > span { background: white; }
 .settings-content [data-slot="switch"][data-state="unchecked"] { border-color: var(--muted-foreground); }
@@ -232,7 +250,7 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 20px;
-  padding-block: 12px;
+  padding-block: 9px;
 }
 .settings-row > div:first-child { flex: 1 1 175px; }
 .settings-select {
@@ -241,25 +259,24 @@ html { scroll-padding-top: calc(var(--bar-height) + .75rem); }
   max-width: 100%;
   height: max(28px, 1.8rem);
   padding: 0 28px 0 9px;
-  background: var(--background);
+  background: var(--field-surface);
   font-size: var(--text-label);
-  border: 1px solid var(--gray-alpha-300);
+  border: 1px solid var(--input);
   border-radius: var(--radius-field);
-  box-shadow: 0 1px 2px #00000008;
   cursor: pointer;
 }
-.settings-select:hover { background: var(--control-hover); }
+.settings-select:hover { background: var(--field-hover); border-color: var(--input-hover); }
 .settings-row:has(.appearance-mode) > div:first-child { flex-basis: auto; }
 .appearance-mode svg { width: 14px; height: 14px; }
 .theme-option { display: grid; gap: 7px; padding: 2px; font-size: var(--text-caption); border-radius: 7px; }
-.theme-option[data-state="checked"] { font-weight: 600; }
+.theme-option[data-state="checked"] { color: var(--action-ink); font-weight: 500; }
 .theme-option:hover .theme-swatch { outline: 1px solid currentColor; }
-.theme-option[data-state="checked"] .theme-swatch { outline: 2px solid currentColor; outline-offset: 2px; }
+.theme-option[data-state="checked"] .theme-swatch { outline: 1.5px solid currentColor; outline-offset: 1px; }
 .theme-swatch {
   display: grid;
   grid-template-columns: 29% 1fr;
   border-radius: 7px;
-  height: 60px;
+  height: 54px;
   overflow: hidden;
   border: 1px solid var(--gray-alpha-300);
   background: var(--background);

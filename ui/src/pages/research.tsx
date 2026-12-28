@@ -1,7 +1,7 @@
 import { progressLabel } from "@/parts/reading-tools"
 import { usePreferences } from "@/parts/preferences"
 import { Activity, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { Bookmark, BookmarkCheck, Bot, ChevronRight, ExternalLink, ListPlus, Search } from "lucide-react"
+import { Bookmark, BookmarkCheck, Bot, ExternalLink, ListPlus, Search } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -178,9 +178,9 @@ export default function ResearchPage({ project, intent }: { project: string | nu
         const more = "votes" in p ? [p.votes ? count(p.votes, "vote") : "", about(p.topics)] : library && item ? [about(item.topics)] : []
         const state = item ? [item.read ? "Read" : "Unread", item.hasPdf && (item.page > 1 ? `PDF, page ${item.page}` : "PDF"), item.hasText && "Offline text", item.guide && "Reading guide", item.notes && "Notes"]
           : kept ? [kept.read ? "Read" : "Unread", kept.hasPage && "Offline page", kept.notes && "Notes"] : []
-        return <li key={paper?.ref ?? p.id} className="flex min-w-0 items-start gap-3 py-4">
+        return <li key={paper?.ref ?? p.id} className="flex min-w-0 items-start gap-3 py-3">
           <button className="group grid min-w-0 flex-1 gap-1 rounded-sm text-left focus-ring" disabled={action.going} onClick={() => open(p)}>
-            <span className="text-[0.97rem] leading-[1.45] font-semibold tracking-[-0.01em] [overflow-wrap:anywhere] group-hover:underline">{p.title}</span>
+            <span className="text-section leading-5 font-semibold tracking-[-0.01em] [overflow-wrap:anywhere] group-hover:underline">{p.title}</span>
             {paper ? <Citation paper={paper} short more={more.filter(Boolean)} />
               : post && <span className="text-xs leading-5 text-muted-foreground">{[post.published, post.source, about(post.topics)].filter(Boolean).join(" · ")}</span>}
             <span className="mt-0.5 line-clamp-2 text-sm leading-[1.55] text-foreground/80 [overflow-wrap:anywhere]">{paper ? paper.guide?.why ?? paper.abstract : post?.summary}</span>
@@ -194,7 +194,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
               const source = await call<StudySource>("research_source", { ref: paper?.ref ?? "post:" + p.id })
               study({ source, from: library ? "Library" : "Discover" })
             })}><ListPlus /></Button>}
-          {library ? <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : <span className="flex shrink-0">
+          {!library && <span className="flex shrink-0">
             {post && <Button variant="ghost" size="icon-sm" asChild><a href={post.url} target="_blank" rel="noreferrer" title="Open the original" aria-label={`Open the original of ${post.title}`}><ExternalLink /></a></Button>}
             {done ? <span className="grid size-control-sm shrink-0 place-items-center text-muted-foreground" title="Saved"><BookmarkCheck className="size-4" aria-label="Saved" /></span>
               : <Button variant="ghost" size="icon-sm" disabled={action.going} title={item ? "Save guide" : "Save to library"} aria-label={`Save ${p.title}`} onClick={() => run("Saving…", () => paper ? save([paper]) : savePost(p as Post))}><Bookmark /></Button>}
@@ -207,9 +207,9 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   {opened && ("ref" in opened ? <Reader key={opened.ref} paper={opened} saved={byId.get(opened.id)} refresh={changed} save={save} back={() => setOpened(undefined)} />
     : <PostReader key={opened.id} post={opened} saved={mineToo(opened)} refresh={changed} save={savePost} back={() => setOpened(undefined)} />)}
   <Activity mode={opened ? "hidden" : "visible"}>
-  <Tabs value={tab} onValueChange={next => { setTab(next); if (next === "deep") setStudying(true); action.clear() }} className="mx-auto min-w-0 max-w-3xl gap-5">
+  <Tabs value={tab} onValueChange={next => { setTab(next); if (next === "deep") setStudying(true); action.clear() }} className="mx-auto min-w-0 max-w-workspace gap-5">
     <PageHeader title="Research" className="items-center" actions={<>
-      <TabsList aria-label="Research">
+      <TabsList variant="segmented" aria-label="Research">
         <TabsTrigger value="discover">Discover</TabsTrigger>
         <TabsTrigger value="deep">Deep research</TabsTrigger>
         <TabsTrigger value="library">Library · {saved.length + posts.length}</TabsTrigger>
@@ -269,12 +269,12 @@ export default function ResearchPage({ project, intent }: { project: string | nu
         {feed.length > length && <Button size="sm" variant="outline" className="justify-self-center" onClick={() => setLength(length + STEP)}>Show more</Button>}
       </section> : !action.going && <>
         <section className="min-w-0">
-          <SectionHeader title="Starting points" description="Choose a paper to fill in its arXiv ID." />
-          <ul className="mt-2 divide-y divide-border">
+          <SectionHeader inlineDescription title="Starting points" description="Choose a paper to fill in its arXiv ID." />
+          <ul className="@container mt-2">
             {examples.map(([title, id, reason]) => <li key={id}>
-              <button className="group flex w-full items-center gap-3 rounded-sm py-2.5 text-left focus-ring" onClick={() => { setQuery(id); setGoal(""); action.clear(); searchField.current?.focus() }}>
-                <span className="min-w-0 flex-1 text-xm"><span className="font-medium group-hover:underline">{title}</span><span className="mt-0.5 block text-muted-foreground">{reason}</span></span>
-                <span className="text-xs text-muted-foreground">{id}</span><ChevronRight className="size-3.5 text-muted-foreground" />
+              <button className="group flex w-full items-center gap-3 rounded-sm py-2.5 text-left focus-ring hover:bg-control-hover" onClick={() => { setQuery(id); setGoal(""); action.clear(); searchField.current?.focus() }}>
+                <span className="grid min-w-0 flex-1 gap-y-0.5 text-xm @[36rem]:grid-cols-[16rem_minmax(0,1fr)]"><span className="font-medium group-hover:underline">{title}</span><span className="text-muted-foreground">{reason}</span></span>
+                <span className="text-xs text-muted-foreground tabular-nums">{id}</span>
               </button>
             </li>)}
           </ul>

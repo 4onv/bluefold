@@ -45,7 +45,7 @@ function MeasurementsTable({ summary, before, after }: { summary: Summary; befor
       const delta = absolute ? right - left : (right / left - 1) * 100
       change = (delta > 0 ? "+" : delta < 0 ? "−" : "") + number(Math.abs(delta)) + (absolute ? "" : "%")
     }
-    return <tr className="border-b border-border">
+    return <tr className="hover:bg-muted/50">
       <th scope="row" className="py-1.5 text-left font-normal">{label}</th>
       <td>{left == null ? "—" : format(left, a)}</td>
       <td>{right == null ? "—" : format(right, b)}</td>
@@ -64,7 +64,7 @@ function MeasurementsTable({ summary, before, after }: { summary: Summary; befor
         <th scope="col">Candidate<span className="block truncate text-xs font-normal" title={after}>{after}</span></th>
         <th scope="col" className="w-[19%]">Change</th>
       </tr></thead>
-      <tbody>
+      <tbody className="border-b border-border">
         {row("Passed", "passed", passed, true)}
         {row("Failed", "failed", number, true)}
         {(a.error > 0 || b.error > 0) && row("Request errors", "error")}
@@ -153,7 +153,7 @@ export function BenchmarkResults({ summary, names, before, after, ...source }: S
     </section>
     <MeasurementsTable summary={summary} before={before} after={after} />
     <section className="min-w-0">
-      <SectionHeader title="Cases" description="Passes on paired attempts, baseline → candidate. Open a case to inspect the replies." />
+      <SectionHeader title="Cases" inlineDescription description="Paired passes, baseline → candidate. Select a case to inspect replies." />
       <div className="mt-2 divide-y divide-border border-y border-border">
         {(all ? rows : rows.slice(0, 8)).map(row => {
           const active = open === row.case

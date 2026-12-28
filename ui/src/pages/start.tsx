@@ -37,7 +37,7 @@ export function StartPage({ project, onChange }: { project: string | null; onCha
   })
 
   return (
-    <div className="mx-auto grid w-full min-w-0 max-w-3xl gap-4">
+    <div className="mx-auto grid w-full min-w-0 max-w-workspace gap-4">
       <PageHeader title="Train a model" description="Choose examples to fine-tune a model. Keep a separate test set to check the result." />
       <SectionHeader className="border-t border-border pt-4" title="Use your own files"
         description="Start with one dataset or separate training, practice and test files."

@@ -15,13 +15,13 @@ export function LocalChecks({ trace, selected, jump }: Props) {
   return <div className="grid min-w-0 gap-2 text-xm [overflow-wrap:anywhere]">
     {trace.answerOnly && <p className="text-muted-foreground">Answer only. Import a trace to inspect the steps.</p>}
     {!trace.findings.length && <p>{trace.answerOnly ? "No issues found in the recorded answer." : "No issues found in the recorded steps."} {taskOutcome(trace) === "unknown" && "The task is still unverified."}</p>}
-    {!!trace.findings.length && <ul className="min-w-0 divide-y divide-border">
+    {!!trace.findings.length && <ul className={cn("min-w-0", !jump && "divide-y divide-border")}>
       {trace.findings.map((finding, index) => {
         const { code, title, detail, nextCheck, steps, kind } = finding
         const active = selected === finding
         const expandable = !jump && trace.findings.length > 1
         const plan = !jump && !trace.changeKind
-        const body = <div className={cn("grid gap-1.5", expandable && "mt-2", active && "border-l-2 border-muted-foreground pl-2.5")}>
+        const body = <div className={cn("grid gap-1.5", expandable && "mt-2")}>
           {!expandable && <h3 className="font-medium">{title}</h3>}
           <p>{detail}</p>
           <p className="text-muted-foreground">{nextCheck}</p>
@@ -34,7 +34,7 @@ export function LocalChecks({ trace, selected, jump }: Props) {
             {plan && <a className="rounded-sm text-xs underline underline-offset-2 focus-ring" href={at("eval", trace.id, "plan", kind)}>Plan a change · {changeKinds[kind]}</a>}
           </div>}
         </div>
-        return <li key={code} aria-current={active ? "true" : undefined} className="py-2.5 first:pt-0 last:pb-0">
+        return <li key={code} aria-current={active ? "true" : undefined} className={cn("first:pt-0 last:pb-0", jump && !active ? "py-1.5" : "py-2.5")}>
           {jump && !active
             ? <a className="flex items-center justify-between gap-2 rounded-sm text-muted-foreground focus-ring hover:text-foreground" href={at("eval", trace.id, "finding", code)}>
               {title}<ChevronRight aria-hidden className="size-3.5 shrink-0" /></a>

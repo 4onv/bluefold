@@ -257,7 +257,7 @@ export default function TrainingComparisonPage({ project, runs, candidate, basel
   useEffect(() => { if (!initial && latest) remember(latest) }, [initial, latest])
   const selected = candidate ?? initial ?? latest
   const available = options.some(r => r.run === selected) && (!baseline || baseline !== selected && options.some(r => r.run === baseline))
-  return <div className="mx-auto grid w-full min-w-0 max-w-[53rem] grid-cols-1 gap-5 pb-6 text-xm [overflow-wrap:anywhere]">
+  return <div className="mx-auto grid w-full min-w-0 max-w-workspace grid-cols-1 gap-5 pb-6 text-xm [overflow-wrap:anywhere]">
     {candidate === "example" && !reviewId ? <Walkthrough /> : <>
     <PageHeader title={reviewId ? "Training review" : "Compare runs"}
       description={reviewId ? undefined : "Compare saved practice answers against the base model or another finished run."}

@@ -61,7 +61,7 @@ export default function AgentsPage() {
   const providers = agents?.filter(a => !a.managed) ?? []
   const offline = providers.filter(a => a.offline), signed = providers.filter(a => !a.offline)
   return (
-    <div className="mx-auto grid min-w-0 max-w-3xl gap-6">
+    <div className="mx-auto grid min-w-0 max-w-workspace gap-6">
       <PageHeader title="Agents" description="Choose an agent for new requests. Running jobs keep their current agent." actions={<Button size="sm" variant="ghost" disabled={busy} onClick={() => discover(true)}><RotateCw aria-hidden="true" />Refresh agents</Button>} />
       <ProblemNote problem={problem} />
       {!agents && !problem && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />Looking for agents and models on this computer</p>}

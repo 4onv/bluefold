@@ -65,7 +65,7 @@ export default function ToolsPage() {
   }
 
   return (
-    <div className="grid gap-5">
+    <div className="mx-auto grid min-w-0 max-w-workspace gap-5">
       <PageHeader title="Tools" description={windows ? "Use Compare for evaluation results and Watch for training logs. Some tools require Linux or macOS." : "Each installed tool has its own Python environment and pinned versions."} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SegmentedControl aria-label="Tool category" value={kind} onValueChange={value => { if (value) setKind(value) }} className="h-auto min-h-control-md flex-wrap">
@@ -88,7 +88,7 @@ export default function ToolsPage() {
         const some = rows.filter(t => t.label === label)
         return (
           <section key={label} className="grid gap-x-8 gap-y-1 border-t border-border pt-3 lg:grid-cols-[13rem_minmax(0,1fr)]">
-            <div><h2 className="text-sm font-medium">{label}</h2><p className="mt-1 max-w-[72ch] text-xm text-pretty text-muted-foreground">{some[0].how}</p></div>
+            <div><h2 className="text-section font-semibold">{label}</h2><p className="mt-1 max-w-[72ch] text-xm text-pretty text-muted-foreground">{some[0].how}</p></div>
             <ul className="divide-y divide-border lg:-mt-2">{some.map(row)}</ul>
           </section>
         )

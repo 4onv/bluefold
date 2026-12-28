@@ -111,6 +111,14 @@ try {
   assert.match(await row(/./).first().innerText(), /RF-018/)
   assert.doesNotMatch(await page.locator("main").innerText(), /PRIVATE/)
   await shot("experiments")
+  const filters = [
+    page.getByRole("navigation", { name: "Experiment workspace" }),
+    page.getByRole("searchbox", { name: "Search experiments" }),
+    page.getByRole("combobox", { name: "Experiment status" }),
+    page.getByRole("radiogroup", { name: "Experiment view" })
+  ]
+  const boxes = await Promise.all(filters.map(control => control.boundingBox()))
+  assert.ok(Math.max(...boxes.map(b => b.y)) < Math.min(...boxes.map(b => b.y + b.height)), "The desktop filters share one row")
   await button("Archive").click()
   await row(/RF-018/).waitFor({ state: "detached" })
   await view("Archived")

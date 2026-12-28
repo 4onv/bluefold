@@ -201,7 +201,7 @@ function Editor({ project, trace, rows, finding }: Props) {
 
 export function PromptExperiment({ project, trace, rows, finding }: Props) {
   const windows = useNativeWindows()
-  return <div className="mx-auto grid w-full min-w-0 max-w-[53rem] gap-4 pb-6 text-xm [overflow-wrap:anywhere]">
+  return <div className="mx-auto grid w-full min-w-0 max-w-workspace gap-4 pb-6 text-xm [overflow-wrap:anywhere]">
     <PageHeader title="Prompt experiment" description={trace.name + " · " + trace.version + (trace.example ? " · Simulated" : "")}
       actions={<Button variant="ghost" size="sm" asChild><a href={at("cycle", "improve", trace.id)}>Back to Improve</a></Button>} />
     {windows ? <p>Open Bluefold in WSL 2 to run an agent experiment.</p> : trace.use !== "regression" || trace.changeHarness || trace.changeKind && trace.changeKind !== "prompt" ?

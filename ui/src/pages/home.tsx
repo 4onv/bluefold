@@ -2,9 +2,11 @@ import { usePreferences } from "@/parts/preferences"
 import { useState } from "react"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Assistant, type ResearchAction } from "@/parts/assistance"
-import { Activity, ArrowRight, ChartNoAxesCombined, ChevronRight, Layers, ListChecks, Plug, Radio, Route, Upload, Database, type LucideIcon } from "lucide-react"
+import { Activity, ArrowRight, ChartNoAxesCombined, ListChecks, Plug, Radio, Route, Upload, Database, type LucideIcon } from "lucide-react"
 import { call, going, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { cn } from "@/lib/utils"
 import { trainingStep } from "@/lib/training"
 import { ago } from "@/lib/words"
 import { cycleLink, nextCase } from "@/parts/cycle"
@@ -19,20 +21,21 @@ type Props = {
   onSample: (folder: string, id?: string) => void
 }
 
-const row = "-mx-2.5 flex min-w-0 items-center gap-3 rounded-md px-2.5 py-2 text-left text-xm focus-ring hover:bg-control-hover active:bg-control-pressed"
+const row = "-mx-2 flex min-h-10 min-w-0 items-center gap-3 rounded-md px-2 py-2 text-left text-xm focus-ring hover:bg-control-hover active:bg-control-pressed"
 
 function Launch({ icon: Icon, page, title, detail }: {
   icon: LucideIcon; page: string; title: string; detail?: string
 }) {
   return <a href={at(page)} className={row}>
     <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-    <span className="grid min-w-0 flex-1 gap-0.5">
+    <span className={cn("min-w-0 flex-1", detail && "grid items-center gap-y-0.5 @lg:grid-cols-[10.25rem_minmax(0,1fr)] @3xl:grid-cols-[12rem_minmax(0,1fr)]")}>
       <span className={detail ? "font-medium" : undefined}>{title}</span>
       {detail && <span className="text-xs leading-4 text-muted-foreground">{detail}</span>}
     </span>
-    {detail && <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
   </a>
 }
+
+const welcome = "min-h-[calc(100dvh-var(--bar-height)-5rem)] max-w-[36rem] content-center pb-[5vh]"
 
 function nextStep(traces: TraceSummary[]) {
   const plan = traces.find(t => t.changeKind && !t.reviewedWith)
@@ -83,9 +86,9 @@ export function HomePage({ research, project, onSample }: Props) {
     onSample(folder, examples.find(t => t.name === "RF-018" && t.version === "1.7")?.id)
   })
   const compact = !!recent.length || assisted
-  return <div className="mx-auto grid min-h-[calc(100dvh-var(--bar-height)-5rem)] w-full max-w-[36rem] grid-cols-1 content-center gap-6 pb-[5vh]">
+  return <div className={cn("@container mx-auto grid w-full grid-cols-1 gap-7", recent.length ? "max-w-workspace" : welcome)}>
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-xl font-semibold tracking-tight">{windows ? "Bluefold for Windows" : "Bluefold"}</h1>
+      <h1 className="text-page font-semibold tracking-tight">{windows ? "Bluefold for Windows" : "Bluefold"}</h1>
       {!windows && <SegmentedControl aria-label="Work mode" value={mode} onValueChange={setMode}>
         <SegmentedControlItem value="manual">Manual</SegmentedControlItem>
         <SegmentedControlItem value="agent">Agent</SegmentedControlItem>
@@ -94,14 +97,14 @@ export function HomePage({ research, project, onSample }: Props) {
     {assisted && <Assistant project={project} traces={traces ?? []} research={research} />}
     {next ? <section className="flex min-w-0 flex-wrap items-center justify-between gap-3">
       <div className="min-w-0 flex-1 basis-52">
-        <h2 className="text-sm font-medium">{next.title}</h2>
+        <h2 className="text-section font-semibold">{next.title}</h2>
         <p className="mt-1 text-xm break-words text-muted-foreground">{next.detail}</p>
       </div>
       <Button variant={assisted ? "outline" : "default"} asChild><a href={next.href}>{next.action}<ArrowRight aria-hidden="true" /></a></Button>
     </section> : empty && !problem && <section className="flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0 flex-1 basis-64">
-        <h2 className="text-sm font-medium">Investigate a failed agent run</h2>
-        <p className="mt-1 text-xm leading-5 text-pretty text-muted-foreground">Find a refund error and test a fix on 8 cases offline.</p>
+        <h2 className="text-section font-semibold">Investigate a failed run</h2>
+        <p className="mt-1 text-xm leading-5 text-pretty text-muted-foreground">Try a refund fix on eight offline cases.</p>
       </div>
       <Button variant={assisted ? "outline" : "default"} loading={sample.going} onClick={investigate}>Open sample project</Button>
     </section>}
@@ -115,16 +118,47 @@ export function HomePage({ research, project, onSample }: Props) {
         <time className="w-20 shrink-0 text-right text-xs text-muted-foreground tabular-nums" dateTime={t.createdAt} title={new Date(t.createdAt).toLocaleString("en")}>{ago(t.createdAt)}</time>
       </a>)}
     </section>}
-    <section className="border-t border-border pt-4" aria-label="Use your own data">
-      {!compact && <h2 className="mb-1 text-xs font-medium text-muted-foreground">Use your own data</h2>}
-      <div className={compact ? "flex flex-wrap gap-x-6 text-muted-foreground" : "grid gap-1"}>
-        {!assisted && <Launch icon={ListChecks} page="baseline" title="Import agent results" detail={compact ? undefined : "Check a JSONL file against expected answers."} />}
-        <Launch icon={Plug} page="connect" title="Connect an agent" detail={compact ? undefined : "Detect your app, receive traces or inspect coding sessions."} />
-        <Launch icon={Radio} page="live" title="Follow a live log" detail={compact ? undefined : "Watch steps and tool calls as they happen."} />
-        <Launch icon={Upload} page="import" title="Import a trace" detail={compact ? undefined : "Review tool calls, timing and errors in a runtime log."} />
+    <section className="border-t border-border pt-5" aria-label="Use your own data">
+      {!compact && <h2 className="mb-2 text-xs font-medium text-muted-foreground">Use your own data</h2>}
+      <div className={compact ? "flex flex-wrap gap-x-6 text-muted-foreground" : "grid grid-cols-1"}>
+        {!assisted && <Launch icon={ListChecks} page="baseline" title="Import agent results" detail={compact ? undefined : "Check a JSONL file against expected answers"} />}
+        <Launch icon={Plug} page="connect" title="Connect an agent" detail={compact ? undefined : "Receive traces or inspect coding sessions"} />
+        <Launch icon={Radio} page="live" title="Follow a live log" detail={compact ? undefined : "Watch steps and tool calls in real time"} />
+        <Launch icon={Upload} page="import" title="Import a trace" detail={compact ? undefined : "Inspect a saved runtime log"} />
       </div>
     </section>
     {windows && <p className="text-xm text-muted-foreground">For training and agent reviews, choose Bluefold → Restart with WSL 2 in the desktop app.</p>}
+  </div>
+}
+
+function RecentRuns({ runs }: { runs: Run[] }) {
+  return <div className="min-w-0 border-b border-border">
+    <Table aria-label="Recent runs" className="table-fixed [overflow-wrap:anywhere]">
+      <TableHeader><TableRow>
+        <TableHead className="h-8 w-[32%] px-0 whitespace-normal @xl:w-[24%]">Recent runs</TableHead>
+        <TableHead className="hidden h-8 w-[21%] px-0 @xl:table-cell">Method</TableHead>
+        <TableHead className="h-8 px-0 whitespace-normal">Activity</TableHead>
+        <TableHead className="h-8 w-[30%] px-0 text-right whitespace-normal @xl:w-[23%]">Practice matches</TableHead>
+      </TableRow></TableHeader>
+      <TableBody>{runs.map(run => {
+        const practice = run.answers?.practice
+        const method = run.method?.toUpperCase() ?? "Imported log"
+        return <TableRow key={run.run} className="relative">
+          <TableCell className="pr-2 pl-0 whitespace-normal">
+            <a href={at("runs", run.run)} className="rounded-sm font-medium focus-ring after:absolute after:inset-0">{run.run}</a>
+            <span className="block text-xs text-muted-foreground @xl:hidden">{method}</span>
+          </TableCell>
+          <TableCell className="hidden pr-2 pl-0 whitespace-normal @xl:table-cell">{method}</TableCell>
+          <TableCell className="pr-2 pl-0 whitespace-normal">
+            <span className={cn("capitalize", run.state === "failed" && "text-destructive", run.state === "stalled" && "text-warning")}>{run.state}</span>
+            <time className="block text-xs text-muted-foreground @xl:ml-2 @xl:inline" dateTime={run.createdAt} title={new Date(run.createdAt).toLocaleString("en")}><span className="sr-only">Created </span>{ago(run.createdAt)}</time>
+          </TableCell>
+          <TableCell className="px-0 text-right font-medium whitespace-normal tabular-nums">
+            {practice?.matches != null ? practice.matches + " / " + practice.rows : <><span aria-hidden="true" className="font-normal text-muted-foreground">—</span><span className="sr-only">Not scored</span></>}
+          </TableCell>
+        </TableRow>
+      })}</TableBody>
+    </Table>
   </div>
 }
 
@@ -136,37 +170,27 @@ export function TrainingHome({ project, runs }: { project: string | null; runs?:
   const action = current && trainingStep(current, visible, windows)
   const recent = visible.filter(r => r !== current).slice(0, 3)
   const target = at(windows ? "prepare" : project ? "new" : "runs")
-  return <div className="mx-auto grid min-h-[calc(100dvh-var(--bar-height)-5rem)] w-full max-w-[38rem] grid-cols-1 content-center gap-5 pb-[5vh]">
+  return <div className={cn("@container mx-auto grid w-full grid-cols-1 gap-6", current ? "max-w-workspace" : welcome)}>
     <header className="flex flex-wrap items-center justify-between gap-2">
-      <h1 className="text-xl font-semibold tracking-tight">Post-training</h1>
+      <h1 className="text-page font-semibold tracking-tight">Post-training</h1>
       <Button variant={action ? "outline" : "default"} asChild><a href={target}>{windows ? "Prepare data" : project ? "New run" : "Set up training"}<ArrowRight /></a></Button>
     </header>
-    {current && action ? <section className="grid min-w-0 grid-cols-1 gap-1.5 border-t border-border pt-4">
+    {current && action ? <section className="grid min-w-0 grid-cols-1 gap-3">
+      <RecentRuns runs={[current, ...recent]} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm font-medium">
-          <a className="rounded-sm focus-ring hover:underline" href={at("runs", current.run)}>{current.run}</a>
-          <span className="text-xs font-normal text-muted-foreground">{current.method?.toUpperCase() ?? "Imported log"} · {current.state}
-            {current.answers?.practice?.matches != null && " · " + current.answers.practice.matches + "/" + current.answers.practice.rows + " on practice"}</span>
-        </h2>
+        <p className="text-xm text-muted-foreground">{action.detail}</p>
         <Button size="sm" asChild><a href={action.href}>{action.title}<ArrowRight /></a></Button>
       </div>
-      <p className="text-xm text-muted-foreground">{action.detail}</p>
-      {!!recent.length && <h2 className="mt-3 text-xs font-medium text-muted-foreground">Recent runs</h2>}
-      {recent.map(run => <a key={run.run} href={at("runs", run.run)} className={row + " py-1"}>
-        <Layers className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate">{run.run}<span className="ml-2 text-muted-foreground">{run.method?.toUpperCase() ?? "Imported log"}</span></span>
-        <span className="text-xs text-muted-foreground tabular-nums">{run.answers?.practice?.matches != null ? run.answers.practice.matches + "/" + run.answers.practice.rows + " matched" : run.state}</span>
-        <time className="shrink-0 text-right text-xs text-muted-foreground tabular-nums" dateTime={run.createdAt}>{ago(run.createdAt)}</time>
-      </a>)}
     </section> : <div className="grid justify-items-start gap-1 text-xm">
       <p className="text-muted-foreground">Check training data, tune a model and compare its answers on the same practice questions.</p>
       <a href={at("watch", "example", "sft")} className="rounded-sm underline underline-offset-2 focus-ring">Explore an SFT example</a>
     </div>}
-    <section className="grid gap-1 border-t border-border pt-4">
-      <Launch icon={Activity} page="watch" title="Analyze training" detail="Inspect a log, follow live metrics or replay a sample run." />
-      <Launch icon={Database} page="examples" title="Use corrected answers" detail="Turn reviewed agent labels into training examples." />
-      {!windows && <Launch icon={Route} page="improve" title="Plan training runs" detail="Use your own agent or choose a fixed workflow." />}
-      <Launch icon={ListChecks} page="compare" title="Compare evaluations" detail="Compare two evaluation files on the same tasks." />
+    <section className={cn("grid grid-cols-1", current ? "pt-2" : "border-t border-border pt-5")}>
+      <h2 className="mb-2 text-xs font-medium text-muted-foreground">Training tools</h2>
+      <Launch icon={Activity} page="watch" title="Analyze training" detail="Inspect logs, metrics or a sample run" />
+      <Launch icon={Database} page="examples" title="Use corrected answers" detail="Create training examples from reviewed labels" />
+      {!windows && <Launch icon={Route} page="improve" title="Plan training runs" detail="Start with an agent or a fixed workflow" />}
+      <Launch icon={ListChecks} page="compare" title="Compare evaluations" detail="Review two results on the same tasks" />
     </section>
     {windows && <p className="text-xm text-muted-foreground">Use WSL 2 to run training. You can prepare data and review results here.</p>}
   </div>

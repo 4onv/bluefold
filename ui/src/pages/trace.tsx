@@ -92,7 +92,7 @@ function Findings({ trace, selected, jump }: { trace: Trace; selected?: Finding;
   const review = trace.review
   return <div className="grid min-w-0 content-start gap-5 text-xm">
     <div className="grid min-w-0 gap-2.5">
-      <h2 className="flex items-center gap-2 text-sm font-medium">{trace.findings.length ? <CircleAlert className="size-4 text-warning" /> : <Check className="size-4 text-muted-foreground" />}Local checks</h2>
+      <h2 className="flex min-h-7 items-center gap-2 text-section font-semibold">{trace.findings.length ? <CircleAlert className="size-4 text-warning" /> : <Check className="size-4 text-muted-foreground" />}Local checks</h2>
       <LocalChecks trace={trace} selected={selected} jump={jump} />
     </div>
     {review && <div className="grid gap-2.5 border-t border-border pt-4 [overflow-wrap:anywhere]">
@@ -141,34 +141,40 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
   const training = trace.changeKind === "finetune" || trace.changeKind === "data"
   const demo = trace.example && trace.name === "RF-018" && trace.version === "1.7" && trace.use === "regression" && !trace.changeKind
   const editor = { project, trace, reload: () => { reload(); onChange() }, close }
-  return <div className="@container grid min-w-0 gap-5">
-    <PageHeader title={trace.name} description={`${sourceName[trace.source]} · ${trace.version} · ${new Date(trace.createdAt).toLocaleString()}${trace.example ? " · Example" : ""}`}
+  return <div className="@container grid min-w-0 gap-4.5">
+    <PageHeader title={trace.name} inlineDescription
+      description={<span className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 [overflow-wrap:anywhere]">
+        <span className="inline-flex items-center gap-2 text-xm">Task <StatusBadge value={taskOutcome(trace)} task /></span>
+        <span>{sourceName[trace.source]} · {trace.version} · {new Date(trace.createdAt).toLocaleString()}{trace.example && " · Example"}</span>
+      </span>}
       actions={<>
         {trace.use === "regression" && <Reproduce key={intent === "retest" ? trace.id + target : trace.id} project={project} trace={trace}
           savedTest={intent === "retest" ? target : undefined} initialPage={intent === "retest" ? "Run history" : undefined} />}
-        <Button variant="ghost" className="text-muted-foreground" aria-label="Delete trace" title="Delete trace" size="icon-sm" onClick={() => setDialog("remove")}><Trash2 /></Button>
         {!windows && <Button variant="ghost" onClick={() => setDialog("agent")}><Bot />Agent review</Button>}
-        {!trace.workflowId && <Button variant={trace.use === "none" ? "default" : "ghost"} onClick={() => setDialog("label")}><PencilLine />{trace.use === "none" ? "Label task" : "Edit labels"}</Button>}</>} />
+        {!trace.workflowId && <Button variant={trace.use === "none" ? "default" : "ghost"} onClick={() => setDialog("label")}><PencilLine />{trace.use === "none" ? "Label task" : "Edit labels"}</Button>}
+        <Button variant="ghost" className="text-muted-foreground" aria-label="Delete trace" title="Delete trace" size="icon-sm" onClick={() => setDialog("remove")}><Trash2 /></Button>
+      </>} />
     <ProblemNote problem={problem} />
-    {demo && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xm">
-      <span>{trace.actual === "settled" && trace.expected === "unknown"
-        ? "The agent confirmed a refund without a receipt. Test a safer rule on all eight cases."
-        : "Compare a new refund rule across eight sample cases."}</span>
-      <RefundDemo project={project} trace={trace} />
-    </div>}
-    <div className="flex flex-wrap items-center gap-4 border-y border-border py-3">
-      <span className="flex items-center gap-2 text-xm text-muted-foreground">Task <StatusBadge value={taskOutcome(trace)} task /></span>
-      <Overview trace={trace} highlight={code} />
-      <CheckOrigin trace={trace} />
-      {trace.verdict && <span className="text-xm">External check · {trace.verdict === "unknown" ? "unverified" : trace.verdict}</span>}
+    <div className="grid min-w-0 gap-2">
+      {demo && <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-section font-medium">
+        <span>{trace.actual === "settled" && trace.expected === "unknown"
+          ? "The agent confirmed a refund without a receipt. Test a safer rule on all eight cases."
+          : "Compare a new refund rule across eight sample cases."}</span>
+        <RefundDemo project={project} trace={trace} />
+      </div>}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+        <Overview trace={trace} highlight={code} />
+        <CheckOrigin trace={trace} />
+        {trace.verdict && <span className="text-xm">External check · {trace.verdict === "unknown" ? "unverified" : trace.verdict}</span>}
+      </div>
     </div>
     {code && !linked && <p className="text-xm text-muted-foreground">
       {reference ? <><strong className="font-medium text-foreground">{reference.detail}</strong> {reference.nextCheck} Back to </> : metric ? <>Run total · <strong className="font-medium text-foreground">{metric}</strong>. Compare this run with the median for similar traces in </> : "This check no longer applies. Return to "}
       <a className="underline underline-offset-2 focus-ring" href={at("eval")}>Monitor</a>.
     </p>}
-    <div className={trace.answerOnly ? "grid" : "grid items-start gap-6 @min-[52rem]:grid-cols-[minmax(0,1fr)_15rem]"}>
+    <div className={trace.answerOnly ? "grid border-t border-border pt-4" : "grid items-start gap-6 border-t border-border pt-4 @min-[52rem]:grid-cols-[minmax(0,1fr)_13.75rem]"}>
       {!trace.answerOnly && <div ref={timeline} className="min-w-0"><AgentMap trace={trace} focus={focus} /></div>}
-      <div className="grid min-w-0 content-start justify-items-start gap-3">
+      <div className="grid min-w-0 content-start justify-items-start gap-2">
         {intent === "step" && <p className="text-xm">
           {!fromDiagnosis && "This step or case revision is no longer available. "}
           <a className="underline underline-offset-2 focus-ring" href={at("cycle", "diagnose", id)}>Back to diagnostics</a>
@@ -183,14 +189,14 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
           setFocus({ index })
           timeline.current?.scrollIntoView({ block: "nearest" })
         }} />}
-        {!trace.changeKind && <Button variant={demo || trace.use === "none" ? "outline" : "default"} size="sm" onClick={() => setDialog("plan")}>Plan a change</Button>}
+        {!trace.changeKind && <Button variant={demo || trace.use === "none" ? "outline" : "default"} className={demo || trace.use === "none" ? "-ml-2.5" : undefined} size="sm" onClick={() => setDialog("plan")}>Plan a change</Button>}
         {!matched?.length && !!trace.harnessDiagnostics?.findings.length &&
-          <Button variant="link" size="sm" asChild><a href={at("cycle", "diagnose", id)}>Harness diagnostics<ArrowRight /></a></Button>}
+          <Button variant="link" size="sm" className="text-action-ink no-underline hover:underline" asChild><a href={at("cycle", "diagnose", id)}>Harness diagnostics<ArrowRight /></a></Button>}
         {!windows && !trace.changeHarness && trace.use === "regression" && (!trace.changeKind || trace.changeKind === "prompt") &&
-          <Button variant="link" size="sm" asChild><a href={at("cycle", "experiment", trace.id, selected?.code ?? "")}>Prompt experiment</a></Button>}
+          <Button variant="link" size="sm" className="text-action-ink no-underline hover:underline" asChild><a href={at("cycle", "experiment", trace.id, selected?.code ?? "")}>Prompt experiment</a></Button>}
       </div>
     </div>
-    {trace.notes.length > 0 && <ul className="text-xm text-muted-foreground">{trace.notes.map(n => <li key={n}>{n}</li>)}</ul>}
+    {trace.notes.length > 0 && <ul className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{trace.notes.map(n => <li key={n}>{n}</li>)}</ul>}
     {trace.changeKind && <section className="grid min-w-0 gap-2 border-t border-border pt-4">
       <SectionHeader title={`Planned change · ${changeKinds[trace.changeKind]}`} actions={<>
         <Button variant="ghost" size="sm" onClick={() => setDialog("plan")}>Edit change</Button>

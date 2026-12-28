@@ -2,21 +2,24 @@
    from the root's .dark class, including when it follows the system. */
 :root, .theme-swatch {
   --background: #fff;
-  --border: var(--gray-alpha-150);
-  --foreground: #242426;
-  --muted-foreground: #67676d;
-  --sidebar: #f8f8fa;
+  --border: #28354a16;
+  --foreground: #202226;
+  --muted-foreground: #656b74;
+  --sidebar: #f7f8fa;
   --sidebar-foreground: #323237;
   --sidebar-accent: #1415200a;
-  --sidebar-border: #16162017;
-  --selection-tint: #16172813;
-  --action: #0969d4;
+  --sidebar-border: #20273314;
+  --selection-tint: #1c293411;
+  --action: #1666bc;
+  --ring: #1666bc;
   --action-hover: #075abd;
-  --nav-icon: #60646c;
+  --nav-icon: #626c79;
 }
 :root.dark, .dark .theme-swatch {
   --background: #202022;
   --foreground: #f1f1f3;
+  --border: #ffffff1c;
+  --ring: #80bcff;
   --muted-foreground: #adadb4;
   --sidebar: #28282a;
   --sidebar-foreground: #e1e1e4;
@@ -37,7 +40,7 @@
   --selection-tint: #ddecff;
   --nav-icon: #57606a;
   --ring: #0969da;
-  --action: #1f883d;
+  --action: #1b7c37;
   --action-hover: #1a7f37;
 }
 .dark[data-color-theme="github"], .dark [data-color-theme="github"] {
@@ -49,7 +52,7 @@
   --selection-tint: #1c3554;
   --nav-icon: #a1aab5;
   --ring: #58a6ff;
-  --action: #238636;
+  --action: #207d34;
   --action-hover: #207832;
 }
 
@@ -62,7 +65,7 @@
   --selection-tint: #cce8ff;
   --nav-icon: #424242;
   --ring: #0066b8;
-  --action: #007acc;
+  --action: #006fbb;
   --action-hover: #0069af;
 }
 .dark[data-color-theme="vscode"], .dark [data-color-theme="vscode"] {
@@ -74,7 +77,7 @@
   --selection-tint: #094771;
   --nav-icon: #c5c5c5;
   --ring: #4daafc;
-  --action: #0078d4;
+  --action: #0671c5;
   --action-hover: #106ebe;
 }
 
@@ -99,7 +102,7 @@
   --selection-tint: #10515b;
   --nav-icon: #74c5ba;
   --ring: #57c9c0;
-  --action: #007c7a;
+  --action: #007571;
   --action-hover: #006d6b;
 }
 
@@ -107,9 +110,35 @@
   --surface: var(--sidebar);
   --popover: var(--background);
   --outline-border: var(--border);
-  --input: var(--border);
   --strong-foreground: var(--foreground);
   --sidebar-foreground: var(--foreground);
   --sidebar-border: var(--border);
   --sidebar-accent: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+/* Separate the ink for links and selected icons from the solid button fill.
+   Match form controls to the user's palette, including non-white canvases. */
+:root {
+  --action-ink: color-mix(in srgb, var(--action) 85%, var(--foreground));
+  --field-surface: color-mix(in srgb, var(--nav-icon) 5%, var(--background));
+  --field-hover: color-mix(in srgb, var(--nav-icon) 8%, var(--background));
+  --input: color-mix(in srgb, var(--nav-icon) 23%, var(--background));
+  --input-hover: color-mix(in srgb, var(--nav-icon) 55%, var(--background));
+  --input-focus: var(--ring);
+  --segment-track: color-mix(in srgb, var(--nav-icon) 8%, var(--background));
+  --segment-edge: color-mix(in srgb, var(--foreground) 8%, transparent);
+  --tab-active-border: var(--action-ink);
+}
+:root.dark {
+  --action-ink: color-mix(in srgb, var(--ring) 75%, var(--foreground));
+  --field-surface: color-mix(in srgb, var(--nav-icon) 7%, var(--background));
+  --segment-track: color-mix(in srgb, var(--nav-icon) 12%, var(--background));
+}
+@media (prefers-contrast: more) {
+  :root, :root.dark {
+    --input: var(--muted-foreground);
+    --input-hover: var(--foreground);
+    --segment-edge: var(--muted-foreground);
+    --border: color-mix(in srgb, var(--foreground) 50%, var(--background));
+  }
 }

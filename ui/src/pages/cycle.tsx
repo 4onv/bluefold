@@ -150,8 +150,8 @@ function CompareFailure({ project, trace }: { project: string; trace: Trace }) {
   if (!data || (!data.control && data.affected < 2)) return null
   const control = data.control
   const target = "Fix " + trace.name + (control ? " and keep " + control.name + " passing" : "") + ". Rerun the full baseline with no regressions."
-  return <div className="grid min-w-0 gap-2 border-t border-border pt-3 [overflow-wrap:anywhere]">
-    <SectionHeader title={control ? "Same answer, different outcome" : "Repeated mismatch"} />
+  return <div className="grid min-w-0 gap-3 [overflow-wrap:anywhere]">
+    <SectionHeader className="[&_h3]:text-xm [&_h3]:font-medium" level={3} title={control ? "Same answer, different outcome" : "Repeated mismatch"} />
     <p>{count(data.affected, "mismatch", "mismatches")} in {trace.version}.
       {control && <> This answer was correct on <a className="underline underline-offset-2 focus-ring" href={at("eval", control.id)}>{control.name}</a>.</>}</p>
     {control && <>
@@ -161,7 +161,7 @@ function CompareFailure({ project, trace }: { project: string; trace: Trace }) {
             <dd className="max-h-32 overflow-auto whitespace-pre-wrap">{prompt}</dd></div>)}
       </dl>
     </>}
-    {!trace.changeKind && <Button className="justify-self-start" variant="outline" size="sm" onClick={() => plan(true)}>Plan a targeted change</Button>}
+    {!trace.changeKind && <Button className="-ml-2.5 justify-self-start" variant="outline" size="sm" onClick={() => plan(true)}>Plan a targeted change</Button>}
     {planning && <ChangePlan project={project} trace={trace} close={() => plan(false)} reload={() => go("cycle", "improve", trace.id)}
       suggestion={{ kind: trace.toolErrors ? "tools" : "prompt", metric: "correctness", note: "", target }} />}
   </div>
@@ -173,12 +173,7 @@ function Diagnose({ project, trace, rows, research }: { project: string; trace: 
   const windows = useNativeWindows()
   return <>
     <AutomaticDiagnosis key={trace.id + ":" + trace.revision} project={project} trace={trace} rows={rows} />
-    <section className="grid min-w-0 gap-3 text-xm">
-      {trace.expected && <dl className="grid min-w-0 gap-3 border-y border-border py-3 [overflow-wrap:anywhere] sm:grid-cols-2">
-        {(trace.expected === trace.actual ? [["Expected and observed", trace.expected]] :
-          [["Expected", trace.expected], ["Observed", trace.actual]]).map(([key, text]) => <div key={key}>
-          <dt className="mb-1 text-xs text-muted-foreground">{key}</dt><dd className="max-h-40 overflow-auto whitespace-pre-wrap">{text || "No answer"}</dd>
-        </div>)}</dl>}
+    <section className="grid min-w-0 gap-3 border-t border-border pt-4 text-xm">
       <SectionHeader title="Local checks" className="items-center" actions={<>
         {!!trace.findings.length && <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => expand(!expanded)}>
           {expanded ? "Hide findings" : "Show " + count(trace.findings.length, "finding")}
@@ -341,7 +336,7 @@ export function CyclePage({ project, runs, stage, focus, research }: Props) {
   const researchAction = () => research({
     back: cycleLink(stage, current), question: info.goal, keywords: info.topic, caseId: !model ? picked?.id : undefined,
   })
-  return <div className="mx-auto grid min-w-0 max-w-[53rem] gap-5 pb-6">
+  return <div className="mx-auto grid min-w-0 max-w-workspace gap-5 pb-6">
     <PageHeader title={isTest ? "Test prompt" : info.title} actions={<>
       {!isTest && <SegmentedControl aria-label="Improvement subject" value={model ? "model" : "agent"} onValueChange={v => go("cycle", stage, v === "model" ? "run:" + (run?.run ?? "") : picked?.id ?? "agent")}>
         <SegmentedControlItem value="agent">Agent</SegmentedControlItem><SegmentedControlItem value="model">Model</SegmentedControlItem>
