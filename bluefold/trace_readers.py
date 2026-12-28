@@ -417,6 +417,39 @@ def _otlp_arguments(value):
         return pairs
 
 
+# OpenInference uses the same transport with a different operation vocabulary.
+# Never copy a span name, provider content or raw tool argument into a snapshot.
+_OPENINFERENCE = {
+    "AGENT": "invoke_agent", "TOOL": "execute_tool", "LLM": "chat",
+    "EMBEDDING": "embeddings", "RETRIEVER": "retrieval",
+    "CHAIN": "chain", "RERANKER": "rerank",
+}
+_OPERATIONS.update(chain=("other", "Chain"), rerank=("retrieval", "Reranker"))
+
+
+def _semantic_fields(span, notes):
+    attrs = span.get("attributes")
+    values = {_text(a.get("key")): _obj(a.get("value")) for a in attrs if isinstance(a, dict)} if isinstance(attrs, list) else {}
+    gen = _text(values.get("gen_ai.operation.name", {}).get("stringValue"))
+    oi = _OPENINFERENCE.get(_text(values.get("openinference.span.kind", {}).get("stringValue")))
+    if gen in _OPERATIONS and oi and oi != "chain" and _OPERATIONS[gen][0] != _OPERATIONS[oi][0]:
+        notes.append("Conflicting span types. Check the tracing configuration.")
+        return "", {}
+    operation = gen if gen in _OPERATIONS else oi or ""
+    if oi:
+        for source, target in (
+            ("llm.token_count.prompt", "gen_ai.usage.input_tokens"),
+            ("llm.token_count.completion", "gen_ai.usage.output_tokens"),
+            ("llm.token_count.prompt_details.cache_read", "gen_ai.usage.cache_read.input_tokens"),
+            ("tool.name", "gen_ai.tool.name"),
+        ):
+            if source in values:
+                values.setdefault(target, values[source])
+        # input.value may be masked, partial or just a string. Only explicit
+        # structured call arguments can establish equivalent invocations.
+    return operation, values
+
+
 def _otlp(resources):
     trace_id, spans, seen, timed = None, [], set(), True
     for span in _spans(resources):
@@ -449,9 +482,9 @@ def _otlp(resources):
     else:
         notes.append("Some timestamps are missing or invalid. Durations are unavailable.")
     for start, end, _, span in spans:
-        attrs = span.get("attributes")
-        values = {_text(a.get("key")): _obj(a.get("value")) for a in attrs if isinstance(a, dict)} if isinstance(attrs, list) else {}
-        operation = _text(values.get("gen_ai.operation.name", {}).get("stringValue"))
+        operation, values = _semantic_fields(span, notes)
+        if not operation:
+            notes.append("Some spans have no recognized operation. Tool and model counts may be incomplete.")
         kind, label = _OPERATIONS.get(operation, ("other", "Span"))
         if kind == "model":
             inputs.append(_count(_number(values.get("gen_ai.usage.input_tokens", {}).get("intValue"))))
@@ -475,6 +508,8 @@ def _otlp(resources):
         elif operation == "invoke_agent" and parent is not None:
             cap.agent(len(events))
         events.append(_step(kind, label, state, parent, (start - first) / 1e6 if timed else None, (end - start) / 1e6 if timed else None))
+        if kind == "model":
+            events[-1].update({k: n for k, n in (("inputTokens", inputs[-1]), ("outputTokens", outputs[-1])) if n is not None})
     # Parents may appear later in the file. Check each chain once without recursion.
     checked = set()
     for index in range(len(events)):

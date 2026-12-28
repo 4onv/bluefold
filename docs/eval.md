@@ -36,6 +36,8 @@ Select **Plan a change** and choose **Prompt**. Enter “Report unknown when nei
 
 ## Connect an agent
 
+In the development build, [capture a Python test run or receive OpenTelemetry traces](connect.md) to explore calls, timing and available workflow paths as the app runs.
+
 Use a saved Codex or Claude Code session to investigate a failed tool call or a retry. Bluefold reads files on this computer. You can do this offline without signing in to an assistant.
 
 1. Choose **Home → Connect an agent**. Select **Codex** or **Claude Code** and click **Find sessions**. Bluefold looks for recent sessions only when you ask.

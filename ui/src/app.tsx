@@ -290,7 +290,7 @@ export function App() {
                 {page === "research" ? null
                   : page === "cycle" ? <CyclePage key={JSON.stringify([project, detail, route[2], route[3]])} stage={detail === "workflow" || detail === "test" || detail === "experiment" || detail === "results" ? detail : stageFor(detail).id} focus={route[2]} project={project} runs={runs ?? []} research={research} />
                   : page === "home" ? <HomePage research={research} key={project} project={project} runs={runs} onSample={openTraces} />
-                  : page === "connect" ? <ConnectPage key={project} project={projects[0]} onSaved={openTraces} />
+                  : page === "connect" ? <ConnectPage project={projects[0]} onSaved={openTraces} onCreated={reload} />
                   : evalPages.includes(page) ? <EvalPage key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
                   : page === "tools" ? <ToolsPage />
                   : page === "models" ? <ModelsPage />

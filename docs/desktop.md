@@ -22,6 +22,8 @@ On **Home**, select **Manual**, then **Open sample project**. Bluefold creates a
 
 **Start with saved answers.** Choose **Home → Manual → Import agent results**. Open **Example JSONL and optional fields** to check the format. [Try three sample tasks](eval.md#start-with-your-own-results).
 
+**Watch your app run.** In the development build, choose **Home → Connect an agent** to [detect a Python entry point or receive OpenTelemetry traces](connect.md). Try the simulated refund lookup without a model account.
+
 **Start with an agent run.** [Try a simulated failure in your browser](https://bluefold-ai.github.io/bluefold/#stability) or inspect your own work in the app. For a recent session on this computer, choose **Home → Connect an agent**, select **Codex** or **Claude Code**, then choose **Find sessions**. Pick a project, preview the steps and import up to 12 sessions. [See where Bluefold looks and what it saves](eval.md#connect-an-agent).
 
 Open **Monitor** and [select a finding](eval.md#understand-your-traces) to see which traces need attention. For a failed tool call, open the trace and check whether a retry succeeded. You can do this offline without asking an agent for help.

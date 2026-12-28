@@ -15,7 +15,7 @@ import { TracePage } from "@/pages/trace"
 import { ExamplesPage, type Handoff } from "@/pages/examples"
 import { ProblemNote } from "@/parts/state"
 import { changeKinds, elapsed, Overview, sourceName, StatusBadge, taskOutcome, type Snapshot, type TraceSummary } from "@/parts/trace"
-import { Timeline } from "@/parts/trace-timeline"
+import { AgentMap } from "@/parts/agent-map"
 import { at, go } from "@/route"
 
 const BaselinePage = lazy(() => import("./baseline"))
@@ -64,7 +64,7 @@ function ImportPage({ project, ensureProject, onSaved }: Connection) {
       {log.snapshot.notes.map(n => <p key={n} className="text-sm text-muted-foreground">{n}</p>)}
     </>}
     <ProblemNote problem={action.problem} />
-    {log ? <Timeline trace={log.snapshot} /> : <>
+    {log ? <AgentMap trace={log.snapshot} /> : <>
       <details className="text-xm">
         <summary className="w-fit cursor-pointer rounded-sm font-medium focus-ring">Get a log from your agent</summary>
         <dl className="mt-3 grid gap-x-4 gap-y-1 text-muted-foreground [overflow-wrap:anywhere] sm:grid-cols-[7rem_1fr] sm:gap-y-3 max-sm:[&_dd]:mb-2">

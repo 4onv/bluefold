@@ -273,3 +273,26 @@ test("sandboxed preload exposes only update controls and strips the IPC event", 
   await api.setAutomatic(true, "ignored")
   assert.deepEqual(calls, [["bluefold:read-updates"], ["bluefold:check-updates"], ["bluefold:set-automatic", true]])
 })
+
+test("development preload exposes only a no-argument project chooser on the app origin", async () => {
+  const { runInNewContext } = require("node:vm")
+  const source = fs.readFileSync(path.join(__dirname, "preload.cjs"), "utf8")
+  const origin = "http://127.0.0.1:45678"
+  const calls = []
+  function load(address, isMainFrame = true) {
+    const exposed = {}
+    runInNewContext(source, {
+      require: () => ({ contextBridge: { exposeInMainWorld: (key, api) => { exposed[key] = api } },
+        ipcRenderer: { invoke: async (...args) => { calls.push(args) } } }),
+      location: new URL(address),
+      process: { isMainFrame, argv: ["--bluefold-origin=" + origin, "--bluefold-dev", "--bluefold-folder-picker"] }
+    })
+    return exposed
+  }
+  assert.deepEqual(load(origin, false), {})
+  assert.deepEqual(load(origin + "/other"), {})
+  const bridge = load(origin + "/#/connect")
+  assert.deepEqual(Object.keys(bridge), ["bluefoldChooseAgentFolder"])
+  await bridge.bluefoldChooseAgentFolder("ignored")
+  assert.deepEqual(calls, [["bluefold:choose-agent-folder"]])
+})

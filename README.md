@@ -48,6 +48,7 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 | What you have | Choose on Home | Next step |
 | --- | --- | --- |
 | Expected answers and responses | [Import agent results](docs/eval.md#start-with-your-own-results) | Choose a JSONL file, enter a baseline version and select **Evaluate baseline**. [Try three example tasks](examples/agent-eval/baseline.jsonl). |
+| A Python app or an OTLP exporter (development build) | [Connect an agent](docs/connect.md) | Detect the entry point and approve one test run, or receive traces from your app. |
 | Local Codex or Claude Code sessions | [Connect an agent](docs/eval.md#connect-an-agent) | Choose **Find sessions**, select a project and preview the steps before importing. |
 | A runtime log | [Import a trace](docs/eval.md#bring-a-real-trace) | Open **Monitor** to inspect tool calls and timing. For an unverified task, choose **Label task** to record expected and observed answers. |
 
@@ -138,7 +139,7 @@ Every command after it prints the next one, too, up to the last check.
 
 ## Your agent, your own sign-in
 
-**Connect an agent** reads local session files for evaluation. The toolbar selects the assistant you ask for help. You can inspect a Codex session yourself or ask Claude Code to review a summary.
+**Connect an agent** lets you import local sessions or [capture a new run](docs/connect.md) for evaluation. The toolbar selects the assistant you ask for help. You can inspect a Codex session yourself or ask Claude Code to review a summary.
 
 Sign in through the agent’s own program. Open **Choose agent** in the toolbar and choose the program or model server you want to use. Open the same menu under its new name to switch agents or choose **No agent** to clear the preference. Bluefold saves the agent ID with your model and effort locally. The choice applies to future requests. Running jobs keep their original settings.
 
@@ -205,9 +206,10 @@ Training, planning with the fixed plan or a model on your computer, the last che
 | --- | --- | --- |
 | You check for desktop updates or enable daily checks | GitHub | A request for the latest stable release and its signed manifest. Selecting **Update** requests the appropriate file. |
 | You install a tool | PyPI, and GitHub if a matching Python is missing | the names of the packages |
+| You [run a local app](docs/connect.md) | Your package index and services the app uses | Missing tracing package names if downloads are enabled. Your app controls its own outbound requests. |
 | You download a model | Hugging Face, or the address in `HF_ENDPOINT` | the model's name, and the Hugging Face login of this computer if there is one |
 | You test or use a remote GPU profile | Your model endpoint, including through an SSH tunnel | A connection test or the prompt and inputs for the requested task. The paper recorder sends the questions and a worked example. |
-| You start an agent that runs in the cloud | its maker, through its own program | training summaries, approved trace reviews or analyses, prompt tests with task inputs, or research questions and [public paper metadata](docs/research.md) |
+| You start an agent that runs in the cloud | its maker, through its own program | training summaries, approved setup summaries, trace reviews or analyses, prompt tests with task inputs, or research questions and [public paper metadata](docs/research.md) |
 | You search or look up a paper | arXiv, with Hugging Face Papers as a fallback | the search keywords or arXiv ID |
 | You load or refresh the latest papers and posts | Hugging Face Papers and [the public feeds of 23 blogs](docs/research.md#follow-papers-and-blogs) | the version of Bluefold |
 | You read a paper’s PDF or a blog post, or follow an original link | arXiv, or the blog and the servers of its pictures | the arXiv ID or the address of the post, through Bluefold for reading or your browser for a link |
@@ -215,7 +217,7 @@ Training, planning with the fixed plan or a model on your computer, the last che
 | You choose an agent, open the agent menu or a form for a request, send the request, refresh the usage, or run `bluefold agents models` or `usage` | its maker, through its own program | a request for its list of models and the usage of your plan. Nothing from your project |
 | You train on a computer of your own | that computer, with SSH | the run's folder with your training and practice rows, and the test questions for the last check. That computer then gets the tool and the model itself |
 
-The training and evaluation tools that Bluefold starts are told to stay offline and to report nothing home. Commands for services such as Weights & Biases are only shown. Nothing happens until you run them yourself.
+Bluefold asks its training and evaluation tools to stay offline and to report nothing home. Your own apps and workflows control their network access. Commands for services such as Weights & Biases are only shown. Nothing happens until you run them yourself.
 
 For a computer that never has internet, make a kit on one of the same kind that does:
 

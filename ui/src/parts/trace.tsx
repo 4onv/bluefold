@@ -6,6 +6,7 @@ type Outcome = "pass" | "fail" | "unknown"
 
 export type Event = {
   kind: "agent" | "tool" | "model" | "message" | "retrieval" | "other"
+  alias?: string; definition?: number; running?: boolean; inputTokens?: number | null; outputTokens?: number | null
   status: Status; label: string; parent: number | null; startMs: number | null; durationMs: number | null
 }
 type Runtime = {
@@ -14,7 +15,15 @@ type Runtime = {
   source: "codex" | "claude" | "otlp" | "bluefold"; status: Status
   costUsd?: number; durationMs: number | null; inputTokens: number | null; outputTokens: number | null
 }
-export type Snapshot = Runtime & { events: Event[]; notes: string[] }
+export type WorkflowGraph = {
+  nodes: { id: string; label: string }[]
+  edges: { from: string; to: string }[]
+  steps: Record<string, string>
+}
+export type Snapshot = Runtime & {
+  events: Event[]; notes: string[]; workflow?: WorkflowGraph
+  harness?: { repeats: { previous: number; step: number; ordered: boolean }[] }
+}
 export const changeKinds = {
   prompt: "Prompt", tools: "Tools", context: "Context", memory: "Memory", workflow: "Workflow",
   model: "Model", routing: "Model routing", data: "Data", finetune: "Fine-tuning", rl: "Reinforcement learning", other: "Other"

@@ -17,7 +17,7 @@ import { RefundDemo } from "@/parts/refund-demo"
 import { ProblemNote } from "@/parts/state"
 import { suiteGoalLabel } from "@/parts/suite-goal"
 import { changeKinds, changeMetrics, elapsed, Overview, sourceName, StatusBadge, taskOutcome, tokens, type Finding, type Trace } from "@/parts/trace"
-import { Timeline } from "@/parts/trace-timeline"
+import { AgentMap } from "@/parts/agent-map"
 import { useNativeWindows } from "@/platform"
 import { at, go, useRoute } from "@/route"
 
@@ -159,7 +159,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
       <a className="underline underline-offset-2 focus-ring" href={at("eval")}>Monitor</a>.
     </p>}
     <div className={trace.answerOnly ? "grid" : "grid items-start gap-6 @min-[52rem]:grid-cols-[minmax(0,1fr)_15rem]"}>
-      {!trace.answerOnly && <div ref={timeline} className="min-w-0"><Timeline trace={trace} focus={focus} /></div>}
+      {!trace.answerOnly && <div ref={timeline} className="min-w-0"><AgentMap trace={trace} focus={focus} /></div>}
       <div className="grid min-w-0 content-start justify-items-start gap-3">
         {matched?.length ? <div className="grid gap-1.5 text-xm">
           {matched.map(item => <div key={item.code}>

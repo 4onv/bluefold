@@ -68,7 +68,7 @@ def store(project, *, writing=False):
 
 
 def summary(t):
-    return {k: v for k, v in t.items() if k not in ("events", "notes", "harness", "harnessDiagnostics", "prompt", "expected", "actual", "review", *_CHANGE_DETAILS)}
+    return {k: v for k, v in t.items() if k not in ("events", "notes", "workflow", "harness", "harnessDiagnostics", "prompt", "expected", "actual", "review", *_CHANGE_DETAILS)}
 
 
 def persist(db, t):

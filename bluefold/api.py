@@ -27,6 +27,14 @@ from . import projects as _projects
 from . import reading as _reading
 from . import spent as _spent
 from . import traces as _traces
+from .agent_capture import (
+    agent_capture,
+    capture_preview,
+    receive_agent_traces,
+    run_agent_capture,
+    stop_agent_capture,
+)
+from .agent_discovery import inspect_agent_project, setup_preview, suggest_setup
 from .diagnosis import (
     diagnose_traces,
     diagnosis_preview,
@@ -54,6 +62,7 @@ from .refund_demo import try_refund_fix
 from .workflows import run_workflow, workflow_preview, workflow_stability, workflows
 
 __all__ = [
+    "inspect_agent_project", "setup_preview", "suggest_setup", "capture_preview", "run_agent_capture", "agent_capture", "stop_agent_capture", "receive_agent_traces",
     "harness_optimization_options", "harness_optimization_preview", "save_harness_optimization", "harness_draft_preview", "draft_harness",
     "try_refund_fix", "workflows", "workflow_preview", "run_workflow", "workflow_stability",
     "client_preferences", "set_client_preferences",

@@ -127,7 +127,7 @@ export function HomePage({ research, project, runs, onSample }: Props) {
       {!compact && <h2 className="mb-1 text-xs font-medium text-muted-foreground">Use your own data</h2>}
       <div className={compact ? "flex flex-wrap gap-x-6 text-muted-foreground" : "grid gap-1"}>
         {!assisted && <Launch icon={ListChecks} page="baseline" title="Import agent results" detail={compact ? undefined : "Check a JSONL file against expected answers."} />}
-        <Launch icon={Plug} page="connect" title="Connect an agent" detail={compact ? undefined : "Inspect local Codex or Claude Code sessions."} />
+        <Launch icon={Plug} page="connect" title="Connect an agent" detail={compact ? undefined : "Detect your app, receive traces or inspect coding sessions."} />
         <Launch icon={Upload} page="import" title="Import a trace" detail={compact ? undefined : "Review tool calls, timing and errors in a runtime log."} />
       </div>
     </section>

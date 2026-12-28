@@ -13,7 +13,8 @@ import { count } from "@/lib/words"
 import { BaselineFields, useBaseline } from "@/parts/baseline-link"
 import { ProblemNote } from "@/parts/state"
 import { Overview, sourceName, type Snapshot } from "@/parts/trace"
-import { Timeline } from "@/parts/trace-timeline"
+import { AgentMap } from "@/parts/agent-map"
+import { AgentConnection } from "@/parts/agent-connection"
 import { at, go } from "@/route"
 
 type Provider = "codex" | "claude"
@@ -39,7 +40,7 @@ function Preview({ provider, row, selected, onSelect, close }: {
       <ProblemNote problem={problem} />
       {data ? <>
         <Overview trace={data} />
-        <Timeline trace={data} />
+        <AgentMap trace={data} />
         {data.notes.map((note, i) => <p className="text-xs text-muted-foreground" key={i}>{note}</p>)}
       </> : !problem && <p role="status" className="text-xm text-muted-foreground">Reading session…</p>}
       <DialogFooter className="items-center">
@@ -190,7 +191,7 @@ function Sessions({ project, provider, data, onSaved, action }: Props & {
   </>
 }
 
-export function ConnectPage(props: Props) {
+export function ConnectPage(props: Props & { onCreated: () => void }) {
   const [provider, setProvider] = useState<Provider>("codex")
   const [data, setData] = useState<Discovery>()
   const action = useAction()
@@ -198,10 +199,12 @@ export function ConnectPage(props: Props) {
     setData(undefined)
     setData(await call<Discovery>("discover_sessions", { provider, project: props.project?.folder }))
   })
-  return <div className="@container mx-auto grid w-full max-w-3xl min-w-0 gap-4">
-    <PageHeader title="Connect an agent" description="Inspect sessions on this computer. Your selected assistant stays the same." actions={
+  return <div className="@container mx-auto grid w-full max-w-4xl min-w-0 gap-4">
+    <PageHeader title="Connect an agent" description="Run a local app with tracing, receive an export, or inspect a coding session." actions={
       <Button size="sm" variant="ghost" asChild><a href={at("eval")}><ArrowLeft />Monitor</a></Button>} />
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+    <AgentConnection {...props} />
+    <h2 className="border-t border-border pt-4 text-sm font-medium">Coding sessions</h2>
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <SegmentedControl aria-label="Session source" value={provider} disabled={action.going} onValueChange={v => {
         setProvider(v as Provider); setData(undefined); action.clear()
       }}>
@@ -221,7 +224,7 @@ export function ConnectPage(props: Props) {
       {data.truncated && " Showing a limited set of recent sessions."}
       {data.skipped > 0 && " Skipped " + count(data.skipped, "unreadable or unsupported entry", "unreadable or unsupported entries") + "."}
     </p>}
-    {data?.sessions.length ? <Sessions {...props} data={data} provider={provider} action={action} /> :
+    {data?.sessions.length ? <Sessions key={props.project?.folder} {...props} data={data} provider={provider} action={action} /> :
       <div className="grid gap-1.5 border-y border-border py-4 text-xm text-muted-foreground">
         <h2 className="font-medium text-foreground">{data ? "Check your session history" : "Where Bluefold looks"}</h2>
         <p className="leading-5">{provider === "codex" ? "Codex rollouts in ~/.codex/sessions or CODEX_HOME/sessions." : "Claude Code sessions in ~/.claude/projects or CLAUDE_CONFIG_DIR/projects."}</p>

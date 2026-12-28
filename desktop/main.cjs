@@ -175,14 +175,20 @@ async function open() {
     icon: path.join(resources, app.isPackaged ? "icon.png" : "build/icon.png"),
     webPreferences: {
       nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false,
-      ...(release ? {
-        preload: path.join(__dirname, "preload.cjs"),
-        additionalArguments: ["--bluefold-origin=" + url.origin]
-      } : {}),
+      preload: path.join(__dirname, "preload.cjs"),
+      additionalArguments: ["--bluefold-origin=" + url.origin, ...(release ? [] : ["--bluefold-dev"]),
+        ...(wsl ? [] : ["--bluefold-folder-picker"])],
       partition: "bluefold", devTools: !app.isPackaged, spellcheck: false
     }
   })
   const web = main.webContents
+  if (!wsl) web.ipc.handle("bluefold:choose-agent-folder", async event => {
+    const frame = event.senderFrame
+    if (web.isDestroyed() || event.sender !== web || !frame || frame !== web.mainFrame || frame.detached ||
+        frame.url.split("#", 1)[0] !== url.origin + "/") throw Error("Unavailable outside Bluefold")
+    const selection = await dialog.showOpenDialog(main, { title: "Choose your agent project", properties: ["openDirectory"] })
+    return selection.canceled ? null : selection.filePaths[0] ?? null
+  })
   web.setUserAgent(web.getUserAgent() + " BluefoldDesktop/" + current + " BluefoldSettings/1" + (mac ? " BluefoldNativeMenu/1" : ""))
   web.session.setPermissionRequestHandler((_web, _access, respond) => respond(false))
   web.session.setPermissionCheckHandler(() => false)

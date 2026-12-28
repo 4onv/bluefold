@@ -44,6 +44,8 @@ annotated-types==0.8.0
 backports-zstd==1.9.0
 jinja2==3.1.6
 markupsafe==3.0.4
+opentelemetry-proto==1.46.2
+protobuf==7.37.1
 pydantic==2.14.4
 pydantic-core==2.50.5
 pyyaml==6.0.5
@@ -167,6 +169,8 @@ def build(output):
         check = """import sys, pathlib, ssl, sqlite3, backports.zstd, bluefold.desktop
 from importlib.metadata import version
 from bluefold.engine.tools import uv
+from bluefold.agent_ingest import binary_supported
+assert binary_supported()
 root = pathlib.Path(sys.argv[1])
 assert pathlib.Path(sys.prefix).samefile(root)
 assert version("bluefold") == bluefold.__version__

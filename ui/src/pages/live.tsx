@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { ProblemNote } from "@/parts/state"
 import { Overview, sourceName, type Snapshot } from "@/parts/trace"
-import { Timeline } from "@/parts/trace-timeline"
+import { AgentMap } from "@/parts/agent-map"
 import { useNativeWindows } from "@/platform"
 
 type Reading = { cursor: string; changed: boolean; trace: Snapshot | null }
@@ -150,7 +150,7 @@ export function LivePage({ project, ensureProject, onSaved }: Props) {
             <FieldDescription>{project ? "Saves the redacted trace and your labels in this project." : "Saving creates a new project for the redacted trace and your labels."} Use a consistent case name across versions.</FieldDescription>
             <ProblemNote problem={save.problem} />
           </form>
-          <Timeline trace={snapshot} />
+          <AgentMap trace={snapshot} live={!paused && !problem} />
         </section>
       )}
       <Collector />
