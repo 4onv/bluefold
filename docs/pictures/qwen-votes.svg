@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="288" viewBox="0 0 770 252" role="img" aria-labelledby="title desc">
+  <title id="title">40% fewer tokens. Same eight problems solved.</title>
+  <desc id="desc">One recorded Qwen2.5 1.5B Instruct run on 16 math problems. A vote of five samples used 17,220 tokens. Voting on the first three used 10,273. Both answered questions 1, 2, 3, 8, 10, 11, 13 and 15 correctly.</desc>
+  <defs>
+    <!-- One mark per question, left to right in the recording's original order. -->
+    <g id="answers" fill="none" stroke-width="22">
+      <path stroke="#d4e0eb" d="M0 0h205" stroke-dasharray="10 3"/>
+      <path stroke="#177564" d="M0 0h10m3 0h10m3 0h10M91 0h10M117 0h10m3 0h10M156 0h10M182 0h10"/>
+    </g>
+  </defs>
+  <rect x=".5" y=".5" width="769" height="251" rx="13" fill="#f6f9fc" stroke="#d6e0eb"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" fill="#172639">
+    <text x="26" y="44" font-size="30" font-weight="700" letter-spacing="-.8">40% fewer tokens. <tspan fill="#3d638a">Same eight problems solved.</tspan></text>
+    <text x="26" y="77" fill="#455c74" font-size="20">Qwen2.5 1.5B Instruct · 16 math problems · One recorded run</text>
+    <path stroke="#d6e0eb" d="M26 99H744"/>
+    <g fill="#455c74" font-size="19" font-weight="500">
+      <text x="26" y="130">Per question</text>
+      <text x="176" y="130">Total tokens</text>
+      <text x="470" y="130">Correct answers</text>
+    </g>
+    <rect x="176" y="149" width="264" height="34" rx="5" fill="#466889"/>
+    <rect x="176" y="197" width="264" height="34" rx="5" fill="#dce6f1"/>
+    <rect x="176" y="197" width="157.5" height="34" rx="5" fill="#1f4f7d"/>
+    <use href="#answers" x="470" y="166"/>
+    <use href="#answers" x="470" y="214"/>
+    <g font-size="23" font-weight="600">
+      <text x="26" y="174">5 samples</text>
+      <text x="26" y="222">3 samples</text>
+      <text x="188" y="174" fill="#fff">17,220</text>
+      <text x="188" y="222" fill="#fff">10,273</text>
+      <text x="744" y="174" text-anchor="end">8/16</text>
+      <text x="744" y="222" text-anchor="end">8/16</text>
+    </g>
+  </g>
+</svg>
