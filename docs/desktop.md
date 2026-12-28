@@ -116,6 +116,10 @@ The [project API](api.md#project-experiments) exposes the same list and organiza
 
 Samples stay separate from real runs. Prompt simulations belong in **Agent**. The table hides changes for samples and comparisons with incomplete evidence. A lower cost per pass can still hide a regression.
 
+### Run a regression check from the terminal
+
+In the development build, choose **Agent → Evidence → Regression**. Select the baseline and candidate, apply any scoring rules and open **Review report → CLI & CI**. Copy the JSONL command for your pipeline, or choose **Show local command** and run it from the project folder with the [development CLI](regression.md). The local command checks the selected versions, plan if present, scoring rules and evidence stamp. Reopen the comparison after an edit to get a new command.
+
 ### Switch agents
 
 1. Sign in through your agent’s own program. On Windows, [restart with WSL 2](#train-with-wsl-2) first.

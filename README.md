@@ -71,6 +71,20 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 
 [Follow a live trace](docs/trace-watch.md) · [Check efficiency and repeatability](examples/agent-eval/README.md) · [Record a decision](docs/eval.md#record-a-decision)
 
+### Catch regressions before merging
+
+The development build adds [`bluefold regression`](docs/regression.md). Check two recorded versions offline or [run it in CI](examples/regression-ci/). The included router improves from 8/10 to 9/10, yet it mistakes “membership” for a shipping request. That new failure blocks the change even with a 90% pass-rate requirement.
+
+From a checkout with this command, try the [example](examples/regression-ci/README.md) in a virtual environment.
+
+```sh
+python -m pip install .
+cd examples/regression-ci
+bluefold regression --baseline baseline.jsonl --candidate candidate.jsonl --policy policy.toml --show-case-ids
+```
+
+The command exits with code 1 and identifies T-03. Replace `candidate.jsonl` with `fixed.jsonl` to see 10/10 and exit code 0. Only code 0 passes. In the desktop app, open **Regression → Review report → CLI & CI** for a CI template or an exact local comparison.
+
 ### Your agent passed once. Will it pass again?
 
 [Try the refund agent in your browser](https://bluefold-ai.github.io/bluefold/#stability) without installing anything. With **Retry once**, all eight simulated refunds pass on the first run. On the second, the agent reports two refunds as settled after the retry times out. Switch to **Return unknown** and compare the results. [What would you test next?](https://github.com/bluefold-ai/bluefold/issues/1)

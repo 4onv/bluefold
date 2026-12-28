@@ -109,7 +109,7 @@ def summarize(rows, deadline_ms=None, budget_usd=None, require_checks=False, *, 
     return result
 
 
-def _efficiency(pairs, cohorts, deadline_ms, budget_usd, require_checks):
+def _efficiency(pairs, cohorts, deadline_ms, budget_usd, require_checks, *, for_regression=False):
     """Pool executions on each side, preserving failures in the resource totals."""
     group, checked, passing, regressions = {}, set(), set(), set()
     for side in ("before", "after"):
@@ -130,6 +130,8 @@ def _efficiency(pairs, cohorts, deadline_ms, budget_usd, require_checks):
     # A failure on a different check still counts in the observed totals.
     # It cannot establish that this version regressed.
     regressions.difference_update(p["name"] for p in pairs if p.get("evidenceReason"))
+    if for_regression:
+        group["regressedNames"] = sorted(regressions)
     return dict(group, regressed=len(regressions))
 
 
@@ -174,7 +176,7 @@ def _goal(report, plan, stale=False):
     return dict(**goal, status=status, reason=reason)
 
 
-def scorecard(pairs, plan, deadline_ms, budget_usd, require_checks, *, cohorts, stale):
+def scorecard(pairs, plan, deadline_ms, budget_usd, require_checks, *, cohorts, stale, for_regression=False):
     """Use the same scoring path for an interactive preview and the final decision."""
     if type(require_checks) is not bool:
         raise Problem("Choose whether to require external checks")
@@ -190,7 +192,7 @@ def scorecard(pairs, plan, deadline_ms, budget_usd, require_checks, *, cohorts, 
                 pair[side].update(checked=row[side]["outcome"], budget=row[side]["budget"])
     result["rows"] = pairs
     if cohorts and result["cases"] and not result["excluded"] and not stale:
-        result["efficiency"] = _efficiency(pairs, cohorts, deadline_ms, budget_usd, require_checks)
+        result["efficiency"] = _efficiency(pairs, cohorts, deadline_ms, budget_usd, require_checks, for_regression=for_regression)
     if plan and "changeThreshold" in plan:
         result["goal"] = _goal(result, plan, stale)
     # Include excluded and unverified rows too. Any edit can change the comparison.

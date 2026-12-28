@@ -1,0 +1,3 @@
+# Keep this file with the trusted baseline.
+min_pass_rate = 90
+require_checks = true

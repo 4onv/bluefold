@@ -1,0 +1,52 @@
+# Copy into .github/workflows/ after the base branch has the regression CLI.
+# For another repository, see README.md for the pinned installation step.
+name: Agent regression
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          path: proposed
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Bluefold from the reviewed base
+        run: python -I -m pip install ./trusted
+      - name: Compare submitted results with the base branch
+        working-directory: ${{ runner.temp }}
+        run: |
+          # Read the submitted file as data. Never run the proposed router here.
+          git -C "$GITHUB_WORKSPACE/proposed" show HEAD:examples/regression-ci/fixed.jsonl > proposed.jsonl
+          bluefold regression \
+            --baseline "$GITHUB_WORKSPACE/trusted/examples/regression-ci/baseline.jsonl" \
+            --candidate proposed.jsonl --policy "$GITHUB_WORKSPACE/trusted/examples/regression-ci/policy.toml" \
+            --markdown review.md --junit junit.xml --json > report.json
+      - name: Show the result even when the gate failed
+        if: always()
+        run: |
+          if test -s "$RUNNER_TEMP/review.md"; then
+            cat "$RUNNER_TEMP/review.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: regression-report
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/report.json
+            ${{ runner.temp }}/review.md
+            ${{ runner.temp }}/junit.xml

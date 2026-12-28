@@ -86,6 +86,10 @@ Run these checks in `ui/` with the same Playwright setup. They use isolated proj
 | `node settings.mjs` | Keyboard access, appearance, privacy and saved settings |
 | `node windows.mjs` | Windows navigation with a simulated platform response |
 
+## Regression checks
+
+Run `python -m pytest -q tests/test_regression*.py` and the [two CLI examples](examples/regression-ci/README.md). The package job runs the fixed router through the installed wheel and publishes aggregate reports. The intentionally regressed version must exit 1. The desktop integration in `ui/verification.mjs` checks the generated local command against the same project.
+
 ## Desktop builds
 
 The [desktop workflow](.github/workflows/desktop.yml) builds each package on its target operating system. Use Python 3.12, uv, Node 24 and an empty `desktop/runtime` directory. On Windows, first copy the Linux archive described below into `desktop/`.

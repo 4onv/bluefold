@@ -23,6 +23,39 @@ function download(markdown: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30000)
 }
 
+function RegressionCommands({ args }: { args: Props }) {
+  const [local, setLocal] = useState(false)
+  const limits = [
+    args.require_checks && "--require-checks",
+    args.deadline_ms != null && "--deadline-ms " + args.deadline_ms,
+    args.budget_usd != null && "--budget-usd " + args.budget_usd,
+  ].filter(Boolean)
+  // Only the local command includes project identifiers. Each argument is
+  // one literal POSIX shell word, including version names starting with '-'.
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
+  const command = (local ? [
+    "bluefold regression --project .", "--baseline=" + quote(args.before), "--candidate=" + quote(args.after),
+    args.plan_id && "--plan-id=" + quote(args.plan_id), "--stamp=" + quote(args.stamp), ...limits,
+  ] : [
+    "bluefold regression --baseline baseline.jsonl --candidate candidate.jsonl",
+    ...limits, "--markdown review.md --junit junit.xml --json > report.json",
+  ]).filter(Boolean).join(" ")
+  return <details className="min-w-0" onToggle={e => { if (!e.currentTarget.open) setLocal(false) }}>
+    <summary className="w-fit cursor-pointer font-medium focus-ring">CLI &amp; CI</summary>
+    <div className="mt-2 grid min-w-0 gap-2">
+      <p className="text-muted-foreground">{local
+        ? "Run in the project folder with a POSIX shell. This command includes local version names and checks the exact snapshot."
+        : "Supply two JSONL files with matching IDs, inputs and reference answers. This template uses the applied scoring rules. Project plans and recorded attempts stay local."}</p>
+      <pre aria-label="Regression command" tabIndex={0} className="min-w-0 whitespace-pre-wrap rounded-md bg-muted p-3 text-xs [overflow-wrap:anywhere]">{command}</pre>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" onClick={() => setLocal(!local)}>{local ? "Show CI template" : "Show local command"}</Button>
+        <CopyButton value={command} label="Copy regression command" />
+      </div>
+      <p className="text-xs text-muted-foreground">Install the Bluefold CLI separately. Only exit code 0 passes. This command never runs the agent.</p>
+    </div>
+  </details>
+}
+
 export function DecisionReport({ args, disabled }: { args: Props; disabled: boolean }) {
   const [open, show] = useState(false)
   const { data, problem } = useCall<Report>(open ? "decision_report" : null, args)
@@ -49,8 +82,9 @@ export function DecisionReport({ args, disabled }: { args: Props; disabled: bool
             </dl>
             <ComparisonCounts result={data} />
             <ul className="grid list-disc gap-2 pl-4 marker:text-muted-foreground">{data.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+            <RegressionCommands args={args} />
             <details className="min-w-0"><summary className="w-fit cursor-pointer font-medium">Preview Markdown</summary>
-              <pre className="mt-2 max-h-60 overflow-auto rounded-md bg-muted p-3 text-xs" tabIndex={0}>{data.markdown}</pre>
+              <pre aria-label="Markdown preview" className="mt-2 max-h-60 overflow-auto rounded-md bg-muted p-3 text-xs" tabIndex={0}>{data.markdown}</pre>
             </details>
           </section>
           <DialogFooter>

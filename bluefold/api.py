@@ -697,11 +697,13 @@ def compare_traces(project, before, after):
 
 
 @call
-def agent_scorecard(project, before, after, deadline_ms=None, budget_usd=None, require_checks=False, plan_id=None):
+def agent_scorecard(project, before, after, deadline_ms=None, budget_usd=None, require_checks=False, plan_id=None, *, for_regression=False):
     """Use one snapshot for both the rates and their linked cases. Never replay an agent."""
     from . import decision_report as reviews
 
-    return reviews.preview(project, before, after, plan_id, deadline_ms, budget_usd, require_checks)
+    if type(for_regression) is not bool:
+        raise Problem("Choose whether to include regression checks.")
+    return reviews.preview(project, before, after, plan_id, deadline_ms, budget_usd, require_checks, for_regression=for_regression)
 
 
 @call

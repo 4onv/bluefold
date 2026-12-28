@@ -1,6 +1,6 @@
 // Compare a saved value with a reply-only check. All records and state tokens are synthetic.
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -117,11 +117,43 @@ try {
   await report.getByText("3 cases without comparable evidence", { exact: true }).waitFor()
   await report.getByText("Preview Markdown", { exact: true }).click()
   assert.doesNotMatch(await report.innerText(), /PRIVATE_|A-format|B-save|C-replay|D-history/)
+  await report.getByText("Preview Markdown", { exact: true }).click()
+  const command = report.getByLabel("Regression command", { exact: true })
+  await report.getByText("CLI & CI", { exact: true }).click()
+  assert.match(await command.innerText(), /--baseline baseline.jsonl --candidate candidate.jsonl/)
+  assert.doesNotMatch(await command.innerText(), /Mixed|Before|PRIVATE_|--stamp|--plan-id/)
+  await button("Show local command").click()
+  const local = await command.innerText()
+  assert.match(local, /--baseline='Before' --candidate='Mixed' --plan-id='[^']+' --stamp='[a-f0-9]{64}'/)
+  assert.doesNotMatch(local, /PRIVATE_|A-format|B-save|C-replay|D-history/)
+  const [project] = await page.evaluate(() => fetch("/api/projects", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
+  }).then(r => r.json()))
+  // Parse the generated command with shlex and pass argv to the installed CLI.
+  const checkCommand = (text, status) => {
+    const run = spawnSync(join(root, ".venv/bin/python"), ["-I", "-c",
+      "import sys,shlex;from bluefold.cli import main;sys.exit(main(shlex.split(sys.argv[1])[1:]+['--json']))", text],
+      { cwd: project.folder, env, encoding: "utf8" })
+    assert.equal(run.status, status, run.stderr + run.stdout)
+    assert.doesNotMatch(run.stdout, /PRIVATE_|A-format|B-save|C-replay|D-history/)
+  }
+  checkCommand(local, 3)
+  await button("Show CI template").click()
+  await capture("ci.png")
+  await page.setViewportSize({ width: 390, height: 810 })
+  assert.ok(await report.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+  await capture("ci-narrow.png")
+  await page.setViewportSize({ width: 1250, height: 820 })
   await button("Done").click()
   await score("Live", candidates)
   await field("Candidate includes this change").waitFor()
   assert.match(await region.innerText(), /4 fixed · 0 regressions/)
   assert.match(await row("A-format").innerText(), /Same check · Different state/)
+  await button("Review report").click()
+  await report.getByText("CLI & CI", { exact: true }).click()
+  await button("Show local command").click()
+  checkCommand(await command.innerText(), 0)
+  await button("Done").click()
   assert.deepEqual(errors, [])
   console.log("Check identity, state changes, replay, incomplete evidence, report privacy and fresh live retry passed.")
 } catch (e) {

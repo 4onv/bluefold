@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import api, platforms
+from . import api, platforms, regression_cli
 from .agents import LEVELS
 from .choices import at
 from .engine import Problem, cli
@@ -362,6 +362,7 @@ def parser():
     p = cli.parser()
     p.description = "Build better agents and models. Run experiments, evaluate agents and fine-tune models. Run bluefold without a command to open the app."
     sub = next(x for x in p._actions if isinstance(x, argparse._SubParsersAction))
+    regression_cli.register(sub)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="print JSON")
     common.add_argument("--project", default=".", help="project folder (default: this folder)")
@@ -455,6 +456,8 @@ def parser():
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "regression":
+        return regression_cli.main(argv[1:])
     # The engine's own main shows errors; it only has to know the longer list of commands.
     cli.parser, before = parser_with(cli.parser), cli.parser
     try:

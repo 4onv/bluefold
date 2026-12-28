@@ -30,7 +30,7 @@ def _workflow_stale(db, pairs, plan):
     return False
 
 
-def _assess(card, plan, stale_plan, cohorts):
+def _assess(card, plan, stale_plan, cohorts, *, allow_existing=False):
     n, limits = card["cases"], card["limits"]
     blockers, gaps = [], []
     efficiency = card.get("efficiency")
@@ -66,7 +66,7 @@ def _assess(card, plan, stale_plan, cohorts):
         gaps.append("Required external checks are missing or unverified.")
     if measured["regressed"]:
         blockers.append("Previously passing tasks now fail. Investigate the regressions.")
-    elif measured["after"]["fail"]:
+    elif measured["after"]["fail"] and not allow_existing:
         blockers.append("Resolve the outstanding candidate failures before release.")
     if any(t["status"] == "error" for t in candidates):
         blockers.append("The candidate has runtime errors. Inspect the recorded failures.")
@@ -205,11 +205,12 @@ def workflow_context(db, pairs, plan, *, missing_plan=False):
     return stale, repeated["after"], cohorts
 
 
-def assessed_scorecard(pairs, plan, context, deadline_ms, budget_usd, require_checks):
+def assessed_scorecard(pairs, plan, context, deadline_ms, budget_usd, require_checks, *, for_regression=False):
     """Use the same evidence for the preview, saved decision and aggregate export."""
     stale, repeated, cohorts = context
     cohort = cohorts.get("after")
-    card = agent_metrics.scorecard(pairs, plan, deadline_ms, budget_usd, require_checks, cohorts=cohorts, stale=stale)
+    card = agent_metrics.scorecard(pairs, plan, deadline_ms, budget_usd, require_checks, cohorts=cohorts, stale=stale,
+                                   for_regression=for_regression)
     status, reasons = _assess(card, plan, stale, cohorts)
     evidence = {}
     if cohort and "efficiency" in card:
@@ -230,10 +231,16 @@ def assessed_scorecard(pairs, plan, context, deadline_ms, budget_usd, require_ch
     # Changing another attempt must invalidate a pending decision, even if its score stayed the same.
     revisions = sorted((t["id"], t["revision"]) for group in cohorts.values() for t in group)
     card["stamp"] = digest([card["stamp"], evidence, revisions])
+    if for_regression:
+        # A caller with an explicit pass-rate floor can tolerate an existing failure.
+        # Preserve every other Verify rule and evaluate all attempts. The original
+        # evidence and stamp still refer to the strict, interactive comparison.
+        status, reasons = _assess(card, plan, stale, cohorts, allow_existing=True)
+        evidence.update(regressionStatus=status, regressionReasons=reasons)
     return card
 
 
-def preview(project, before, after, plan_id, deadline_ms, budget_usd, require_checks, *, allow_missing_plan=False):
+def preview(project, before, after, plan_id, deadline_ms, budget_usd, require_checks, *, allow_missing_plan=False, for_regression=False):
     with traces.store(project) as db:
         try:
             pairs, plan = traces.comparison(db, before, after, plan_id)
@@ -243,7 +250,7 @@ def preview(project, before, after, plan_id, deadline_ms, budget_usd, require_ch
             # A removed plan must not silently turn into a successful unplanned comparison.
             pairs, plan = traces.comparison(db, before, after)
         context = workflow_context(db, pairs, plan, missing_plan=plan_id is not None and plan is None)
-    card = assessed_scorecard(pairs, plan, context, deadline_ms, budget_usd, require_checks)
+    card = assessed_scorecard(pairs, plan, context, deadline_ms, budget_usd, require_checks, for_regression=for_regression)
     traces.public_pairs(card["rows"])
     return card
 

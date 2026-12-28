@@ -211,7 +211,7 @@ try {
   await page.getByRole("dialog").getByText("Across all 3 attempts, 24 of 24 executions passed within limits.", { exact: true }).waitFor()
   await shot("report")
   await page.getByText("Preview Markdown", { exact: true }).click()
-  const markdown = await page.getByRole("dialog").locator("pre").innerText()
+  const markdown = await page.getByRole("dialog").getByLabel("Markdown preview", { exact: true }).innerText()
   assert.doesNotMatch(markdown, /RF-|refund-staging|unknown when|Classify refund|Report the refund/)
   const saving = page.waitForEvent("download")
   await button("Save Markdown").click()
