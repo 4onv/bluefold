@@ -12,13 +12,12 @@ import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
-import { CyclePage } from "@/pages/cycle"
 import { stageFor } from "@/parts/cycle"
+import { WorkspaceMemory } from "@/parts/workspace-memory"
+import { QuickOpen } from "@/parts/quick-open"
 import { useWorkspace, workspaceId, WorkspaceNav } from "@/parts/workspaces"
 import type { ResearchAction, ResearchLaunch } from "@/parts/assistance"
 import { CodeLaunch, type CodeIntent } from "@/parts/code-launch"
-import { ConnectPage } from "@/pages/connect"
-import { EvalPage } from "@/pages/eval"
 import type { Handoff } from "@/pages/examples"
 import { HomePage, TrainingHome } from "@/pages/home"
 import { ComparePage, CompareStart } from "@/pages/compare"
@@ -26,7 +25,6 @@ import { ComputersPage } from "@/pages/computers"
 import { ModelsPage } from "@/pages/models"
 import { RunsPage } from "@/pages/runs"
 import { StartPage } from "@/pages/start"
-import { WatchPage } from "@/pages/watch"
 import { WindowsStart } from "@/pages/windows"
 import { NativeWindows, type Platform, useNativeWindows } from "@/platform"
 import { AgentProvider, AgentSwitcher } from "@/parts/agent-switcher"
@@ -36,6 +34,10 @@ import { UpdatePill, UpdateProvider } from "@/parts/updates"
 import { SettingsButton } from "@/parts/settings"
 import { at, go, useRoute } from "@/route"
 
+const ConnectPage = lazy(() => import("@/pages/connect").then(module => ({ default: module.ConnectPage })))
+const WatchPage = lazy(() => import("@/pages/watch").then(module => ({ default: module.WatchPage })))
+const CyclePage = lazy(() => import("@/pages/cycle").then(module => ({ default: module.CyclePage })))
+const EvalPage = lazy(() => import("@/pages/eval").then(module => ({ default: module.EvalPage })))
 const ExperimentsPage = lazy(() => import("@/pages/experiments"))
 const InferencePage = lazy(() => import("@/pages/inference"))
 const CodePage = lazy(() => import("@/pages/code"))
@@ -235,7 +237,7 @@ export function App() {
     setPending({ folder, id, from: page })
     reload()
   }
-  const breadcrumb = page === "home" || page === "experiments" || page === "baseline" ? undefined : page === "inference" && detail ? "Saved comparison" : page === "cycle" ? (detail === "workflow" ? "Workflow verification" : detail === "test" ? "Test prompt" : detail === "experiment" ? "Prompt experiment" : detail === "results" ? "Experiment results" : stageFor(detail).title) : page === "regression" && detail?.startsWith("case-") ? "Verify change" : page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : detail
+  const breadcrumb = page === "home" || page === "experiments" || page === "baseline" ? undefined : page === "inference" && detail ? "Saved comparison" : page === "cycle" ? (detail === "workflow" ? "Workflow verification" : detail === "test" ? "Test prompt" : detail === "experiment" ? "Prompt experiment" : detail === "results" ? "Experiment results" : stageFor(detail).title) : page === "regression" && detail?.startsWith("case-") ? "Verify change" : page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : page === "improve" && detail === "from" ? route[2] : detail
   useEffect(() => { document.title = `${breadcrumb ?? pages[page] ?? "Bluefold"} · Bluefold` }, [page, route])
   useEffect(() => { window.scrollTo(0, 0) }, [page, route[1], route[2]])
 
@@ -246,6 +248,7 @@ export function App() {
 
   return (
     <NativeWindows value={windows}>
+      <WorkspaceMemory project={project}>
       <AgentProvider>
       <CodeLaunch value={editCode}>
       <TooltipProvider><SidebarProvider collapsed={collapsed} onCollapsedChange={sidebarCollapsed => update({ sidebarCollapsed })}>
@@ -260,6 +263,11 @@ export function App() {
             <span aria-current="page" className="hidden truncate px-1 sm:block">{breadcrumb ?? "New run"}</span>
           </nav>}
           <div className="min-w-2 flex-1" />
+          <QuickOpen key={JSON.stringify(project)}
+            context={{ project, workspace, runs: runs ?? [], subject: workspace === "training" ? cycleFocus ?? "run:" : cycleFocus }}
+            entry={{ href: page === "research" ? at(page) : page === "home" ? at(page, workspace) : route[0] === page ? at(...route) : at(page),
+              title: page === "home" ? { agent: "Agent home", training: "Post-training home", inference: "Inference" }[workspace] :
+                page === "research" ? "Research" : [pages[page], breadcrumb].filter(Boolean).join(" · ") }} />
           <AgentSwitcher />
           <UpdatePill toolbar />
           <Theme />
@@ -273,7 +281,7 @@ export function App() {
           </Sidebar>
           <div className="workspace-pane min-w-0 flex-1 bg-background">
             {/* Only the visible workspace can request the full pane. */}
-            <main className={cn("mx-auto w-full max-w-5xl px-4 py-5 sm:px-7", page === "code" && "max-w-none p-0 sm:px-0", page === "research" && "has-data-[pane=full]:max-w-none has-data-[pane=full]:p-0")}>
+            <main className={cn("mx-auto w-full max-w-5xl px-4 py-5 sm:px-7", page === "experiments" && "max-w-7xl", page === "code" && "max-w-none p-0 sm:px-0", page === "research" && "has-data-[pane=full]:max-w-none has-data-[pane=full]:p-0")}>
               <Suspense fallback={<p role="status" className="text-xm text-muted-foreground">Loading…</p>}>
                 {(visitedResearch || page === "research") && <RetainedView mode={page === "research" ? "visible" : "hidden"}>
                   <ResearchPage project={project} intent={researchIntent?.project === project ? researchIntent.intent : undefined} />
@@ -314,6 +322,7 @@ export function App() {
       </SidebarProvider></TooltipProvider>
       </CodeLaunch>
       </AgentProvider>
+      </WorkspaceMemory>
     </NativeWindows>
   )
 }

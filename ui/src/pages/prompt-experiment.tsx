@@ -7,6 +7,7 @@ import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Textarea } from "@/components/ui/textarea"
 import { count } from "@/lib/words"
 import { named, type Choice } from "@/parts/agent-choice"
+import { InstructionReview } from "@/parts/instruction-review"
 import { Approval } from "@/parts/agent-approval"
 import { useAgentChoice } from "@/parts/agent-switcher"
 import { ProblemNote } from "@/parts/state"
@@ -115,10 +116,7 @@ function Review({ project, trace, rows, current, back }: Props & { current: stri
     {duplicate && <p role="alert">A control or candidate version already exists. Choose a new version.</p>}
     <ProblemNote problem={problem ?? act.problem} />
     {data && <>
-      <dl className="grid min-w-0 gap-4 border-y border-border py-3 sm:grid-cols-2 [&_dd]:mt-1 [&_dd]:max-h-40 [&_dd]:overflow-auto [&_dd]:whitespace-pre-wrap [&_dt]:font-medium">
-        <div><dt>Control</dt><dd>{current || "Task only. No additional instruction."}</dd></div>
-        <div><dt>Candidate</dt><dd>{trace.changeNote}</dd></div>
-      </dl>
+      <InstructionReview current={current} candidate={trace.changeNote ?? ""} />
       <div className="grid min-w-0 gap-1.5">
         <h3 className="font-medium">Shared inputs · {data.count}</h3>
         <ol tabIndex={0} className="grid max-h-56 list-decimal gap-1.5 overflow-auto pl-6 text-muted-foreground marker:tabular-nums">
@@ -174,7 +172,13 @@ function Editor({ project, trace, rows, finding }: Props) {
     </>}
     {writing ? <DraftRequest project={project} trace={saved} current={current} initial={evidence?.code ?? ""} close={() => setWriting(false)}
       useDraft={draft => { setCandidate(draft.instruction); setTarget(draft.target); setWriting(false) }} />
-      : <Button variant="outline" size="sm" className="justify-self-start" onClick={() => setWriting(true)} disabled={action.going}>Draft with agent</Button>}
+      : <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setWriting(true)} disabled={action.going}>Draft with agent</Button>
+          {current.trim() && !candidate.trim() && <Button variant="ghost" size="sm" disabled={action.going}
+            onClick={() => setCandidate(current)}>Start from current instruction</Button>}
+          {saved.changeNote && candidate !== saved.changeNote && <Button size="sm" variant="ghost" disabled={action.going}
+            onClick={() => setCandidate(saved.changeNote ?? "")}>Restore saved instruction</Button>}
+        </div>}
     {!writing && <>
       <label className={fieldClass}>Target
         <Textarea className="max-h-32 font-normal" maxLength={500} placeholder="Optional. What would count as an improvement?"

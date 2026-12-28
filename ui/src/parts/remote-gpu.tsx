@@ -1,15 +1,17 @@
 import { useRef, useState, type FormEvent } from "react"
-import { Plus, PlugZap, Trash2 } from "lucide-react"
+import { Plus, PlugZap, Server } from "lucide-react"
 import { call, useAction, type Agent } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SectionHeader } from "@/components/ui/page-header"
 import { readyAgent, useAgentChoice } from "@/parts/agent-switcher"
+import { CopyButton } from "@/components/ui/copy-button"
+import { ForgetResource } from "@/parts/resource-controls"
 import { ProblemNote } from "@/parts/state"
 import { at } from "@/route"
 
-function ServerForm({ close }: { close: () => void }) {
+function ServerForm({ close, onAdded }: { close: () => void; onAdded: () => void }) {
   const { busy, discover } = useAgentChoice()
   const save = useAction()
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -19,6 +21,7 @@ function ServerForm({ close }: { close: () => void }) {
     const field = (name: string) => String(fields.get(name) ?? "").trim()
     void save.run(async () => {
       await call("add_model_server", { name: field("name"), address: field("address"), model: field("model"), key_env: field("key_env") || null })
+      onAdded()
       close()
       discover(true)
     })
@@ -74,25 +77,31 @@ function ServerRow({ server, onAsked }: { server: Agent; onAsked: () => void }) 
   return (
     <li className="grid min-w-0 gap-x-5 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
       <div className="min-w-0 [overflow-wrap:anywhere]">
-        <div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-medium">{server.name}</h3><span className="text-xs text-muted-foreground">· {ready ? "Configured" : "Missing key"}{selected && " · Selected"}</span></div>
-        <p className="mt-1 text-xm text-muted-foreground">{model} · {server.address}{server.keyEnv && <> · <code>{server.keyEnv}</code></>}</p>
+        <div className="flex flex-wrap items-center gap-2"><Server className="size-4 text-muted-foreground" /><h3 className="text-sm font-medium">{server.name}</h3><span className="text-xs text-muted-foreground">· {ready ? "Configured" : "Missing key"}{selected && " · Selected"}</span></div>
+        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+          <code>{model}</code>{model && <CopyButton value={model} label={"Copy model ID for " + server.name} size="icon-xs" />}
+          <span>{server.address}</span>{server.keyEnv && <code>· {server.keyEnv}</code>}
+        </div>
         {server.note && <p className="mt-1 text-xm text-warning">{server.note}</p>}
         {seconds !== null && <p role="status" className="mt-1 text-sm text-success">Server answered in {seconds.toFixed(1)} s.</p>}
+        {selected && <p className="mt-1 text-xs text-muted-foreground">Deselect this server before removing it.</p>}
         <ProblemNote problem={test.problem ?? forget.problem} className="mt-3" />
       </div>
       <div className="flex flex-wrap items-start gap-2">
         <Button size="sm" variant="outline" disabled={busy || forget.going || (!selected && !ready)} onClick={() => choose(selected ? null : server)}>{selected ? "Deselect" : "Select"}</Button>
         <Button size="sm" variant="ghost" disabled={!ready || forget.going} loading={test.going} onClick={sendTest}><PlugZap aria-hidden="true" />Test it</Button>
-        <Button size="icon-sm" variant="ghost" aria-label={`Forget ${server.name}`} disabled={selected || busy || test.going} loading={forget.going} onClick={() => forget.run(async () => {
-          await call("forget_model_server", { agent: server.id })
-          discover(true)
-        })}><Trash2 aria-hidden="true" /></Button>
+        <ForgetResource name={server.name} disabled={selected || busy || test.going} loading={forget.going}
+          description="This removes the saved connection from Bluefold. The server will keep running."
+          forget={() => void forget.run(async () => {
+            await call("forget_model_server", { agent: server.id })
+            discover(true)
+          })} />
       </div>
     </li>
   )
 }
 
-export function RemoteGPU({ servers, onAsked }: { servers: Agent[]; onAsked: () => void }) {
+export function RemoteGPU({ servers, onAsked, onAdded }: { servers: Agent[]; onAsked: () => void; onAdded: () => void }) {
   const [adding, setAdding] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   return (
@@ -100,7 +109,7 @@ export function RemoteGPU({ servers, onAsked }: { servers: Agent[]; onAsked: () 
       <SectionHeader title="Remote GPU" titleId="remote-gpu"
         description={<>Use an OpenAI-compatible model server for inference. Prompts travel to the server even through an SSH tunnel. Test requests may incur charges. For remote training, <a href={at("computers")} className="underline underline-offset-2 focus-ring">connect a computer</a>.</>}
         actions={<Button ref={trigger} size="sm" variant="outline" aria-expanded={adding} aria-controls={adding ? "server-form" : undefined} onClick={() => adding ? document.getElementById("server-name")?.focus() : setAdding(true)}><Plus aria-hidden="true" />Add model server</Button>} />
-      {adding && <ServerForm close={() => { setAdding(false); trigger.current?.focus() }} />}
+      {adding && <ServerForm onAdded={onAdded} close={() => { setAdding(false); trigger.current?.focus() }} />}
       {servers.length > 0 && <ul className="min-w-0 divide-y divide-border border-y border-border">
         {servers.map(server => <ServerRow key={server.id} server={server} onAsked={onAsked} />)}
       </ul>}

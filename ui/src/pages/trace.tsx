@@ -1,7 +1,7 @@
 import { Reproduce } from "@/parts/reproduction"
 import { ReportLink } from "@/parts/report-link"
 import { useEffect, useRef, useState } from "react"
-import { ArrowRight, Bot, Check, CircleAlert, PencilLine, Trash2 } from "lucide-react"
+import { ArrowLeft, ArrowRight, Bot, Check, CircleAlert, PencilLine, Trash2 } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { LinkBaseline } from "@/parts/baseline-link"
 import { Badge } from "@/components/ui/badge"
@@ -143,6 +143,11 @@ export function TracePage({ project, id, comparison, onChange, research }: { res
   const demo = trace.example && trace.name === "RF-018" && trace.version === "1.7" && trace.use === "regression" && !trace.changeKind
   const editor = { project, trace, reload: () => { reload(); onChange() }, close }
   return <div className="@container grid min-w-0 gap-5">
+    <div className="flex min-w-0 flex-wrap items-center gap-1 border-b bg-background pb-2">
+      <Button variant="ghost" size="sm" className="mr-auto" asChild><a href={at("eval")}><ArrowLeft />Back to monitor</a></Button>
+      <Button variant="ghost" size="sm" onClick={() => document.getElementById("task-evidence")?.scrollIntoView({block: "start"})}>Jump to evidence</Button>
+      <Button variant="outline" size="sm" asChild><a href={at("cycle", "diagnose", trace.id)}>Diagnose case<ArrowRight /></a></Button>
+    </div>
     <PageHeader title={trace.name} description={`${sourceName[trace.source]} · ${trace.version} · ${new Date(trace.createdAt).toLocaleString()}${trace.example ? " · Example" : ""}`}
       actions={<>
         {trace.use === "regression" && <Reproduce key={intent === "retest" ? trace.id + target : trace.id} project={project} trace={trace}
@@ -215,7 +220,7 @@ export function TracePage({ project, id, comparison, onChange, research }: { res
         : trace.use === "train" ? "Keep training inputs out of regression. Verify your change on a separate case."
         : "Save the task input and expected answer to Regression to compare versions."}</p>
     </section>}
-    <section className="grid gap-4 border-t border-border pt-5">
+    <section id="task-evidence" className="grid gap-4 border-t border-border pt-5">
       <SectionHeader title="Task evidence" description={trace.verdict ? "The result includes the external check." : trace.expected ? "Exact match ignores outer whitespace." : undefined} actions={<>
         {!trace.example && !trace.answerOnly && !trace.workflowId && !trace.changeKind && !trace.review &&
           trace.source !== "bluefold" && trace.use !== "train" &&

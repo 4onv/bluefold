@@ -40,7 +40,7 @@ export function AgentSettings({ close }: { close: () => void }) {
 
   return <div className="@container min-w-0 divide-y divide-border">
     <div className="grid gap-1 pb-3">
-      <div className={row}>
+      <div className={row} data-setting="Default agent">
         <label className={label} htmlFor={id}>Default agent</label>
         <Select value={preference === undefined ? "" : preference ? "agent:" + preference.agent : "none"} disabled={busy} onValueChange={select}>
           <SelectTrigger id={id} aria-label="Default agent" className="min-w-0">
@@ -62,12 +62,12 @@ export function AgentSettings({ close }: { close: () => void }) {
       <ProblemNote problem={error} />
     </div>
     {selected && reading.data?.takesModel !== false && <>
-      <div className={row}>
+      <div className={row} data-setting="Model">
         <label className={label} htmlFor={id + "-model"}>Model</label>
         <ModelPicker id={id + "-model"} label="Model" agent={selected.name} choices={reading.data} asking={reading.asking}
           complete={selected.kind === "server"} disabled={busy} value={choice} onChange={next => choose(selected, next)} />
       </div>
-      {!!model?.efforts.length && <div className={row}>
+      {!!model?.efforts.length && <div className={row} data-setting="Reasoning effort">
         <label className={label} htmlFor={id + "-effort"}>Reasoning effort</label>
         <EffortPicker id={id + "-effort"} label="Reasoning effort" model={model} value={choice.effort}
           disabled={busy} onChange={effort => choose(selected, { ...choice, effort })} />
@@ -85,7 +85,7 @@ export function AgentSettings({ close }: { close: () => void }) {
           discover(true)
           if (program) void read(program, "all")
         }}><RefreshCw aria-hidden="true" />Refresh agents</Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => { close(); go("agents") }}>Manage agents…<ChevronRight aria-hidden="true" /></Button>
+        <div data-setting="Manage agents"><Button type="button" size="sm" variant="ghost" onClick={() => { close(); go("agents") }}>Manage agents…<ChevronRight aria-hidden="true" /></Button></div>
       </div>
     </div>
   </div>

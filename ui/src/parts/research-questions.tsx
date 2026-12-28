@@ -276,6 +276,8 @@ function QuestionDetail({ id, workspace }: { id: string; workspace: Workspace })
 export function QuestionWorkspace(props: Workspace) {
   const { questions, selected, select, reload } = props
   const [creating, setCreating] = useState(false)
+  const [search, setSearch] = useState("")
+  const results = questions.filter(row => row.topic.toLowerCase().includes(search.trim().toLowerCase()))
   const active = questions.find(q => q.id === selected) ?? questions[0]
   const create = <Button size="sm" variant={active ? "outline" : "default"} onClick={() => setCreating(true)}><Plus />New question</Button>
   return <div className="@container mx-auto w-full min-w-0 max-w-6xl text-xm">
@@ -293,8 +295,15 @@ export function QuestionWorkspace(props: Workspace) {
           <select className={cn(picker, "@[44rem]:hidden")} aria-label="Choose question" value={active.id} onChange={e => select(e.target.value)}>
             {questions.map(row => <option key={row.id} value={row.id}>{row.topic}</option>)}
           </select>
-          <ul className="hidden max-h-[calc(100dvh-var(--bar-height)-10rem)] min-h-32 overflow-y-auto @[44rem]:block">
-            {questions.map(row => <li key={row.id}>
+          {questions.length > 1 && <Input size="sm" type="search" aria-label="Filter questions" placeholder="Find a question" value={search}
+            className="hidden @[44rem]:block" onChange={event => setSearch(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === "Escape") setSearch("")
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && results.length) select(results[0].id)
+            }} />}
+          {!results.length && <p className="hidden text-xs text-muted-foreground @[44rem]:block" role="status">No matching questions.</p>}
+          <ul className="hidden max-h-[calc(100dvh-var(--bar-height)-12rem)] min-h-32 overflow-y-auto @[44rem]:block">
+            {results.map(row => <li key={row.id}>
               <button type="button" aria-current={row.id === active.id ? "true" : undefined} onClick={() => select(row.id)}
                 className={cn("grid w-full min-w-0 gap-1 rounded-md border-l-2 p-3 text-left [overflow-wrap:anywhere] focus-ring",
                   row.id === active.id ? "border-(--action) bg-(--selection-tint)" : "border-transparent hover:bg-ghost-hover")}>
@@ -309,6 +318,7 @@ export function QuestionWorkspace(props: Workspace) {
     </div>}
     {creating && <QuestionForm close={() => setCreating(false)} saved={id => {
       setCreating(false)
+      setSearch("")
       select(id)
       reload()
     }} />}

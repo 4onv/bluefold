@@ -1,6 +1,6 @@
 import { usePreferences } from "@/parts/preferences"
 import { useEffect, useState } from "react"
-import { ChevronDown, Pause, Play, Radio, Square, Terminal } from "lucide-react"
+import { ArrowLeft, ChevronDown, Pause, Play, Radio, Square, Terminal } from "lucide-react"
 import { call, Problem, useAction } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -12,6 +12,7 @@ import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { ProblemNote } from "@/parts/state"
 import { Overview, sourceName, type Snapshot } from "@/parts/trace"
 import { AgentMap } from "@/parts/agent-map"
+import { at } from "@/route"
 import { useNativeWindows } from "@/platform"
 
 type Reading = { cursor: string; changed: boolean; trace: Snapshot | null }
@@ -45,12 +46,14 @@ export function LivePage({ project, ensureProject, onSaved }: Props) {
   const [paused, setPaused] = useState(false)
   const [retry, setRetry] = useState(0)
   const [reading, setReading] = useState<Reading | null>(null)
+  const [focus, setFocus] = useState<{ index: number }>()
   const [checked, setChecked] = useState("")
   const [problem, setProblem] = useState<Problem | null>(null)
   const [name, setName] = useState("")
   const [version, setVersion] = useState("")
   const save = useAction()
   const snapshot = reading?.trace
+  const lastError = snapshot?.events.reduce((last, e, i) => e.status === "error" ? i : last, -1) ?? -1
 
   useEffect(() => {
     if (!path || paused || save.going) return
@@ -81,6 +84,7 @@ export function LivePage({ project, ensureProject, onSaved }: Props) {
     setReading(null)
     setChecked("")
     setPaused(false)
+    setFocus(undefined)
     setProblem(null)
     setName("")
     setVersion("")
@@ -89,8 +93,8 @@ export function LivePage({ project, ensureProject, onSaved }: Props) {
 
   return (
     <div className="grid min-w-0 gap-7">
-      <PageHeader title="Live trace" description={`Follow one local agent log every ${liveRefresh === 1 ? "second" : liveRefresh + " seconds"} while this page is open. Bluefold hides message text, commands and identifiers. Nothing is saved until you choose to keep a snapshot.`} />
-      <div className="grid min-w-0 gap-3">
+      <PageHeader title="Live trace" actions={<Button variant="ghost" size="sm" asChild><a href={at("eval")}><ArrowLeft />Back to monitor</a></Button>} description={`Follow one local agent log every ${liveRefresh === 1 ? "second" : liveRefresh + " seconds"} while this page is open. Bluefold hides message text, commands and identifiers. Nothing is saved until you choose to keep a snapshot.`} />
+      <div className={path ? "grid min-w-0 gap-3 bg-background sm:sticky sm:top-(--bar-height) sm:z-10" : "grid min-w-0 gap-3"}>
         {!path ? (
           <form onSubmit={e => { e.preventDefault(); setPath(text.trim()) }}>
             <Field>
@@ -111,8 +115,13 @@ export function LivePage({ project, ensureProject, onSaved }: Props) {
               </div>
               <p className="truncate font-mono text-xs" title={path}>{path}</p>
             </div>
-            <div className="flex items-center gap-2">
-              <Button variant="outline" disabled={save.going} onClick={() => { if (paused) save.clear(); setPaused(!paused) }}>{paused ? <><Play aria-hidden="true" />Resume</> : <><Pause aria-hidden="true" />Pause</>}</Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {lastError >= 0 && <Button size="sm" variant="ghost" disabled={save.going || !!problem} onClick={() => {
+                setPaused(true)
+                setFocus({ index: lastError })
+                document.getElementById("live-steps")?.scrollIntoView({ block: "nearest" })
+              }}>Inspect latest error</Button>}
+              <Button variant="outline" disabled={save.going} onClick={() => { if (paused) { save.clear(); setFocus(undefined) } setPaused(!paused) }}>{paused ? <><Play aria-hidden="true" />Resume</> : <><Pause aria-hidden="true" />Pause</>}</Button>
               <Button variant="outline" disabled={save.going} onClick={stop}><Square aria-hidden="true" />Stop</Button>
             </div>
           </div>
@@ -150,7 +159,7 @@ export function LivePage({ project, ensureProject, onSaved }: Props) {
             <FieldDescription>{project ? "Saves the redacted trace and your labels in this project." : "Saving creates a new project for the redacted trace and your labels."} Use a consistent case name across versions.</FieldDescription>
             <ProblemNote problem={save.problem} />
           </form>
-          <AgentMap trace={snapshot} live={!paused && !problem} />
+          <div id="live-steps" className="min-w-0 scroll-mt-28"><AgentMap key={focus ? "inspect" : "watch"} trace={snapshot} focus={focus} live={!paused && !problem} /></div>
         </section>
       )}
       <Collector />

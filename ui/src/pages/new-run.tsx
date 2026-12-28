@@ -100,7 +100,7 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
   const usual = chat.find(m => m.name === last?.model && m.revision === last?.revision) ?? chat[0]
   const model = base === "other" ? found : chat.find(m => `${m.name}@${m.revision}` === base) ?? usual ?? null
   const files: Partial<Files> | undefined = one ? split?.files : Object.fromEntries(Object.entries(three).map(([k, v]) => [k, v.path]))
-  const ready = !!(files?.train && files.practice && (one || checked) && tool && model && settings)
+  const ready = !reading.going && !looking.going && !!(files?.train && files.practice && (one || checked) && tool && model && settings)
   const missing = !files?.train ? "Choose a training file" : !files.practice ? "Choose a practice file" : !one && !checked ? "Check your files" : !model ? "Choose a base model" : !tool ? "Select a compatible tool" : null
 
   const cut = (file: { path: string; name: string }, how = method) => reading.run(async () => { setSource(file); setSplit(null); setSplit(await call<Split>("split", { project, file: file.path, method: how })) })
@@ -127,6 +127,13 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
   const busy = !!task && !ended(task.state)
   const here = !!model && models?.some(m => m.name === model.name && m.revision === model.revision)
   const first = [tool && !computer && !tool.installed && can(tool) && !exportsJobs(tool) ? `installs ${tool.name} (about ${size(tool.needs ?? 0)})` : null, model && !here && !computer ? `downloads ${shortModel(model.name)} (${size((model as ModelInfo).left ?? model.size)})` : null].filter(Boolean)
+
+  const review = [
+    [method.toUpperCase(), rows ? count(rows, "training row") : "Choose data"],
+    ["Model", model ? shortModel(model.name) : "Choose model"],
+    ["Tool", tool?.name || "Choose tool"],
+    ["Destination", computer?.name ?? (exportsJobs(tool) ? "Job files" : "This computer")],
+  ]
 
   const field = (s: Setting) => (
     <Field key={s.name}>
@@ -206,7 +213,7 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
 
   return (
     <div className="mx-auto max-w-4xl">
-      <PageHeader title="New run" className="pb-4" />
+      <PageHeader title="New run" className="pb-4" actions={<Button variant="ghost" size="sm" asChild><a href={at("runs")}>Back to runs</a></Button>} />
       {examples}
       <Part_ title="Base model" text="Training creates a separate adapter and keeps the original model intact.">
         {chat.length > 0 && <Field>
@@ -269,7 +276,10 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
         {tool && why(tool) && <p className="text-xm text-muted-foreground">{why(tool)}</p>}
         {settings && <details>
           <summary className="w-fit cursor-pointer text-xm">Training settings <span className="text-muted-foreground">· {changed.length ? `${changed.length} changed` : "Defaults"}</span></summary>
-          <p className="mt-3 text-xs text-muted-foreground">Leave a field blank to use the value shown.</p>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">Leave a field blank to use the value shown.</p>
+            {Object.keys(set).length > 0 && <Button type="button" size="xs" variant="outline" onClick={() => setSet({})}>Reset settings</Button>}
+          </div>
           <div className="my-3 grid gap-4 sm:grid-cols-2">{main.map(n => settings.find(s => s.name === n)).filter(s => !!s).map(field)}</div>
           <Collapsible>
             <CollapsibleTrigger asChild><Button variant="ghost" size="sm" className="group -ml-2">More settings<ChevronDown aria-hidden="true" className="transition-transform group-data-[state=open]:rotate-180" /></Button></CollapsibleTrigger>
@@ -283,6 +293,14 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
       </Part_>
 
       <div className="grid gap-3 border-t border-border pt-4">
+        <dl aria-label="Run configuration" className="grid min-w-0 grid-cols-2 gap-3 text-xm sm:grid-cols-4">
+          {review.map(([label, value]) => <div key={label} className="min-w-0">
+            <dt className="text-xs text-muted-foreground">{label}</dt><dd className="truncate font-medium" title={value}>{value}</dd>
+          </div>)}
+        </dl>
+        {changed.length > 0 && <div aria-label="Changed settings" className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          {changed.map(s => <span key={s.name} className="[overflow-wrap:anywhere]"><span className="text-muted-foreground">{settingNames[s.name] ?? s.name}</span> {plain(s.default) || "Auto"} → {set[s.name]}</span>)}
+        </div>}
         <ProblemNote problem={beginning.problem ?? (task?.state === "failed" ? { message: task.reason, detail: task.detail, link: task.link } : null)} />
         {busy ? <TaskLine task={task} onCancel={() => setId(null)} className="rounded-(--radius-panel) border border-border p-panel" /> : (
           <div className="flex flex-wrap items-center gap-3">

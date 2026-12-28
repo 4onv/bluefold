@@ -1,4 +1,5 @@
 import { usePreferences } from "@/parts/preferences"
+import { useWorkspaceField } from "@/parts/workspace-memory"
 import { useState } from "react"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Assistant, type ResearchAction } from "@/parts/assistance"
@@ -7,7 +8,7 @@ import { call, going, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { ago } from "@/lib/words"
 import { cycleLink, nextCase } from "@/parts/cycle"
-import { ProblemNote } from "@/parts/state"
+import { ProblemNote, RunBadge } from "@/parts/state"
 import { changeKinds, StatusBadge, taskOutcome, type TraceSummary } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
 import { at } from "@/route"
@@ -24,7 +25,7 @@ function Launch({ icon: Icon, page, title, detail }: {
   icon: LucideIcon; page: string; title: string; detail?: string
 }) {
   return <a href={at(page)} className={row}>
-    <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+    <Icon aria-hidden="true" className={detail ? "size-4 shrink-0 text-(--action) dark:text-(--ring)" : "size-4 shrink-0 text-muted-foreground"} />
     <span className="grid min-w-0 flex-1 gap-0.5">
       <span className={detail ? "font-medium" : undefined}>{title}</span>
       {detail && <span className="text-xs leading-4 text-muted-foreground">{detail}</span>}
@@ -73,7 +74,17 @@ export function HomePage({ research, project, onSample }: Props) {
   const assisted = !windows && mode === "agent"
   const empty = !project || traces?.length === 0
   const showHistory = prefs.showRecent && !assisted && !empty
-  const recent = showHistory ? (traces ?? []).slice(0, 5) : []
+  const [filter, setFilter] = useWorkspaceField("home.taskFilter", "All")
+  const [expanded, setExpanded] = useState(false)
+  const history = showHistory ? traces ?? [] : []
+  const queues = {
+    All: history,
+    Failed: history.filter(t => taskOutcome(t) === "fail"),
+    Unverified: history.filter(t => taskOutcome(t) === "unknown"),
+    Planned: history.filter(t => t.changeKind && !t.reviewedWith),
+  }
+  const matching = queues[filter as keyof typeof queues]
+  const recent = matching.slice(0, expanded ? 20 : 5)
   const next = prefs.showRecent && nextStep(traces ?? [])
   const investigate = () => sample.run(async () => {
     const { folder } = await call<Project>("make_project", { name: "Refund example " + crypto.randomUUID().slice(0, 6) })
@@ -81,8 +92,8 @@ export function HomePage({ research, project, onSample }: Props) {
     const examples = await call<TraceSummary[]>("traces", { project: folder })
     onSample(folder, examples.find(t => t.name === "RF-018" && t.version === "1.7")?.id)
   })
-  const compact = !!recent.length || assisted
-  return <div className="mx-auto grid min-h-[calc(100dvh-var(--bar-height)-5rem)] w-full max-w-[36rem] grid-cols-1 content-center gap-6 pb-[5vh]">
+  const compact = !!history.length || assisted
+  return <div className="mx-auto grid min-h-[calc(100dvh-var(--bar-height)-5rem)] w-full max-w-[42rem] grid-cols-1 content-center gap-5 pb-[5vh]">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-xl font-semibold tracking-tight">{windows ? "Bluefold for Windows" : "Bluefold"}</h1>
       {!windows && <SegmentedControl aria-label="Work mode" value={mode} onValueChange={setMode}>
@@ -91,7 +102,7 @@ export function HomePage({ research, project, onSample }: Props) {
       </SegmentedControl>}
     </header>
     {assisted && <Assistant project={project} traces={traces ?? []} research={research} />}
-    {next ? <section className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+    {next ? <section aria-label="Next step" className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/25 px-4 py-3">
       <div className="min-w-0 flex-1 basis-52">
         <h2 className="text-sm font-medium">{next.title}</h2>
         <p className="mt-1 text-xm break-words text-muted-foreground">{next.detail}</p>
@@ -105,18 +116,31 @@ export function HomePage({ research, project, onSample }: Props) {
       <Button variant={assisted ? "outline" : "default"} loading={sample.going} onClick={investigate}>Open sample project</Button>
     </section>}
     <ProblemNote problem={problem ?? sample.problem} />
-    {!!recent.length && <section className="grid min-w-0 grid-cols-1 border-t border-border pt-4">
-      <h2 className="mb-1 text-xs font-medium text-muted-foreground">Recent activity</h2>
+    {!!history.length && <section aria-label="Recent activity" className="grid min-w-0 grid-cols-1">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+        <h2 className="text-xm font-medium">Recent activity</h2>
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Filter recent cases">
+          {Object.entries(queues).map(([name, rows]) => <Button key={name} size="xs" variant="ghost"
+            aria-pressed={filter === name} onClick={() => { setFilter(name); setExpanded(false) }}>
+            {name}<span className="text-muted-foreground tabular-nums">{rows.length}</span>
+          </Button>)}
+        </div>
+      </div>
+      {!recent.length && <p role="status" className="py-3 text-xm text-muted-foreground">No {filter.toLowerCase()} cases in this project.</p>}
       {recent.map(t => <a key={t.id} href={at("eval", t.id)} className={row}>
         <ChartNoAxesCombined className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{t.name}<span className="ml-1 text-muted-foreground">{t.version}</span></span>
         <span className="shrink-0 text-xs"><StatusBadge task value={taskOutcome(t)} /></span>
         <time className="w-20 shrink-0 text-right text-xs text-muted-foreground tabular-nums" dateTime={t.createdAt} title={new Date(t.createdAt).toLocaleString("en")}>{ago(t.createdAt)}</time>
       </a>)}
+      {matching.length > 5 && <div className="mt-2 flex items-center justify-between gap-2">
+        <Button size="xs" variant="ghost" onClick={() => setExpanded(!expanded)}>{expanded ? "Show fewer" : "Show more cases"}</Button>
+        <Button asChild size="xs" variant="ghost"><a href={at("eval")}>Open monitor<ArrowRight /></a></Button>
+      </div>}
     </section>}
     <section className="border-t border-border pt-4" aria-label="Use your own data">
       {!compact && <h2 className="mb-1 text-xs font-medium text-muted-foreground">Use your own data</h2>}
-      <div className={compact ? "flex flex-wrap gap-x-6 text-muted-foreground" : "grid gap-1"}>
+      <div className={compact ? "flex flex-wrap gap-x-6 text-muted-foreground" : "grid gap-x-7 gap-y-1 sm:grid-cols-2"}>
         {!assisted && <Launch icon={ListChecks} page="baseline" title="Import agent results" detail={compact ? undefined : "Check a JSONL file against expected answers."} />}
         {!windows && <Launch icon={CodeXml} page="code" title="Edit code with an agent" detail={compact ? undefined : "Open a source folder and review changes before writing them."} />}
         <Launch icon={Plug} page="connect" title="Connect an agent" detail={compact ? undefined : "Detect your app, receive traces or inspect coding sessions."} />
@@ -131,20 +155,30 @@ export function HomePage({ research, project, onSample }: Props) {
 export function TrainingHome({ project, runs }: { project: string | null; runs?: Run[] }) {
   const windows = useNativeWindows()
   const { prefs } = usePreferences()
-  const recent = prefs.showRecent ? [...(runs ?? [])].reverse().slice(0, 5) : []
-  const active = recent.find(r => going(r.state))
+  const [filter, setFilter] = useWorkspaceField("training.homeFilter", "Recent")
+  const all = prefs.showRecent ? [...(runs ?? [])].reverse() : []
+  const running = all.filter(r => going(r.state))
+  const active = running[0]
+  const recent = (filter === "In progress" ? running : all).slice(0, 5)
   const target = active ? at("runs", active.run) : at(windows ? "prepare" : project ? "new" : "runs")
-  return <div className="mx-auto grid min-h-[calc(100dvh-var(--bar-height)-5rem)] w-full max-w-[36rem] grid-cols-1 content-center gap-6 pb-[5vh]">
+  return <div className="mx-auto grid min-h-[calc(100dvh-var(--bar-height)-5rem)] w-full max-w-[42rem] grid-cols-1 content-center gap-5 pb-[5vh]">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h1 className="text-xl font-semibold tracking-tight">Post-training</h1>
       <Button asChild><a href={target}>{active ? "Follow run" : windows ? "Prepare data" : project ? "New run" : "Set up training"}<ArrowRight /></a></Button>
     </header>
-    {!!recent.length && <section className="grid min-w-0 grid-cols-1 border-t border-border pt-4">
-      <h2 className="mb-1 text-xs font-medium text-muted-foreground">Recent runs</h2>
+    {!!all.length && <section className="grid min-w-0 grid-cols-1">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+        <h2 className="text-xm font-medium">Recent runs</h2>
+        <SegmentedControl aria-label="Run activity" value={filter} onValueChange={setFilter}>
+          <SegmentedControlItem value="Recent">Recent</SegmentedControlItem>
+          <SegmentedControlItem value="In progress">In progress · {running.length}</SegmentedControlItem>
+        </SegmentedControl>
+      </div>
+      {!recent.length && <p role="status" className="py-3 text-xm text-muted-foreground">No runs in progress.</p>}
       {recent.map(run => <a key={run.run} href={at("runs", run.run)} className={row}>
         <Layers className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{run.run}<span className="ml-2 text-muted-foreground">{run.method?.toUpperCase() ?? "Imported log"}</span></span>
-        <span className="text-xs text-muted-foreground">{run.state}</span>
+        <RunBadge state={run.state} />
         <time className="shrink-0 text-right text-xs text-muted-foreground tabular-nums" dateTime={run.createdAt}>{ago(run.createdAt)}</time>
       </a>)}
     </section>}

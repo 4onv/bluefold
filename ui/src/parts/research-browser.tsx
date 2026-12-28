@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
-import { Archive, ArchiveRestore, ArrowLeft, BookOpen, Bookmark, BookmarkCheck, ChevronDown, ChevronUp, ExternalLink, FileText, Highlighter, ListPlus, Rss } from "lucide-react"
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { Archive, ArchiveRestore, ArrowLeft, BookOpen, Bookmark, BookmarkCheck, ChevronDown, ChevronUp, ExternalLink, FileText, Highlighter, ListPlus, PanelLeftClose, PanelLeftOpen, Rss } from "lucide-react"
+import { useWorkspaceField } from "@/parts/workspace-memory"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
@@ -96,6 +97,10 @@ export function ResearchBrowser(props: Props) {
   const index = Math.max(0, rows.findIndex(source => source.id === item))
   const selected = rows[index]
   const [detail, setDetail] = useState(false)
+  const [focus, setFocus] = useState(false)
+  const [width, setWidth] = useWorkspaceField("research.sourceWidth", 33)
+  const resize = (value: number) => setWidth(Math.min(56, Math.max(23, Math.round(value))))
+  const root = useRef<HTMLDivElement>(null)
   const active = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const choose = (source: Entry) => { select(source.id); setDetail(true) }
@@ -104,9 +109,10 @@ export function ResearchBrowser(props: Props) {
     const row = active.current.getBoundingClientRect(), box = list.current.getBoundingClientRect()
     if (row.top < box.top) list.current.scrollTop += row.top - box.top
     else if (row.bottom > box.bottom) list.current.scrollTop += row.bottom - box.bottom
-  }, [selected?.id, detail])
+  }, [selected?.id, detail, focus])
   const browse = (by: number) => { if (rows[index + by]) choose(rows[index + by]) }
   const back = () => {
+    setFocus(false)
     setDetail(false)
     requestAnimationFrame(() => active.current?.focus({ preventScroll: true }))
   }
@@ -115,7 +121,8 @@ export function ResearchBrowser(props: Props) {
       if (!selected || disabled || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
         !(event.target instanceof Element) || event.target.closest("input,textarea,select,[contenteditable=true],[role=dialog],[role=menu]") ||
         document.querySelector('[role=dialog],[role=alertdialog],[role=menu],[role=listbox]') || !document.getSelection()?.isCollapsed) return
-      if (event.key === "Escape" && detail) back()
+      if (event.key === "Escape" && focus) setFocus(false)
+      else if (event.key === "Escape" && detail) back()
       if (event.key === "j" || event.key === "k") {
         event.preventDefault()
         browse(event.key === "j" ? 1 : -1)
@@ -125,8 +132,22 @@ export function ResearchBrowser(props: Props) {
     window.addEventListener("keydown", shortcut)
     return () => window.removeEventListener("keydown", shortcut)
   })
-  return <div className="source-browser min-h-0 flex-1" data-detail={detail && !!selected} data-empty={!selected}>
-    <section aria-label="Source list" className="source-list flex min-h-0 min-w-0 flex-col">
+  return <div ref={root} className="source-browser min-h-0 flex-1" data-detail={detail && !!selected} data-empty={!selected}
+    data-focus={focus && !!selected} style={{ "--source-width": width + "%" } as CSSProperties}>
+    <section aria-label="Source list" className="source-list relative flex min-h-0 min-w-0 flex-col">
+      {selected && <div className="source-divider absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none select-none focus-ring-inset hover:bg-(--selection-tint)"
+        role="separator" aria-label="Source list width" aria-orientation="vertical" aria-valuemin={23} aria-valuemax={56} aria-valuenow={width} tabIndex={0}
+        title="Resize source list · Double-click to reset"
+        onDoubleClick={() => resize(33)} onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId) }}
+        onPointerMove={event => {
+          if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+          const box = root.current!.getBoundingClientRect()
+          resize((event.clientX - box.left) * 100 / box.width)
+        }} onKeyDown={event => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+          event.preventDefault()
+          resize(width + (event.key === "ArrowRight" ? 3 : -3))
+        }} />}
       {props.controls}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" ref={list}>
         {groups.map(({ name, rows, action }) => <div key={name ?? "list"}>
@@ -164,6 +185,10 @@ export function ResearchBrowser(props: Props) {
       </div>}
     </section>
     {selected && <Preview key={selected.id} source={selected} props={props} back={back} navigation={<>
+      <Button variant="ghost" size="icon-sm" className="source-focus" title={focus ? "Show source list" : "Focus on source"}
+        aria-label={focus ? "Show source list" : "Focus on source"} aria-pressed={focus} onClick={() => setFocus(!focus)}>
+        {focus ? <PanelLeftOpen /> : <PanelLeftClose />}
+      </Button>
       <Button variant="ghost" size="icon-sm" title="Previous source (K)" aria-label="Previous source" disabled={disabled || !index} onClick={() => browse(-1)}><ChevronUp /></Button>
       <Button variant="ghost" size="icon-sm" title="Next source (J)" aria-label="Next source" disabled={disabled || index === rows.length - 1} onClick={() => browse(1)}><ChevronDown /></Button>
     </>} />}

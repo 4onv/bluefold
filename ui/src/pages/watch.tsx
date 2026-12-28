@@ -1,7 +1,7 @@
 import { usePreferences } from "@/parts/preferences"
 import { useNativeWindows } from "@/platform"
 import { useEffect, useMemo, useState } from "react"
-import { FolderOpen, Pause, Play } from "lucide-react"
+import { FolderOpen, Pause, Play, RotateCw } from "lucide-react"
 import { call, useAction, useCall, type Log } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -108,7 +108,9 @@ function Open({ project, path, example = false }: { project: string | null; path
   const [places, setPlaces] = useState<(string | null)[] | null>(null)
   const [search, setSearch] = useState("")
   const { prefs: { logRefresh, rememberLogs } } = usePreferences()
-  const { data: log, problem } = useCall<TrainingLog>("training_log", { path, tags, run: focus, example }, example ? undefined : logRefresh * 1000)
+  const [paused, setPaused] = useState(false)
+  const { data: log, problem, reload } = useCall<TrainingLog>("training_log", { path, tags, run: focus, example },
+    example ? undefined : () => paused ? undefined : logRefresh * 1000)
   useEffect(() => { if (problem?.code === "not_found" && focus) setFocus(undefined) }, [problem, focus])
   const act = useAction()
   const found = log !== undefined
@@ -128,9 +130,17 @@ function Open({ project, path, example = false }: { project: string | null; path
   return (
     <div className="grid gap-6">
       <div className="grid gap-2">
-        <PageHeader title={example ? "Receipt assistant" : "Watch"} actions={<Button asChild variant="outline"><a href={at("watch")}>Open another</a></Button>} />
+        <PageHeader title={example ? "Receipt assistant" : "Watch"} actions={<>
+          {!example && <>
+            <Button size="sm" variant="ghost" aria-pressed={paused} title="Only the automatic refresh changes. Training continues."
+              onClick={() => { setPaused(!paused); reload() }}>{paused ? <><Play />Resume updates</> : <><Pause />Pause updates</>}</Button>
+            <Button size="icon-sm" variant="ghost" aria-label="Refresh log" title="Refresh log" onClick={reload}><RotateCw /></Button>
+          </>}
+          <Button asChild variant="outline"><a href={at("watch")}>Open another</a></Button>
+        </>} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground"><Badge variant="secondary">{log.kind}</Badge><span className="min-w-0 font-mono text-xs [overflow-wrap:anywhere]">{log.path}</span>{newest > 0 && <span>Last number {ago(new Date(newest * 1000).toISOString())}</span>}</div>
       </div>
+      {paused && <p role="status" className="text-xs text-muted-foreground">Automatic updates paused. Refresh manually to read the latest metrics.</p>}
       <ProblemNote problem={problem ?? act.problem} />
 
       {example ? <Example log={log} /> : <>
@@ -158,12 +168,13 @@ function Open({ project, path, example = false }: { project: string | null; path
       {!log.runs.length && <p role="status" className="text-sm text-muted-foreground">
         {log.kind === "Recipe" ? "Viewing a recipe only. Open the run folder to follow metrics as they arrive." :
           log.workflow.findings.length ? "No finite measurements to plot yet. Check the findings below." :
-          "Waiting for training metrics. This view refreshes automatically."}
+          paused ? "Waiting for training metrics." : "Waiting for training metrics. This view refreshes automatically."}
       </p>}
       <TrainingWorkflow key={log.focus} report={log.workflow} source={{ path, run: log.focus }} />
 
       {log.runs.length > 0 && <section aria-label="Numbers" className="grid gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
+          {(tags || places || search) && <Button size="xs" variant="ghost" onClick={() => { setTags(null); setPlaces(null); setSearch("") }}>Reset charts</Button>}
           {log.tags.length > MANY && <Input aria-label="Find a number" value={search} onChange={e => setSearch(e.target.value)} placeholder={`Find one of ${log.tags.length}`} className="h-7 w-44 rounded-full text-xs" />}
           {[...shown, ...names.filter(t => !shown.includes(t))].slice(0, Math.max(MANY, shown.length)).map(t => (
             <button key={t} type="button" aria-pressed={shown.includes(t)} onClick={() => setTags(shown.includes(t) ? shown.filter(x => x !== t) : [...shown, t])}

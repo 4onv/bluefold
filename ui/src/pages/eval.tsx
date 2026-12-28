@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react"
-import { Ellipsis } from "lucide-react"
+import { ArrowLeft, Ellipsis, PanelRightOpen } from "lucide-react"
 import { call, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -15,6 +15,8 @@ import { TracePage } from "@/pages/trace"
 import { ExamplesPage, type Handoff } from "@/pages/examples"
 import { ProblemNote } from "@/parts/state"
 import { changeKinds, elapsed, Overview, sourceName, StatusBadge, taskOutcome, type Snapshot, type TraceSummary } from "@/parts/trace"
+import { useWorkspaceField } from "@/parts/workspace-memory"
+import { CaseReview } from "@/parts/case-review"
 import { AgentMap } from "@/parts/agent-map"
 import { at, go } from "@/route"
 
@@ -36,7 +38,7 @@ function ImportPage({ project, ensureProject, onSaved }: Connection) {
     })
   }
   return <div className="mx-auto grid min-w-0 w-full max-w-3xl gap-5">
-    <PageHeader title="Import a trace" description="Bluefold saves steps, timing, status, usage and links between matching calls. Messages, tool names, arguments and original IDs stay out." />
+    <PageHeader title="Import a trace" actions={<Button size="sm" variant="ghost" asChild><a href={at("eval")}><ArrowLeft />Back to monitor</a></Button>} description="Bluefold saves steps, timing, status, usage and links between matching calls. Messages, tool names, arguments and original IDs stay out." />
     <Dropzone inputLabel="Runtime log" disabled={action.going} onFiles={([file]) => open(file)}
       className="min-h-0 items-start gap-3 rounded-lg border border-border bg-transparent p-4 text-left sm:flex-row sm:items-center sm:justify-between">
       <DropzoneHeader className="items-start">
@@ -45,8 +47,11 @@ function ImportPage({ project, ensureProject, onSaved }: Connection) {
       </DropzoneHeader>
       <DropzoneTrigger>{log ? "Change file" : "Choose file"}</DropzoneTrigger>
     </Dropzone>
-    {log && <>
-      <Overview trace={log.snapshot} />
+    {log && <div className="grid min-w-0 gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+        <Overview trace={log.snapshot} />
+        <Button variant="ghost" size="sm" disabled={action.going} onClick={() => { setLog(undefined); action.clear() }}>Clear preview</Button>
+      </div>
       <form className="grid gap-3" onSubmit={event => {
         event.preventDefault()
         void action.run(async () => {
@@ -62,7 +67,7 @@ function ImportPage({ project, ensureProject, onSaved }: Connection) {
         <p className="text-xm text-muted-foreground">Use the same case name across versions to compare them. {!project && "Saving creates a new project in your Bluefold folder."}</p>
       </form>
       {log.snapshot.notes.map(n => <p key={n} className="text-sm text-muted-foreground">{n}</p>)}
-    </>}
+    </div>}
     <ProblemNote problem={action.problem} />
     {log ? <AgentMap trace={log.snapshot} /> : <>
       <details className="text-xm">
@@ -88,6 +93,8 @@ function Monitor({ project, sample, filters, update }: {
   const { search, source, filter, version, open } = filters
   const change = (next: Partial<Filters>) => update({ ...filters, open: "", comparison: undefined, ...next })
   const [limit, setLimit] = useState(50)
+  const [inspect, setInspect] = useState("")
+  const [sort, setSort] = useWorkspaceField("monitor.sort", "recent")
   const action = useAction()
   // Fetch current revisions when returning from a trace, including after deletion.
   const { data, problem } = useCall<TraceSummary[]>(project ? "traces" : null, { project }, 5000)
@@ -99,6 +106,10 @@ function Monitor({ project, sample, filters, update }: {
   const visible = traces.filter(t => (filter === "all" || filter === taskOutcome(t) || filter === "tools" && t.toolErrors ||
     filter === "runtime" && t.status === "error" || filter === "planned" && t.changeKind) &&
     (!source || t.source === source) && (!version || t.version === version) && [t.name, t.version, sourceName[t.source]].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
+  const ordered = sort === "recent" ? visible : [...visible]
+  if (sort === "duration") ordered.sort((a, b) => (b.durationMs ?? -1) - (a.durationMs ?? -1))
+  if (sort === "cost") ordered.sort((a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1))
+  if (sort === "errors") ordered.sort((a, b) => b.toolErrors - a.toolErrors)
   const examplesOnly = traces.length > 0 && traces.every(t => t.example)
   if (!traces.length) return <div className="mx-auto grid min-w-0 w-full max-w-3xl gap-5">
     <PageHeader title="Agent monitor" />
@@ -149,13 +160,23 @@ function Monitor({ project, sample, filters, update }: {
     </div>
     {project && visible.length > 0 && <Insights project={project} traces={visible} open={open} onOpen={(open, comparison) => change({ open, comparison })} />}
     <section className="grid min-w-0 gap-3">
-      <SectionHeader title={`Traces · ${visible.length}`} />
+      <SectionHeader title={`Traces · ${visible.length}`} actions={<>
+        {visible.length > 0 && <Button variant="ghost" size="sm" onClick={() => setInspect(ordered[0].id)}><PanelRightOpen />Review traces</Button>}
+        <Select value={sort} onValueChange={setSort}>
+          <SelectTrigger size="sm" aria-label="Sort traces"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="recent">Most recent</SelectItem><SelectItem value="duration">Longest duration</SelectItem>
+            <SelectItem value="cost">Highest cost</SelectItem><SelectItem value="errors">Most tool errors</SelectItem>
+          </SelectContent>
+        </Select>
+      </>} />
       <div className="divide-y divide-border border-y border-border text-xm text-muted-foreground [--columns:minmax(0,1fr)_5rem_7rem_5.5rem_5rem]">
-        <div className="hidden grid-cols-(--columns) gap-3 px-1 py-2 @xl:grid">
-          <span>Case</span><span>Version</span><span>Activity</span><span className="text-right">Duration</span><span className="text-right">Result</span>
+        <div className="hidden grid-cols-(--columns) gap-3 py-2 pr-10 pl-1 @xl:grid">
+          <span>Case</span><span>Version</span><span>Activity</span><span className="text-right">{sort === "cost" ? "Cost" : "Duration"}</span><span className="text-right">Result</span>
         </div>
-        {visible.slice(0, limit).map(t => <a key={t.id} href={at("eval", t.id)} aria-label={`${t.name} · ${t.version} · ${taskOutcome(t)}`}
-          className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-1 py-2 focus-ring hover:bg-muted/70 @xl:grid-cols-(--columns)">
+        {ordered.slice(0, limit).map(t => <div key={t.id} className="flex min-w-0 items-center gap-1 hover:bg-muted/70">
+          <a href={at("eval", t.id)} aria-label={`${t.name} · ${t.version} · ${taskOutcome(t)}`}
+          className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-1 py-2 focus-ring @xl:grid-cols-(--columns)">
           <div className="min-w-0">
             <div className="flex gap-2">
               <span className="truncate font-medium text-foreground" title={t.name}>{t.name}</span>
@@ -169,10 +190,15 @@ function Monitor({ project, sample, filters, update }: {
             <span className={t.toolErrors ? "text-destructive" : undefined}>{t.toolErrors ? count(t.toolErrors, "tool error") : count(t.steps, "step")}</span>
             {t.status === "error" && <span className="text-destructive">Runtime error</span>}
           </div>
-          <span className="text-right tabular-nums">{elapsed(t.durationMs)}</span>
+          <span className="min-w-0 text-right tabular-nums [overflow-wrap:anywhere]">{sort === "cost" ? t.costUsd == null ? "—" : "$" + t.costUsd : elapsed(t.durationMs)}</span>
           <span className="col-start-2 row-start-1 justify-self-end @xl:col-auto @xl:row-auto"><StatusBadge task value={taskOutcome(t)} /></span>
-        </a>)}
+          </a>
+          <Button size="icon-sm" variant="ghost" className="text-muted-foreground" title="Preview trace"
+            aria-label={"Preview " + t.name + " · " + t.version} onClick={() => setInspect(t.id)}><PanelRightOpen /></Button>
+        </div>)}
       </div>
+      {inspect && project && <CaseReview project={project} id={inspect} select={setInspect}
+        items={ordered.map(t => ({ id: t.id, name: t.name, before: t }))} />}
       {!visible.length && <p className="text-sm text-muted-foreground">No traces match these filters.</p>}
       {visible.length > limit && <Button variant="outline" onClick={() => setLimit(limit + 50)}>Show more</Button>}
     </section>

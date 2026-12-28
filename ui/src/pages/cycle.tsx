@@ -11,6 +11,7 @@ import { count, shortModel } from "@/lib/words"
 import { Assistant, PromptTrial, type ResearchAction } from "@/parts/assistance"
 import { AutomaticDiagnosis } from "@/parts/automatic-diagnosis"
 import { EditPlan } from "@/parts/code-launch"
+import { CaseQueue } from "@/parts/case-review"
 import { ChangePlan } from "@/parts/change-plan"
 import { cycleLink, nextCase, primaryStages, stageFor } from "@/parts/cycle"
 import { Efficiency, type EfficiencyReport } from "@/parts/efficiency"
@@ -350,14 +351,14 @@ export function CyclePage({ project, runs, stage, focus, research }: Props) {
       </SegmentedControl>}
       <Button variant="ghost" size="sm" onClick={researchAction}><BookOpen />Research</Button>
     </>} />
-    {showPicker && <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+    {showPicker && <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-y bg-background py-2 lg:sticky lg:top-(--bar-height) lg:z-10">
       <span className="text-xm text-muted-foreground">{model ? "Training run" : "Working case"}</span>
       <Select value={current} onValueChange={id => go("cycle", stage, id)}>
         <SelectTrigger size="sm" className="max-w-full sm:max-w-[26rem]" aria-label={model ? "Training run" : "Working case"}><SelectValue /></SelectTrigger>
         <SelectContent>{model ? runs.map(r => <SelectItem key={r.run} value={"run:" + r.run}>{r.run} · {shortModel(r.model)}</SelectItem>)
           : rows.map(t => <SelectItem key={t.id} value={t.id}>{t.name} · {t.version}{t.changeKind ? " · Planned" : ""}</SelectItem>)}</SelectContent>
       </Select>
-      {!model && picked && <><StatusBadge task value={taskOutcome(picked)} />{picked.example && <span className="text-xs text-muted-foreground">Simulated</span>}
+      {!model && picked && <><CaseQueue rows={rows} current={picked.id} stage={stage} /><StatusBadge task value={taskOutcome(picked)} />{picked.example && <span className="text-xs text-muted-foreground">Simulated</span>}
         {(stage === "evaluate" || stage === "diagnose") && <div className="sm:ml-auto">
           <Link primary={stage === "evaluate"} href={cycleLink(next.id, picked.id)}>{stage === "evaluate" ? "Diagnose selected case" : "Improve this case"}</Link>
         </div>}

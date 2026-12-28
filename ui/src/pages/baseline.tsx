@@ -1,3 +1,4 @@
+import { matching, NoMatches, PageButtons, RecordSearch } from "@/parts/model-review"
 import { useState } from "react"
 import { call, useAction } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -73,15 +74,7 @@ export default function BaselinePage({ inference, project, ensureProject, onSave
       </section>}
       {!!notes.length && <p>{notes.join(" · ")}</p>}
       {checks > identified && <p className="text-xs text-warning">{count(checks - identified, "verdict")} without check identity. Include check.id and check.fingerprint on both versions to verify changes.</p>}
-      <div className="min-w-0 overflow-auto">
-        <table className="w-full table-fixed text-left [overflow-wrap:anywhere]">
-          <caption className="mb-2 text-left text-xs text-muted-foreground">Local preview · First {Math.min(rows.length, 5)} of {rows.length}</caption>
-          <thead><tr>{["ID", "Input", "Expected", "Response"].map(h => <th className="py-2 font-medium" key={h}>{h}</th>)}</tr></thead>
-          <tbody>{rows.slice(0, 5).map(r => <tr className="border-t border-border" key={r.id}>
-            {[r.id, r.prompt, r.expected, r.response].map((s, i) => <td key={i} className="py-2 pr-2 align-top"><span className="line-clamp-3 whitespace-pre-wrap">{s || "—"}</span></td>)}
-          </tr>)}</tbody>
-        </table>
-      </div>
+      <ResultsPreview rows={rows} />
       <p className="text-muted-foreground">Bluefold saves inputs, answers, IDs and measurements in {project ? "this project" : "a new local project"}. Remove private text first. No tools will run.</p>
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid min-w-0 flex-1 basis-48 gap-1.5 font-medium">{inference ? "Version name" : "Baseline version"}
@@ -102,4 +95,39 @@ export default function BaselinePage({ inference, project, ensureProject, onSave
       {!rows.length && <p className="text-muted-foreground">Have a runtime log? <a className="underline underline-offset-2 focus-ring" href={at("import")}>Import a trace</a></p>}
     </section>
   </div>
+}
+
+// Review all records locally. Search narrows the preview only, never the import.
+function ResultsPreview({ rows }: { rows: Answer[] }) {
+  const [query, setQuery] = useState("")
+  const [start, setStart] = useState(0)
+  const [open, setOpen] = useState("")
+  const [flagged, setFlagged] = useState(false)
+  const matches = matching(query)
+  const issue = (r: Answer) => !r.response.trim() || r.capped || r.verdict === "fail" || r.verdict === "unknown"
+  const visible = rows.filter(r => (!flagged || issue(r)) && matches(r.id, r.prompt, r.expected, r.response))
+  const size = 5
+  function reset() { setOpen(""); setStart(0) }
+  return <section aria-label="Local preview" className="grid min-w-0 gap-2">
+    <RecordSearch label="Search IDs, inputs and answers" query={query} change={q => { setQuery(q); reset() }}
+      found={visible.length} total={rows.length}>
+      {rows.some(issue) && <Button type="button" size="sm" variant="ghost" aria-pressed={flagged}
+        title="Missing, truncated, failed or unverified responses" onClick={() => { setFlagged(!flagged); reset() }}>Needs review</Button>}
+      <PageButtons start={start} size={size} total={visible.length} change={offset => { setStart(offset); setOpen("") }} />
+    </RecordSearch>
+    {!visible.length ? <NoMatches reset={() => { setQuery(""); setFlagged(false); reset() }} /> :
+      <table className="w-full table-fixed text-left [overflow-wrap:anywhere]">
+        <caption className="text-left text-xs text-muted-foreground">Local preview · Open an ID to read the full row. Import includes all {count(rows.length, "result")}.</caption>
+        <thead><tr>{["ID", "Input", "Expected", "Response"].map(h => <th className="py-2 font-medium" key={h}>{h}</th>)}</tr></thead>
+        <tbody>{visible.slice(start, start + size).map(r => <tr className="border-t border-border" key={r.id}>
+          <td className="py-2 pr-2 align-top">
+            <button type="button" aria-expanded={open === r.id} className="text-left underline underline-offset-2 focus-ring"
+              onClick={() => setOpen(open === r.id ? "" : r.id)}>{r.id}</button>
+            {issue(r) && <span className="block text-xs text-warning">{!r.response.trim() ? "Missing" : r.capped ? "Truncated" : r.verdict === "fail" ? "Failed" : "Unverified"}</span>}
+          </td>
+          {[r.prompt, r.expected, r.response].map((s, i) => <td key={i} className="py-2 pr-2 align-top"><span
+            className={open === r.id ? "block max-h-60 overflow-auto whitespace-pre-wrap" : "line-clamp-3 whitespace-pre-wrap"}>{s || "—"}</span></td>)}
+        </tr>)}</tbody>
+      </table>}
+  </section>
 }

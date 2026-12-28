@@ -1,3 +1,5 @@
+import { useWorkspaceField } from "@/parts/workspace-memory"
+import { matching, NoMatches, RecordSearch } from "@/parts/model-review"
 import { useEffect, useRef, useState } from "react"
 import { Check, CircleDot, Eye, Flag, Play, Route, X } from "lucide-react"
 import { call, ended, over, useAction, useCall, type Run, type Session, type Task } from "@/api"
@@ -21,13 +23,17 @@ import { at, go } from "@/route"
 const live = (sessions?: Session[]) => sessions?.find(s => !ended(s.state))
 
 export default function ImprovePage({ project, runs, open, from, onChange }: { project: string | null; runs: Run[]; open?: string; from?: string; onChange: () => void }) {
-  const { data: sessions, reload } = useCall<Session[]>(project ? "improvements" : null, { project }, all => live(all) ? 1500 : 5000)
+  const [query, setQuery] = useWorkspaceField("plans.query", "")
+  const { data: sessions, reload, problem } = useCall<Session[]>(project ? "improvements" : null, { project }, all => live(all) ? 1500 : 5000)
   if (!project) return <PageHeader title="Plan runs" description="Start with a training run, then compare settings on its practice questions."
     actions={<Button asChild><a href={at("runs")}>Train a model</a></Button>} />
   const current = open ? sessions?.find(s => s.id === open) : undefined
-  if (!sessions) return null
+  if (!sessions) return problem ? <ProblemNote problem={problem} /> : <p role="status">Loading plans…</p>
   if (open) return current ? <SessionView project={project} session={current} runs={runs} onChange={() => { reload(); onChange() }} /> : <ProblemNote problem={{ message: "This improvement is not in this project", detail: null, link: null }} />
   const going = live(sessions)
+  const earlier = sessions.filter(s => s !== going)
+  const matches = matching(query)
+  const visible = earlier.filter(s => matches(s.agentName, s.goal, s.startingRun, s.model, s.best, s.reason, s.sentence))
   return (
     <div className="grid gap-6">
       <PageHeader title="Plan runs" description="Compare settings on practice questions before testing the best run." />
@@ -37,11 +43,13 @@ export default function ImprovePage({ project, runs, open, from, onChange }: { p
           <Button asChild size="sm" className="w-fit"><a href={at("improve", going.id)}>Follow it</a></Button>
         </section>
       ) : <NewSession key={from} initial={from} project={project} runs={runs} onStart={id => { reload(); go("improve", id) }} />}
-      {sessions.some(s => s !== going) && (
+      {!!earlier.length && (
         <section className="grid gap-3">
           <SectionHeader title="Earlier" />
+          {(earlier.length > 1 || query) && <RecordSearch label="Search plans by run, agent or goal" query={query} change={setQuery} total={earlier.length} found={visible.length} />}
+          {!visible.length && <NoMatches reset={() => setQuery("")} />}
           <ul className="divide-y divide-border border-y border-border">
-            {sessions.filter(s => s !== going).map(s => (
+            {visible.map(s => (
               <li key={s.id}><a href={at("improve", s.id)} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 rounded-sm py-3 text-sm focus-ring hover:bg-gray-alpha-50">
                 <span className="min-w-0 flex-1 basis-80"><span className="font-medium">{s.agentName}, from {s.startingRun}</span><span className="block text-pretty text-muted-foreground">{s.sentence ?? (s.code === "interrupted" ? "Interrupted. You can carry on" : s.reason)}</span></span>
                 <span className="text-xs whitespace-nowrap text-muted-foreground">{count(s.rounds.filter(r => r.run).length, "run")}, {ago(s.createdAt)}</span>
@@ -67,8 +75,9 @@ function NewSession({ project, runs, onStart, initial }: { initial?: string; pro
   const [reading, setReading] = useState(false)
   const [text, setText] = useState<string | null>(null)
   const act = useAction()
-  // A change of agent or model never carries over permission to share examples.
-  useEffect(() => { setExamples(0) }, [guided, active?.agent, active?.model])
+  const top = best(able)
+  // Changing the source or the destination never carries over permission to share examples.
+  useEffect(() => { setExamples(0) }, [guided, active?.agent, active?.model, active?.effort, start?.run])
   if (!start && from) return <SectionHeader title="This run is unavailable for planning" actions={<Button variant="outline" onClick={() => setFrom(undefined)}>Choose another run</Button>} />
   if (!start) return <SectionHeader className="border-t border-border pt-4" title="Start with a training run" description="Use its results to plan the next runs, with a fixed plan or your agent." actions={<Button asChild><a href={at("new")}>New run</a></Button>} />
 
@@ -92,11 +101,18 @@ function NewSession({ project, runs, onStart, initial }: { initial?: string; pro
           <p className="text-xm text-muted-foreground">Try one change at a time from the best run so far. Works offline.</p>}
       </div>
       <div className="grid gap-5 sm:grid-cols-3">
-        <Field><FieldLabel htmlFor="from">Start from</FieldLabel><Select value={start.run} onValueChange={setFrom}><SelectTrigger id="from" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{[...able].reverse().map(r => <SelectItem key={r.run} value={r.run}>{r.run}{r === best(able) && able.length > 1 ? " (best so far)" : ""}</SelectItem>)}</SelectContent></Select></Field>
+        <Field><FieldLabel htmlFor="from">Start from</FieldLabel><Select value={start.run} onValueChange={setFrom}><SelectTrigger id="from" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{[...able].reverse().map(r => <SelectItem key={r.run} value={r.run}>{r.run}{r === top && able.length > 1 ? " (best so far)" : ""}</SelectItem>)}</SelectContent></Select></Field>
         <Field><FieldLabel htmlFor="many">Runs at most</FieldLabel><NumberField id="many" min={1} max={20} value={many} onValueChange={setMany} /></Field>
         <Field><FieldLabel htmlFor="minutes">Minutes at most</FieldLabel><NumberField id="minutes" min={5} max={100000} step={5} value={minutes} onValueChange={setMinutes} /></Field>
       </div>
 
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 border-y py-2.5 text-xm text-muted-foreground">
+        <a className="min-w-0 truncate font-medium text-foreground underline underline-offset-2 focus-ring" href={at("runs", start.run)}>Inspect {start.run}</a>
+        <RunBadge state={start.state} />
+        {start.answers?.practice && <span className="inline-flex items-center gap-2">Practice <Share count={start.answers.practice} /></span>}
+        {start.practiceLossAfter != null && <span>Loss {loss(start.practiceLossAfter)}</span>}
+        <span className="ml-auto truncate">{start.computer || "This computer"}</span>
+      </div>
       {start.computer && <p className="text-xm text-muted-foreground [overflow-wrap:anywhere]">Plan and train uses {start.computer} over SSH. Each job sends training data and practice examples to that computer. Final test questions stay here.</p>}
       {guided && agent && (
         <div className="grid gap-5">
@@ -106,7 +122,10 @@ function NewSession({ project, runs, onStart, initial }: { initial?: string; pro
         </div>
       )}
       <ProblemNote problem={act.problem} />
+      <div className="flex flex-wrap items-center gap-3">
       <Button type="submit" className="w-fit" disabled={act.going || guided && !active} loading={act.going && !reading}><Route aria-hidden="true" />Plan and train</Button>
+        <span className="text-xs text-muted-foreground">Up to {count(many ?? 3, "run")} · {count(minutes ?? 60, "minute")} total</span>
+      </div>
       <Dialog open={reading} onOpenChange={setReading}>
         <DialogContent className="sm:max-w-3xl"><DialogHeader><DialogTitle>The first message to {agent?.name}</DialogTitle><DialogDescription>Word for word{start.answers?.practice && start.answers["practice-before"] ? "" : `, except that ${start.run} answers the practice questions first and what comes out is added`}. Later messages add the runs in between, and every one of them is kept in your project.</DialogDescription></DialogHeader>{text && <CodeBlock title="Message" label="Message" wrap code={text} className="[--code-height:55vh]" />}</DialogContent>
       </Dialog>
@@ -138,6 +157,11 @@ function SessionView({ project, session, runs, onChange }: { project: string; se
   return (
     <div className="grid gap-8">
       <PageHeader title={`${session.agentName}, from ${session.startingRun}`} description={`Up to ${count(session.runs, "run")} and ${count(session.minutes, "minute")}. ${session.agent === "fixed" ? "No AI, nothing is sent anywhere." : session.examples ? `It gets settings, numbers, your system prompt and up to ${count(session.examples, "practice question")} with answers.` : `It gets settings${session.goal ? ", numbers and your goal" : " and numbers"}, and nothing from your files.`}`} />
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-y py-2 text-xm">
+        <Button asChild variant="ghost" size="sm"><a href={at("improve")}>All plans</a></Button>
+        <span className="text-muted-foreground tabular-nums">{session.rounds.filter(r => r.run).length} of {session.runs} runs</span>
+        {session.best && <Button asChild size="sm" variant="outline"><a href={at("runs", session.best)}>Review best run</a></Button>}
+      </div>
       {session.agent !== "fixed" && (
         <section aria-label="Model and plan" className="grid gap-4 rounded-(--radius-panel) border border-border p-panel">
           <p className="flex flex-wrap gap-x-6 gap-y-1 text-sm"><span className="font-medium">{[using.model ?? "Default model", using.effort].filter(Boolean).join(", ")}</span>{session.spent && session.spent.questions > 0 && <span className="text-muted-foreground tabular-nums">{count(session.spent.questions, "request")}, {tokens(session.spent)}</span>}</p>

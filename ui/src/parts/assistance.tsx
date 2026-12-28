@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { ArrowRight, BookOpen, Search } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -79,6 +79,8 @@ export function Assistant({ project, traces, research, initialVersion = "", focu
   const [limit, setLimit] = useState("100")
   const [version, setVersion] = useState(initialVersion)
   const [mode, setMode] = useState<"research" | "diagnose">("diagnose")
+  const explicit = useRef(false)
+  const proceed = useRef<HTMLButtonElement>(null)
   const [packet, setPacket] = useState<Packet & { passed: number; failed: number; unknown: number; toolErrors: number }>()
   const [report, setReport] = useState<Analysis & { by: string }>()
   const { active, ask, title, names } = useAgentChoice()
@@ -87,6 +89,7 @@ export function Assistant({ project, traces, research, initialVersion = "", focu
   const args = { project, question, limit: Number(limit), version: version || null }
   const clear = () => { setPacket(undefined); setReport(undefined); act.clear() }
   function choose(next: typeof mode) {
+    explicit.current = true
     if (next === mode) return
     clear()
     if (!question.trim() || examples.includes(question)) setQuestion(examples[next === "research" ? 1 : 0])
@@ -95,20 +98,30 @@ export function Assistant({ project, traces, research, initialVersion = "", focu
   function fill(q: string) {
     clear()
     setQuestion(q)
-    setMode(/\b(papers?|research|arxiv|literature|studies)\b/i.test(q) ? "research" : "diagnose")
+    if (!explicit.current) setMode(/\b(papers?|research|arxiv|literature|studies)\b/i.test(q) ? "research" : "diagnose")
     const n = /\b(?:last|recent|latest)\s+(\d+)\b/i.exec(q)
     if (n) setLimit(String(Math.max(1, Math.min(100, +n[1]))))
   }
   return <section className="grid min-w-0 gap-3 text-xm" aria-label="Agent task">
-    <label htmlFor="question" className="font-medium">What would you like to improve?</label>
-    <Textarea id="question" maxLength={500} disabled={act.going} value={question} onChange={e => fill(e.target.value)} className="max-h-44" />
-    <div className="flex flex-wrap gap-2">
-      <Button variant="ghost" size="sm" aria-pressed={mode === "diagnose"} disabled={act.going} onClick={() => choose("diagnose")}><Search />Analyze traces</Button>
-      <Button variant="ghost" size="sm" aria-pressed={mode === "research"} disabled={act.going} onClick={() => choose("research")}><BookOpen />Find research</Button>
+    <div className="grid min-w-0 gap-2 rounded-xl border border-outline-border bg-field-surface p-3 shadow-sm focus-within:border-input-focus">
+      <label htmlFor="question" className="font-medium">What would you like to improve?</label>
+      <Textarea id="question" maxLength={500} disabled={act.going} value={question} onChange={e => fill(e.target.value)}
+        className="max-h-44 min-h-16 resize-none border-0 bg-transparent px-0 py-0 leading-relaxed hover:bg-transparent focus-visible:ring-0"
+        onKeyDown={e => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey) && proceed.current) {
+            e.preventDefault()
+            proceed.current.click()
+          }
+        }} />
+      <div className="flex flex-wrap items-center gap-1">
+        <Button variant="ghost" size="sm" aria-pressed={mode === "diagnose"} disabled={act.going} onClick={() => choose("diagnose")}><Search />Analyze traces</Button>
+        <Button variant="ghost" size="sm" aria-pressed={mode === "research"} disabled={act.going} onClick={() => choose("research")}><BookOpen />Find research</Button>
+        <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">{[title, names.model].filter(Boolean).join(" · ")}</span>
+      </div>
     </div>
     {mode === "research" ? <>
       <p className="text-muted-foreground">Review the question in Research. Use Inbox for a quick search or Deep research to compare sources and plan a test.</p>
-      <Button className="justify-self-start" disabled={!question.trim()} onClick={() => research({
+      <Button ref={proceed} title="Continue to Research (⌘/Ctrl + Enter)" className="justify-self-start" disabled={!question.trim()} onClick={() => research({
         question, keywords: "agent efficiency", guided: true, back: location.hash || at("home"), caseId: focused
       })}>Continue to Research<ArrowRight /></Button>
     </> : !project || !versions.length ? <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -124,7 +137,7 @@ export function Assistant({ project, traces, research, initialVersion = "", focu
           value={version} onChange={e => { setVersion(e.target.value); clear() }}>
           <option value="">All versions</option>{versions.map(v => <option key={v}>{v}</option>)}
         </select>
-        <Button className="sm:ml-auto" disabled={!question.trim() || !Number.isInteger(+limit) || +limit < 1 || +limit > 100 || act.going}
+        <Button ref={proceed} title="Preview analysis (⌘/Ctrl + Enter)" className="sm:ml-auto" disabled={!question.trim() || !Number.isInteger(+limit) || +limit < 1 || +limit > 100 || act.going}
           variant={packet ? "outline" : "default"} onClick={() => { clear(); void act.run(async () => setPacket(await call("diagnosis_preview", args))) }}>Preview analysis</Button>
       </div>
       <p className="text-xs leading-5 text-muted-foreground">Up to 100 execution traces, newest saved first. Excludes imported answers without logs. Your question and anonymous measurements are shared only after you approve.</p>

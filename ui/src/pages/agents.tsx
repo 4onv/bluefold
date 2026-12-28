@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { RotateCw } from "lucide-react"
 import { useCall, type Agent, type Questions } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -9,6 +10,7 @@ import { ago, uses } from "@/lib/words"
 import { named } from "@/parts/agent-choice"
 import { AgentRow } from "@/parts/agent-row"
 import { readyAgent, useAgentChoice } from "@/parts/agent-switcher"
+import { matchesQuery, NoResources, ResourceSearch, StatusFilter } from "@/parts/resource-controls"
 import { RemoteGPU } from "@/parts/remote-gpu"
 import { ProblemNote } from "@/parts/state"
 
@@ -20,23 +22,35 @@ const example = `{
 export default function AgentsPage() {
   const { agents, discover, error: problem, busy, looking, readings, preference, title, choose } = useAgentChoice(true)
   const { data: questions, reload } = useCall<Questions>("agent_questions")
+  const [query, search] = useState("")
+  const [status, filter] = useState("All")
   const row = (a: Agent) => <AgentRow key={a.id} a={a} onAsked={reload} />
-  const providers = agents?.filter(a => !a.managed && a.kind !== "plan") ?? []
+  const all = agents?.filter(a => a.kind !== "plan") ?? []
+  const ready = all.filter(readyAgent).length
+  const matches = all.filter(a => (status === "All" || (status === "Available") === readyAgent(a)) &&
+    matchesQuery(query, a.id, a.name, a.maker, a.account, a.address, a.offline ? "local" : "", a.models?.join(" "),
+      readings[a.id]?.data?.models.map(m => m.name + " " + m.id).join(" ")))
+  const providers = matches.filter(a => !a.managed)
   const saved = providers.find(a => a.id === preference?.agent)
-  const servers = agents?.filter(a => a.managed) ?? []
+  const servers = matches.filter(a => a.managed)
   const remoteDefault = servers.some(a => a.id === preference?.agent)
-  const remote = <RemoteGPU key="servers" servers={servers} onAsked={reload} />
+  const remote = <RemoteGPU key="servers" servers={servers} onAsked={reload} onAdded={() => { filter("All"); search("") }} />
   const missing = agents && preference && !agents.some(a => a.id === preference.agent && a.kind !== "plan")
   const others = providers.filter(a => a !== saved)
   const available = others.filter(readyAgent)
   const setup = others.filter(a => !readyAgent(a))
   return (
-    <div className="mx-auto grid min-w-0 max-w-3xl gap-6">
-      <PageHeader title="Agents" description="The default applies to new requests. Running jobs keep their agent." actions={
+    <div className="mx-auto grid min-w-0 max-w-4xl gap-5">
+      <PageHeader title="Agents" description="Choose a default for new requests. Running jobs keep their agent." actions={
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => discover(true)}><RotateCw aria-hidden="true" className={looking ? "motion-safe:animate-spin" : undefined} />Refresh agents</Button>
       } />
       <ProblemNote problem={problem} />
       {!agents && !problem && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />Checking agents and models…</p>}
+      {all.length > 0 && <ResourceSearch label="Find agents, servers or models" query={query} search={search}>
+        <StatusFilter label="Agent availability" value={status} change={filter}
+          options={[["All", all.length], ["Available", ready], ["Needs setup", all.length - ready]]} />
+      </ResourceSearch>}
+      {all.length > 0 && !matches.length && <NoResources reset={() => { filter("All"); search("") }} />}
       {saved && <ul aria-label="Default agent">{row(saved)}</ul>}
       {remoteDefault && remote}
       {missing && <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-(--radius-panel) border border-border px-4 py-3">
@@ -68,10 +82,10 @@ export default function AgentsPage() {
         </Table>
       </section>}
       <div className="min-w-0 divide-y divide-border border-t border-border">
-        {providers.length > 0 && <details>
+        {all.some(a => !a.managed) && <details>
           <summary className="cursor-pointer py-3 text-xm font-medium focus-ring">Tested versions</summary>
           <dl className="grid gap-2 pb-4 text-xs">
-            {providers.map(a => <div key={a.id} className="flex flex-wrap justify-between gap-2 [overflow-wrap:anywhere]">
+            {all.filter(a => !a.managed).map(a => <div key={a.id} className="flex flex-wrap justify-between gap-2 [overflow-wrap:anywhere]">
               <dt>{a.name}{a.maker !== a.name && ` · ${a.maker}`}</dt><dd className="text-muted-foreground">{a.tested ?? "Untested"}</dd>
             </div>)}
           </dl>

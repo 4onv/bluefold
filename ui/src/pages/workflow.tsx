@@ -2,6 +2,8 @@ import { usePreferences } from "@/parts/preferences"
 import { useState } from "react"
 import { call, ended, useAction, useCall, useTask, type Task } from "@/api"
 import { Button } from "@/components/ui/button"
+import { Progress as ProgressBar } from "@/components/ui/progress"
+import { CodeBlock } from "@/components/ui/code-block"
 import { Input } from "@/components/ui/input"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { ProblemNote } from "@/parts/state"
@@ -22,6 +24,7 @@ function Progress({ source, id, reset }: { source: string; id: string; reset: ()
   return <section className="grid min-w-0 gap-3 border-y border-border py-4">
     <ProblemNote problem={problem ?? cancel.problem} />
     <div role="status">{task?.reason ?? "Starting workflow…"} {task?.total && <>· {task.done ?? 0} / {task.total}</>}</div>
+    {!finished && !problem && <ProgressBar aria-label="Workflow progress" value={task?.total ? task.done ?? 0 : undefined} max={task?.total ?? undefined} />}
     {!finished && task && <Button size="sm" variant="outline" className="justify-self-start" disabled={cancel.going}
       onClick={() => void cancel.run(async () => { await call("cancel", { id }) })}>Cancel verification</Button>}
     {result && <Button className="justify-self-start" asChild><a href={at("regression", "case-" + source, result.version)}>Compare with baseline</a></Button>}
@@ -55,9 +58,9 @@ function Setup({ project, trace }: { project: string; trace: Trace }) {
     {!list.data && !list.problem ? <p role="status">Checking workflows…</p> : !options?.length ? <section className="grid min-w-0 gap-3">
       {patch && !list.problem && <p>No workflow accepts harness patches. Enable this option only for a program that implements <code>{patch.op}</code>.</p>}
       <p>Add a trusted test program to <code>~/.bluefold/workflows.json</code> on the computer running Bluefold. Use absolute paths and a test account.</p>
-      <pre className="overflow-x-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify({ support: {
+      <CodeBlock label="Workflow configuration" title="workflows.json" code={JSON.stringify({ support: {
         name: "Support staging", command: ["/path/to/python", "/path/to/check.py"], harness: patch ? true : undefined
-      } }, null, 2)}</pre>
+      } }, null, 2)} />
       {patch ? <p>Read <code>task</code>, <code>instruction</code> and <code>patch</code> as one JSON object from standard input. Apply the patch once. Return <code>response</code> and the exact patch in <code>appliedPatch</code> as JSON within 60 seconds.</p> :
         <p>Read one JSON object from standard input with <code>task</code> and <code>instruction</code>. Print one JSON object with <code>response</code>. Each process has 60 seconds.</p>}
       {trace.example && patch?.op === "limit_retries" && <p>The Bluefold repository includes an offline refund example in <code>examples/harness_workflow/refund.py</code>.</p>}
@@ -88,7 +91,7 @@ function Setup({ project, trace }: { project: string; trace: Trace }) {
             <p className="text-muted-foreground">The instruction describes this single change. Bluefold checks that the program reports the same patch on every run. Verify the behavior independently.</p>
           </section>}
           <h3 className="font-medium">Task inputs · {packet.count}</h3>
-          <ol className="grid max-h-56 list-decimal gap-1.5 overflow-auto pl-6 text-muted-foreground">{packet.inputs.map((s, i) => <li className="whitespace-pre-wrap" key={i}>{s}</li>)}</ol>
+          <ol tabIndex={0} aria-label="Workflow inputs" className="grid max-h-56 list-decimal gap-1.5 overflow-auto rounded-md border bg-muted/30 py-2 pr-3 pl-8 text-muted-foreground focus-ring-inset">{packet.inputs.map((s, i) => <li className="whitespace-pre-wrap" key={i}>{s}</li>)}</ol>
           <p>{packet.patch ? "The program receives the patch, instruction and each task." : "Only the instruction and each task go to the program."} Expected answers stay local. Run trusted code only. The program can access files, call services, change data and incur charges.</p>
           <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={approved} disabled={action.going} onChange={e => approve(e.target.checked)} />
             <span>Run {packet.name} · {packet.count} {packet.count === 1 ? "case" : "cases"} × {packet.attempts} {packet.attempts === 1 ? "attempt" : "attempts"} ({packet.count * packet.attempts} calls). Save as {packet.versions.join(", ")}.</span></label>

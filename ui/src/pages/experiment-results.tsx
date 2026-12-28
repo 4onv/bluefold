@@ -2,7 +2,7 @@ import { useState } from "react"
 import { ArrowRight, ChevronRight } from "lucide-react"
 import { useCall } from "@/api"
 import { Button } from "@/components/ui/button"
-import { CopyButton } from "@/components/ui/copy-button"
+import { InstructionReview } from "@/parts/instruction-review"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
@@ -46,8 +46,10 @@ function Comparison({ row }: { row: Row }) {
 
 export default function ExperimentResults({ project, source, id }: { project: string; source: string; id: string }) {
   const { data, problem } = useCall<Experiment>("experiment_result", { project, id })
+  const [changed, setChanged] = useState(false)
   const report = data?.source === source ? data : undefined
   const rows = report ? [...report.rows].sort((a, b) => Object.keys(titles).indexOf(a.change) - Object.keys(titles).indexOf(b.change)) : []
+  const visible = changed ? rows.filter(row => row.change !== "same") : rows
   const change = report ? report.candidatePass - report.controlPass : 0
   return <div className="mx-auto grid w-full min-w-0 max-w-[53rem] gap-5 pb-6 text-xm [overflow-wrap:anywhere]">
     <PageHeader title="Experiment results" description={report && `${report.version} · ${[report.agent, report.model, named(report).effort].filter(Boolean).join(" · ")} · ${new Date(report.createdAt).toLocaleString()}`}
@@ -68,18 +70,15 @@ export default function ExperimentResults({ project, source, id }: { project: st
       </section>
       <section className="grid min-w-0 gap-3">
         <SectionHeader title="Instructions" />
-        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-          {[["Control", report.current || "Task only. No additional instruction."], ["Candidate", report.instruction]].map(([label, text]) =>
-            <div key={label}><h3 className="flex items-center gap-1 text-xs text-muted-foreground">{label}
-              {label === "Candidate" && <CopyButton size="icon-xs" label="Copy candidate instruction" value={report.instruction} />}</h3><p className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap">{text}</p></div>)}
-        </div>
+        <InstructionReview current={report.current} candidate={report.instruction} />
       </section>
       <section className="grid min-w-0 gap-1 [--columns:minmax(0,1fr)_4rem_4.5rem_5rem] sm:[--columns:minmax(0,1fr)_7rem_7rem_6rem]">
-        <SectionHeader title={`Answers · ${rows.length}`} />
+        <SectionHeader title={`Answers · ${visible.length}`} actions={rows.length > 1 && <Button variant="ghost" size="sm" aria-pressed={changed} onClick={() => setChanged(!changed)}>Hide unchanged</Button>} />
         <div className="grid grid-cols-(--columns) gap-2 py-1 text-xs text-muted-foreground">
           <span>Case</span><span>Control</span><span>Candidate</span><span className="text-right">Change</span>
         </div>
-        <ul className="min-w-0 divide-y divide-border border-y border-border">{rows.map(row => <Comparison key={row.name} row={row} />)}</ul>
+        <ul className="min-w-0 divide-y divide-border border-y border-border">{visible.map(row => <Comparison key={row.name} row={row} />)}</ul>
+        {!visible.length && <p className="py-3 text-muted-foreground" role="status">No cases match this filter.</p>}
       </section>
       {report.canVerify ? <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-[65ch] text-muted-foreground">Compare the candidate with the original recorded answers before keeping or revising the plan.</p>

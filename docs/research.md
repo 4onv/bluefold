@@ -10,6 +10,8 @@ In **Inbox**, choose **Load latest** for the popular papers of the last days fro
 
 - **For you** lists what is close to the papers and posts in your library, closest first, and names the saved title it resembles. Bluefold compares titles, abstracts and topics on your computer, with the method of [arxiv-sanity-lite](https://github.com/karpathy/arxiv-sanity-lite). It works from the first saved entry and gets better with a few more.
 - Select a title to preview its abstract or summary. Use **J** and **K** to move through the list and **S** to save the current item. Choose **Open reader** for the full reading tools. On narrow screens, **List** returns to the results. The external link opens the original in your browser.
+- With the list and preview side by side, drag the divider or focus it and use ← and → to resize the list. Double-click the divider to reset it. Choose **Focus on source** to hide the list and press Esc to bring it back.
+- In **Library**, choose **With notes** to find annotated items or **Offline** to find saved PDFs, paper text and blog pages available on this computer.
 - Choose **Dismiss from inbox** to hide an entry. To undo it, open **Dismissed**, select the entry and choose **Restore to inbox**. You can restore only articles still in the latest feed. This leaves your library, saved excerpts and recommendation scores unchanged.
 - Bluefold remembers list filters and selected IDs on this device. It keeps search text out of these settings.
 - Plain word rules assign the topics, so an entry can be in several of them or miss one. A paper without a topic only appears under **For you**.

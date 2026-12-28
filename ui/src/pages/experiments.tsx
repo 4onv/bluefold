@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Archive, ArchiveRestore, ArrowUpRight, ChevronRight, FlaskConical, Gauge, Layers, Pin, PinOff, Plus, RefreshCw, Search, Upload } from "lucide-react"
+import { Archive, ArchiveRestore, ArrowUpRight, ChevronDown, ChevronUp, X, ChevronRight, FlaskConical, Gauge, Layers, Pin, PinOff, Plus, RefreshCw, Search, Upload } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { PageHeader } from "@/components/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { useMediaQuery } from "@/lib/use-media-query"
 import { cn } from "@/lib/utils"
 import { ago, count } from "@/lib/words"
 import { ProblemNote } from "@/parts/state"
@@ -68,7 +69,7 @@ function destinations({ kind, ref, status }: Experiment): [string, string][] {
 
 function Details({ row, busy, organize }: { row: Experiment; busy: boolean; organize: (action: Action) => void }) {
   const metric = row.metric && (Object.hasOwn(changeMetrics, row.metric) ? changeMetrics[row.metric as keyof typeof changeMetrics] : row.metric)
-  return <section aria-label="Experiment details" className="grid min-w-0 gap-2 px-2 pb-3 text-xm [overflow-wrap:anywhere] sm:pl-8">
+  return <section aria-label="Experiment details" className="grid min-w-0 gap-3 p-3 text-xm leading-5 [overflow-wrap:anywhere]">
     <p>{row.detail}</p>
     <p className="text-xs text-muted-foreground">
       {scopes[row.workspace]} · {kinds[row.kind]}{metric && " · " + metric}
@@ -100,6 +101,8 @@ export default function ExperimentsPage({ project, scope, focus }: Props) {
   const [search, setSearch] = useState("")
   const [status, setStatus] = useState("all")
   const [archive, setArchive] = useState(false)
+  const [pinned, setPinned] = useState(false)
+  const wide = useMediaQuery("(min-width: 68rem)")
   const [limit, setLimit] = useState(pageSize)
   const action = useAction()
   const current = useRef<HTMLLIElement>(null)
@@ -108,7 +111,8 @@ export default function ExperimentsPage({ project, scope, focus }: Props) {
   const archived = selected?.archived ?? archive
   const query = search.trim().toLowerCase()
   const available = scoped.filter(t => t.archived === archived)
-  const filtered = available.filter(t => (status === "all" || t.status === status)
+  const onlyPinned = !archived && pinned
+  const filtered = available.filter(t => (!onlyPinned || t.pinned) && (status === "all" || t.status === status)
     && (!query || [t.title, t.subtitle, t.detail, t.metric, scopes[t.workspace], kinds[t.kind], statuses[t.status]].join(" ").toLowerCase().includes(query)))
   // Respect a direct link or a running record that changed status while open.
   const outsideFilter = selected && !filtered.includes(selected)
@@ -129,6 +133,7 @@ export default function ExperimentsPage({ project, scope, focus }: Props) {
   }
   function reset() {
     setSearch("")
+    setPinned(false)
     setStatus("all")
     filter()
   }
@@ -140,7 +145,24 @@ export default function ExperimentsPage({ project, scope, focus }: Props) {
     })
   }
 
-  return <div className="@container mx-auto grid min-w-0 w-full max-w-[55rem] gap-4 text-xm">
+  const index = selected ? visible.indexOf(selected) : -1
+  function move(next: number) {
+    if (visible[next]) go("experiments", scope, visible[next].id)
+  }
+  const inspector = selected && <div className={cn("min-w-0 rounded-lg border bg-muted/15", wide && "sticky top-[calc(var(--bar-height)+1rem)] max-h-[calc(100dvh-var(--bar-height)-2rem)] overflow-y-auto")}>
+    <div className="flex min-w-0 items-center gap-1 border-b px-2 py-1.5">
+      <span className="mr-auto px-1 text-xs text-muted-foreground tabular-nums">{index + 1} / {visible.length}</span>
+      <Button size="icon-sm" variant="ghost" aria-label="Previous experiment" title="Previous experiment" disabled={index <= 0} onClick={() => move(index - 1)}><ChevronUp /></Button>
+      <Button size="icon-sm" variant="ghost" aria-label="Next experiment" title="Next experiment" disabled={index >= visible.length - 1} onClick={() => move(index + 1)}><ChevronDown /></Button>
+      <Button size="icon-sm" variant="ghost" aria-label="Close experiment" title="Close experiment" onClick={() => go("experiments", scope)}><X /></Button>
+    </div>
+    {wide && <div className="space-y-1 px-3 pt-3">
+      <h2 className="text-sm font-semibold [overflow-wrap:anywhere]">{selected.title}</h2>
+      <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{selected.subtitle}</p>
+    </div>}
+    <Details row={selected} busy={action.going} organize={a => organize(selected, a)} />
+  </div>
+  return <div className="@container mx-auto grid min-w-0 w-full max-w-6xl grid-cols-1 gap-4 text-xm">
     <PageHeader className="items-center [&>div:first-child]:basis-32" title="Experiments" actions={<>
       {project && <Button size="icon-sm" variant="ghost" title="Refresh experiments" aria-label="Refresh experiments" onClick={() => { action.clear(); reload() }}><RefreshCw /></Button>}
       <NewExperiment project={project} />
@@ -165,7 +187,7 @@ export default function ExperimentsPage({ project, scope, focus }: Props) {
       {(!!available.length || query || status !== "all") && <div className="flex min-w-0 flex-wrap items-center gap-2">
         <div className="relative min-w-0 flex-1 basis-40 sm:max-w-72">
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input size="sm" type="search" value={search} className="pl-8 text-xm md:text-xm" aria-label="Search experiments" placeholder="Search experiments"
+          <Input size="sm" type="search" value={search} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) move(0) }} className="pl-8 text-xm md:text-xm" aria-label="Search experiments" placeholder="Search experiments"
             onChange={e => { setSearch(e.target.value); filter() }} />
         </div>
         <Select value={status} onValueChange={v => { setStatus(v); filter() }}>
@@ -175,13 +197,14 @@ export default function ExperimentsPage({ project, scope, focus }: Props) {
             {Object.entries(statuses).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
           </SelectContent>
         </Select>
+        {!archived && <Button size="sm" variant="ghost" aria-pressed={pinned} onClick={() => { setPinned(!pinned); filter() }}><Pin />Pinned · {available.filter(t => t.pinned).length}</Button>}
         <span role="status" className="ml-auto text-xs text-muted-foreground tabular-nums">{count(filtered.length, "experiment")}</span>
       </div>}
       {outsideFilter && <p className="text-xs text-muted-foreground">The selected experiment is outside the current filters.{" "}
         <Button variant="link" size="xs" onClick={reset}>Clear filters</Button>
       </p>}
       {!visible.length ? <section className="grid justify-items-start gap-2 py-3">
-        {query || status !== "all" ? <>
+        {query || status !== "all" || onlyPinned ? <>
           <h2 className="font-medium">No matching experiments</h2>
           <Button variant="outline" size="sm" onClick={reset}>Clear filters</Button>
         </> : archived ? <>
@@ -192,12 +215,19 @@ export default function ExperimentsPage({ project, scope, focus }: Props) {
           <p className="text-muted-foreground">{scoped.length ? "Check Archived to restore a previous experiment." :
             "Plans, prompt tests, workflow results, training runs and saved inference comparisons appear here automatically."}</p>
         </>}
-      </section> : <ul aria-label="Project experiments" className="min-w-0 divide-y divide-border border-y border-border">
+      </section> : <div className={cn("grid min-w-0 grid-cols-1 items-start gap-4", wide && inspector && "grid-cols-[minmax(0,1fr)_minmax(18rem,35%)]")}>
+        <ul aria-label="Project experiments" className="@container min-w-0 divide-y divide-border border-y border-border">
         {visible.map(row => {
           const open = row === selected
           return <li key={row.id} ref={open ? current : null} className="min-w-0 scroll-mt-14">
             <a href={open ? at("experiments", scope) : at("experiments", scope, row.id)} aria-expanded={open}
-              className="flex min-w-0 items-center gap-2 rounded-sm px-2 py-2.5 focus-ring hover:bg-muted @md:gap-4">
+              onKeyDown={e => {
+                if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return
+                e.preventDefault()
+                const next = e.key === "ArrowDown" ? e.currentTarget.parentElement?.nextElementSibling : e.currentTarget.parentElement?.previousElementSibling
+                next?.querySelector("a")?.focus()
+              }}
+              className="flex min-w-0 items-center gap-2 rounded-sm px-2 py-2.5 focus-ring hover:bg-muted aria-expanded:bg-(--selection-tint) @md:gap-4">
               <ChevronRight aria-hidden="true" className={cn("size-3.5 shrink-0 text-muted-foreground", open && "rotate-90")} />
               <span className="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
                 <span className="flex min-w-0 items-center gap-1.5">
@@ -215,10 +245,12 @@ export default function ExperimentsPage({ project, scope, focus }: Props) {
                 {Number.isFinite(Date.parse(row.updatedAt)) && ago(row.updatedAt)}
               </time>
             </a>
-            {open && <Details row={row} busy={action.going} organize={a => organize(row, a)} />}
+            {open && !wide && inspector}
           </li>
         })}
-      </ul>}
+        </ul>
+        {wide && inspector}
+      </div>}
       {filtered.length > limit && <Button variant="ghost" className="justify-self-center" onClick={() => setLimit(limit + pageSize)}>Show more experiments</Button>}
     </>}
   </div>

@@ -93,6 +93,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   }, [comparison, questions.data, current, updated.data])
   const recent = questions.data?.find(q => q.id === selected) ?? questions.data?.[0]
   const [filter, setFilter] = useState("")
+  const [collection, setCollection] = useState("all")
   const [length, setLength] = useState(STEP)
   const [opened, setOpened] = useState<Paper | Post>()
   const height = useRef(0)
@@ -122,6 +123,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const terms = searched.toLowerCase().split(/\s+/).filter(Boolean)
   const matches = results && !needsLookup(searched) ? latest?.posts.filter(p => terms.every(word => [p.title, p.summary, p.source].join(" ").toLowerCase().includes(word))) ?? [] : []
   const visible = [...saved, ...posts].sort((a, b) => b.savedAt.localeCompare(a.savedAt))
+    .filter(p => collection === "all" || (collection === "notes" ? !!p.notes.trim() : "hasPage" in p ? p.hasPage : p.hasText || p.hasPdf))
     .filter(p => (!unread || !p.read) && (!topic || p.topics.includes(topic)) && [p.title, p.source, ...("ref" in p ? [...p.authors, p.abstract] : [p.summary]), p.id, p.notes].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))
 
   // The reader survives navigation. An earlier handoff must not seed the next project's agent request.
@@ -178,8 +180,15 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   }
 
   useEffect(() => {
-    if (page !== "research" || detail !== "report" || !reportId || opened) return
-    study({ reportId })
+    if (page !== "research" || !reportId || (detail !== "report" && detail !== "question")) return
+    if (opened) {
+      toast.info("Return from the reader to open the selected " + detail + ".")
+      return
+    }
+    if (detail === "question") {
+      questions.reload()
+      showQuestion(reportId)
+    } else study({ reportId })
     // Consume the link once. Back from a paper or a tab switch must not reopen the report.
     location.replace(at("research"))
   }, [page, detail, reportId, opened])
@@ -378,6 +387,11 @@ export default function ResearchPage({ project, intent }: { project: string | nu
               suggestion={{ kind: "prompt", note: proposal.guide?.experiment ?? "", target: "", metric: "correctness", paper: { id: proposal.id, title: proposal.title } }} />)}
         {!library ? searchForm : hasLibrary && <div className="flex flex-wrap items-center gap-3">
           <Input size="sm" type="search" aria-label="Search library" className="min-w-40 flex-1" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Search titles, authors, summaries and notes" />
+          <SegmentedControl aria-label="Library collection" value={collection} onValueChange={setCollection}>
+            <SegmentedControlItem value="all">All</SegmentedControlItem>
+            <SegmentedControlItem value="notes">With notes</SegmentedControlItem>
+            <SegmentedControlItem value="offline">Offline</SegmentedControlItem>
+          </SegmentedControl>
           <label className="flex items-center gap-2 text-xm"><input type="checkbox" checked={unread} onChange={e => reading.update({ unread: e.target.checked, item: "" })} />Unread only</label>
         </div>}
         {action.going && <p className="text-xm text-muted-foreground" role="status">{step}</p>}
@@ -456,6 +470,9 @@ export default function ResearchPage({ project, intent }: { project: string | nu
             : searching ? "No matches. Try fewer keywords or paste an arXiv ID." : showDismissed ? "No dismissed items match." : !forYou ? "No articles match these filters."
             : profile ? !ratings.data ? "Comparing sources…" : excluded ? "No excluded sources." : "No matches for this question yet. Try another topic or add evidence."
             : hasLibrary ? "Nothing new is close to your library yet." : "Save papers and posts that interest you. New ones close to them then appear here. The comparison runs on this computer."}</p>}
+          {library && !visible.length && <Button size="sm" variant="outline" className="mx-4 mb-4" onClick={() => {
+            setCollection("all"); setFilter(""); reading.update({ unread: false, topic: "", item: "" })
+          }}>Clear library filters</Button>}
           {showFeed && !feed.length && (topic || kind !== "all") && <Button size="sm" variant="outline" className="mx-4 mb-4" onClick={() => {
             reading.update({ topic: "", kind: "all", item: "" }); setLength(STEP)
           }}>Clear filters</Button>}

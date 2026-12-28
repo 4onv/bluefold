@@ -1,9 +1,10 @@
-import { useEffect, useId, useState, type ReactNode } from "react"
-import { ArrowUpRight, Bot, Check, ChevronDown, ChevronRight, CircleArrowDown, Monitor, Moon, RotateCcw, Settings, ShieldCheck, SlidersHorizontal, Sun, Workflow, X } from "lucide-react"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { ArrowUpRight, Bot, Check, ChevronDown, ChevronRight, CircleArrowDown, Monitor, Moon, RotateCcw, Search, Settings, ShieldCheck, SlidersHorizontal, Sun, Workflow, X } from "lucide-react"
 import { RadioGroup, Tabs } from "radix-ui"
 import { useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Switch } from "@/components/ui/switch"
 import { useMediaQuery } from "@/lib/use-media-query"
@@ -21,7 +22,7 @@ const sections = [
 const hint = "text-xs leading-4 text-muted-foreground"
 
 function Row({ label, description, children }: { label: string; description?: ReactNode; children: ReactNode }) {
-  return <div className="settings-row">
+  return <div className="settings-row" data-setting={label}>
     <div className="grid min-w-0 gap-1">
       <span className="text-xm font-medium">{label}</span>
       {description && <span className={hint}>{description}</span>}
@@ -34,7 +35,7 @@ type ToggleKey = "sidebarCollapsed" | "showRecent" | "rememberLogs" | "reduceMot
 function Toggle({ name, label, description }: { name: ToggleKey; label: string; description?: string }) {
   const { prefs, update } = usePreferences()
   const id = useId()
-  return <div className="flex items-center justify-between gap-4 py-3">
+  return <div className="flex items-center justify-between gap-4 py-3" data-setting={label}>
     <div className="grid gap-1">
       <label className="cursor-pointer text-xm font-medium" htmlFor={id}>{label}</label>
       {description && <p id={id + "-hint"} className={hint}>{description}</p>}
@@ -82,7 +83,7 @@ function Appearance() {
         <SegmentedControlItem value="dark"><Moon aria-hidden="true" />Dark</SegmentedControlItem>
       </SegmentedControl>
     </Row>
-    <div className="@container py-3">
+    <div className="@container py-3" data-setting="Color theme">
       <h3 className="text-xm font-medium">Color theme</h3>
       <RadioGroup.Root aria-label="Color theme" value={prefs.colorTheme} className="grid grid-cols-2 gap-3 pt-2.5 @[430px]:grid-cols-4"
         onValueChange={colorTheme => update({ colorTheme: colorTheme as Preferences["colorTheme"] })}>
@@ -118,7 +119,7 @@ function General({ close }: { close: () => void }) {
     <Choice name="researchTab" label="Research starts in"
       options={[["discover", "Inbox"], ["library", "Library"], ["questions", "Questions"], ["compare", "Search & compare"], ["deep", "Deep research"]]} />
     <Toggle name="sidebarCollapsed" label="Compact sidebar" description="Show only icons when docked." />
-    <div className="grid gap-1 py-3">
+    <div data-setting="Manage workspace" className="grid gap-1 py-3">
       <h3 className="text-xm font-medium">Manage workspace</h3>
       <div className="-ml-2.5 flex flex-wrap gap-1">
         {shortcuts.map(([page, text]) => <Button key={page} size="sm" variant="ghost" asChild>
@@ -176,32 +177,105 @@ function Updates({ version }: { version?: string }) {
   </>
 }
 
-function SettingsPanel({ close }: { close: () => void }) {
+type Section = typeof sections[number][0]
+
+// Search the control names without mounting provider settings or checking for updates.
+function settingsIndex(windows: boolean): Record<Section, string[]> {
+  return {
+    Appearance: ["Mode", "Color theme", "Interface font", "Text size", "Reading font", "Reading size", "Code font", "Reduce motion"],
+    General: ["Open on launch", "Home workspace", ...windows ? [] : ["Default Home mode"], "Research starts in", "Compact sidebar", "Manage workspace"],
+    Agents: windows ? ["WSL 2"] : ["Default agent", "Model", "Reasoning effort", "Manage agents"],
+    Workflows: ["Live trace refresh", "Training log refresh", "Training method", ...windows ? [] : ["Workflow attempts"]],
+    Privacy: ["Show recent activity on Home", "Remember log paths"],
+    Updates: ["Bluefold", ...window.bluefoldUpdates ? ["Automatically check for updates"] : []],
+  }
+}
+
+function SettingsPanel({ close, query, search }: { close: () => void; query: string; search: (next: string) => void }) {
   const { saving, error, retry } = usePreferences()
   const { data: version } = useCall<string>("version")
   const compact = useMediaQuery("(max-width: 640px)")
   const [section, setSection] = useState("Appearance")
-  return <Tabs.Root value={section} onValueChange={setSection} orientation={compact ? "horizontal" : "vertical"} className="settings-layout">
+  const windows = useNativeWindows()
+  const input = useRef<HTMLInputElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const [cursor, setCursor] = useState(0)
+  const index = settingsIndex(windows)
+  const needle = query.trim().toLowerCase()
+  const results = needle ? sections.flatMap(([name]) => index[name].flatMap(label => {
+    const text = [name, label, label === "Mode" ? "system light dark" : "", label === "Color theme" ? colorThemes.flat().join(" ") : ""].join(" ").toLowerCase()
+    return needle.split(/\s+/).every(word => text.includes(word)) ? [{ name, label }] : []
+  })) : []
+  const active = cursor < results.length ? cursor : 0
+  const id = useId()
+  useEffect(() => {
+    if (needle) document.getElementById(id + active)?.scrollIntoView({ block: "nearest" })
+  }, [id, active, needle])
+  function open({ name, label }: { name: string; label: string }) {
+    search("")
+    setSection(name)
+    requestAnimationFrame(() => {
+      const pane = content.current?.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')
+      const row = pane?.querySelector<HTMLElement>('[data-setting="' + label + '"]')
+      const control = row?.querySelector<HTMLElement>('select, button:not([disabled]), a') ?? pane
+      control?.focus({ preventScroll: true })
+      row?.scrollIntoView({ block: "center" })
+    })
+  }
+  return <Tabs.Root value={section} onValueChange={name => { search(""); setSection(name) }} orientation={compact ? "horizontal" : "vertical"} className="settings-layout"
+    onKeyDown={event => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
+        event.preventDefault()
+        input.current?.focus()
+        input.current?.select()
+      }
+    }}>
     <div className="settings-nav">
       <DialogTitle className="px-2.5 text-[15px] font-semibold">Settings</DialogTitle>
       <DialogDescription className="sr-only">Manage local preferences, agents and desktop updates.</DialogDescription>
       <Tabs.List aria-label="Settings sections" className="settings-tabs">
-        {sections.map(([name, Icon]) => <Tabs.Trigger className="focus-ring-inset" value={name} key={name}>
+        {sections.map(([name, Icon]) => <Tabs.Trigger className="focus-ring-inset" value={name} key={name} onClick={() => search("")}>
           <Icon className="size-4" aria-hidden="true" />{name}
         </Tabs.Trigger>)}
       </Tabs.List>
       {version && <span className="mt-auto hidden px-2.5 pb-1 text-xs text-muted-foreground min-[641px]:block">Bluefold {version}</span>}
     </div>
-    <div className="flex min-h-0 min-w-0 flex-col">
+    <div ref={content} className="flex min-h-0 min-w-0 flex-col">
       <header className="settings-header">
-        <h2 className="text-[15px] font-semibold">{section}</h2>
-        <div className="ml-auto text-xs text-muted-foreground" role="status">{saving && "Saving…"}</div>
+        <h2 className="text-[15px] font-semibold max-[640px]:sr-only">{section}</h2>
+        <div role="status" className="ml-auto text-xs text-muted-foreground empty:hidden">{saving && "Saving…"}</div>
+        <div className="relative ml-auto min-w-0 flex-1 min-[641px]:max-w-52">
+          <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input size="sm" ref={input} type="text" role="combobox" aria-label="Search settings" placeholder="Search settings"
+            autoComplete="off" spellCheck={false} aria-controls={needle ? id : undefined} aria-expanded={!!needle} aria-autocomplete="list"
+            aria-activedescendant={results.length ? id + active : undefined} className="px-7 text-xm md:text-xm"
+            value={query} onChange={e => { search(e.target.value); setCursor(0) }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing || !results.length) return
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault()
+                setCursor((active + (event.key === "ArrowDown" ? 1 : -1) + results.length) % results.length)
+              } else if (event.key === "Enter") { event.preventDefault(); open(results[active]) }
+            }} />
+          {query && <Button variant="ghost" size="icon-xs" className="absolute top-1/2 right-1 -translate-y-1/2" aria-label="Clear search"
+            onClick={() => { search(""); input.current?.focus() }}><X /></Button>}
+        </div>
         <DialogClose asChild><Button aria-label="Close" variant="ghost" size="icon-sm"><X aria-hidden="true" /></Button></DialogClose>
       </header>
       {error && <div role="alert" className="mx-5 flex items-center gap-2 border-b border-border py-2 text-xs">
         {error}<Button size="sm" variant="outline" onClick={retry}>Retry</Button>
       </div>}
-      {sections.map(([name]) => <Tabs.Content key={name} value={name} className="settings-content focus-ring-inset">
+      {needle && <div className="min-h-0 overflow-y-auto px-4 pb-4">
+        <div id={id} role="listbox" aria-label="Matching settings">
+          {results.map(({ name, label }, i) => <button key={name + label} role="option" id={id + i} aria-selected={i === active} tabIndex={-1}
+            onMouseMove={() => setCursor(i)} onClick={() => open({ name, label })}
+            className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xm aria-selected:bg-muted">
+            {label}<span className="text-xs text-muted-foreground">{name}</span>
+          </button>)}
+        </div>
+        {!results.length && <p role="status" className="p-2 text-xm text-muted-foreground">No matching settings</p>}
+      </div>}
+      {!needle && sections.map(([name]) => <Tabs.Content key={name} value={name} className="settings-content focus-ring-inset">
         {name === "Appearance" ? <Appearance /> : name === "General" ? <General close={close} />
           : name === "Agents" ? <AgentSettings close={close} /> : name === "Workflows" ? <Workflows />
           : name === "Privacy" ? <Privacy /> : <Updates version={version} />}
@@ -212,6 +286,8 @@ function SettingsPanel({ close }: { close: () => void }) {
 
 export function SettingsButton() {
   const [open, setOpen] = useState(false)
+  const [query, search] = useState("")
+  useEffect(() => { if (!open) search("") }, [open])
   const mac = navigator.userAgent.includes("Macintosh")
   useEffect(() => {
     function show() {
@@ -236,8 +312,8 @@ export function SettingsButton() {
       <Button variant="ghost" size="icon" aria-label="Settings" aria-keyshortcuts={mac ? "Meta+," : "Control+,"}
         title={mac ? "Settings (⌘,)" : "Settings (Ctrl+,)"} className="text-muted-foreground"><Settings aria-hidden="true" /></Button>
     </DialogTrigger>
-    <DialogContent className="settings-dialog" showCloseButton={false}>
-      <SettingsPanel close={() => setOpen(false)} />
+    <DialogContent className="settings-dialog" showCloseButton={false} onEscapeKeyDown={e => { if (query) { e.preventDefault(); search("") } }}>
+      <SettingsPanel query={query} search={search} close={() => setOpen(false)} />
     </DialogContent>
   </Dialog>
 }

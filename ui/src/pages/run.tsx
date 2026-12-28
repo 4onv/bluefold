@@ -1,6 +1,7 @@
 import { useNativeWindows } from "@/platform"
-import { useEffect, useState } from "react"
-import { Check, CornerDownLeft, Play, Route, Scale, Square, X } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { matching, NoMatches, RecordSearch } from "@/parts/model-review"
+import { ArrowLeft, ChevronLeft, ChevronRight, Check, CornerDownLeft, Play, Route, Scale, Square, X } from "lucide-react"
 import { call, ended, going, over, Problem, useAction, useCall, useTask, useWhenEnded, type Answer, type Metric, type Run, type Session, type Task, type Verdict } from "@/api"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -36,6 +37,8 @@ export default function RunPage({ project, name, runs, onChange }: { project: st
   useEffect(() => { reloadMetrics(); onChange() }, [state, reloadMetrics, onChange])
 
   if (!run) return problem ? <ProblemNote problem={problem} /> : null
+  const position = runs.findIndex(r => r.run === name)
+  const older = runs[position - 1], newer = position >= 0 && runs[position + 1]
   const round = sessions?.flatMap(s => s.rounds.map(r => ({ ...r, session: s }))).find(r => r.run === name)
   const mine = tasks?.find(t => !ended(t.state) && t.about.run === name && (t.kind === "answer" || t.kind === "away" || t.kind === "verdict"))
   const practice = run.answers?.practice, before = run.answers?.["practice-before"]
@@ -43,8 +46,17 @@ export default function RunPage({ project, name, runs, onChange }: { project: st
   const again = () => { reload(); reloadTasks(); onChange() }
 
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 grid-cols-1 gap-5">
       <div className="grid gap-3">
+        <div className="flex flex-wrap items-center gap-1 border-b pb-2 text-xs text-muted-foreground">
+          <Button asChild variant="ghost" size="xs"><a href={at("runs")}><ArrowLeft />All runs</a></Button>
+          <span className="min-w-0 flex-1 truncate" title={run.model ?? undefined}>{run.model}</span>
+          {position >= 0 && runs.length > 1 && <>
+            {older && <Button asChild variant="ghost" size="icon-xs"><a href={at("runs", older.run)} title={older.run} aria-label="Older run"><ChevronLeft /></a></Button>}
+            <span className="tabular-nums">{position + 1} / {runs.length}</span>
+            {newer && <Button asChild variant="ghost" size="icon-xs"><a href={at("runs", newer.run)} title={newer.run} aria-label="Newer run"><ChevronRight /></a></Button>}
+          </>}
+        </div>
         <PageHeader
           title={name}
           actions={!windows && <>
@@ -108,13 +120,20 @@ function Answers({ project, run, busy, onChange }: { project: string; run: Run; 
   const [all, setAll] = useState(false)
   const act = useAction()
   const old = new Map(before?.map(a => [a.id, a]))
-  const rows = after?.filter(a => only === "all" || a.matches === (only === "right")) ?? []
+  const [query, setQuery] = useState("")
+  const [inspect, setInspect] = useState("")
+  const details = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (inspect) details.current?.scrollIntoView({ block: "nearest" }) }, [inspect])
+  const matches = matching(query)
+  const subset = after?.filter(a => only === "all" || a.matches === (only === "right")) ?? []
+  const rows = subset.filter(a => matches(a.id, asText(a.question), a.right, a.response, old.get(a.id)?.response))
+  const selected = rows.find(a => a.id === inspect)
   const ask = (base: boolean) => act.run(async () => { await call("answer", { project, run: run.run, part: "practice", base }); onChange() })
 
   return (
     <Panel
       title="Practice questions"
-      description={have ? "Questions the model did not train on. You may look at them as often as you like, so they help you choose, and prove nothing." : "Ask the trained model the questions it did not train on, and compare its answers with the right ones."}
+      description={have ? "Open a question to compare full answers. Use practice scores to choose a run and reserve the test set for final verification." : "Check the trained model on examples held out for practice."}
       action={!busy && <>{have && !had && <Button size="sm" variant="outline" loading={act.going} onClick={() => ask(true)}>Ask the model before training</Button>}{!have && <Button size="sm" loading={act.going} onClick={() => ask(false)}>Ask the practice questions</Button>}</>}
     >
       <ProblemNote problem={act.problem} />
@@ -127,12 +146,25 @@ function Answers({ project, run, busy, onChange }: { project: string; run: Run; 
             <SegmentedControlItem value="right">Right {after.filter(a => a.matches).length}</SegmentedControlItem>
             <SegmentedControlItem value="all">All {after.length}</SegmentedControlItem>
           </SegmentedControl>
-          {rows.length === 0 ? <p className="text-sm text-muted-foreground">{only === "wrong" ? "No wrong answer." : "No question here."}</p> : (
+          {!!subset.length && <RecordSearch label="Search questions and answers" query={query} change={value => { setQuery(value); setAll(false) }}
+            total={subset.length} found={rows.length} />}
+          {selected && <div ref={details} className="grid min-w-0 gap-2 border-l-2 border-(--action) pl-3 text-xm [overflow-wrap:anywhere]">
+            <div className="flex justify-between gap-2"><span className="font-medium">{selected.id}</span>
+              <Button size="icon-xs" variant="ghost" aria-label="Close answer" onClick={() => setInspect("")}><X /></Button>
+            </div>
+            <p className="whitespace-pre-wrap">{asText(selected.question)}</p>
+            <dl className="grid gap-3 sm:grid-cols-3">
+              {[["Expected", selected.right], ["After", selected.response], ...(before ? [["Before", old.get(selected.id)?.response]] : [])].map(([label, value]) =>
+                <div className="min-w-0" key={label}><dt className="mb-1 text-xs text-muted-foreground">{label}</dt><dd className="max-h-44 overflow-auto whitespace-pre-wrap">{value || "—"}</dd></div>)}
+            </dl>
+          </div>}
+          {!rows.length && subset.length ? <NoMatches reset={() => setQuery("")} /> : rows.length === 0 ? <p className="text-sm text-muted-foreground">{only === "wrong" ? "No wrong answer." : "No question here."}</p> : (
             <Table className="table-fixed">
               <TableHeader><TableRow className="*:px-0 *:pr-4"><TableHead className="w-2/5">Question</TableHead><TableHead>Right answer</TableHead><TableHead>The model said</TableHead>{before && <TableHead className="max-sm:hidden">Before training</TableHead>}</TableRow></TableHeader>
               <TableBody>{rows.slice(0, all ? undefined : 8).map(a => (
                 <TableRow key={a.id} className="align-top *:px-0 *:pr-4 *:align-top *:whitespace-normal">
-                  <TableCell><span className="line-clamp-3" title={asText(a.question)}>{asText(a.question)}</span></TableCell>
+                  <TableCell><button className="line-clamp-3 w-full text-left [overflow-wrap:anywhere] focus-ring hover:underline aria-pressed:font-semibold"
+                    title={asText(a.question)} aria-pressed={a.id === inspect} onClick={() => setInspect(inspect === a.id ? "" : a.id)}>{asText(a.question)}</button></TableCell>
                   <TableCell><span className="line-clamp-3">{a.right}</span></TableCell>
                   <TableCell><span className="flex items-start gap-1.5">{a.matches ? <Check aria-label="Right:" className="mt-0.5 size-4 shrink-0 text-success" /> : <X aria-label="Wrong:" className="mt-0.5 size-4 shrink-0 text-destructive" />}<span className="line-clamp-3 [overflow-wrap:anywhere]">{a.response || <i className="text-muted-foreground">nothing</i>}{a.capped && <span className="text-muted-foreground"> (cut)</span>}</span></span></TableCell>
                   {before && <TableCell className="text-muted-foreground max-sm:hidden"><span className="line-clamp-2 [overflow-wrap:anywhere]">{old.get(a.id)?.response || "nothing"}</span></TableCell>}
@@ -171,7 +203,7 @@ function Proof({ project, run, runs, busy, onChange }: { project: string; run: R
   return (
     <Panel
       title="Is it really better?"
-      description={questions ? `${count(questions, "test question")} were kept back. They answer this once: whoever chooses with them cannot be tested by them any more.${others ? " So use them on the run you have chosen." : ""}` : "This run has no test questions, so nothing can show whether it is really better."}
+      description={questions ? `${count(questions, "test question")} were kept back. Use them once for final verification.${others ? " Choose your run before continuing." : ""}` : "No test set was supplied for this run."}
       action={questions > 0 && !busy && !(task && !ended(task.state)) && <Button size="sm" variant="outline" loading={act.going} onClick={() => setAsking(true)}><Scale aria-hidden="true" />Use the test questions</Button>}
     >
       {task && !ended(task.state) ? <TaskLine task={task} onCancel={onChange} /> : <ProblemNote problem={act.problem ?? (task?.state === "failed" ? { message: task.reason, detail: task.detail, link: task.link } : null)} />}
@@ -203,8 +235,8 @@ function Try({ project, run }: { project: string; run: Run }) {
     }
   }
   return (
-    <Panel title="Try it" description="Ask something of your own. It has learned from your examples, so it can fail on questions that are worded differently. The model stays loaded for five minutes.">
-      <form className="flex gap-2" onSubmit={event => { event.preventDefault(); const question = text.trim(); if (question) void act.run(async () => {
+    <Panel title="Try it" description="Compare the same question before and after training. The model stays loaded for five minutes.">
+      <form className="flex gap-2" onSubmit={event => { event.preventDefault(); const question = text.trim(); if (question && !act.going) void act.run(async () => {
         setAsked({ question })
         const trained = await answer(question, false)
         setAsked({ question, trained })

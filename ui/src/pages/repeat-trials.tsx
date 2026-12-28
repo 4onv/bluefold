@@ -3,6 +3,7 @@ import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { CopyButton } from "@/components/ui/copy-button"
 import { Input } from "@/components/ui/input"
 import { count } from "@/lib/words"
 import { readAnswers } from "@/parts/eval-files"
@@ -26,7 +27,9 @@ function Results({ result: r }: { result: Reliability }) {
   return <section className="grid gap-3 border-t border-border pt-4 text-sm" aria-label="Repeatability results" aria-live="polite">
     <p>{r.eligible} of {r.cases} cases qualify. {r.trials} trials submitted.</p>
     {r.eligible > 0 && <dl className="grid gap-2">{rates.map(([label, rate]) =>
-      <div key={label} className="flex justify-between gap-2"><dt>{label}</dt><dd className="font-medium tabular-nums">{percent(rate)}</dd></div>)}</dl>}
+      <div key={label} className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-1"><dt>{label}</dt><dd className="font-medium tabular-nums">{percent(rate)}</dd>
+        {rate != null && <dd aria-hidden className="col-span-2 h-1 overflow-hidden rounded-full bg-track"><div className="h-full bg-primary" style={{width: rate * 100 + "%"}} /></dd>}
+      </div>)}</dl>}
     {r.eligible < r.cases && <p className="text-xm text-muted-foreground">
       Excluded cases · {r.missing} missing, {r.insufficient} with too few trials, {r.unscored} with unverified results.
     </p>}
@@ -46,6 +49,7 @@ export function RepeatTrials({ project, baseline, strict, close }: { project: st
   const [file, setFile] = useState<File | null>(null)
   const [result, setResult] = useState<Reliability>()
   const suite = useCall<{ stamp: string; inputs: { id: string }[] }>("regression_suite", { project, version: baseline })
+  const example = suite.data?.inputs[0] && JSON.stringify({ id: suite.data.inputs[0].id, trial: "1", response: "..." })
   const act = useAction()
   const reset = () => { setResult(undefined); act.clear() }
   return <Dialog open onOpenChange={v => { if (!v && !act.going) close() }}>
@@ -67,7 +71,10 @@ export function RepeatTrials({ project, baseline, strict, close }: { project: st
         <Field>
           <FieldLabel htmlFor="trial-file">Trials file</FieldLabel>
           <FieldDescription>One JSON object per line. Give each attempt a unique trial ID within its case. If a case uses an external check, include its verdict, ID and fingerprint on every attempt.</FieldDescription>
-          {suite.data && <code className="text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{JSON.stringify({ id: suite.data.inputs[0].id, trial: "1", response: "..." })}</code>}
+          {example && <div className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-muted p-2">
+            <code className="text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{example}</code>
+            <CopyButton value={example} label="Copy trial template" size="icon-xs" />
+          </div>}
           <Input id="trial-file" type="file" accept=".jsonl,.ndjson" disabled={act.going} onChange={e => { reset(); setFile(e.target.files?.[0] ?? null) }} />
         </Field>
         <Field orientation="horizontal">

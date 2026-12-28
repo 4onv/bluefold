@@ -64,6 +64,9 @@ export function StartPage({ project, onChange }: { project: string | null; onCha
         {running && <TaskLine task={task} onCancel={() => setId(null)} />}
         <ProblemNote problem={problem ?? (task?.state === "failed" ? { message: task.reason, detail: task.detail, link: task.link } : null)} />
       </section>
+      <SectionHeader className="border-t border-border pt-4" title="Already training?"
+        description="Follow a local log, inspect changes in validation loss, or keep a run for comparison."
+        actions={<Button variant="ghost" asChild><a href={at("watch")}>Watch logs</a></Button>} />
       <p className="border-t border-border pt-4 text-xm text-muted-foreground">After your first run, use a fixed plan or <a className="underline underline-offset-2" href={at("agents")}>connect an agent</a> to tune settings.</p>
     </div>
   )
