@@ -1,5 +1,6 @@
-import { useId, useRef, useState } from "react"
+import { useId, useRef, useState, type ReactNode } from "react"
 import { Download, ExternalLink } from "lucide-react"
+import { call, useAction } from "@/api"
 import { Button } from "@/components/ui/button"
 import { count } from "@/lib/words"
 import { changeKinds, changeMetrics } from "@/parts/trace"
@@ -12,11 +13,13 @@ export type ResearchReport = {
   id: string; topic: string; agent: string; model: string | null; createdAt: string
   sources: StudySource[]; trail: SearchLog[]
   findings: { claim: string; evidence: { id: string; quote: string }[] }[]
+  reviews?: string[]; previousReportId?: string
   limitations: string[]; followUp: string
   experiment: { kind: keyof typeof changeKinds; metric: keyof typeof changeMetrics; note: string; target: string; sourceId: string }
 }
 
 const basis = "A matching quote alone cannot verify a claim. Check the original source for context."
+const verdicts: Record<string, string> = { supports: "Supports claim", unclear: "Unclear", contradicts: "Contradicts claim" }
 const heading = "reading-heading font-display"
 const metadata = (source: StudySource) =>
   [source.kind === "paper" ? "Abstract" : "Blog summary", source.source, source.published].filter(Boolean).join(" · ")
@@ -90,9 +93,11 @@ function download(report: ResearchReport) {
     plain([report.agent, report.model, report.createdAt].filter(Boolean).join(" · ")),
     "", "## Findings", "", basis, "",
   ]
-  for (const finding of report.findings) {
+  for (const [i, finding] of report.findings.entries()) {
     lines.push(plain(finding.claim), "")
     for (const { id, quote } of finding.evidence) lines.push(`> ${reference(id)} · “${plain(quote)}”`, "")
+    const verdict = report.reviews?.[i]
+    if (verdict) lines.push("Reader assessment · " + verdicts[verdict], "")
   }
   if (report.limitations.length) lines.push("## Limitations", "", ...report.limitations.map(item => "- " + plain(item)), "")
   lines.push("## Proposed experiment", "", changeKinds[experiment.kind] + " · " + reference(experiment.sourceId),
@@ -112,10 +117,22 @@ function download(report: ResearchReport) {
   setTimeout(() => URL.revokeObjectURL(url), 30000)
 }
 
-export function ReportView({ report, read, onFollowUp, onPlan }: {
+export function ReportView({ report, read, onFollowUp, onPlan, onReviewsChange, children }: {
   report: ResearchReport; read: (s: StudySource) => void; onFollowUp: (query: string) => void; onPlan?: () => void
+  onReviewsChange?: (reviews: string[]) => void; children?: ReactNode
 }) {
   const { sources, findings, limitations, experiment, followUp, trail } = report
+  const [reviews, setReviews] = useState(report.reviews ?? [])
+  const [reviewing, setReviewing] = useState<number>()
+  const review = useAction()
+  function assess(index: number, verdict: string) {
+    setReviewing(index)
+    void review.run(async () => {
+      const next = await call<string[]>("review_research_finding", { id: report.id, index, verdict, previous: reviews[index] ?? "" })
+      setReviews(next)
+      onReviewsChange?.(next)
+    })
+  }
   const cited = new Set(findings.flatMap(f => f.evidence.map(e => e.id)))
   const basisIndex = sources.findIndex(source => source.id === experiment.sourceId)
   const basisUrl = basisIndex >= 0 && original(sources[basisIndex])
@@ -140,11 +157,16 @@ export function ReportView({ report, read, onFollowUp, onPlan }: {
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-muted-foreground">{[report.agent, report.model,
         `${sources.length - remaining.length} of ${count(sources.length, "source")} cited`].filter(Boolean).join(" · ")}</p>
-      <Button type="button" size="sm" variant="outline" onClick={() => download(report)}><Download />Save Markdown</Button>
+      <Button type="button" size="sm" variant="outline" disabled={review.going} onClick={() => download({ ...report, reviews })}><Download />Save Markdown</Button>
     </div>
     <section className="grid min-w-0 grid-cols-1 gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className={heading}>Findings</h2>
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h2 className={heading}>Findings</h2>
+          <span role="status" className="text-xs text-muted-foreground tabular-nums">
+            {review.going ? "Saving review…" : `${reviews.filter(Boolean).length} of ${findings.length} reviewed`}
+          </span>
+        </div>
         {!!cited.size && <Button type="button" variant="ghost" size="sm" aria-controls={listId} onClick={toggleEvidence}>
           {allOpen ? "Hide all evidence" : "Show all evidence"}
         </Button>}
@@ -153,9 +175,18 @@ export function ReportView({ report, read, onFollowUp, onPlan }: {
         {findings.map(({ claim, evidence }, i) => <div key={i} className="min-w-0">
           <p className="reading-copy mb-1 max-w-[72ch] whitespace-pre-wrap">{claim}</p>
           {evidence.map(({ id, quote }, j) => <div key={j}>{citation(id, quote)}</div>)}
+          <label className="mt-1 flex w-fit flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            Your review<span className="sr-only"> of finding {i + 1}</span>
+            <select className="h-7 rounded-md border border-border bg-background px-1 text-foreground focus-ring"
+              disabled={review.going} value={reviews[i] ?? ""} onChange={e => assess(i, e.target.value)}>
+              <option value="">Unreviewed</option>
+              {Object.entries(verdicts).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          {reviewing === i && review.problem && <p role="alert" className="mt-1 text-destructive">{review.problem.message}</p>}
         </div>)}
       </div>
-      <p className="text-muted-foreground">{basis}</p>
+      <p className="text-muted-foreground">{basis} Your reviews are saved locally and included in Markdown exports.</p>
     </section>
     {!!limitations.length && <section className="grid min-w-0 grid-cols-1 gap-2">
       <h2 className={heading}>Limitations</h2>
@@ -166,7 +197,7 @@ export function ReportView({ report, read, onFollowUp, onPlan }: {
     <section className="grid min-w-0 grid-cols-1 gap-2 border-t border-border pt-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className={heading}>Proposed experiment</h2>
-        {onPlan && <Button type="button" size="sm" onClick={onPlan}>Review change</Button>}
+        {onPlan && <Button type="button" size="sm" disabled={review.going} onClick={onPlan}>Review change</Button>}
       </div>
       <p className="text-muted-foreground">{changeKinds[experiment.kind]}
         {basisUrl && <> · <a className="inline-flex items-center gap-1 rounded-sm underline underline-offset-2 focus-ring"
@@ -178,6 +209,7 @@ export function ReportView({ report, read, onFollowUp, onPlan }: {
       <p className="reading-copy max-w-[72ch]"><strong className="font-semibold">{changeMetrics[experiment.metric]}</strong> · {experiment.target}</p>
       {!onPlan && <p className="text-muted-foreground">To review this change for a case, select the case in Evaluate and open Research from there.</p>}
     </section>
+    {children}
     {followUp && <section className="flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0 flex-1 basis-52">
         <h2 className="mb-1 font-medium text-muted-foreground">Suggested search</h2>

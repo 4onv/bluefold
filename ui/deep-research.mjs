@@ -6,6 +6,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
+import { checkFindingReview } from "./finding-review-check.mjs"
+import { checkStudyRetry, checkStudySources } from "./study-sources-check.mjs"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 const place = realpathSync(mkdtempSync(join(tmpdir(), "bluefold-deep-research-")))
@@ -18,7 +20,7 @@ mkdirSync(home)
 function reviewer() {
   const assert = require("node:assert/strict")
   const text = require("node:fs").readFileSync(0, "utf8")
-  assert.doesNotMatch(text, /UNSELECTED|service outages|RF-018|Refund example/i)
+  assert.doesNotMatch(text, /UNSELECTED|service outages|RF-018|Refund example|PRIVATE sample check|Reader assessment/i)
   const input = JSON.parse(text.split("\n").find(line => line.startsWith('{"topic"')))
   if (!input.sources) {
     assert.deepEqual(Object.keys(input), ["topic"])
@@ -29,9 +31,15 @@ function reviewer() {
     return
   }
   assert.deepEqual(Object.keys(input).sort(), ["sources", "topic"])
-  assert.deepEqual(input.sources.map(s => s.id).sort(), ["2505.00001v1", "2505.00002"])
+  const expected = ["2505.00001v1", "2505.00002"]
+  if (input.topic === "Which cases regressed?") expected.push("2505.00004")
+  assert.deepEqual(input.sources.map(s => s.id).sort(), expected)
+  if (input.topic === "Is the evidence sufficient?") {
+    console.log(JSON.stringify({ findings: [], experiment: null, limitations: ["The studies lack baselines."], followUp: "agent baseline" }))
+    return
+  }
   for (const row of input.sources) assert.deepEqual(Object.keys(row).sort(), ["id", "kind", "published", "text", "title"])
-  const evidence = input.sources.map(s => ({ id: s.id, quote: s.text.split(". ")[1] }))
+  const evidence = input.sources.map(s => ({ id: s.id, quote: s.text.split(". ")[1] ?? s.text }))
   console.log(JSON.stringify({
     findings: [{ claim: "Retries can recover tasks at a cost.", evidence }],
     limitations: ["The studies use different tasks."], followUp: "retry regressions",
@@ -87,12 +95,13 @@ try {
   page = await browser.newPage({ viewport: { width: 1250, height: 820 }, colorScheme: "light" })
   page.setDefaultTimeout(8000)
   const calls = [], errors = []
-  let discoveries = 0
+  let discoveries = 0, savingPlan = false, linked = ""
   page.on("pageerror", e => errors.push(e.message))
   page.on("response", response => {
     if (response.status() < 400) return
     const path = new URL(response.url()).pathname
     if (path === "/api/research_sources" && response.request().postDataJSON().query === "service outages") return
+    if (path === "/api/research_brief" && response.request().postDataJSON().topic === "Is the evidence sufficient?") return
     errors.push(path)
   })
   await page.route("**/*", route => {
@@ -100,7 +109,10 @@ try {
     if (url.origin !== new URL(address).origin) { errors.push("external request"); return route.abort() }
     if (url.pathname === "/api/agents") discoveries++
     if (url.pathname === "/api/download_pdf") { errors.push("unexpected paper download"); return route.abort() }
-    if (url.pathname === "/api/plan_trace_change") { errors.push("unexpected plan write"); return route.abort() }
+    if (url.pathname === "/api/plan_trace_change") {
+      if (!savingPlan || linked) { errors.push("unexpected plan write"); return route.abort() }
+      linked = route.request().postDataJSON().report_id
+    }
     if (/^\/api\/research_(plan|sources|brief)$/.test(url.pathname)) {
       calls.push({ name: url.pathname.slice(5), args: route.request().postDataJSON() })
     }
@@ -157,7 +169,10 @@ try {
   await select("Retry policies").check()
   assert.equal(await button("Review sources").isDisabled(), true)
   await select("Cost of recovery").check()
+  await checkStudySources(page)
+
   await page.locator("summary").filter({ hasText: "Retry policies" }).click()
+  await select("Retry policies").evaluate(e => e.scrollIntoView({ block: "center" }))
   await shot("deep-results")
   await button("Read paper").click()
   await page.getByRole("heading", { name: "Retry policies", exact: true }).waitFor()
@@ -166,6 +181,8 @@ try {
   await button("Back").click()
   assert.equal(await select("Retry policies").isChecked(), true)
   assert.equal(await select("Cost of recovery").isChecked(), true)
+  await button("Save draft").click()
+  await page.getByText("Saved drafts · 1").waitFor()
   await button("Review sources").click()
   await button("Create report").waitFor()
   assert.equal(await page.getByText("Unrelated work", { exact: true }).count(), 0)
@@ -195,17 +212,22 @@ try {
   assert.equal(await report.getByRole("link", { name: "Open original source 1" }).getAttribute("href"), original)
   await report.getByText("Search history", { exact: true }).click()
   await report.getByText("service outages · Search failed").waitFor()
+  await checkFindingReview(page)
+  await report.getByText("Findings", { exact: true }).evaluate(e => e.scrollIntoView({ block: "center" }))
+  await page.mouse.move(100, 400)
   await shot("deep-report")
   const saving = page.waitForEvent("download")
   await button("Save Markdown").click()
   const exported = readFileSync(await (await saving).path(), "utf8")
   for (const text of [topic, ...quotes, original, "Search failed", "Proposed experiment"]) assert.ok(exported.includes(text), text)
-  assert.doesNotMatch(exported, /UNSELECTED|Unrelated work/)
+  assert.doesNotMatch(exported, /UNSELECTED|Unrelated work|RF-018/)
+  assert.ok(exported.includes("Reader assessment · Unclear"))
 
   // Review a draft for a real sample case without committing the proposed change.
   await button("Review change").click()
   const cases = field("Which case should test this change?")
-  const example = cases.locator("option").filter({ hasText: "RF-018" }).first()
+  await page.getByText(/You questioned the evidence behind finding 1/).waitFor()
+  const example = cases.locator("option").filter({ hasText: "RF-018 · 1.7" }).first()
   await example.waitFor({ state: "attached" })
   await cases.selectOption(await example.getAttribute("value"))
   const attach = page.getByRole("checkbox", { name: /Save the paper to Library and attach it/ })
@@ -222,13 +244,73 @@ try {
   await shot("deep-change")
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
   await dialog.waitFor({ state: "detached" })
+  assert.equal(linked, "")
+
+  // A review alone runs nothing. Explicitly approve a local sample plan, then
+  // record the decision on a comparison that gained a pass but regressed a case.
+  await button("Review change").click()
+  await example.waitFor({ state: "attached" })
+  await cases.selectOption(await example.getAttribute("value"))
+  await button("Open change plan").click()
+  await dialog.waitFor()
+  assert.ok(await dialog.getByRole("checkbox", { name: /Link this plan/ }).isChecked())
+  await field("Set a suite goal").check()
+  await field("Minimum reduction in cost per pass (%)").fill("10")
+  savingPlan = true
+  await button("Save change").click()
+  const reportLink = page.getByRole("link", { name: "Open research report", exact: true })
+  await reportLink.waitFor()
+  assert.match(linked, /^[a-f0-9]{32}$/)
+  assert.equal(await reportLink.getAttribute("href"), "#/research/report/" + linked)
+  await reportLink.click()
+  const experiments = page.getByRole("region", { name: "Experiments in this project" })
+  await experiments.getByText(/Planned · Reduce cost per pass by at least 10%/).waitFor()
+  await experiments.getByRole("link", { name: "Verify change" }).click()
+  const verification = page.getByRole("region", { name: "Verify change" })
+  await verification.getByText("Blocked", { exact: true }).waitFor()
+  await field("Candidate includes this change").check()
+  await page.getByRole("radio", { name: "Revise", exact: true }).click()
+  const reason = "PRIVATE sample check. Recovery improved but a prior pass failed."
+  await field("Reason for decision").fill(reason)
+  await button("Save decision").click()
+  await page.getByText("Decision saved · Revise").waitFor()
+  await page.getByRole("link", { name: "View history" }).click()
+  await reportLink.click()
+  await experiments.getByText(/Decision · Revise/).waitFor()
+  await experiments.getByText("Blocked", { exact: true }).waitFor()
+  assert.match(await experiments.innerText(), /6\/8 → 7\/8 passed/)
+  assert.match(await experiments.innerText(), /1 regression/)
+  assert.equal(await experiments.getByRole("link", { name: "Verify change" }).count(), 0)
+  await experiments.getByRole("link", { name: "Investigate RF-012" }).waitFor()
+  assert.doesNotMatch(await experiments.innerText(), /were removed/)
+  await experiments.getByText("Change and decision notes").click()
+  await experiments.getByText(reason).waitFor()
+  await experiments.getByText("Change and decision notes").click()
+  await experiments.evaluate(e => e.scrollIntoView({ block: "center" }))
+  await shot("deep-decision")
+  const again = page.waitForEvent("download")
+  await button("Save Markdown").click()
+  assert.doesNotMatch(readFileSync(await (await again).path(), "utf8"), /PRIVATE|RF-018|6\/8|Decision · Revise/)
   await button("New study").click()
   assert.equal(await field("Study question").inputValue(), "")
   const beforeReload = discoveries
   await page.reload()
   await tab("Deep research")
+  await page.getByText("Saved drafts · 1").click()
+  await button(topic).click()
+  await select("Retry policies").waitFor()
+  assert.equal(await field("Study question").inputValue(), topic)
+  assert.equal(await field("Search terms 3").inputValue(), "task cost")
+  assert.ok(await select("Retry policies").isChecked())
+  assert.ok(await select("Cost of recovery").isChecked())
+  assert.equal(await select("Unrelated work").count(), 0)
+  await button("Delete draft " + topic).click()
+  await button("Delete draft").click()
+  await page.getByText("Saved drafts · 1").waitFor({ state: "detached" })
   await page.getByRole("button", { name: /Can fewer retries lower cost/ }).click()
   await report.getByText("The studies use different tasks.").waitFor()
+  assert.equal(await report.getByRole("combobox", { name: "Your review of finding 1" }).inputValue(), "unclear")
+  await experiments.getByText(/Decision · Revise/).waitFor()
   assert.deepEqual(await report.locator("mark").allTextContents(), quotes)
   assert.equal(calls.length, 5)
   await report.locator("summary").filter({ hasText: "Cost of recovery" }).click()
@@ -251,6 +333,29 @@ try {
   assert.equal(discoveries, beforeReload + 1)
   assert.equal(calls.length, 6)
 
+  await field("Study question").fill("Is the evidence sufficient?")
+  await button("Review sources").click()
+  await button("Create report").click()
+  await button("Review suggested search").click()
+  assert.equal(await field("Search terms 1").inputValue(), "agent baseline")
+  assert.equal(calls.length, 7, "abstaining cannot trigger a search")
+  assert.equal(calls[6].args.previous_id, linked)
+  await field("Study question").fill("Which cases regressed?")
+  await select("Testing retries").check()
+  await button("Review sources").click()
+  await button("Create report").click()
+  await report.waitFor()
+  assert.equal(calls[7].args.previous_id, linked)
+  assert.equal(calls[7].args.trail.length, 1)
+  assert.equal(await experiments.count(), 0)
+  assert.equal(await report.getByRole("combobox", { name: "Your review of finding 1" }).inputValue(), "")
+  await page.getByText("Compare with previous report").click()
+  await page.getByText("Added · Testing retries").waitFor()
+  await shot("deep-follow-up")
+  await button("Open previous report").click()
+  await experiments.getByText(/Decision · Revise/).waitFor()
+  assert.equal(calls.length, 8)
+
   // A change of context must not reuse the last question or search terms.
   for (const [stage, query, goal] of [
     ["Evaluate", "agent evaluation", /compare task success/],
@@ -272,12 +377,16 @@ try {
   await button("Delete report").click()
   await button("Delete").click()
   await savedReport.waitFor({ state: "detached" })
+  await page.getByRole("button", { name: /Which cases regressed/ }).click()
+  await page.getByText("The previous report is no longer available.").waitFor()
+  await report.waitFor()
+  await button("Back to research").click()
   await page.getByRole("radio", { name: "My library", exact: true }).click()
   await field("Search terms 1").fill("")
   await button("Search library").click()
   await select("Retry policies").waitFor()
   assert.equal(await select("Cost of recovery").count(), 0)
-  assert.deepEqual(calls.slice(6), [{ name: "research_sources", args: { scope: "library", query: "" } }])
+  assert.deepEqual(calls.slice(8), [{ name: "research_sources", args: { scope: "library", query: "" } }])
   // Hold the first response until Stop has been clicked. No second search should start.
   await field("Search terms 1").fill("retry")
   await button("Add search").click()
@@ -293,9 +402,20 @@ try {
   resume()
   await button("Stopping…").waitFor({ state: "detached" })
   await page.getByText("Search history · 2 of 24").waitFor()
-  assert.deepEqual(calls.slice(7), [{ name: "research_sources", args: { scope: "library", query: "retry" } }])
+  assert.deepEqual(calls.slice(9), [{ name: "research_sources", args: { scope: "library", query: "retry" } }])
+  await checkStudyRetry(page)
+  await button("New study").click()
+  await tab("Library · 1")
+  await button("Add to study · Retry policies").click()
+  await select("Retry policies").waitFor()
+  assert.ok(await select("Retry policies").isChecked())
+  await tab("Library · 1")
+  await button("Add to study · Retry policies").click()
+  await select("Retry policies").waitFor()
+  assert.equal(await select("Retry policies").count(), 1)
+  assert.equal(calls.length, 11)
   assert.deepEqual(errors, [])
-  console.log("Deep research passed (offline): approval, partial search, revisions, reader, citations, download, change draft, saved report and follow-up")
+  console.log("Deep research passed (offline): approval, partial search, revisions, reader, citations, drafts, reader verdicts, comparison, regression, decision and follow-up")
 } catch (e) {
   if (page) console.error((await page.locator("body").innerText()).slice(0, 1600))
   throw e

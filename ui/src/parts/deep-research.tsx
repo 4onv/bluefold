@@ -1,5 +1,5 @@
-import { useRef, useState } from "react"
-import { ArrowLeft, ArrowRight, Bot, ChevronRight, ExternalLink, Plus, Search, Trash2, X } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { ArrowLeft, ArrowRight, Bot, ChevronRight, Plus, Search, Trash2, X } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -12,36 +12,66 @@ import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
 import { ReadingOptions } from "@/parts/reading-tools"
 import { ChangePlan } from "@/parts/change-plan"
 import type { Paper } from "@/parts/research"
-import { ReportView, original, type ResearchReport, type SearchLog, type StudySource } from "@/parts/research-report"
+import { StudySources, type Candidate } from "@/parts/study-sources"
+import { ReportView, type ResearchReport, type SearchLog, type StudySource } from "@/parts/research-report"
 import { ProblemNote } from "@/parts/state"
-import type { Trace, TraceSummary } from "@/parts/trace"
+import { Drafts } from "@/parts/study-drafts"
+import { StudyExperiments } from "@/parts/study-experiments"
+import { taskOutcome, type Trace, type TraceSummary } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
 import { at, go } from "@/route"
 
 type Step = { question: string; query: string }
-type Candidate = StudySource & { matches: string[] }
 type History = Pick<ResearchReport, "id" | "topic" | "createdAt" | "agent">
+export type StudyRequest = { reportId: string } | { source: StudySource; from: "Discover" | "Library" }
 type Props = {
+  request?: StudyRequest; consumed: () => void
   project: string | null; caseId?: string; question: string; keywords: string
   papers: Paper[]; refresh: () => void; openPaper: (paper: Paper) => void
 }
 const blank = { question: "", query: "" }
 const work = (s: StudySource) => s.kind === "paper" ? s.id.replace(/v\d+$/, "") : s.id
-const metadata = (s: StudySource) => [s.kind === "paper" ? "arXiv " + s.id : s.source, s.published].join(" · ")
 const hint = "text-xs leading-5 text-muted-foreground"
 const limit = 24
 const differs = (paper: Paper, source: StudySource) => paper.title !== source.title || paper.abstract !== source.text
 const conflict = "The library has a different title or abstract for this ID. Check the original before citing it."
 
 // Keep the reviewed version when the same work turns up under a second query or index.
-function merge(old: Candidate[], batch: StudySource[], query: string) {
+function merge(old: Candidate[], batch: StudySource[], query: string, index?: number) {
   const found = new Map(old.map(row => [work(row), row]))
   for (const row of batch) {
     const previous = found.get(work(row))
     const matches = [...new Set([...(previous?.matches ?? []), query])]
-    found.set(work(row), { ...(previous ?? row), matches })
+    const searchIndexes = index === undefined ? previous?.searchIndexes : [...(previous?.searchIndexes ?? []), index]
+    found.set(work(row), { ...(previous ?? row), matches, searchIndexes })
   }
   return Array.from(found.values())
+}
+
+function PreviousStudy({ report, id, open }: { report: ResearchReport; id: string; open: () => void }) {
+  const [compare, setCompare] = useState(false)
+  const { data: old, problem } = useCall<ResearchReport>(compare ? "research_report" : null, { id })
+  const before = new Map(old?.sources.map(row => [work(row), row]))
+  const after = new Map(report.sources.map(row => [work(row), row]))
+  const changes = [
+    ...report.sources.flatMap(row => {
+      const previous = before.get(work(row))
+      return !previous ? ["Added · " + row.title] : previous.ref !== row.ref ? ["Updated · " + row.title] : []
+    }),
+    ...Array.from(before.values()).filter(row => !after.has(work(row))).map(row => "Removed · " + row.title),
+  ]
+  return <details className="text-xm" onToggle={event => setCompare(event.currentTarget.open)}>
+    <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground focus-ring">Compare with previous report</summary>
+    <ProblemNote problem={problem} />
+    {old ? <div className="mt-3 grid gap-2 border-l-2 border-border pl-3">
+      <p className="font-medium">{old.topic}</p>
+      <p>{changes.length ? "Changes to selected sources" : "The selected sources are unchanged."}</p>
+      {!!changes.length && <ul className="grid list-disc gap-1 pl-4">{changes.map((item, i) => <li key={i}>{item}</li>)}</ul>}
+      <p className="font-medium">Earlier limitations</p>
+      <ul className="grid list-disc gap-1 pl-4">{old.limitations.map((item, i) => <li key={i}>{item}</li>)}</ul>
+      <Button variant="link" size="xs" className="justify-self-start" onClick={open}>Open previous report</Button>
+    </div> : !problem && <p role="status">Opening previous report…</p>}
+  </details>
 }
 
 function Handoff({ report, project, caseId, papers, refresh, close }: Props & { report: ResearchReport; close: () => void }) {
@@ -56,11 +86,17 @@ function Handoff({ report, project, caseId, papers, refresh, close }: Props & { 
   const [ready, setReady] = useState(false)
   const action = useAction()
   const active = trace.data
+  const related = report.findings.flatMap((row, i) =>
+    row.evidence.some(e => e.id === experiment.sourceId) && ["unclear", "contradicts"].includes(report.reviews?.[i] ?? "") ? [i + 1] : [])
+  const baseline = cases.data?.filter(row => row.use === "regression" && row.version === active?.version && row.example === active.example) ?? []
   if (ready && project && active && !active.changeKind) {
-    return <ChangePlan project={project} trace={active} close={close} reload={() => { close(); go("eval", active.id) }}
-      suggestion={{ ...experiment, paper: attach && paper && !mismatch ? { id: paper.id, title: paper.title } : undefined }} />
+    return <ChangePlan project={project} trace={active} close={close} reload={() => { close(); go("cycle", "improve", active.id) }}
+      suggestion={{ ...experiment, reportId: report.id, paper: attach && paper && !mismatch ? { id: paper.id, title: paper.title } : undefined }} />
   }
   return <section className="grid min-w-0 gap-2 border-t border-border pt-3 text-xm" aria-label="Review experiment">
+    {related.length > 0 && <p className="text-warning" role="status">
+      You questioned the evidence behind {related.length === 1 ? "finding" : "findings"} {related.join(", ")}. Check the source before testing this idea.
+    </p>}
     <label htmlFor="study-case" className="font-medium">Which case should test this change?</label>
     <select className="h-8 min-w-0 max-w-full rounded-md border border-border bg-background px-2" id="study-case" disabled={action.going}
       value={id} onChange={e => setId(e.target.value)}>
@@ -68,6 +104,12 @@ function Handoff({ report, project, caseId, papers, refresh, close }: Props & { 
       {cases.data?.map(row => <option key={row.id} value={row.id}>{row.name} · {row.version}</option>)}
     </select>
     {!cases.data?.length && cases.data && <a className="underline" href={at("eval")}>Open Monitor to import a trace first.</a>}
+    {active && !active.changeKind && <p className={hint}>
+      {active.example && "Sample · "}Baseline {active.version} · Task {taskOutcome(active)} · {active.use === "regression"
+        ? count(baseline.length, "regression case") + ". Verify on these same cases after applying the change."
+        : active.use === "train" ? "Training example. Choose a held-out case for verification."
+          : "Label this case for regression before comparing versions."}
+    </p>}
     {active?.changeKind && <p>This case already has a plan. <a className="underline" href={at("eval", active.id, "plan")}>Review the existing plan</a> or choose another case.</p>}
     {mismatch && <p className={hint}>{conflict} This source cannot be attached.</p>}
     {paper && !mismatch && <label className="flex items-start gap-2"><input className="mt-1" type="checkbox" checked={attach} disabled={action.going} onChange={e => setAttach(e.target.checked)} />
@@ -110,6 +152,8 @@ export default function DeepResearch(props: Props) {
     })
   }
   const history = useCall<History[]>("research_reports")
+  const [filter, setFilter] = useState("")
+  const reports = history.data?.filter(item => [item.topic, item.agent].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))
   const [topic, setTopic] = useState(props.question)
   const [steps, setSteps] = useState<Step[]>([{ question: "", query: props.keywords }])
   const [scope, setScope] = useState<SearchLog["scope"]>("public")
@@ -118,6 +162,7 @@ export default function DeepResearch(props: Props) {
   const [trail, setTrail] = useState<SearchLog[]>([])
   const [failures, setFailures] = useState<string[]>([])
   const [review, setReview] = useState(false)
+  const [previousId, setPreviousId] = useState<string>()
   const [report, setReport] = useState<ResearchReport>()
   const [confirm, setConfirm] = useState(false)
   const [handoff, setHandoff] = useState(false)
@@ -147,14 +192,53 @@ export default function DeepResearch(props: Props) {
   const reset = () => {
     back()
     setTopic("")
+    setFilter("")
+    setPreviousId(undefined)
+    setScope("public")
     setSteps([blank])
     setSources([])
     select([])
     setTrail([])
     setFailures([])
   }
-  function search() {
-    const terms = queries.length ? queries : [""]
+  const openReport = (id: string) => {
+    back()
+    start("Opening report…", async () => {
+      setReport(await call<ResearchReport>("research_report", { id }))
+      window.scrollTo(0, 0)
+    })
+  }
+  const handled = useRef<StudyRequest>(undefined)
+  useEffect(() => {
+    const request = props.request
+    if (!request || busy || handled.current === request) return
+    handled.current = request
+    props.consumed()
+    if ("reportId" in request) {
+      openReport(request.reportId)
+      return
+    }
+    const { source, from } = request
+    const previous = sources.find(row => work(row) === work(source))
+    if (previous && previous.ref !== source.ref) {
+      toast.error("Another version is already in this study. The first version stays selected if you chose it.")
+      return
+    }
+    back()
+    if (selected.includes(source.ref)) {
+      toast.success("Already selected for this study")
+      return
+    }
+    if (selected.length >= 8) {
+      toast.error("Eight sources are selected. Deselect one before adding another.")
+      return
+    }
+    setSources(merge(sources, [source], from))
+    select([...selected, source.ref])
+    toast.success("Added to study · " + count(selected.length + 1, "source"))
+  }, [props.request, busy])
+
+  function search(scope: SearchLog["scope"], terms: string[]) {
     setFailures([])
     setStopping(false)
     searching.current = true
@@ -166,7 +250,7 @@ export default function DeepResearch(props: Props) {
         try {
           const batch = await call<StudySource[]>("research_sources", { scope, query })
           total = batch.length
-          setSources(old => merge(old, batch, query || "Library"))
+          setSources(old => merge(old, batch, query || "Recent saves", trail.length + i))
         } catch (e) {
           setFailures(old => [...old, (query || "Library") + " · " + (e instanceof Error ? e.message : "Search failed")])
         }
@@ -176,6 +260,8 @@ export default function DeepResearch(props: Props) {
       setStopping(false)
     })
   }
+  const follow = action.problem?.code === "agent_reply" && action.problem.message.startsWith("Insufficient evidence")
+    ? action.problem.detail?.match(/\n\nSuggested search · ([A-Za-z0-9-]+(?: [A-Za-z0-9-]+){0,7})$/)?.[1] : undefined
   const progress = <>
     {busy && <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
       <span role="status">{status}</span>
@@ -184,7 +270,12 @@ export default function DeepResearch(props: Props) {
         setStopping(true)
       }}>{stopping ? "Stopping…" : "Stop after this search"}</Button>}
     </div>}
-    <ProblemNote problem={action.problem ?? history.problem} />
+    <ProblemNote problem={action.problem ?? history.problem}>
+      {review && follow && <Button size="xs" variant="outline" onClick={() => {
+        back()
+        setSteps([{ question: "Check the suggested terms before searching.", query: follow }])
+      }}>Review suggested search</Button>}
+    </ProblemNote>
   </>
 
   if (report) return <div className="reading-surface mx-auto grid min-w-0 max-w-[43rem] gap-5 text-xm [overflow-wrap:anywhere]">
@@ -202,6 +293,7 @@ export default function DeepResearch(props: Props) {
       <Button size="sm" variant="destructive" disabled={busy} onClick={() => start("Deleting…", async () => {
         await call("remove_research_report", { id: report.id })
         history.reload()
+        if (previousId === report.id) setPreviousId(undefined)
         back()
       })}>Delete</Button>
     </div>}
@@ -210,20 +302,28 @@ export default function DeepResearch(props: Props) {
       <h1 className="reading-title">{report.topic}</h1>
       <p className={hint}>Saved locally · {ago(report.createdAt)}</p>
     </header>
-    <ReportView report={report} read={read} onFollowUp={query => {
+    {report.previousReportId && (history.data && !history.data.some(row => row.id === report.previousReportId)
+      ? <p className={hint}>The previous report is no longer available.</p>
+      : <PreviousStudy key={"previous-" + report.id} id={report.previousReportId} report={report} open={() => openReport(report.previousReportId!)} />)}
+    <ReportView key={report.id} report={report} read={read}
+      onReviewsChange={reviews => setReport(open => open?.id === report.id ? { ...open, reviews } : open)} onFollowUp={query => {
       if (busy) return
       back()
       setTopic(report.topic)
-      setTrail(report.trail)
+      setPreviousId(report.id)
+      // The report keeps its history. A follow-up starts a fresh search allowance.
+      setTrail([])
       setScope(report.trail.at(-1)?.scope ?? "library")
       setSources(report.sources.map(s => ({ ...s, matches: ["Previous report"] })))
       select(report.sources.map(s => s.ref))
       setFailures([])
       setSteps([{ question: "Review these terms before searching for more evidence.", query }])
-    }} onPlan={props.project ? () => { setHandoff(true); setConfirm(false) } : undefined} />
-    {handoff && <div ref={element => { if (element) element.scrollIntoView({ block: "nearest" }) }}>
-      <Handoff {...props} report={report} close={() => setHandoff(false)} />
-    </div>}
+    }} onPlan={props.project ? () => { setHandoff(true); setConfirm(false) } : undefined}>
+      {handoff && <div ref={element => { if (element) element.scrollIntoView({ block: "nearest" }) }}>
+        <Handoff {...props} report={report} close={() => setHandoff(false)} />
+      </div>}
+      {props.project && <StudyExperiments project={props.project} reportId={report.id} />}
+    </ReportView>
   </div>
 
   if (review) return <div className="grid min-w-0 gap-4 text-xm [overflow-wrap:anywhere]">
@@ -245,7 +345,7 @@ export default function DeepResearch(props: Props) {
     <p className={hint}>One agent request. Your provider may charge for it. The report, question, search history and selected summaries will be saved locally across projects.</p>
     {progress}
     <Button className="justify-self-start" disabled={busy || !active || windows} onClick={() => start("Comparing sources and checking excerpts…", async () => {
-      const output = await ask<ResearchReport>("research_brief", { topic: question, refs: chosen.map(row => row.ref), trail })
+      const output = await ask<ResearchReport>("research_brief", { topic: question, refs: chosen.map(row => row.ref), trail, previous_id: previousId })
       setReport(output)
       setReview(false)
       history.reload()
@@ -257,10 +357,23 @@ export default function DeepResearch(props: Props) {
     <section className="grid min-w-0 gap-2">
       <div className="flex items-center justify-between gap-2">
         <label className="font-medium" htmlFor="study-question">Study question</label>
-        {(!!trail.length || steps.length > 1) && <Button size="xs" variant="ghost" disabled={busy} onClick={reset}>New study</Button>}
+        {(!!trail.length || !!sources.length || steps.length > 1) && <Button size="xs" variant="ghost" disabled={busy} onClick={reset}>New study</Button>}
       </div>
+      {previousId && <div className={"flex flex-wrap items-center gap-x-3 " + hint}>
+        <span>Follow-up · Only the new question and selected sources go to your agent.</span>
+        <Button variant="link" size="xs" disabled={busy} onClick={() => openReport(previousId)}>Previous report</Button>
+        <Button variant="ghost" size="xs" disabled={busy} onClick={() => setPreviousId(undefined)}>Unlink</Button>
+      </div>}
       <Textarea id="study-question" rows={2} maxLength={500} className="min-h-16" value={topic} disabled={busy}
         placeholder="Can we reduce retries without losing successful tasks?" onChange={e => setTopic(e.target.value)} />
+      <Drafts plan={{ topic: question, steps, scope }} refs={chosen.map(row => row.ref)} disabled={busy} resume={draft => {
+        reset()
+        setTopic(draft.topic)
+        setSteps(draft.steps)
+        setScope(draft.scope)
+        setSources(draft.sources.map(s => ({ ...s, matches: ["Saved draft"] })))
+        select(draft.sources.map(s => s.ref))
+      }} />
       {!windows ? <div className="flex flex-wrap items-center gap-3">
         {preference && !agents ? <>
           <Button size="sm" variant="outline" disabled={busy || looking} onClick={() => discover(true)}><Bot />{looking ? "Checking agents…" : "Use " + title}</Button>
@@ -292,45 +405,27 @@ export default function DeepResearch(props: Props) {
       </div>)}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button size="sm" variant="ghost" disabled={busy || steps.length >= 4} onClick={() => setSteps([...steps, blank])}><Plus />Add search</Button>
-        <Button size="sm" disabled={busy || !local && !queries.length || Math.max(1, queries.length) > available} onClick={search}><Search />{local ? "Search library" : "Search papers"}</Button>
+        <Button size="sm" disabled={busy || !local && !queries.length || Math.max(1, queries.length) > available} onClick={() => search(scope, queries.length ? queries : [""])}><Search />{local ? "Search library" : "Search papers"}</Button>
       </div>
       <p className={hint}>{local ? "Search saved abstracts and blog summaries on this device. Up to 48 results per query." : "Only the terms above go to arXiv or, if unavailable, Hugging Face Papers. Up to 12 papers per query."} {available < 4 && (available ? available + " searches left." : "Start a new study to search again.")}</p>
       {progress}
       {!!failures.length && <div role="alert" className="text-destructive">{failures.map(text => <p key={text}>{text}</p>)}</div>}
-      {!!trail.length && <details>
-        <summary className="w-fit cursor-pointer text-muted-foreground">Search history · {trail.length} of {limit}</summary>
-        {trail.map((entry, i) => <p key={i} className={hint}>{entry.scope === "library" ? "Library" : "Public"} · {entry.query || "Recent saves"} · {entry.count == null ? "Failed" : count(entry.count, "result")}</p>)}
-      </details>}
+      {!!trail.length && !sources.length && !busy && !failures.length && <p>No matches. Try fewer terms or change the search scope.</p>}
     </section>
-    {(!!trail.length || !!sources.length) && <section className="grid min-w-0 gap-2 border-t border-border pt-4">
-      <SectionHeader title={count(sources.length, "source")} description={<span className={hint}>{chosen.length} selected · Choose 2–8 to compare. Each paper counts once.</span>}
-        actions={!windows && <Button size="sm" disabled={busy || chosen.length < 2 || !question} onClick={() => {
-          setReview(true); action.clear(); window.scrollTo(0, 0)
-        }}>Review sources<ArrowRight /></Button>} />
-      {!question && !!sources.length && <p className={hint}>Enter a study question above to review the sources.</p>}
-      {!sources.length && !busy && !failures.length && <p>No matches. Try fewer terms or change the search scope.</p>}
-      <ul className="divide-y divide-border">
-        {sources.map(row => <li key={row.ref} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 py-3">
-          <input type="checkbox" aria-label={"Select " + row.title} className="mt-1" checked={selected.includes(row.ref)}
-            disabled={busy || chosen.length >= 8 && !selected.includes(row.ref)} onChange={e => select(e.target.checked ? [...selected, row.ref] : selected.filter(r => r !== row.ref))} />
-          <details>
-            <summary className="cursor-pointer font-medium">{row.title}<span className={"block font-normal " + hint}>{metadata(row)} · {row.matches.join(" / ")}</span></summary>
-            <p className="reading-copy mt-2">{row.text}</p>
-            {row.kind === "paper" && <Button className="mt-2" size="xs" variant="outline" disabled={busy} onClick={() => read(row)}>Read paper</Button>}
-          </details>
-          {original(row) && <Button size="icon-sm" variant="ghost" asChild><a aria-label={"Open original of " + row.title} href={original(row)} target="_blank" rel="noreferrer"><ExternalLink /></a></Button>}
-        </li>)}
-      </ul>
-    </section>}
+    {(!!trail.length || !!sources.length) && <StudySources key={trail.length + "/" + sources.length + "/" + sources[0]?.ref}
+      sources={sources} selected={selected} select={select} trail={trail} limit={limit}
+      busy={busy} retry={search} read={read} question={question} review={windows ? undefined : () => {
+        setReview(true); action.clear(); window.scrollTo(0, 0)
+      }} />}
     {!!history.data?.length && <section className="grid min-w-0 gap-2 border-t border-border pt-4">
       <SectionHeader title="Saved reports" description={<span className={hint}>Available offline across projects</span>} />
+      {(history.data.length > 4 || filter) && <Input type="search" size="sm" value={filter} aria-label="Filter saved reports"
+        onChange={e => setFilter(e.target.value)} placeholder="Filter by question or agent" />}
+      {!reports?.length && <p className={hint}>No reports match this filter.</p>}
       <ul className="divide-y divide-border">
-        {history.data.map(item => <li key={item.id}>
+        {reports?.map(item => <li key={item.id}>
           <button className="group flex w-full min-w-0 items-center gap-3 rounded-md py-2 text-left focus-ring" disabled={busy}
-            onClick={() => start("Opening report…", async () => {
-              setReport(await call<ResearchReport>("research_report", { id: item.id }))
-              window.scrollTo(0, 0)
-            })}>
+            onClick={() => openReport(item.id)}>
             <span className="min-w-0 flex-1"><span className="font-medium group-hover:underline">{item.topic}</span>
               <span className={"block " + hint}>{item.agent} · {ago(item.createdAt)}</span></span><ChevronRight className="size-4" />
           </button>

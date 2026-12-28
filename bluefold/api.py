@@ -58,6 +58,14 @@ from .studies import (
     research_report,
     research_reports,
     research_sources,
+    review_research_finding,
+)
+from .study_drafts import (
+    remove_research_draft,
+    research_draft,
+    research_drafts,
+    research_source,
+    save_research_draft,
 )
 from .workflows import run_workflow, workflow_preview, workflow_stability, workflows
 
@@ -67,10 +75,11 @@ __all__ = [
     "client_preferences", "set_client_preferences",
     "agent_preference", "set_agent_preference", "add_model_server", "forget_model_server", "model_servers",
     "research_plan", "research_sources", "research_brief", "research_reports", "research_report", "remove_research_report",
+    "review_research_finding", "research_source", "save_research_draft", "research_drafts", "research_draft", "remove_research_draft",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
     "download_pdf", "keep_place", "keep_reading_place", "reading_list", "refresh_reading_list",
     "read_post", "save_post", "saved_posts", "update_post", "remove_post",
-    "import_agent_run", "agent_efficiency", "case_contrast", "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "record_iteration", "iterations", "delete_iteration",
+    "import_agent_run", "agent_efficiency", "case_contrast", "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "research_experiments", "record_iteration", "iterations", "delete_iteration",
     "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
     "draft_preview", "draft_prompt", "experiment_preview", "run_experiment", "prompt_experiments", "experiment_result",
     "discover_sessions", "preview_session", "import_sessions", "link_trace",
@@ -608,9 +617,15 @@ def label_trace(project, id, revision, prompt, expected, actual, use):
 
 
 @call
-def plan_trace_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None):
-    """Save one proposed change on a trace. Pass two empty strings to clear it."""
-    return _traces.plan_change(project, id, revision, kind, note, target, paper_id, metric, threshold)
+def plan_trace_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None, report_id=None):
+    """Save a change. Omit report_id to preserve its link or pass an empty string to detach it."""
+    return _traces.plan_change(project, id, revision, kind, note, target, paper_id, metric, threshold, report_id)
+
+
+@call
+def research_experiments(project, report_id):
+    """Read only this report’s plans and recorded decisions from one project snapshot."""
+    return _traces.research_experiments(project, report_id)
 
 
 @call

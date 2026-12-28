@@ -420,7 +420,7 @@ try {
   await button("Agents").click()
   assert.ok((await listed()).includes(older))
   await button("All topics").click()
-  await page.getByRole("button", { name: older }).click()
+  await page.getByText(older, { exact: true }).click()
   await button("Read offline text").click()
   await see("Contents")
   await page.getByRole("heading", { name: "Reading copy" }).waitFor()
@@ -445,6 +445,23 @@ try {
   await button("Remove from library").click()
   await button("Remove").click()
   await see("Library · 2")
+  if (!live) {
+    const before = calls.filter(p => /research_(plan|sources|brief)|agents/.test(p)).length
+    await tab("Discover")
+    await button("Save How we measure agents").click()
+    await tab("Library · 3")
+    await button("Add to study · How we measure agents").click()
+    await field("Select How we measure agents").waitFor()
+    assert.equal(await field("Select How we measure agents").isChecked(), true)
+    await tab("Library · 3")
+    await button("Add to study · " + older).click()
+    await field("Select " + older).waitFor()
+    await field("Study question").fill("How is performance measured?")
+    await button("Review sources").click()
+    await button("Create report").waitFor()
+    assert.doesNotMatch(await page.locator("main").innerText(), /PRIVATE/)
+    assert.equal(calls.filter(p => /research_(plan|sources|brief)|agents/.test(p)).length, before)
+  }
   if (live) {
     await tab("Discover")
     await field("Paper search").fill("agent evaluation")

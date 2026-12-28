@@ -1,7 +1,7 @@
 import { progressLabel } from "@/parts/reading-tools"
 import { usePreferences } from "@/parts/preferences"
 import { Activity, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { Bookmark, BookmarkCheck, Bot, ChevronRight, ExternalLink, Search } from "lucide-react"
+import { Bookmark, BookmarkCheck, Bot, ChevronRight, ExternalLink, ListPlus, Search } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -15,7 +15,9 @@ import { AgentChoice, Citation, FOR_YOU, PostReader, Reader, Topics, type Paper,
 import type { ResearchLaunch } from "@/parts/assistance"
 import { ChangePlan } from "@/parts/change-plan"
 import type { Trace } from "@/parts/trace"
-import { at, go } from "@/route"
+import { at, go, useRoute } from "@/route"
+import type { StudyRequest } from "@/parts/deep-research"
+import type { StudySource } from "@/parts/research-report"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
 
@@ -48,6 +50,8 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const { prefs } = usePreferences()
   const [tab, setTab] = useState<string>(prefs.researchTab)
   const [studying, setStudying] = useState(tab === "deep")
+  const [request, setRequest] = useState<StudyRequest>()
+  const [page, detail, reportId] = useRoute()
   const searchField = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState("")
   const [goal, setGoal] = useState("")
@@ -101,6 +105,21 @@ export default function ResearchPage({ project, intent }: { project: string | nu
     setReview(undefined)
     action.clear()
   }, [intent, action.going, action.clear, opened, data, windows, prefs.researchTab])
+
+  function study(next: StudyRequest) {
+    setRequest(next)
+    setStudying(true)
+    setTab("deep")
+    setProposal(undefined)
+    window.scrollTo(0, 0)
+  }
+
+  useEffect(() => {
+    if (page !== "research" || detail !== "report" || !reportId || opened) return
+    study({ reportId })
+    // Consume the link once. Back from a paper or a tab switch must not reopen the report.
+    location.replace(at("research"))
+  }, [page, detail, reportId, opened])
 
   // The list is where it was when a paper is closed again.
   useLayoutEffect(() => { window.scrollTo(0, opened ? 0 : height.current) }, [opened])
@@ -169,6 +188,12 @@ export default function ResearchPage({ project, intent }: { project: string | nu
             {!library && !results && forYou && "near" in p && p.near && <span className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">Similar to “{p.near.title}”</span>}
           </button>
           {item && project && intent?.caseId && <Button variant="outline" size="sm" onClick={() => setProposal(item)}>Use in plan</Button>}
+          {(paper || kept && kept.summary.trim().length >= 12) && <Button size="icon-sm" variant="ghost" title="Add to study"
+            aria-label={"Add to study · " + p.title} disabled={action.going}
+            onClick={() => run("Adding source…", async () => {
+              const source = await call<StudySource>("research_source", { ref: paper?.ref ?? "post:" + p.id })
+              study({ source, from: library ? "Library" : "Discover" })
+            })}><ListPlus /></Button>}
           {library ? <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : <span className="flex shrink-0">
             {post && <Button variant="ghost" size="icon-sm" asChild><a href={post.url} target="_blank" rel="noreferrer" title="Open the original" aria-label={`Open the original of ${post.title}`}><ExternalLink /></a></Button>}
             {done ? <span className="grid size-control-sm shrink-0 place-items-center text-muted-foreground" title="Saved"><BookmarkCheck className="size-4" aria-label="Saved" /></span>
@@ -283,12 +308,14 @@ export default function ResearchPage({ project, intent }: { project: string | nu
       <Activity mode={tab === "deep" ? "visible" : "hidden"}>
         <Suspense fallback={<p role="status" className="text-xm text-muted-foreground">Opening research…</p>}>
           <DeepResearch key={JSON.stringify([project, intent?.caseId, intent?.question, intent?.keywords])} project={project} caseId={intent?.caseId}
+            request={request} consumed={() => setRequest(undefined)}
             openPaper={paper => { height.current = window.scrollY; setOpened(paper) }}
             question={intent?.question ?? ""} keywords={intent?.keywords ?? ""} papers={saved} refresh={changed} />
         </Suspense>
       </Activity>
     </TabsContent>}
     <TabsContent value="library" className="grid min-w-0 gap-3">
+      <ProblemNote problem={action.problem} />
       {!saved.length && !posts.length && data && <div className="grid justify-items-start gap-2 border-t border-border pt-5">
         <SectionHeader title="Nothing saved" description="Save papers and posts from Discover. All projects on this computer share your library." />
         <Button variant="link" onClick={() => setTab("discover")}>Find papers and posts</Button>

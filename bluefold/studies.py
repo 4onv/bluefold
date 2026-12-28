@@ -65,11 +65,11 @@ def research_sources(query, scope):
     return list(unique.values())
 
 
-def _resolve(refs):
+def _resolve(refs, *, minimum=2):
     """Resolve exactly the reviewed records. Never accept source text or URLs from a caller."""
-    if (not isinstance(refs, list) or not 2 <= len(refs) <= 8
+    if (not isinstance(refs, list) or not minimum <= len(refs) <= 8
             or not all(isinstance(r, str) and len(r) <= 110 for r in refs)):
-        raise Problem("Choose two to eight different sources")
+        raise Problem("Choose two to eight different sources" if minimum else "Choose up to eight sources for this draft")
     paper_refs = [r for r in refs if not r.startswith("post:")]
     found = {r["ref"]: _paper(r) for r in papers._selection(paper_refs)} if paper_refs else {}
     if len(paper_refs) != len(refs):
@@ -104,13 +104,20 @@ def research_plan(topic, agent, model=None, effort=None):
 
 
 @call
-def research_brief(topic, refs, agent, model=None, effort=None, trail=None):
+def research_brief(topic, refs, agent, model=None, effort=None, trail=None, previous_id=None):
     """Synthesize only selected snapshots, and keep the validated result for offline review."""
     history = _trail([] if trail is None else trail)
+    if previous_id is not None:
+        # Check before a potentially paid request. Only the selected sources and
+        # current question enter synthesis, never earlier findings or assessments.
+        with papers._store() as db:
+            _get(db, previous_id)
     sources = _resolve(refs)
     answer = research_agent.synthesize(topic, sources, agent, model, effort)
     report = dict(answer, id=secrets.token_hex(16), createdAt=now(), topic=topic, agent=agent,
                   model=model, sources=sources, trail=history)
+    if previous_id is not None:
+        report["previousReportId"] = previous_id
     with papers._store(writing=True) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS research_reports (
             id TEXT PRIMARY KEY, created TEXT NOT NULL, topic TEXT NOT NULL, agent TEXT NOT NULL, report TEXT NOT NULL)""")
@@ -138,16 +145,18 @@ def _get(db, id):
     raise Problem("This research report no longer exists", "not_found")
 
 
-@call
-def research_report(id):
-    """Reopen the cited version rather than replacing it with a newer abstract."""
-    with papers._store() as db:
-        stored = _get(db, id)
+_VERDICTS = ("supports", "unclear", "contradicts")
+
+
+def _checked(db, id):
+    stored = _get(db, id)
     records = []
     try:
         report = json.loads(stored)
-        if report["id"] != id:
+        if report["id"] != id or ("previousReportId" in report and not re.fullmatch("[a-f0-9]{32}", report["previousReportId"])):
             raise ValueError
+        # Only explicit reader actions can contribute judgments, never a stored agent response.
+        report.pop("reviews", None)
         _trail(report["trail"])
         research_agent.validate_report({key: report[key] for key in research_agent.REPORT_SCHEMA["properties"]},
                                        report["sources"])
@@ -162,13 +171,63 @@ def research_report(id):
                 raise ValueError
     except (KeyError, ValueError, TypeError, AttributeError, Problem):
         raise Problem("This report no longer matches its sources. Start a new study.", "changed") from None
+    return report, records
+
+
+def _reviews(db, report):
+    findings = report["findings"]
+    reviews = [""] * len(findings)
+    if papers._has(db, "research_finding_reviews"):
+        rows = db.execute("SELECT position,finding,verdict FROM research_finding_reviews WHERE id=?", (report["id"],))
+        for index, finding, verdict in rows:
+            if (type(index) is int and 0 <= index < len(findings)
+                    and verdict in _VERDICTS and finding == digest(findings[index])):
+                reviews[index] = verdict
+    return reviews
+
+
+@call
+def research_report(id):
+    """Reopen the cited version rather than replacing it with a newer abstract."""
+    with papers._store() as db:
+        report, records = _checked(db, id)
+        reviews = _reviews(db, report)
+        if any(reviews):
+            report["reviews"] = reviews
     for record in records:
         _paper(record)
     return report
 
 
 @call
+def review_research_finding(id, index, verdict, previous=None):
+    """Record one reader's assessment separately from the immutable public evidence."""
+    if verdict not in ("", *_VERDICTS) or previous not in (None, "", *_VERDICTS):
+        raise Problem("Choose a review or clear it")
+    with papers._store(writing=True) as db:
+        report, _ = _checked(db, id)
+        if type(index) is not int or not 0 <= index < len(report["findings"]):
+            raise Problem("Choose a finding from this report")
+        reviews = _reviews(db, report)
+        if previous is not None and reviews[index] != previous:
+            raise Problem("This review changed in another window. Reopen the report and try again.", "changed")
+        if verdict:
+            db.execute("""CREATE TABLE IF NOT EXISTS research_finding_reviews (
+                id TEXT NOT NULL, position INTEGER NOT NULL, finding TEXT NOT NULL, verdict TEXT NOT NULL,
+                PRIMARY KEY (id,position))""")
+            db.execute("""INSERT INTO research_finding_reviews VALUES(?,?,?,?)
+                          ON CONFLICT(id,position) DO UPDATE SET finding=excluded.finding,verdict=excluded.verdict""",
+                       (id, index, digest(report["findings"][index]), verdict))
+        elif papers._has(db, "research_finding_reviews"):
+            db.execute("DELETE FROM research_finding_reviews WHERE id=? AND position=?", (id, index))
+        reviews[index] = verdict
+        return reviews
+
+
+@call
 def remove_research_report(id):
     with papers._store(writing=True) as db:
         _get(db, id)
+        if papers._has(db, "research_finding_reviews"):
+            db.execute("DELETE FROM research_finding_reviews WHERE id=?", (id,))
         db.execute("DELETE FROM research_reports WHERE id=?", (id,))

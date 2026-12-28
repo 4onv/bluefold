@@ -1,3 +1,4 @@
+import { ReportLink } from "@/parts/report-link"
 import { useEffect, useRef, useState } from "react"
 import { ArrowRight, Bot, Check, CircleAlert, PencilLine, Trash2 } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
@@ -189,6 +190,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
       <p className="max-h-44 overflow-auto text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{trace.changeNote}</p>
       <p className="text-xm whitespace-pre-wrap [overflow-wrap:anywhere]"><span className="font-medium">{changeMetrics[trace.changeMetric ?? "correctness"]}</span>{trace.changeTarget && <> · <span>{trace.changeTarget}</span></>}</p>
       {trace.changeThreshold != null && <p className="text-xm">Suite goal · {suiteGoalLabel(trace.changeMetric ?? "correctness", trace.changeThreshold)}</p>}
+      {trace.changeReportId && <ReportLink id={trace.changeReportId} />}
       {trace.changePaper && <p className="text-xm text-muted-foreground [overflow-wrap:anywhere]">arXiv {trace.changePaper.id} · <span>{trace.changePaper.title}</span></p>}
       {trace.changeKind === "rl" && <p className="text-xm text-muted-foreground">Run reinforcement learning outside Bluefold and import the results.</p>}
       {training && windows && <p className="text-xm text-muted-foreground">Use WSL 2 for training.</p>}

@@ -16,7 +16,7 @@ type Metric = keyof typeof changeMetrics
 type Paper = NonNullable<Trace["changePaper"]>
 type Props = {
   project: string; trace: Trace; initialKind?: string; reload: () => void; close: () => void
-  suggestion?: { kind: Kind; note: string; target: string; metric: Metric; paper?: Paper; requestGoal?: boolean }
+  suggestion?: { kind: Kind; note: string; target: string; metric: Metric; paper?: Paper; reportId?: string; requestGoal?: boolean }
 }
 
 const starters: Record<Kind, { experiment: string; check: string }> = {
@@ -113,6 +113,7 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
     threshold: trace.changeThreshold?.toString() ?? (proposed?.requestGoal ? "" : null),
     note: proposed?.note ?? trace.changeNote ?? "",
     target: proposed?.target ?? trace.changeTarget ?? "",
+    reportId: proposed?.reportId ?? trace.changeReportId,
     paper: proposed?.paper ?? trace.changePaper ?? null
   })
   const [kind, setKind] = useState<Kind>(start.kind)
@@ -127,11 +128,12 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
   const validation = metric === "correctness" ? check : checks[metric]
   const note = draftNote ?? experiment
   const target = draftTarget ?? validation
+  const [linked, setLinked] = useState(!!start.reportId)
   const [paper, setPaper] = useState(start.paper)
   const [confirm, setConfirm] = useState<"remove" | "discard" | null>(null)
   const action = useAction()
   const dirty = kind !== start.kind || metric !== start.metric || note !== start.note
-    || threshold !== start.threshold || target !== start.target || paper?.id !== start.paper?.id
+    || linked !== !!start.reportId || threshold !== start.threshold || target !== start.target || paper?.id !== start.paper?.id
   useEffect(() => {
     if (!dirty) return
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true }
@@ -148,6 +150,7 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
     await call("plan_trace_change", {
       project, id: trace.id, revision: trace.revision, kind: remove ? "" : kind, note: remove ? "" : note,
       metric: remove ? "correctness" : metric, target: remove ? "" : target, paper_id: remove ? "" : paper?.id ?? "",
+      report_id: remove || !start.reportId ? undefined : linked ? start.reportId : "",
       threshold: remove || threshold === null ? undefined : Number(threshold)
     })
     reload()
@@ -234,6 +237,12 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
               </p>
             </>}
           </div>}
+          {start.reportId && <label className="flex items-start gap-2 text-xm">
+            <input type="checkbox" checked={linked} onChange={e => setLinked(e.target.checked)} className="mt-1" />
+            <span>Link this plan and its decision to the research report
+              <span className="block text-xs text-muted-foreground">The link stores just the report ID. Case results stay out of the research export.</span>
+            </span>
+          </label>}
           <PaperField paper={paper} select={setPaper} />
         </fieldset>
         <ProblemNote problem={action.problem} />

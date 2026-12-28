@@ -1,0 +1,57 @@
+import assert from "node:assert/strict"
+
+// At this point two works are selected. The first also turned up in a later revision.
+export async function checkStudySources(page) {
+  const source = name => page.getByRole("checkbox", { name: "Select " + name, exact: true })
+  const only = page.getByLabel("Selected only", { exact: true })
+  const filter = page.getByRole("searchbox", { name: "Filter sources" })
+  const query = page.getByRole("combobox", { name: "Filter by search" })
+  const clear = page.getByRole("button", { name: "Clear filters" })
+  const history = page.locator("details").filter({ hasText: "Search history · 3 of 24" })
+  await history.locator("summary").click()
+  await history.getByText("2 results · 1 selected").waitFor()
+  await history.getByText("2 results · 2 selected").waitFor()
+  await history.getByRole("button", { name: "Edit and retry search 2" }).click()
+  const revised = history.getByLabel("Revised search terms")
+  assert.equal(await revised.inputValue(), "service outages")
+  await revised.fill("retry failures")
+  await history.getByRole("button", { name: "Cancel" }).click()
+  assert.equal(await page.getByLabel("Search terms 2").inputValue(), "service outages")
+  await history.locator("summary").click()
+
+  await only.check()
+  assert.equal(await source("Unrelated work").count(), 0)
+  await query.selectOption("0")
+  await page.getByText(/1 hidden by filters/).waitFor()
+  assert.equal(await source("Cost of recovery").count(), 0)
+  assert.equal(await source("Retry policies").isChecked(), true)
+  assert.equal(await page.getByRole("button", { name: "Review sources" }).isEnabled(), true)
+  await query.selectOption("2")
+  assert.equal(await source("Retry policies").isChecked(), true)
+  await filter.fill("RAISED example")
+  assert.equal(await source("Retry policies").count(), 0)
+  assert.equal(await source("Cost of recovery").isChecked(), true)
+  await filter.fill("no references here")
+  await page.getByText("No sources match these filters.").waitFor()
+  await page.getByText(/2 hidden by filters/).waitFor()
+  await clear.click()
+  assert.equal(await source("Retry policies").isChecked(), true)
+  assert.equal(await source("Cost of recovery").isChecked(), true)
+  assert.equal(await source("Unrelated work").isChecked(), false)
+}
+
+// Reuse just one library search, leaving both edits to the original plan intact.
+export async function checkStudyRetry(page) {
+  const history = page.locator("details").filter({ hasText: "Search history · 2 of 24" })
+  await history.locator("summary").click()
+  await history.getByRole("button", { name: "Edit and retry search 1" }).click()
+  await history.getByLabel("Revised search terms").fill("policies")
+  const sent = page.waitForRequest("**/api/research_sources")
+  await history.getByRole("button", { name: "Search again" }).click()
+  assert.deepEqual((await sent).postDataJSON(), { query: "policies", scope: "library" })
+  await page.getByText("Search history · 3 of 24").waitFor()
+  await page.getByText(/3 with no selection/).waitFor()
+  assert.equal(await page.getByLabel("Search terms 1").inputValue(), "retry")
+  assert.equal(await page.getByLabel("Search terms 2").inputValue(), "should be skipped")
+  assert.equal(await page.getByRole("checkbox", { name: "Select Retry policies" }).count(), 1)
+}

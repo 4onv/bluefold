@@ -12,6 +12,7 @@ export type Iteration = {
   harness?: Trace["changeHarness"]
   id: string; createdAt: string; source: IterationSide; candidate: IterationSide
   kind: keyof typeof changeKinds; proposal: string; target: string; metric: IterationMetric
+  reportId?: string
   paper: { id: string; title: string } | null; decision: IterationDecision; note: string
   suite?: SuiteResult & { regressions: { id: string; revision: number }[] }
 }

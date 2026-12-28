@@ -242,3 +242,23 @@ def test_damaged_report_cannot_restore_previews_but_can_be_deleted(public, monke
     assert exc.value.code == "changed" and not papers._recent
     api.remove_research_report(report["id"])
     assert api.research_reports() == []
+
+
+def test_followup_compares_locally_without_carrying_over_findings(public, monkeypatch):
+    rows = api.research_sources("retry", "public")
+    refs = [row["ref"] for row in rows]
+    with pytest.raises(Problem, match="no longer exists"):
+        api.research_brief(TOPIC, refs, "codex", previous_id="a" * 32)
+    monkeypatch.setattr(agents, "ask", lambda *a, **kw: {"answer": reply(rows)})
+    old = api.research_brief(TOPIC, refs, "codex")
+    api.review_research_finding(old["id"], 0, "contradicts")
+
+    def ask(agent, prompt, schema, **options):
+        assert old["id"] not in prompt and old["findings"][0]["claim"] not in prompt
+        assert "contradicts" not in prompt and TOPIC not in prompt
+        return {"answer": reply(rows)}
+    monkeypatch.setattr(agents, "ask", ask)
+    new = api.research_brief("What happened to reliability?", refs, "codex", previous_id=old["id"])
+    assert new["previousReportId"] == old["id"] and "reviews" not in new
+    api.remove_research_report(old["id"])
+    assert api.research_report(new["id"]) == new
