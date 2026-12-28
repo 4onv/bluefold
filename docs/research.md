@@ -22,6 +22,35 @@ Choose **Load latest** for the popular papers of the last days from [Hugging Fac
 
 The [arXiv API](https://info.arxiv.org/help/api/user-manual.html) supplies recent submissions in selected AI, language, machine learning, multi-agent and software categories. All search words must match. Try fewer terms if a search comes back empty. [Hugging Face Papers](https://huggingface.co/papers) can supply arXiv records if that service fails. Coverage and ordering can differ. Results show the original submission date and the source. Check the version on arXiv before citing a result.
 
+## Deep research
+
+Use **Research → Deep research** when a decision depends on several sources. For example, *Can we reduce retries without losing successful tasks?* You can set this as the first Research tab in **Settings → General**.
+
+1. Enter a study question. Type your own terms or choose **Plan searches** to send just the question to your [selected agent](../README.md#your-agent-your-own-sign-in). Review the suggested questions and remove any private details from the keywords.
+2. Choose **Public papers** for keywords or an arXiv ID. **My library** searches titles, IDs, sources, abstracts and blog summaries on this computer. Leave a library query blank for up to 48 recent publications. You can mix the two scopes in successive searches. A batch runs up to four queries in order. Stop after the current query to keep partial results.
+3. Select two to eight sources. You can also choose **Add to study** beside a paper in Discover or Library, or beside a saved blog post with a summary. Expand a title to check the summary. Use **Read paper** to open the reader and **Back** to return. Multiple revisions of a paper count once. Bluefold keeps the first version in the study.
+4. Open **Search history** to see which searches failed, returned nothing or contributed no selected work. Choose **Edit and retry** to rerun just one search in its original scope. Each attempt, including a failed one, counts toward the limit of 24. Filter results by search or by terms in the public metadata. **Selected only** shows your shortlist. A hidden selection still counts.
+5. Choose **Review sources** to inspect what the agent will receive. **Create report** sends the question and the selected public records. Planning and synthesis can each cost money. If the agent finds insufficient evidence, check the details and use **Review suggested search** when available. No report or plan is saved in that case.
+6. Check the findings and [test a change](#check-the-findings-against-your-own-agent).
+
+### Resume work offline
+
+**Save draft** keeps a copy of the question, plan, scope and selected sources on this device across projects. It excludes unselected results, previous searches, case links and agent approvals. **Saved drafts** opens a copy for a fresh round of searches. Identical saves share a draft. Paper summaries are preserved. A post that changed or left the library is omitted with a warning. Delete a draft without affecting reports or the library.
+
+**Saved reports** holds the question, search history, agent, requested model, selected public summaries and response. Reopen a report offline, export it with **Save Markdown**, or delete it. **Review follow-up** starts with the previous selection and editable search terms. It leaves the original report and search history intact. **Compare with previous report** shows the earlier limitations and any added, updated or removed sources. The earlier findings and your assessments stay out of the new request. Choose **Unlink** before synthesis to keep the new report independent. Search, drafts, reading and assessment work without calling an agent.
+
+### Check the findings against your own agent
+
+Expand a source under a finding or choose **Show all evidence**. Choose **Show full abstract** to read a highlighted passage in context. Bluefold checks that the quoted words occur in the supplied summary and requires at least two cited sources overall. Read the originals to assess whether the conclusion follows. Record **Supports claim**, **Unclear** or **Contradicts claim** under each finding. Choose **Unreviewed** to clear an assessment. These judgments are included in the report's Markdown export and stay out of agent requests.
+
+With a project open, choose **Review change** and select a case. A warning identifies any findings you questioned that cite the proposed experiment’s source. Existing case plans are protected. Optionally attach the paper. When you choose to save a new paper, **Open change plan** adds it to the library. Review the proposal, metric and target. Use **Set a suite goal** to define a numerical test. The report link is selected by default and can be removed independently of the paper.
+
+Choose **Save change** to open Improve. Apply the change to a test version and [verify on the same cases](eval.md#plan-and-verify-a-change). For a retry policy, compare cost per successful task and check cases that previously succeeded only after the final retry. A higher total pass count can hide a newly failed case.
+
+**Open research report** returns from a plan or decision. **Experiments in this project** lists linked open plans and saved decisions, including the recorded suite results when available. Follow a regression to Diagnose if its trace still matches the saved revision. A decision reflects a person's judgment. Its evidence and goal status are shown separately. Reports draw on the active project only. Case results and decision notes stay out of the research Markdown export.
+
+Removing a library item leaves report snapshots intact. Deleting a report removes its assessments and makes its links unavailable. The plans, decisions, library items and exported files remain.
+
 ## From a paper to an experiment
 
 [Open the self-consistency demo](https://bluefold-ai.github.io/bluefold/paper/) to follow one idea from a published paper to a local change plan.
@@ -51,21 +80,23 @@ For a follow-up, try to disprove the result. What happens when the first lookup 
 
 ## Read a paper
 
-Open a paper and choose **Read PDF**. Bluefold saves the paper, downloads the original PDF from arXiv once and shows it in the window. After that it opens offline, on the page where you stopped.
+Open any result or saved paper. The top bar keeps **Overview**, **Text** and **PDF** within reach. The first time you choose Text or PDF, Bluefold saves the paper and requests that format from arXiv. Once downloaded, both copies work offline. Switching views preserves draft notes.
 
-- Jump to a section with **Contents**, or type a page number.
-- Select a citation to see its reference, then choose **Back to page** to continue where you were.
-- Find words with **⌘F** or **Ctrl+F**. Zoom with the buttons or pinch on a trackpad. Select the percentage to fit the page to the window again.
-- **Notes** opens your private notes next to the page, with the abstract, the guide and the links to arXiv. Mark the paper as read and choose **Save notes**.
+- **Overview** shows the abstract first. Expand long author lists, review an optional agent guide or write private notes.
+- **Text** gives you a single column with adjustable type. Open **Contents** to jump to a section. The footer shows your section, scroll progress and estimated reading time remaining. Bluefold typesets supported formulas in new copies and keeps unrecognized expressions as plain text. Some papers have no arXiv HTML version. Use PDF for those papers and to verify equations, figures and tables.
+- **PDF** shows the original pages. Jump by page number or use **Contents** when the file includes an outline. Follow an internal citation and choose **Back to page** to return. Open **Zoom options** to fit the width, fit a page or use actual size. Click the percentage to reset. Trackpad pinch also works.
 
-Find saved papers and posts under **Library** by topic, title, author, source or note. Use **Unread only** to narrow the list. Saved abstracts and guides are available offline even without the PDF. Bluefold accepts PDFs of up to 100 MB. Removing a paper deletes its local notes, guide and PDF.
+Use **Aa** to change the reading font and size in text, abstracts, posts and research reports without changing the interface. These controls are also available in **Settings → Appearance**. Use **⌘F** or **Ctrl+F** to search an open text or PDF. Enter advances to the next match, Shift+Enter goes back and Escape closes search.
 
-Bluefold draws the pages with [PDF.js](https://github.com/mozilla/pdf.js), the reader in Firefox. Text copies from earlier versions stay available through **Read offline text** until you download the PDF.
+Select a passage in a saved item and click **Add to notes**. The excerpt joins your private draft. Edit it in **Notes**, optionally choose **Mark as read**, then click **Save notes**. Bluefold remembers the last view, approximate text position and PDF page separately. Scrolling to the end leaves the read flag unchanged.
+
+Find saved papers and posts under **Library** by topic, title, author, source, summary, ID or note. Use **Unread only** to narrow the list. The Library topic is independent of Discover. Removing a paper deletes its notes, guide, text, PDF and reading position. PDFs up to 100 MB are displayed with [PDF.js](https://github.com/mozilla/pdf.js).
 
 ## Read a blog post
 
 Select a post to read it in the window. Bluefold downloads the page from the blog and shows the article with its pictures, tables, code and formulas, without the menus around it. Choose **Save to library** to keep the page and its pictures for offline reading, and **Notes** to write beside it.
 
+- Jump between headings with **Contents**. After following an internal reference, choose **Back to passage** to continue reading. Saved posts remember your approximate scroll position.
 - **Original** opens the post in your browser. Use it for paid posts, where a blog only sends the free part. A video, an interactive page or a chart that only the blog itself can draw leaves a link in its place.
 - A post you save from the list is available offline once you have opened it. The library then shows **Offline page**.
 - A post that you read but did not save is deleted at the first refresh after a day.
@@ -75,8 +106,8 @@ Select a post to read it in the window. Bluefold downloads the page from the blo
 ## Data and accounts
 
 - Opening Research or Library contacts nobody. **Load latest** and **Refresh** read the public feed of each blog and the daily list of Hugging Face Papers. These requests contain the version of Bluefold and nothing you typed. For Anthropic, which has no feed of its own, Bluefold reads the feeds that [rss-feeds](https://github.com/Olshansk/rss-feeds) publishes on GitHub.
-- **Read PDF** sends the arXiv ID to arXiv. Links inside a paper open in your browser. Bluefold never runs scripts from a PDF.
+- Downloading **Text** or **PDF** sends the arXiv ID to arXiv. Links inside a paper open in your browser. Bluefold never runs scripts from a PDF.
 - Opening a post asks its blog for the page, and the servers named in the page for its pictures. They see your IP address and the version of Bluefold, and no cookies. Scripts, forms and embedded frames in the page are removed before it is shown.
 - Search keywords or the requested ID go to the public index. Preview and edit agent-suggested terms because those terms may reflect your private research question.
 - Choosing an agent uses the existing [agent setup](../README.md). Discovery can contact configured providers. The selected program handles sign-in and may use a paid plan. To rank papers Bluefold supplies the question or search topic, public titles, IDs, dates and abstracts. Private reading notes, article bodies, run data and trace contents stay out of the prompt. Only use programs you trust.
-- The library lives in `$BLUEFOLD_HOME/research.sqlite3`, normally `~/.bluefold/research.sqlite3`, and is shared across projects for that data folder. PDFs are in `papers/`, pages of posts are in `posts/` and the last list of papers and posts is in `reading-list.json` in the same folder. All of it is local and unencrypted. Unsaved search results expire with the service or when evicted. The [Python API](api.md#research) uses the same library.
+- The library and saved research reports live in `$BLUEFOLD_HOME/research.sqlite3`, normally `~/.bluefold/research.sqlite3`, and are shared across projects for that data folder. PDFs are in `papers/`, pages of posts are in `posts/` and the last list of papers and posts is in `reading-list.json` in the same folder. All of it is local and unencrypted. Unsaved search results expire with the service or when evicted. The [Python API](api.md#research) uses the same library.

@@ -1,0 +1,205 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
+import { ArrowUp, ChevronDown, ChevronUp, List, Search, Undo2, X } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
+import { ReadingOptions, type useReadingPlace } from "@/parts/reading-tools"
+
+type Progress = ReturnType<typeof useReadingPlace>
+type Part = { title: string; element: HTMLElement }
+
+function Find({ body, close }: { body: RefObject<HTMLDivElement | null>; close: () => void }) {
+  const [term, setTerm] = useState("")
+  const [hits, setHits] = useState<Range[]>([])
+  const [index, setIndex] = useState(0)
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => { input.current?.focus() }, [])
+  useEffect(() => {
+    const matches: Range[] = []
+    const needle = term.trim()
+    // Search text nodes only. Article markup, footnotes and copy/paste stay intact.
+    if (needle && body.current) {
+      const words = document.createTreeWalker(body.current, NodeFilter.SHOW_TEXT)
+      const pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu")
+      for (let node = words.nextNode(); node && matches.length < 1000; node = words.nextNode()) {
+        for (const match of (node.nodeValue ?? "").matchAll(pattern)) {
+          const range = document.createRange()
+          range.setStart(node, match.index)
+          range.setEnd(node, match.index + match[0].length)
+          matches.push(range)
+          if (matches.length === 1000) break
+        }
+      }
+    }
+    setHits(matches)
+    setIndex(0)
+    if (CSS.highlights) CSS.highlights.set("bluefold-results", new Highlight(...matches))
+    return () => { CSS.highlights?.delete("bluefold-results") }
+  }, [term, body])
+  useEffect(() => {
+    const match = hits[index]
+    if (!match) return
+    const box = body.current?.closest(".reading-scroll")
+    if (!box) return
+    const delta = match.getBoundingClientRect().top - box.getBoundingClientRect().top
+    box.scrollTop += delta - box.clientHeight * .35
+    if (CSS.highlights) CSS.highlights.set("bluefold-current", new Highlight(match))
+    else {
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(match)
+    }
+    return () => { CSS.highlights?.delete("bluefold-current") }
+  }, [hits, index, body])
+  const move = (by: number) => { if (hits.length) setIndex(i => (i + by + hits.length) % hits.length) }
+  return <div className="flex flex-wrap items-center justify-end gap-1 border-b border-border px-3 py-1 text-xs" role="search">
+    <Input size="sm" type="text" className="min-w-16 flex-1 sm:max-w-64" ref={input} value={term} aria-label="Find in text"
+      autoComplete="off" spellCheck={false} placeholder="Find in text" onChange={e => setTerm(e.target.value)}
+      onKeyDown={e => {
+        if (e.key === "Escape") close()
+        if (e.key === "Enter") move(e.shiftKey ? -1 : 1)
+      }} />
+    <span role="status" className="min-w-14 text-center text-muted-foreground tabular-nums">{term.trim() ? hits.length ? (index + 1) + " of " + hits.length + (hits.length === 1000 ? "+" : "") : "No match" : ""}</span>
+    <Button size="icon-sm" variant="ghost" aria-label="Previous match" disabled={!hits.length} onClick={() => move(-1)}><ChevronUp /></Button>
+    <Button size="icon-sm" variant="ghost" aria-label="Next match" disabled={!hits.length} onClick={() => move(1)}><ChevronDown /></Button>
+    <Button size="icon-sm" variant="ghost" aria-label="Close search" onClick={close}><X /></Button>
+  </div>
+}
+
+export function ReadingPane({ title, lead, actions, byline, message, aside, progress, children }: {
+  title: string; lead: ReactNode; actions: ReactNode; byline: ReactNode; message?: ReactNode
+  aside?: ReactNode; progress: Progress; children: ReactNode
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const [parts, setParts] = useState<Part[]>([])
+  const [current, setCurrent] = useState(-1)
+  const [percent, setPercent] = useState(0)
+  const [minutes, setMinutes] = useState(0)
+  const [finding, setFinding] = useState(false)
+  const [before, setBefore] = useState<number>()
+  const movement = useRef(progress.moved)
+  movement.current = progress.moved
+
+  useLayoutEffect(() => {
+    const container = box.current!
+    const content = body.current!
+    container.focus({ preventScroll: true })
+    let headings: Part[] = []
+    let blocks: HTMLElement[] = []
+    let anchor: { block: HTMLElement; offset: number } | undefined
+    const top = (el: HTMLElement) => el.getBoundingClientRect().top - container.getBoundingClientRect().top
+    function indexAt(elements: HTMLElement[], line: number) {
+      let low = 0, high = elements.length
+      while (low < high) {
+        const mid = (low + high) >> 1
+        if (top(elements[mid]) <= line) low = mid + 1
+        else high = mid
+      }
+      return low - 1
+    }
+    let ready = false
+    let fraction = progress.position.current
+    let frame = 0
+    const length = () => Math.max(0, container.scrollHeight - container.clientHeight)
+    function update() {
+      const distance = length()
+      fraction = distance ? Math.max(0, Math.min(10000, Math.round(10000 * container.scrollTop / distance))) : 0
+      setPercent(Math.round(fraction / 100))
+      setCurrent(indexAt(headings.map(h => h.element), 60))
+      const block = blocks[indexAt(blocks, 44)]
+      anchor = block && fraction > 0 && fraction < 10000 ? { block, offset: top(block) } : undefined
+      movement.current(fraction)
+    }
+    function scroll() {
+      if (!ready || !container.clientHeight) return
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(update)
+    }
+    // Size changes include loading images, opening notes, and changing the font.
+    function restore() {
+      if (!ready || !container.clientHeight) return
+      // Keep the same paragraph at the top, even if the new font changes page length.
+      if (anchor && anchor.block.isConnected) container.scrollTop += top(anchor.block) - anchor.offset
+      else container.scrollTop = length() * fraction / 10000
+      scroll()
+    }
+    function scan() {
+      if (!content.querySelector(".post, [data-reading-text]")) return
+      headings = Array.from(content.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6"))
+        .map(element => ({ title: element.textContent?.trim() ?? "", element })).filter(item => item.title)
+      blocks = Array.from(content.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,p,pre,figure"))
+      setParts(headings)
+      setMinutes(Math.max(1, Math.round((content.textContent ?? "").split(/\s+/).length / 230)))
+      ready = true
+      restore()
+    }
+    const resized = new ResizeObserver(restore)
+    resized.observe(content)
+    resized.observe(container)
+    // Blog extraction and the downloaded reading copy can finish after the pane opens.
+    const observer = new MutationObserver(() => { if (!ready) scan() })
+    observer.observe(content, { childList: true, subtree: true })
+    scan()
+    container.addEventListener("scroll", scroll, { passive: true })
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "f" ||
+        document.querySelector('[role="dialog"]') || event.target instanceof HTMLTextAreaElement) return
+      event.preventDefault()
+      setFinding(true)
+      container.parentElement?.parentElement?.querySelector<HTMLInputElement>('input[aria-label="Find in text"]')?.select()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => {
+      observer.disconnect()
+      resized.disconnect()
+      container.removeEventListener("scroll", scroll)
+      cancelAnimationFrame(frame)
+      window.removeEventListener("keydown", onKey)
+    }
+  }, [progress.position])
+
+  return <>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5">
+      <div className="flex min-w-0 flex-auto items-center gap-1">{lead}</div>
+      <div className="flex max-w-full flex-wrap items-center gap-1">
+        {!!parts.length && <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="sm" variant="ghost" title={parts[current]?.title} aria-label="Contents"><List /><span className="hidden sm:inline">Contents</span></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="max-h-[62dvh] w-80 max-w-[calc(100vw-2rem)]" align="end">
+            <DropdownMenuItem onSelect={() => { box.current!.scrollTop = 0 }}><ArrowUp />Back to top</DropdownMenuItem>
+            {parts.map(({ title, element }, index) => <DropdownMenuItem key={index} aria-current={current === index ? "location" : undefined}
+              className="h-auto min-h-menu-item break-words [overflow-wrap:anywhere] aria-[current=location]:bg-accent aria-[current=location]:font-medium"
+              onSelect={() => element.scrollIntoView({ block: "start" })}>{title}</DropdownMenuItem>)}
+          </DropdownMenuContent>
+        </DropdownMenu>}
+        <Button size="icon-sm" variant="ghost" title="Find in text" aria-label="Find in text" aria-pressed={finding} onClick={() => setFinding(!finding)}><Search /></Button>
+        <ReadingOptions />
+        {actions}
+      </div>
+    </div>
+    {finding && <Find body={body} close={() => { setFinding(false); box.current?.focus({ preventScroll: true }) }} />}
+    <div className="relative flex min-h-0 flex-1">
+      <div ref={box} role="region" aria-label={title} tabIndex={0} className="reading-scroll min-w-0 flex-1 overflow-y-auto outline-hidden focus-visible:inset-ring focus-visible:inset-ring-ring/40">
+        <article className="reading-column">
+          <header className="mb-7 grid gap-3">
+            <h1 className="reading-title">{title}</h1>
+            <div className="grid gap-1.5 text-xm text-muted-foreground">{byline}</div>
+          </header>
+          {message}
+          <div ref={body} onClickCapture={e => {
+            if ((e.target as Element).closest('a[href^="#"]')) setBefore(box.current!.scrollTop)
+          }}>{children}</div>
+        </article>
+      </div>
+      {aside}
+    </div>
+    {minutes > 0 && <div className="relative flex min-w-0 items-center gap-3 border-t border-border px-4 py-1.5 text-xs text-muted-foreground">
+      <div aria-hidden="true" className="absolute -top-px left-0 h-px bg-foreground/60" style={{ width: percent + "%" }} />
+      {before !== undefined && <Button size="xs" variant="ghost" onClick={() => { box.current!.scrollTop = before; setBefore(undefined) }}><Undo2 />Back to passage</Button>}
+      <span className="min-w-0 flex-1 truncate">{parts[current]?.title ?? title}</span>
+      <span className="shrink-0 tabular-nums">{Math.max(0, Math.ceil(minutes * (100 - percent) / 100))} min left · {percent}%</span>
+    </div>}
+  </>
+}

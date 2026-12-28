@@ -1,3 +1,4 @@
+import { ReportLink } from "@/parts/report-link"
 import { useState } from "react"
 import { ArrowUpRight } from "lucide-react"
 import { call, useAction, useCall, type Run } from "@/api"
@@ -51,6 +52,7 @@ export function History({ project, research, traces }: { project: string; resear
           {row.harness && <><dt className="text-muted-foreground">Harness</dt><dd className="min-w-0"><PatchDetails patch={row.harness.patch} /></dd></>}
           {row.target && <><dt className="text-muted-foreground">Target</dt><dd>{row.target}</dd></>}
           <dt className="text-muted-foreground">Decision notes</dt><dd className="whitespace-pre-wrap">{row.note}</dd>
+          {row.reportId && <><dt className="text-muted-foreground">Research</dt><dd><ReportLink id={row.reportId} /></dd></>}
           {paper && <><dt className="text-muted-foreground">Reference</dt><dd><button className="text-left underline underline-offset-2 focus-ring"
             onClick={() => research({ back: at("cycle", "repeat"), keywords: paper.id, question: "", paperId: paper.id })}>{paper.title} · arXiv {paper.id}</button></dd></>}
         </dl>

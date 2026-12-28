@@ -95,6 +95,8 @@ def record(project, id, revision, candidate_id, candidate_revision, decision, no
                      candidate=_side(candidate, metric, require_check=source.get("verdict") is not None),
                      kind=source["changeKind"], proposal=source["changeNote"], metric=metric,
                      target=source.get("changeTarget", ""), paper=source.get("changePaper"), decision=decision, note=note)
+        if source.get("changeReportId"):
+            entry["reportId"] = source["changeReportId"]
         if source.get("changeHarness"):
             entry["harness"] = source["changeHarness"]
         if stamp is not None:

@@ -49,7 +49,7 @@ def test_color_theme_is_independent_of_light_and_dark_mode(settings, palette):
 @pytest.mark.parametrize("bad", [
     None, [], "dark", {1: True}, {"agent": None}, {"token": "private"}, {"automatic": True},
     {"theme": "blue"}, {"font": "private"}, {"fontSize": "14"}, {"fontSize": 14.0},
-    {"colorTheme": "dark"}, {"colorTheme": False},
+    {"colorTheme": "dark"}, {"colorTheme": False}, {"readingSize": 33}, {"readingFont": "private"},
     {"reduceMotion": 1}, {"rememberLogs": "false"}, {"workflowAttempts": True},
     {"workflowAttempts": 6}, {"startPage": []}, {"codeFont": {}}, {"logRefresh": 1}, {"liveRefresh": 0},
 ])
@@ -71,6 +71,17 @@ def test_damaged_preferences_recover_and_filter_unknown_fields(settings):
     assert api.client_preferences() == {"logRefresh": 10}
     api.set_client_preferences({"font": "system"})
     assert json.loads(settings.read_text()) == {"logRefresh": 10, "font": "system"}
+
+
+def test_reading_preferences_are_independent_of_interface_type(settings):
+    api.set_client_preferences({"fontSize": 12, "font": "mono"})
+    api.set_client_preferences({"readingSize": 19, "readingFont": "serif"})
+    assert api.client_preferences() == {"fontSize": 12, "font": "mono", "readingSize": 19, "readingFont": "serif"}
+
+
+def test_deep_research_can_be_the_first_tab(settings):
+    api.set_client_preferences({"researchTab": "deep"})
+    assert api.client_preferences()["researchTab"] == "deep"
 
 
 def test_concurrent_partial_updates(settings):

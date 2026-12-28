@@ -9,6 +9,8 @@ _CHOICES = {
     "theme": ("system", "light", "dark"),
     "colorTheme": ("bluefold", "github", "vscode", "solarized"),
     "font": ("system", "inter", "serif", "mono"),
+    "readingSize": (15, 17, 19, 21, 23),
+    "readingFont": ("app", "serif"),
     "fontSize": (12, 13, 14, 15, 16),
     "codeFont": ("system", "menlo", "consolas", "courier"),
     "reduceMotion": (True, False),
@@ -21,7 +23,7 @@ _CHOICES = {
     "logRefresh": (2, 5, 10, 30),
     "workflowAttempts": (1, 2, 3, 4, 5),
     "trainingMethod": ("sft", "dpo"),
-    "researchTab": ("discover", "library"),
+    "researchTab": ("discover", "deep", "library"),
 }
 
 

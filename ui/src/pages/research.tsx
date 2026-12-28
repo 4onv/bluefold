@@ -1,6 +1,7 @@
+import { progressLabel } from "@/parts/reading-tools"
 import { usePreferences } from "@/parts/preferences"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { Bookmark, BookmarkCheck, Bot, ChevronRight, ExternalLink, Search } from "lucide-react"
+import { Activity, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { Bookmark, BookmarkCheck, Bot, ChevronRight, ExternalLink, ListPlus, Search } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -14,9 +15,13 @@ import { AgentChoice, Citation, FOR_YOU, PostReader, Reader, Topics, type Paper,
 import type { ResearchLaunch } from "@/parts/assistance"
 import { ChangePlan } from "@/parts/change-plan"
 import type { Trace } from "@/parts/trace"
-import { at, go } from "@/route"
+import { at, go, useRoute } from "@/route"
+import type { StudyRequest } from "@/parts/deep-research"
+import type { StudySource } from "@/parts/research-report"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
+
+const DeepResearch = lazy(() => import("@/parts/deep-research"))
 
 const examples = [
   ["τ-bench", "2406.12045", "Tool use and repeated trials"],
@@ -44,6 +49,9 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const topics = latest?.topics ?? []
   const { prefs } = usePreferences()
   const [tab, setTab] = useState<string>(prefs.researchTab)
+  const [studying, setStudying] = useState(tab === "deep")
+  const [request, setRequest] = useState<StudyRequest>()
+  const [page, detail, reportId] = useRoute()
   const searchField = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState("")
   const [goal, setGoal] = useState("")
@@ -52,6 +60,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const [results, setResults] = useState<Paper[]>()
   const [review, setReview] = useState<Paper[]>()
   const [searched, setSearched] = useState("")
+  const [libraryTopic, setLibraryTopic] = useState("")
   const [filter, setFilter] = useState("")
   const [unread, setUnread] = useState(false)
   const [topic, setTopic] = useState("")
@@ -76,7 +85,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const terms = searched.toLowerCase().split(/\s+/).filter(Boolean)
   const matches = results && !needsLookup(searched) ? latest?.posts.filter(p => terms.every(word => [p.title, p.summary, p.source].join(" ").toLowerCase().includes(word))) ?? [] : []
   const visible = [...saved, ...posts].sort((a, b) => b.savedAt.localeCompare(a.savedAt))
-    .filter(p => (!unread || !p.read) && (!topic || forYou || p.topics.includes(topic)) && [p.title, ..."ref" in p ? p.authors : [p.source], p.id, p.notes].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))
+    .filter(p => (!unread || !p.read) && (!libraryTopic || p.topics.includes(libraryTopic)) && [p.title, p.source, ...("ref" in p ? [...p.authors, p.abstract] : [p.summary]), p.id, p.notes].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))
 
   useEffect(() => {
     if (!intent || intent === last.current || action.going || opened || (intent.paperId && !data)) return
@@ -86,14 +95,31 @@ export default function ResearchPage({ project, intent }: { project: string | nu
       const item = data?.find(p => p.id === intent.paperId)
       if (item) { setOpened(item); return }
     }
-    setTab("discover")
+    const deep = prefs.researchTab === "deep"
+    setTab(deep ? "deep" : "discover")
+    if (deep) setStudying(true)
     setEnabled(!!intent.guided && !windows)
     setQuery(intent.keywords)
     setGoal(intent.question)
     setResults(undefined)
     setReview(undefined)
     action.clear()
-  }, [intent, action.going, action.clear, opened, data, windows])
+  }, [intent, action.going, action.clear, opened, data, windows, prefs.researchTab])
+
+  function study(next: StudyRequest) {
+    setRequest(next)
+    setStudying(true)
+    setTab("deep")
+    setProposal(undefined)
+    window.scrollTo(0, 0)
+  }
+
+  useEffect(() => {
+    if (page !== "research" || detail !== "report" || !reportId || opened) return
+    study({ reportId })
+    // Consume the link once. Back from a paper or a tab switch must not reopen the report.
+    location.replace(at("research"))
+  }, [page, detail, reportId, opened])
 
   // The list is where it was when a paper is closed again.
   useLayoutEffect(() => { window.scrollTo(0, opened ? 0 : height.current) }, [opened])
@@ -150,18 +176,24 @@ export default function ResearchPage({ project, intent }: { project: string | nu
         const item = paper && mine(paper), kept = post && mineToo(post)
         const done = kept || item && (!paper?.guide || item.ref === paper.ref)
         const more = "votes" in p ? [p.votes ? count(p.votes, "vote") : "", about(p.topics)] : library && item ? [about(item.topics)] : []
-        const state = item ? [item.read ? "Read" : "Unread", item.hasPdf && (item.page > 1 ? `PDF, page ${item.page}` : "PDF"), item.hasText && !item.hasPdf && "Offline text", item.guide && "Reading guide", item.notes && "Notes"]
+        const state = item ? [item.read ? "Read" : "Unread", item.hasPdf && (item.page > 1 ? `PDF, page ${item.page}` : "PDF"), item.hasText && "Offline text", item.guide && "Reading guide", item.notes && "Notes"]
           : kept ? [kept.read ? "Read" : "Unread", kept.hasPage && "Offline page", kept.notes && "Notes"] : []
         return <li key={paper?.ref ?? p.id} className="flex min-w-0 items-start gap-3 py-4">
           <button className="group grid min-w-0 flex-1 gap-1 rounded-sm text-left focus-ring" disabled={action.going} onClick={() => open(p)}>
-            <span className="text-sm leading-5 font-medium [overflow-wrap:anywhere] group-hover:underline">{p.title}</span>
+            <span className="text-[0.97rem] leading-[1.45] font-semibold tracking-[-0.01em] [overflow-wrap:anywhere] group-hover:underline">{p.title}</span>
             {paper ? <Citation paper={paper} short more={more.filter(Boolean)} />
               : post && <span className="text-xs leading-5 text-muted-foreground">{[post.published, post.source, about(post.topics)].filter(Boolean).join(" · ")}</span>}
-            <span className="line-clamp-2 text-xm leading-5 text-muted-foreground [overflow-wrap:anywhere]">{paper ? paper.guide?.why ?? paper.abstract : post?.summary}</span>
-            {library && <span className="mt-1 text-xs text-muted-foreground">{state.filter(Boolean).join(" · ")}</span>}
+            <span className="mt-0.5 line-clamp-2 text-sm leading-[1.55] text-foreground/80 [overflow-wrap:anywhere]">{paper ? paper.guide?.why ?? paper.abstract : post?.summary}</span>
+            {library && <span className="mt-1 text-xs text-muted-foreground">{[...state, progressLabel((item || kept)?.readingPlace)].filter(Boolean).join(" · ")}</span>}
             {!library && !results && forYou && "near" in p && p.near && <span className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">Similar to “{p.near.title}”</span>}
           </button>
           {item && project && intent?.caseId && <Button variant="outline" size="sm" onClick={() => setProposal(item)}>Use in plan</Button>}
+          {(paper || kept && kept.summary.trim().length >= 12) && <Button size="icon-sm" variant="ghost" title="Add to study"
+            aria-label={"Add to study · " + p.title} disabled={action.going}
+            onClick={() => run("Adding source…", async () => {
+              const source = await call<StudySource>("research_source", { ref: paper?.ref ?? "post:" + p.id })
+              study({ source, from: library ? "Library" : "Discover" })
+            })}><ListPlus /></Button>}
           {library ? <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : <span className="flex shrink-0">
             {post && <Button variant="ghost" size="icon-sm" asChild><a href={post.url} target="_blank" rel="noreferrer" title="Open the original" aria-label={`Open the original of ${post.title}`}><ExternalLink /></a></Button>}
             {done ? <span className="grid size-control-sm shrink-0 place-items-center text-muted-foreground" title="Saved"><BookmarkCheck className="size-4" aria-label="Saved" /></span>
@@ -171,18 +203,21 @@ export default function ResearchPage({ project, intent }: { project: string | nu
       })}
     </ul>
   }
-  if (opened) return "ref" in opened ? <Reader key={opened.ref} paper={opened} saved={byId.get(opened.id)} refresh={changed} save={save} back={() => setOpened(undefined)} />
-    : <PostReader key={opened.id} post={opened} saved={mineToo(opened)} refresh={changed} save={savePost} back={() => setOpened(undefined)} />
-  return <Tabs value={tab} onValueChange={next => { setTab(next); action.clear() }} className="mx-auto min-w-0 max-w-3xl gap-5">
+  return <>
+  {opened && ("ref" in opened ? <Reader key={opened.ref} paper={opened} saved={byId.get(opened.id)} refresh={changed} save={save} back={() => setOpened(undefined)} />
+    : <PostReader key={opened.id} post={opened} saved={mineToo(opened)} refresh={changed} save={savePost} back={() => setOpened(undefined)} />)}
+  <Activity mode={opened ? "hidden" : "visible"}>
+  <Tabs value={tab} onValueChange={next => { setTab(next); if (next === "deep") setStudying(true); action.clear() }} className="mx-auto min-w-0 max-w-3xl gap-5">
     <PageHeader title="Research" className="items-center" actions={<>
       <TabsList aria-label="Research">
         <TabsTrigger value="discover">Discover</TabsTrigger>
+        <TabsTrigger value="deep">Deep research</TabsTrigger>
         <TabsTrigger value="library">Library · {saved.length + posts.length}</TabsTrigger>
       </TabsList>
       {intent && <Button variant="ghost" size="sm" asChild><a href={intent.back}>Return to {intent.back.startsWith("#/home") ? "Home" : "cycle"}</a></Button>}
     </>} />
-    {intent?.caseId && <p className="text-xs leading-5 text-muted-foreground">Save a paper, then choose Use in plan to cite it. Private case data stays out of the search.</p>}
-    {intent?.question && !enabled && <p className="text-xm text-muted-foreground">{intent.question}</p>}
+    {tab !== "deep" && intent?.caseId && <p className="text-xs leading-5 text-muted-foreground">Save a paper, then choose Use in plan to cite it. Private case data stays out of the search.</p>}
+    {tab !== "deep" && intent?.question && !enabled && <p className="text-xm text-muted-foreground">{intent.question}</p>}
     <ProblemNote problem={trace.problem} />
     {proposal && trace.data && project && (trace.data.changeKind
       ? <p className="text-xm">This case has a plan. <a className="underline" href={at("eval", trace.data.id, "plan")}>Edit the plan</a> to choose a saved paper.</p>
@@ -269,20 +304,33 @@ export default function ResearchPage({ project, intent }: { project: string | nu
         </section>}
       </>}
     </TabsContent>
+    {studying && <TabsContent value="deep" forceMount className="min-w-0 data-[state=inactive]:hidden">
+      <Activity mode={tab === "deep" ? "visible" : "hidden"}>
+        <Suspense fallback={<p role="status" className="text-xm text-muted-foreground">Opening research…</p>}>
+          <DeepResearch key={JSON.stringify([project, intent?.caseId, intent?.question, intent?.keywords])} project={project} caseId={intent?.caseId}
+            request={request} consumed={() => setRequest(undefined)}
+            openPaper={paper => { height.current = window.scrollY; setOpened(paper) }}
+            question={intent?.question ?? ""} keywords={intent?.keywords ?? ""} papers={saved} refresh={changed} />
+        </Suspense>
+      </Activity>
+    </TabsContent>}
     <TabsContent value="library" className="grid min-w-0 gap-3">
+      <ProblemNote problem={action.problem} />
       {!saved.length && !posts.length && data && <div className="grid justify-items-start gap-2 border-t border-border pt-5">
         <SectionHeader title="Nothing saved" description="Save papers and posts from Discover. All projects on this computer share your library." />
         <Button variant="link" onClick={() => setTab("discover")}>Find papers and posts</Button>
       </div>}
       {saved.length + posts.length > 0 && <>
         <div className="flex flex-wrap items-center gap-3">
-          <Input size="sm" type="search" aria-label="Search library" className="min-w-40 flex-1" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Find a title, author, source or note" />
+          <Input size="sm" type="search" aria-label="Search library" className="min-w-40 flex-1" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Search titles, authors, summaries and notes" />
           <label className="flex items-center gap-2 text-xm"><input type="checkbox" checked={unread} onChange={e => setUnread(e.target.checked)} />Unread only</label>
         </div>
-        <Topics topics={topics} value={forYou ? "" : topic} onChange={setTopic} />
+        <Topics topics={topics} value={libraryTopic} onChange={setLibraryTopic} />
         {!visible.length && <p className="text-xm text-muted-foreground">Nothing in the library matches your filters.</p>}
       </>}
       {list(visible)}
     </TabsContent>
   </Tabs>
+  </Activity>
+  </>
 }

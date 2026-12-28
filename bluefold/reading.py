@@ -96,9 +96,10 @@ def saved_posts():
     with papers._store() as db:
         if not papers._has(db, "posts"):
             return []
+        places = papers._reading_places(db, "post")
         rows = db.execute("SELECT metadata,saved,notes,finished,revision FROM posts ORDER BY rowid DESC").fetchall()
     saved = [dict(json.loads(meta), savedAt=at, notes=notes, read=bool(read), revision=rev) for meta, at, notes, read, rev in rows]
-    return [dict(row, hasPage=(_folder(row["id"]) / "page.html").is_file()) for row in saved]
+    return [dict(row, readingPlace=places.get(row["id"]), hasPage=(_folder(row["id"]) / "page.html").is_file()) for row in saved]
 
 
 def _find(id):
@@ -158,5 +159,6 @@ def remove_post(id, revision):
         raise Problem("Select a saved post")
     with papers._store(writing=True) as db:
         papers._check(db, id, revision, "posts")
+        db.execute("DELETE FROM reading_places WHERE kind='post' AND id=?", (id,))
         db.execute("DELETE FROM posts WHERE id=?", (id,))
     shutil.rmtree(folder, ignore_errors=True)

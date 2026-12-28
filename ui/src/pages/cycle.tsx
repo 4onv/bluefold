@@ -1,3 +1,4 @@
+import { ReportLink } from "@/parts/report-link"
 import { lazy, Suspense, useState, type ReactNode } from "react"
 import { ArrowRight, BookOpen, ChevronRight } from "lucide-react"
 import { useCall, type Run } from "@/api"
@@ -182,6 +183,7 @@ function PlanSummary({ trace }: { trace: Trace }) {
     {trace.changeHarness && <PatchDetails patch={trace.changeHarness.patch} />}
     {trace.changeTarget && <p className="text-muted-foreground">Target · {trace.changeTarget}</p>}
     {trace.changeThreshold != null && <p>Suite goal · {suiteGoalLabel(trace.changeMetric ?? "correctness", trace.changeThreshold)}</p>}
+    {trace.changeReportId && <ReportLink id={trace.changeReportId} />}
     {trace.changePaper && <p>arXiv {trace.changePaper.id} · {trace.changePaper.title}</p>}
     <Actions><Link href={at("eval", trace.id, "plan")}>Edit change</Link>
       {trace.use === "regression" ? <>

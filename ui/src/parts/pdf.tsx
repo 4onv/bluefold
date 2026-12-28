@@ -7,18 +7,27 @@ import { getDocument, GlobalWorkerOptions } from "pdfjs-dist"
 import { EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs"
 import workerFile from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 import { Button } from "@/components/ui/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 
 GlobalWorkerOptions.workerSrc = workerFile
 const mac = navigator.userAgent.includes("Macintosh")
 const desktop = navigator.userAgent.includes("BluefoldDesktop/")
+const modifier = mac ? "⌘" : "Ctrl+"
+const fits = { auto: "Fit to the window", "page-width": "Fit width", "page-fit": "Fit page", "page-actual": "Actual size" }
 
 type Item = { title: string; dest: string | unknown[] | null; items: Item[] }
 type Entry = { title: string; dest: string | unknown[]; depth: number }
 type Spot = { pageNumber: number; left: number; top: number }
 
 const flat = (items: Item[], depth = 0): Entry[] => items.flatMap(({ title, dest, items }) => [...dest ? [{ title, dest, depth }] : [], ...depth < 2 ? flat(items, depth + 1) : []])
+
+// A whole-page view should show the page being read, even if a sliver of its predecessor is visible.
+function fitPage(viewer: PDFViewer, mode: string) {
+  const page = viewer.currentPageNumber
+  viewer.currentScaleValue = mode
+  if (mode === "page-fit" || viewer.currentPageNumber !== page) viewer.currentPageNumber = page
+}
 
 /** The pages of a PDF on this computer, with contents, search and zoom. PDF.js draws them. */
 export default function Pdf({ url, title, page: start, onPage, lead, actions, children }: {
@@ -37,6 +46,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ch
   const [page, setPage] = useState(start)
   const [typed, setTyped] = useState<string>()
   const [percent, setPercent] = useState(100)
+  const [mode, setMode] = useState("auto")
   const [before, setBefore] = useState<Spot>()
   const [finding, setFinding] = useState(false)
   const [query, setQuery] = useState("")
@@ -52,7 +62,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ch
     const container = box.current!
     const over = new AbortController()
     const bus = new EventBus()
-    const links = new PDFLinkService({ eventBus: bus, externalLinkTarget: LinkTarget.BLANK, externalLinkRel: "noreferrer" })
+    const links = new PDFLinkService({ eventBus: bus, externalLinkTarget: LinkTarget.BLANK, externalLinkRel: "noreferrer", ignoreDestinationZoom: true })
     const viewer = new PDFViewer({
       container, viewer: sheets.current!, eventBus: bus, linkService: links, findController: new PDFFindController({ eventBus: bus, linkService: links }),
       annotationMode: 1, annotationEditorMode: -1, removePageBorders: true, abortSignal: over.signal, // the types leave the signal out
@@ -64,10 +74,27 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ch
     // Called before a citation or a section is opened, which is the only history this window needs.
     links.setHistory({ pushCurrentPosition: () => setBefore(last.current.spot), push() {}, pushPage() {} })
     bus.on("updateviewarea", ({ location }: { location: Spot }) => { last.current.spot = location })
+    let ready = false
+    let frame = 0
+    let measuring = 0
+    // Mixed portrait/landscape papers need a new fit after PDF.js has finished navigating.
+    function refit() {
+      if (!ready || !container.clientWidth || !container.clientHeight) return
+      const page = viewer.currentPageNumber
+      measuring = viewer.getPageView(page - 1)?.pdfPage ? 0 : page
+      const zoom = last.current.zoom
+      if (zoom === "auto" || zoom === "page-width" || zoom === "page-fit") fitPage(viewer, zoom)
+      viewer.update()
+    }
+    // On reopening, PDF.js temporarily gives every page the first sheet's dimensions.
+    bus.on("pagerendered", ({ pageNumber }: { pageNumber: number }) => {
+      if (pageNumber === measuring && pageNumber === viewer.currentPageNumber) refit()
+    })
     bus.on("pagesinit", () => {
       const { page, zoom, spot } = last.current
+      ready = true
       viewer.currentScaleValue = zoom
-      if (spot) links.goToXY(spot.pageNumber, spot.left, spot.top)
+      if (spot && zoom !== "page-fit") links.goToXY(spot.pageNumber, spot.left, spot.top)
       else viewer.currentPageNumber = Math.min(page, viewer.pagesCount)
       setOpen({ viewer, links, bus, pages: viewer.pagesCount })
       container.focus({ preventScroll: true })
@@ -77,9 +104,16 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ch
       setPage(pageNumber)
       setBefore(old => old?.pageNumber === pageNumber ? undefined : old)
       tell.current(pageNumber)
+      cancelAnimationFrame(frame)
+      // Auto follows the window, not each page. Re-scaling a landscape page
+      // mid-search can scroll back to the preceding hit in PDF.js.
+      if (last.current.zoom === "page-width" || last.current.zoom === "page-fit") {
+        frame = requestAnimationFrame(refit)
+      }
     })
     bus.on("scalechanging", ({ scale, presetValue }: { scale: number; presetValue?: string }) => {
       last.current.zoom = presetValue ?? String(scale)
+      setMode(presetValue ?? "")
       setPercent(Math.round(scale * 100))
     })
     const count = ({ matchesCount }: { matchesCount: { current: number; total: number } }) => setFound(matchesCount)
@@ -89,17 +123,14 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ch
     // The rules of the server allow no WebAssembly. Scripts beside the window read those images instead, see vite.config.ts.
     const job = getDocument({ url, useWasm: false, wasmUrl: "/pdfjs/wasm/", standardFontDataUrl: "/pdfjs/standard_fonts/" })
     job.promise.then(async pdf => {
+      if (over.signal.aborted) return
       links.setDocument(pdf)
       viewer.setDocument(pdf)
       const outline = await pdf.getOutline().catch(() => null)
       if (!over.signal.aborted) setContents(flat(outline ?? []))
     }).catch(() => { if (!over.signal.aborted) setFailed(true) })
 
-    // The page follows the width of the window until somebody picks a zoom.
-    const fit = new ResizeObserver(() => {
-      if (viewer.pdfDocument && container.clientWidth && Number.isNaN(Number(last.current.zoom))) viewer.currentScaleValue = last.current.zoom
-      viewer.update()
-    })
+    const fit = new ResizeObserver(refit)
     fit.observe(container)
     // A pinch on a trackpad arrives as a wheel with Ctrl. Small steps add up, as PDF.js rounds the zoom to whole percent.
     let pinch = 1
@@ -112,11 +143,27 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ch
       pinch = 1
     }, { passive: false, signal: over.signal })
     addEventListener("keydown", event => {
-      if (!(mac ? event.metaKey : event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "f" || document.querySelector('[role="dialog"]')) return
-      event.preventDefault()
-      search()
+      if (!ready || event.defaultPrevented || event.isComposing || event.altKey || document.querySelector('[role="dialog"],[role="menu"]')) return
+      const command = mac ? event.metaKey : event.ctrlKey
+      const reading = container.contains(document.activeElement)
+      if (command && !event.shiftKey && event.key.toLowerCase() === "f") {
+        event.preventDefault()
+        search()
+      } else if (reading && !command && last.current.zoom === "page-fit" && (event.key === "PageDown" || event.key === "PageUp")) {
+        event.preventDefault()
+        const page = viewer.currentPageNumber + (event.key === "PageDown" ? 1 : -1)
+        viewer.currentPageNumber = Math.max(1, Math.min(page, viewer.pagesCount))
+      } else if (command || reading) {
+        if (event.key === "+" || event.key === "=") viewer.increaseScale()
+        else if (event.key === "-") viewer.decreaseScale()
+        else if (event.key === "0") fitPage(viewer, "auto")
+        else return
+        event.preventDefault()
+      }
     }, { signal: over.signal })
     return () => {
+      ready = false
+      cancelAnimationFrame(frame)
       fit.disconnect()
       viewer.setDocument(null)
       links.setDocument(null)
@@ -133,13 +180,13 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ch
     open?.bus.dispatch("findbarclose", { source: null })
     box.current?.focus({ preventScroll: true })
   }
-  const tool = (name: string, icon: ReactNode, press: () => void, pressed?: boolean) =>
-    <Button type="button" variant="ghost" size="icon-sm" title={name} aria-label={name} aria-pressed={pressed} disabled={!open} onClick={press}>{icon}</Button>
+  const tool = (name: string, icon: ReactNode, press: () => void, pressed?: boolean, key?: string) =>
+    <Button type="button" variant="ghost" size="icon-sm" title={key ? name + " (" + modifier + key + ")" : name} aria-label={name} aria-pressed={pressed} disabled={!open} onClick={press}>{icon}</Button>
 
   return <>
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5">
-      <div className="flex min-w-40 flex-1 items-center gap-1">{lead}</div>
-      <div className="flex flex-wrap items-center gap-0.5 text-xm">
+    <div className="pdf-toolbar border-b border-border">
+      <div className="flex min-w-0 items-center gap-1">{lead}</div>
+      <div role="group" aria-label="PDF controls" className="pdf-controls flex items-center gap-0.5 text-xm">
         {contents.length > 0 && <DropdownMenu>
           <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon-sm" title="Contents" aria-label="Contents"><List /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="max-h-[70dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto">
@@ -148,36 +195,57 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ch
             </DropdownMenuItem>)}
           </DropdownMenuContent>
         </DropdownMenu>}
-        {tool("Find in this paper", <Search />, () => finding ? close() : search(), finding)}
-        <form className="mx-2 flex items-center gap-1.5 text-muted-foreground tabular-nums" onSubmit={event => {
+        {tool("Find in this paper", <Search />, () => finding ? close() : search(), finding, "F")}
+        <form className="mx-2 flex items-center gap-1.5 whitespace-nowrap text-muted-foreground tabular-nums" onSubmit={event => {
           event.preventDefault()
           const wanted = Number(typed)
-          if (open && Number.isInteger(wanted) && wanted >= 1) open.viewer.currentPageNumber = Math.min(wanted, open.pages)
+          if (open && Number.isInteger(wanted) && wanted >= 1) {
+            setBefore(undefined)
+            open.viewer.currentPageNumber = Math.min(wanted, open.pages)
+          }
           setTyped(undefined)
           box.current?.focus({ preventScroll: true })
         }}>
           <Input size="sm" className="h-control-sm w-11 px-1 text-center" inputMode="numeric" autoComplete="off" aria-label="Page" disabled={!open} value={typed ?? page}
-            onFocus={event => event.target.select()} onChange={event => setTyped(event.target.value)} onBlur={() => setTyped(undefined)} />
+            onFocus={event => event.target.select()} onChange={event => setTyped(event.target.value)} onBlur={() => setTyped(undefined)}
+            onKeyDown={event => { if (event.key === "Escape") box.current?.focus({ preventScroll: true }) }} />
           <span>of {open?.pages ?? "…"}</span>
         </form>
-        {tool("Zoom out", <Minus />, () => open?.viewer.decreaseScale())}
-        <Button type="button" variant="ghost" size="sm" className="w-13 px-0 tabular-nums" title="Fit to the window" aria-label={`Zoom ${percent}%. Fit to the window`} disabled={!open}
-          onClick={() => { if (open) open.viewer.currentScaleValue = "auto" }}>{percent}%</Button>
-        {tool("Zoom in", <Plus />, () => open?.viewer.increaseScale())}
+        <div className="flex items-center" role="group" aria-label="Zoom">
+          {tool("Zoom out", <Minus />, () => open?.viewer.decreaseScale(), undefined, "−")}
+          <Button type="button" variant="ghost" size="sm" className="min-w-12 px-1 tabular-nums" title={`Fit to the window (${modifier}0)`} aria-label={`Zoom ${percent}%. Fit to the window`} disabled={!open}
+            onClick={() => { if (open) fitPage(open.viewer, "auto") }}>{percent}%</Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" size="icon-sm" variant="ghost" className="w-5" disabled={!open} title="Zoom options" aria-label="Zoom options"><ChevronDown className="size-3.5" /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="center" className="min-w-44">
+              <DropdownMenuRadioGroup value={mode} onValueChange={value => { if (open) fitPage(open.viewer, value) }}>
+                {Object.entries(fits).map(([value, label]) => <DropdownMenuRadioItem key={value} value={value}>
+                  {label}{value === "auto" && <DropdownMenuShortcut aria-hidden="true">{modifier}0</DropdownMenuShortcut>}
+                </DropdownMenuRadioItem>)}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {tool("Zoom in", <Plus />, () => open?.viewer.increaseScale(), undefined, "+")}
+        </div>
       </div>
       <div className="flex items-center gap-1">{actions}</div>
     </div>
     <div className="relative flex min-h-0 flex-1">
       <div className="relative min-w-0 flex-1 bg-muted">
-        <div ref={box} tabIndex={0} role="region" aria-label={title} className="peer absolute inset-0 overflow-auto outline-hidden">
+        <div ref={box} tabIndex={0} role="region" aria-label={title} className="peer absolute inset-0 overflow-auto overscroll-contain outline-hidden [overflow-anchor:none]">
           <div ref={sheets} className="pdfViewer" />
         </div>
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 inset-ring-ring/50 peer-focus-visible:inset-ring" />
         {!open && <p role="status" className="absolute inset-x-0 top-8 px-5 text-center text-xm text-muted-foreground">
           {failed ? "This PDF could not be opened. Try the original on arXiv." : "Opening the paper…"}
         </p>}
-        {finding && <form role="search" className="absolute top-2 right-4 left-4 z-10 ml-auto flex w-fit max-w-full items-center gap-1 rounded-lg border border-border bg-background p-1 shadow-dialog"
-          onSubmit={event => { event.preventDefault(); find(query, "again") }} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); close() } }}>
+        {finding && <form role="search" className="absolute top-2 right-2 z-10 flex w-fit max-w-[calc(100%-1rem)] items-center gap-1 rounded-lg border border-border bg-background p-1 shadow-dialog"
+          onSubmit={event => { event.preventDefault(); find(query, "again") }} onKeyDown={event => {
+            if (event.key === "Escape") { event.preventDefault(); close() }
+            if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); find(query, "again", true) }
+          }}>
           <Input ref={words} size="sm" className="h-control-sm w-52 min-w-0" autoComplete="off" spellCheck={false} aria-label="Find in this paper" placeholder="Find in this paper" value={query}
             onChange={event => { setQuery(event.target.value); find(event.target.value, "") }} />
           <span role="status" className="min-w-16 px-1 text-center text-xs text-muted-foreground tabular-nums">{!query ? "" : found.total ? `${found.current} of ${found.total}` : "No match"}</span>

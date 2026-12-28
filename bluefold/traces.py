@@ -6,6 +6,7 @@ does not decide whether the agent did the right thing. Only labelled answers are
 
 import contextlib
 import json
+import re
 import sqlite3
 import uuid
 from pathlib import Path
@@ -17,7 +18,7 @@ from .engine.project import Project
 
 CHANGE_KINDS = ("prompt", "tools", "context", "memory", "workflow", "routing", "data", "finetune", "rl", "model", "other")
 CHANGE_METRICS = ("correctness", "cost", "tokens", "latency", "reliability")
-_CHANGE_DETAILS = ("changeNote", "changeMetric", "changeTarget", "changePaper", "changeThreshold", "changeHarness")
+_CHANGE_DETAILS = ("changeNote", "changeMetric", "changeTarget", "changePaper", "changeThreshold", "changeHarness", "changeReportId")
 
 
 def field(value, size, label, *, multiline=False, optional=False):
@@ -234,12 +235,44 @@ def _citation(paper_id, previous):
     raise Problem("Choose a paper saved in your local library", "not_found")
 
 
-def plan_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None):
+def research_experiments(project, report_id):
+    if not isinstance(report_id, str) or not re.fullmatch("[a-f0-9]{32}", report_id):
+        raise Problem("Select a research report")
+    with store(project) as db:
+        plans, decisions = [], []
+        if db is None:
+            return dict(plans=plans, decisions=decisions)
+        # Keep the private link out of ordinary summaries, comparisons and exports.
+        rows = db.execute("""SELECT summary, json_extract(record,'$.changeMetric'), json_extract(record,'$.changeThreshold')
+                             FROM traces WHERE json_extract(summary,'$.changeKind') IS NOT NULL
+                               AND json_extract(record,'$.changeReportId')=? ORDER BY rowid DESC""", (report_id,))
+        for raw, metric, threshold in rows:
+            plan = dict(json.loads(raw), changeMetric=metric or "correctness")
+            if threshold is not None:
+                plan["changeThreshold"] = threshold
+            plans.append(plan)
+        # Saving a decision clears the plan. Use the same read transaction for both
+        # so a concurrent save can neither hide a result nor show it twice.
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='iterations'").fetchone():
+            rows = db.execute("""SELECT record FROM iterations WHERE json_extract(record,'$.reportId')=?
+                                 ORDER BY rowid DESC""", (report_id,))
+            for raw, in rows:
+                entry = json.loads(raw)
+                linked = []
+                for ref in entry.get("suite", {}).get("regressions", []):
+                    row = db.execute("SELECT summary FROM traces WHERE id=?", (ref["id"],)).fetchone()
+                    if row and (trace := json.loads(row[0]))["revision"] == ref["revision"]:
+                        linked.append(trace)
+                decisions.append(dict(entry, linkedRegressions=linked))
+        return dict(plans=plans, decisions=decisions)
+
+
+def plan_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None, report_id=None):
     """Keep the plan with the original trace, separate from labels and agent input."""
     clear = kind == "" and note == ""
     if clear:
-        if target != "" or paper_id != "" or metric != "correctness" or threshold is not None:
-            raise Problem("Clear the target, paper, metric and suite goal when removing a plan")
+        if target != "" or paper_id != "" or metric != "correctness" or threshold is not None or report_id not in (None, ""):
+            raise Problem("Clear the target, paper, metric, suite goal and report link when removing a plan")
     else:
         if kind not in CHANGE_KINDS:
             raise Problem("Choose what to change")
@@ -255,12 +288,22 @@ def plan_change(project, id, revision, kind, note, target="", paper_id="", metri
     with store(project, writing=True) as db:
         t = read(db, id, revision)
         previous = t.get("changePaper")
+        previous_report = t.get("changeReportId")
         if not clear and t.get("changeHarness"):
             raise Problem("Edit the harness optimization or remove it before planning another change.")
         clear_change(t)
         if not clear:
             paper = _citation(paper_id, previous)
             t.update(changeKind=kind, changeNote=note, changeMetric=metric, changeTarget=target, changePaper=paper)
+            # A removed report cannot be linked again, but its original plan stays editable.
+            if report_id is None:
+                report_id = previous_report
+            elif report_id != "" and report_id != previous_report:
+                from . import studies
+
+                studies.research_report(report_id)
+            if report_id:
+                t["changeReportId"] = report_id
             if threshold is not None:
                 t["changeThreshold"] = threshold
         return _with_findings(persist(db, t))

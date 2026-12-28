@@ -1,3 +1,32 @@
+/* Keep the title and notes together when the sidebar leaves room for just one row of tools. */
+.pdf-toolbar {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: .25rem .75rem;
+  padding: .375rem .75rem;
+}
+@container (width < 51rem) {
+  .pdf-toolbar > .pdf-controls {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .pdf-toolbar > :last-child { grid-column: 2 / -1; }
+}
+
+@container (width < 32rem) {
+  .pdf-toolbar .reader-label { display: none; }
+  .pdf-toolbar button:has(.reader-label) { padding-inline: 5px; }
+  .pdf-toolbar > :first-child > span { display: none; }
+}
+@container (width < 21rem) {
+  .pdf-toolbar > :first-child button { padding-inline: 4px; }
+  .pdf-toolbar > :first-child > [role="group"] { flex-shrink: 0; }
+}
+
 /* What the pages of a paper need. Taken from pdfjs-dist/web/pdf_viewer.css (Mozilla, Apache-2.0), without its forms, comments and editor. */
 .pdfViewer {
   --scale-factor: 1;

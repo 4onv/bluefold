@@ -98,9 +98,11 @@ function Appearance() {
     </div>
     <Choice name="font" label="Interface font" description="Aa Bb Cc · 0123456789" options={[["system", "System default"], ["inter", "Inter"], ["serif", "Serif"], ["mono", "Monospace"]]} />
     <Choice name="fontSize" label="Text size" options={[12, 13, 14, 15, 16].map(size => [size, size + " px" + (size === 13 ? " (default)" : "")])} />
+    <Choice name="readingFont" label="Reading font" description="Papers, blog posts and research reports" options={[["app", "Interface font"], ["serif", "Serif"]]} />
+    <Choice name="readingSize" label="Reading size" options={[15, 17, 19, 21, 23].map(size => [size, size + " px" + (size === 17 ? " (default)" : "")])} />
     <Choice name="codeFont" label="Code font" description={<code className="font-mono">run_018 · 1,024 tokens</code>} options={[["system", "System mono"], ["menlo", "Menlo"], ["consolas", "Consolas"], ["courier", "Courier New"]]} />
     <Toggle name="reduceMotion" label="Reduce motion" />
-    <Reset keys={["theme", "colorTheme", "font", "fontSize", "codeFont", "reduceMotion"]} />
+    <Reset keys={["theme", "colorTheme", "font", "fontSize", "readingFont", "readingSize", "codeFont", "reduceMotion"]} />
   </>
 }
 
@@ -112,7 +114,7 @@ function General({ close }: { close: () => void }) {
     {!windows && <Choice name="homeMode" label="Default Home mode"
       options={[["manual", "Manual"], ["agent", "Agent"]]} />}
     <Choice name="researchTab" label="Research starts in"
-      options={[["discover", "Discover"], ["library", "Library"]]} />
+      options={[["discover", "Discover"], ["deep", "Deep research"], ["library", "Library"]]} />
     <Toggle name="sidebarCollapsed" label="Compact sidebar" description="Show only icons when docked." />
     <div className="grid gap-1 py-3">
       <h3 className="text-xm font-medium">Manage workspace</h3>

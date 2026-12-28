@@ -1,3 +1,4 @@
+import { ReportLink } from "@/parts/report-link"
 import { useState } from "react"
 import { call, useAction } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -35,6 +36,7 @@ export function IterationSaved({ entry }: { entry: Iteration }) {
   return <section aria-label="Verify change" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-border py-3 text-xm [overflow-wrap:anywhere]">
     <span role="status" className="font-medium">Decision saved · {decisionLabels[entry.decision]}</span>
     <span className="mr-auto text-muted-foreground">{entry.source.name} · {entry.source.version} → {entry.candidate.version}</span>
+    {entry.reportId && <ReportLink id={entry.reportId} />}
     <Button asChild variant="link" size="sm"><a href={at("cycle", "repeat")}>View history</a></Button>
     <Button asChild variant="outline" size="sm"><a href={at("cycle", "improve", next.id)}>Plan next change</a></Button>
   </section>

@@ -116,5 +116,5 @@ export default function Post({ html, id, url, failed }: { html: string; id: stri
     event.preventDefault()
     document.getElementById(FOREIGN + href.slice(1))?.scrollIntoView({ block: "center" })
   }
-  return text ? <div ref={box} className="post prose" onClick={follow} /> : failed
+  return text ? <div ref={box} className="post prose reading-copy" onClick={follow} /> : failed
 }

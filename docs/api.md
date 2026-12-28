@@ -234,6 +234,8 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 | `colorTheme` | `bluefold` (default), `github`, `vscode`, `solarized` |
 | `font` | `system`, `inter`, `serif`, `mono` |
 | `fontSize` | Integer from 12 to 16 |
+| `readingSize` | 15, 17, 19, 21 or 23 pixels |
+| `readingFont` | `app` or `serif` |
 | `codeFont` | `system`, `menlo`, `consolas`, `courier` |
 | `reduceMotion`, `sidebarCollapsed`, `showRecent`, `rememberLogs` | Boolean |
 | `startPage` | `home`, `eval`, `runs`, `research` |
@@ -242,7 +244,7 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 | `logRefresh` | 2, 5, 10 or 30 seconds |
 | `workflowAttempts` | Integer from 1 to 5 |
 | `trainingMethod` | `sft`, `dpo` |
-| `researchTab` | `discover`, `library` |
+| `researchTab` | `discover`, `deep`, `library` |
 
 ## Projects and the first run
 
@@ -392,14 +394,16 @@ Read [Agent Eval](eval.md) for the local workflow. The window sends the selected
 
 These calls work offline in the project's Eval database, including on native Windows. Saving a decision records your judgment. Apply or undo the actual change in your agent or model.
 
-- `plan_trace_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None)` saves one proposal on the source trace. Choose `prompt`, `tools`, `context`, `memory`, `routing`, `workflow`, `model`, `data`, `finetune`, `rl` or `other`. Write 1–2,000 characters for the proposal and up to 500 for the measurement target. To clear a plan pass `""` for both `kind` and `note` and omit the optional fields.
+- `plan_trace_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None, report_id=None)` saves one proposal on the source trace. Choose `prompt`, `tools`, `context`, `memory`, `routing`, `workflow`, `model`, `data`, `finetune`, `rl` or `other`. Write 1–2,000 characters for the proposal and up to 500 for the measurement target. To clear a plan pass `""` for both `kind` and `note` and omit the optional fields.
 - The optional `threshold` is a percentage from 0 to 100 for a [suite goal](eval.md#check-a-suite-goal). Correctness uses the minimum candidate pass rate. Latency, tokens and cost use the minimum reduction in P95 duration, tokens per pass or cost per pass. Each goal also requires zero new failures. Reliability needs repeated trials. Omitting the threshold removes a previous goal.
 - The returned trace has a new revision. Active plans include `changeKind`, `changeNote`, `changeTarget`, `changeMetric` and `changePaper`, with `changeThreshold` only when set. Plans saved in earlier releases default to correctness with no target or citation. Pass a saved library ID to snapshot a paper's `{id, title}`, or an empty string for no citation. Removing a paper from the library leaves existing citations intact. Only `changeKind` appears in trace summaries. Plans and decisions stay out of trace review requests, regression inputs and training exports.
 - Pass the source trace ID as `plan_id` to `agent_scorecard` to evaluate its goal. The optional `goal` contains `metric`, `threshold`, measured percentage `value` (or null), `status` (`met`, `missed` or `incomplete`) and `reason`. Free text in the plan stays out of the scorecard.
 - `record_iteration(project, id, revision, candidate_id, candidate_revision, decision, note, stamp=None, deadline_ms=None, budget_usd=None, require_checks=False)` records `keep`, `revise` or `revert` with a reason of 1–2,000 characters. Check that the candidate includes the proposal first. Both revisions must be current. Use distinct regression versions with identical case names, inputs and expected answers. Both traces must come from sample cases or both from user cases. The selected rules must classify each as pass or fail, including any external verdict. A successful save clears the source plan and increments its revision in the same transaction. Read the source again before replanning.
 - Pass `stamp=report["stamp"], **report["limits"]` from the reviewed scorecard to save the suite comparison. Bluefold checks both versions and the applied rules again in the save transaction. A changed case, even outside the selected pair, invalidates the stamp. A stamp is required when a numerical goal or custom scoring rule is active. Legacy calls without a stamp save just the selected pair.
 - The optional `suite` snapshot includes aggregate counts, measurements for both versions, scoring rules, the goal result when available, and up to five regressed candidate references (`id`, `revision`). It excludes other task names, prompts, answers and events.
-- `iterations(project)` returns the saved snapshots newest first. Each matches the result of `record_iteration`, with `id`, `createdAt`, `source`, `candidate`, `kind`, `proposal`, `metric`, `target`, `paper` (citation or null), `decision` and `note`. The two sides each contain `id`, `revision`, `name`, `version`, `example`, `outcome` and `value` at decision time. A side originating from a text-only simulation also has `promptTrial: true`. Subsequent edits leave these snapshots unchanged.
+- To link a change to a local report, pass its ID as `report_id` to `plan_trace_change`. A new link requires a valid report. The full trace stores only `changeReportId`. Omit the argument to preserve it on edits, even after report deletion. Pass `""` to detach it. Recording a decision moves the ID to the saved iteration and clears the plan. General trace summaries, agent prompts and the shared decision report omit the ID.
+- `research_experiments(project, report_id)` returns `{plans, decisions}` from one local project snapshot. Open plans are trace summaries with `changeMetric` and, if set, `changeThreshold`. Matching decisions include `linkedRegressions` with only the trace summaries whose revisions still match. This query does not require access to the research library.
+- `iterations(project)` returns the saved snapshots newest first. Each matches the result of `record_iteration`, with `id`, `createdAt`, `source`, `candidate`, `kind`, `proposal`, `metric`, `target`, `paper` (citation or null), `decision` and `note`. Linked decisions include `reportId`. The two sides each contain `id`, `revision`, `name`, `version`, `example`, `outcome` and `value` at decision time. A side originating from a text-only simulation also has `promptTrial: true`. Subsequent edits leave these snapshots unchanged.
 - `delete_iteration(project, id)` removes one decision by its own ID and returns `{removed: true}`. Both traces and any new plans stay intact.
 
 | Metric | Each side's value |
@@ -422,7 +426,8 @@ These calls work offline in the project's Eval database, including on native Win
 - `paper_library()` returns local papers, newest save first, with `savedAt`, `read`, `notes`, `hasText`, `hasPdf`, `page`, `topics` and `revision`. No network or agent call is made.
 - `update_paper(id, revision, notes, read)` saves up to 20,000 characters of private notes and a Boolean reading status. Returns the new revision.
 - `download_pdf(id)` downloads the PDF of a saved paper from arXiv, up to 100 MB, to `papers/<id>.pdf` in the Bluefold home. Repeat calls keep the existing file. `keep_place(id, page)` remembers the page where reading stopped. Neither changes the revision.
-- `download_paper(id)` fetches an available arXiv HTML article for a saved paper, stores the plain text locally and returns a list of `{heading, paragraphs}`. Repeat calls use the existing copy. `read_paper(id)` returns only a cached copy, or raises `not_ready`.
+- `download_paper(id)` fetches an available arXiv HTML article for a saved paper, stores the plain text locally and returns a list of `{heading, paragraphs}`. Sections can also include a `formulas` list identifying TeX expressions from arXiv. Each item has a zero-based `paragraph` index, a `start` offset in UTF-16 code units and the corresponding literal `text`. Repeat calls use the existing copy. `read_paper(id)` returns only a cached copy, or raises `not_ready`.
+- `keep_reading_place(kind, id, position, mode)` remembers the selected paper view (`overview`, `text` or `pdf`) or blog view (`text`). Use `paper` or `post` for kind. Text mode records the scrolled fraction as an integer from 0 to 10000. Other modes preserve the previous fraction. Library items expose `readingPlace` as null or `{mode, position}`. This does not change PDF page numbers, note revisions or the read flag. Removing the item also removes its position.
 - `remove_paper(id, revision)` deletes the local record, annotations, downloaded text and PDF. Mutations can change revisions. Reload the library before another edit. Stale writes raise `changed`.
 
 - `reading_list()` returns the last list of papers and blog posts without a network request: `{topics, blogs, updatedAt, failed, papers, posts}`. `topics` names the six topics and `blogs` counts the sources. Each paper also has `votes` and `topics`, which can be empty. Each post has `id`, `url`, `title`, `source`, `published`, `summary` and `topics`. `near` names the saved paper or post that an entry is closest to, as `{title, score}` with a score up to 1, or is null when nothing is close.
@@ -432,6 +437,21 @@ These calls work offline in the project's Eval database, including on native Win
 - `update_post(id, revision, notes, read)` and `remove_post(id, revision)` work as for papers. Removing a post deletes its page and pictures.
 
 Each paper has `id`, `title`, `authors`, `published`, `abstract`, `source`, `url`, `pdf` and `ref`. Pass one to twelve different paper references as `refs`. Use the returned references from a recommendation to save its guides. Unsaved results are held in the current service process only, up to 256 records. Re-run the search after a restart or eviction.
+
+### Deep research
+
+[Deep research](research.md#deep-research) separates planning, retrieval and synthesis. The two agent requests require macOS, Linux or WSL 2. Searching and reopening reports work without an agent.
+
+- `research_plan(topic, agent, model=None, effort=None)` sends only the question (up to 500 characters) as user data. Returns two to four editable `{question, query}` suggestions. No index is queried.
+- `research_sources(query, scope)` runs one search of up to 180 characters. Use `"public"` for paper keywords or one arXiv identifier, or `"library"` for up to 48 saved abstracts and blog summaries ordered by publication date. An empty library query lists recent publications. Each result has `ref`, `id`, `kind`, `title`, `source`, `published`, `url` and `text`. Papers also have `authors`. Paper refs work with `save_papers`. Post refs depend on the current saved summary.
+- `research_source(ref)` returns one public study record from a paper preview, a library paper or a saved blog post (`"post:"` followed by its saved ID). Use the returned bound `ref` for drafts and synthesis. Notes, guides and reading history stay local.
+- `save_research_draft(topic, steps, scope, refs)` stores the question, one to four editable `{question, query}` rows, search scope and zero to eight selected sources. It returns a draft ID. Identical drafts share an ID. Paper summaries are copied and saved posts are referenced by exact content. No results outside the selection, search history, project links or agent approvals are retained.
+- `research_drafts()` lists local drafts with `id`, `topic` and `createdAt`. `research_draft(id)` restores the editable plan with `sources` plus a `missing` count for changed or deleted posts. No searches or agent calls run. `remove_research_draft(id)` deletes only the draft.
+- `research_brief(topic, refs, agent, model=None, effort=None, trail=None, previous_id=None)` takes a question and two to eight distinct source refs. Revisions of one paper count once. The agent receives the question and selected IDs, types, titles, dates and abstracts or summaries. Optional local history takes up to 24 entries of `{scope, query, count}` with a null count for a failed search. The optional `previous_id` links an existing local report as `previousReportId`. Search history, that link and all earlier findings stay out of the prompt. Success saves and returns a report with source snapshots, history, findings with exact excerpts, limitations, an optional follow-up query and a proposed experiment. Insufficient evidence or invalid quotes raise `agent_reply` and save nothing.
+- `research_reports()` lists local reports newest first with `id`, `createdAt`, `topic` and `agent`. The list is shared across projects.
+- `research_report(id)` returns a saved report offline. The service checks the stored source records and quotations before restoring paper previews. A mismatch raises `changed`.
+- `review_research_finding(id, index, verdict, previous=None)` saves a reader’s assessment for a zero-based finding index. Use `supports`, `unclear`, `contradicts` or an empty string to clear. Include the last known value as `previous` to reject stale edits. The return value is an array of verdicts in finding order. When any are set, `research_report` includes this array as `reviews`. Assessments stay separate from the generated content and agent requests.
+- `remove_research_report(id)` removes the local report, its reader assessments and its snapshots. Saved papers, blog posts, exported files and case plans remain independent.
 
 ## Diagnosis and prompt trials
 

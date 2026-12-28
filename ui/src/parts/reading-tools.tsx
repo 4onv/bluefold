@@ -1,0 +1,90 @@
+import "@/styles/reading.css"
+import { useEffect, useRef } from "react"
+import { Minus, Plus } from "lucide-react"
+import { Popover } from "radix-ui"
+import { call } from "@/api"
+import { Button } from "@/components/ui/button"
+import { menuPanel } from "@/components/ui/menu-styles"
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
+import { toast } from "@/components/ui/toast"
+import { usePreferences } from "@/parts/preferences"
+
+export type ReadingPlace = { mode: "text" | "pdf" | "overview"; position: number }
+export const progressLabel = (place?: ReadingPlace | null) => place && place.position > 0
+  ? Math.round(place.position / 100) + "% through text" : ""
+
+export function ReadingOptions() {
+  const { prefs: { readingSize: size, readingFont }, update } = usePreferences()
+  return <Popover.Root>
+    <Popover.Trigger asChild>
+      <Button type="button" size="icon-sm" variant="ghost" title="Reading appearance" aria-label="Reading appearance">
+        <span className="text-[15px] font-medium tracking-tight">Aa</span>
+      </Button>
+    </Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content align="end" sideOffset={6} aria-label="Reading appearance" className={menuPanel + " grid w-60 gap-3 bg-popover p-3 text-xm"}>
+        <div className="flex items-center justify-between">
+          <span className="font-medium">Text size</span>
+          <div className="flex items-center gap-1">
+            <Button size="icon-sm" variant="outline" aria-label="Decrease text size" disabled={size <= 15} onClick={() => update({ readingSize: size - 2 })}><Minus /></Button>
+            <output className="w-11 text-center tabular-nums">{size} px</output>
+            <Button size="icon-sm" variant="outline" aria-label="Increase text size" disabled={size >= 23} onClick={() => update({ readingSize: size + 2 })}><Plus /></Button>
+          </div>
+        </div>
+        <SegmentedControl className="w-full" aria-label="Reading font" value={readingFont} onValueChange={value => update({ readingFont: value === "serif" ? "serif" : "app" })}>
+          <SegmentedControlItem className="flex-1" value="app">App font</SegmentedControlItem>
+          <SegmentedControlItem className="flex-1 font-serif text-base" value="serif">Serif</SegmentedControlItem>
+        </SegmentedControl>
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>
+}
+
+// Persist scroll separately from PDF pages and note revisions. A quick switch from
+// text to PDF must finish writing the text position before recording the new mode.
+export function useReadingPlace(kind: "post" | "paper", id: string | undefined, place: ReadingPlace | null | undefined,
+  mode: ReadingPlace["mode"], refresh: () => void) {
+  const position = useRef(place?.position ?? 0)
+  const saved = useRef(place)
+  const pending = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const queue = useRef(Promise.resolve())
+  const failed = useRef(false)
+  const removed = useRef(false)
+  const dirty = useRef(false)
+  const write = (where: ReadingPlace["mode"]) => {
+    clearTimeout(pending.current)
+    const fraction = position.current
+    if (!id || removed.current || (where === saved.current?.mode && fraction === saved.current.position)) return
+    saved.current = { mode: where, position: fraction }
+    dirty.current = true
+    queue.current = queue.current.then(async () => {
+      try {
+        await call("keep_reading_place", { kind, id, mode: where, position: fraction })
+        failed.current = false
+      } catch {
+        if (!failed.current) toast.error("Could not save your reading position")
+        failed.current = true
+        saved.current = undefined
+      }
+    })
+  }
+  useEffect(() => {
+    if (id && (mode !== "overview" || saved.current)) write(mode)
+    return () => {
+      if (id && (mode !== "overview" || saved.current)) write(mode)
+    }
+  }, [mode, id])
+  return {
+    position,
+    moved: (value: number) => {
+      position.current = value
+      clearTimeout(pending.current)
+      if (id) pending.current = setTimeout(() => write("text"), 800)
+    },
+    flush: () => {
+      if (mode === "text") write(mode)
+      if (dirty.current) void queue.current.then(refresh)
+    },
+    drop: () => { removed.current = true; clearTimeout(pending.current) },
+  }
+}

@@ -162,6 +162,8 @@ The answer contains an observation, a hypothesis, a next check and step referenc
 4. For an investigation-only trace, choose **Label for regression** and save the input and expected answer. For a training example, verify on a separate case.
 5. For a prompt, [compare two instructions](#compare-two-prompts) on the same tasks. To check end-to-end behavior, apply the change in your own agent or [train a model](#send-corrections-to-train) on separate examples. Run reinforcement learning externally. Choose **Verify change** on the original regression case and select a candidate or [score a new version](#keep-a-regression-suite).
 
+When you start from [Deep research](research.md#check-the-findings-against-your-own-agent), keep the report link to see open plans and recorded decisions alongside the original proposal. Choose **Open research report** from the plan or decision history to return. Clear the link in **Edit change** to detach the plan.
+
 Saving the plan leaves your agent, labels, reviews, and scores unchanged. Plans stay out of trace reviews and training exports. You choose whether to share a proposed instruction in a prompt test.
 
 ### Check a suite goal

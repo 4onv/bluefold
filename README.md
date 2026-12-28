@@ -80,6 +80,8 @@ The vote improved exact matches from **3/16 to 8/16** at **4.9×** the token use
 
 **Explore a research question.** In **Research**, [load the latest papers and blog posts](docs/research.md#follow-papers-and-blogs) by topic, search by keyword, or look up an arXiv ID. Read [PDFs](docs/research.md#read-a-paper) and [blog posts](docs/research.md#read-a-blog-post) in the window. Save a paper and record one hypothesis in your notes. With **Use agent** enabled, you can ask for a proposed experiment based on the abstract. Check the original paper before you [design the comparison](docs/research.md#from-a-paper-to-an-experiment).
 
+**Compare evidence with [Deep research](docs/research.md#deep-research)** (source build). Save a search plan and shortlist, check each finding against cited excerpts and mark any conflicting evidence. Turn a proposal into a case plan. Return to the report to see which changes met their goals and which cases regressed.
+
 ## How it works
 
 Return to **Home** to pick up a planned change or review your last result. The sidebar keeps the four **Improvement** steps in view. Expand **Evidence** for logs, comparisons and [decision history](docs/eval.md#record-a-decision), **Train** for model runs or **Workspace** for [tools](#tools) and connections.
