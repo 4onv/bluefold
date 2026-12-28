@@ -13,7 +13,7 @@ Would you ship a refund agent that went from **6/8 to 7/8**? Inspect the case it
 | [**Research**](#from-paper-to-experiment) | Try a paper’s voting method on 16 math problems. Do five answers improve accuracy enough to justify the extra tokens? | [Replay the experiment](https://bluefold-ai.github.io/bluefold/paper/) |
 | [**Agents**](#test-your-own-agent) | Trace a failed tool call. Test a prompt change on the failure and a case that already passed. | [AI agent evaluation](https://bluefold-ai.github.io/bluefold/ai-agent-evaluation/) |
 | [**Models**](#try-fine-tuning) | Spot overfitting in a LoRA run. Try fewer steps and compare answers on the same practice questions. | [LLM fine-tuning](https://bluefold-ai.github.io/bluefold/llm-fine-tuning/) |
-| [**Infrastructure**](#optimize-inference) | Compare latency, throughput, and cost per correct answer. Test your own endpoints in the development build. | [Inference benchmark](https://bluefold-ai.github.io/bluefold/llm-inference-benchmark/) |
+| [**Infrastructure**](#optimize-inference) | Compare latency, throughput, and cost per correct answer. Test your own endpoints. | [Inference benchmark](https://bluefold-ai.github.io/bluefold/llm-inference-benchmark/) |
 
 The desktop app runs on macOS, Windows, and Linux. Work manually or connect [Codex, Claude Code, or a local model](#your-agent-your-own-sign-in). You review what goes to your assistant and decide which changes to keep.
 
@@ -72,7 +72,7 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 
 **Did the agent really save the item?** In the [SQLite example](examples/verified-save/) for source builds, three runs all return `saved`. One commits the write. Another passes by switching to a weaker check. Open **Regression** to see which change earned a fix and [how to supply evidence](docs/eval.md#did-the-check-change) from your own test harness.
 
-**Diagnose a failure locally.** In the development build, open [**Diagnose**](docs/eval.md#automatic-diagnosis) on RF-018. RF-013 passed despite the same pattern of tool errors. Inspect both replies, review a proposed change and check whether the original failure repeats. No agent account is required.
+**Diagnose a failure locally.** Open [**Diagnose**](docs/eval.md#automatic-diagnosis) on RF-018. RF-013 passed despite the same pattern of tool errors. Inspect both replies, review a proposed change and check whether the original failure repeats. No agent account is required.
 
 **Reproduce a failure.** Open a regression trace and choose [**Replay & reproduce**](docs/eval.md#replay-and-reproduce-one-case). Compare the first step that changed across saved runs without invoking your agent. In a source build, [run the SQLite test](examples/reproduce-save/) with and without the proposed change. Both runs say `saved`. Only one writes the item. Check the full suite before deciding.
 
@@ -82,7 +82,7 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 
 ### Catch regressions before merging
 
-The development build adds [`bluefold regression`](docs/regression.md). Check two recorded versions offline or [run it in CI](examples/regression-ci/). The included router improves from 8/10 to 9/10, yet it mistakes “membership” for a shipping request. That new failure blocks the change even with a 90% pass-rate requirement.
+Bluefold 0.2.0 includes [`bluefold regression`](docs/regression.md). Check two recorded versions offline or [run it in CI](examples/regression-ci/). The included router improves from 8/10 to 9/10, yet it mistakes “membership” for a shipping request. That new failure blocks the change even with a 90% pass-rate requirement.
 
 From a checkout with this command, try the [example](examples/regression-ci/README.md) in a virtual environment.
 
@@ -126,7 +126,7 @@ The vote improved exact matches from **3/16 to 8/16** at **4.9×** the token use
 
 ## How it works
 
-**One project, three workspaces.** In the development build, use the switcher at the top of the sidebar to move between **Agent**, **Post-training** and **Inference**. Open [**Experiments**](docs/desktop.md#experiments) from any workspace to find a plan, reopen a retest, review a training run or compare versions. Pinned and archived entries stay with the project.
+**One project, three workspaces.** Use the switcher at the top of the sidebar to move between **Agent**, **Post-training** and **Inference**. Open [**Experiments**](docs/desktop.md#experiments) from any workspace to find a plan, reopen a retest, review a training run or compare versions. Pinned and archived entries stay with the project.
 
 Start in **Agent** to investigate a failure. **Home** brings back your planned change or last result. Expand **Evidence** for logs, comparisons and [decision history](docs/eval.md#record-a-decision).
 
@@ -143,7 +143,7 @@ Start in **Agent** to investigate a failure. **Home** brings back your planned c
 
 With your own results, [compare P95 latency, tokens, and cost per pass](docs/eval.md#read-the-measurements). Failed attempts count toward the cost.
 
-#### Inference workspace in the development build
+#### Inference workspace
 
 **Compare recorded results.** [Import two versions](docs/desktop.md#compare-inference-results) to compare answers and timing without sending new requests. Choose **Save comparison** to keep the measurements alongside your experiment.
 
@@ -167,13 +167,13 @@ Bluefold sends no telemetry. You can [work offline](#without-internet) once your
 
 ### Try fine-tuning
 
-**Inspect a run without a GPU.** Choose **Home → Analyze training → Explore example**. In the development build, start in **Post-training**. In this [simulated run](site/assets/training.png), validation loss starts rising after step 60 while training loss keeps falling. Would a shorter run give better answers?
+**Inspect a run without a GPU.** Choose **Home → Analyze training → Explore example**. Start in **Post-training**. In this [simulated run](site/assets/training.png), validation loss starts rising after step 60 while training loss keeps falling. Would a shorter run give better answers?
 
-**Did training help?** In the development build, [check your training data](docs/post-training.md#check-data-before-training) before starting SFT or DPO. After training, choose [**Compare runs**](docs/post-training.md#compare-practice-answers). A model going from 30/40 to 34/40 may have fixed five answers and broken one. Inspect that regression, then save a decision in **Experiments** before spending a held-out test.
+**Did training help?** [Check your training data](docs/post-training.md#check-data-before-training) before starting SFT or DPO. After training, choose [**Compare runs**](docs/post-training.md#compare-practice-answers). A model going from 30/40 to 34/40 may have fixed five answers and broken one. Inspect that regression, then save a decision in **Experiments** before spending a held-out test.
 
 **Try one change.** [Open your own logs](docs/post-training.md#open-your-own-run) to inspect the recipe and replay the metrics. For eligible local Bluefold runs, choose **Plan a trial** or edit a suggestion in **Review trial**. Create a draft with one changed setting. Start training separately and compare both runs on the same practice questions. For external runs, copy the experiment plan to your trainer.
 
-On Apple silicon, Linux, or [WSL 2](docs/desktop.md#train-with-wsl-2), start an empty project. Open **Train** in the desktop release or **Post-training** in the development build, then choose **Runs → Train on the sample**. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
+On Apple silicon, Linux, or [WSL 2](docs/desktop.md#train-with-wsl-2), start an empty project. Open **Post-training**, then choose **Runs → Train on the sample**. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
 
 All sample messages follow the same 20 patterns. In one trial the model got all 40 test questions right, but only 13 of 20 reworded messages. Use the sample to learn the workflow.
 

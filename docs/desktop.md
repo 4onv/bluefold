@@ -2,7 +2,7 @@
 
 **An agent that builds better AI.**
 
-[Bluefold](https://bluefold-ai.github.io/bluefold/) is an open-source AI agent for AI researchers, engineers, and infrastructure teams. Use the desktop app to turn papers into experiments, debug agent runs, and fine-tune models. The [development build](#benchmark-a-model-server) also lets you benchmark inference on your own endpoints.
+[Bluefold](https://bluefold-ai.github.io/bluefold/) is an open-source AI agent for AI researchers, engineers, and infrastructure teams. Use the desktop app to turn papers into experiments, debug agent runs, and fine-tune models. You can also [benchmark inference](#benchmark-a-model-server) on your own endpoints.
 
 [Download Bluefold 0.2.0](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.0) for your operating system. The app includes Python, uv, and the interface.
 
@@ -63,7 +63,7 @@ Training packages, model weights, and third-party agents are separate. **Train o
 2. Replace the app using the instructions for [macOS](#macos), [Windows](#windows) or [Linux](#linux). If you installed the CLI separately, [reinstall it with uv](#command-line).
 3. Launch the new copy. If needed, choose **Open a folder** to reopen your project. The new app ignores cached updates from the previous release series.
 
-### Sidebar updates in the next desktop version
+### Sidebar updates in 0.2.0
 
 The first upgrade from 0.1.6 or earlier still uses the old prompt. Install the full desktop app once to get the new controls.
 
@@ -100,7 +100,7 @@ If an old window keeps returning, save your work and press **⌘Q** to quit Blue
 
 ## Workspace
 
-The development build opens in **Agent** by default. Switching workspaces changes the sidebar and Home page while keeping the current project. Use the project menu in the toolbar to change folders. Opening a specific result takes you to the relevant workspace. Only an explicit workspace selection changes your Home preference.
+Bluefold opens in **Agent** by default. Switching workspaces changes the sidebar and Home page while keeping the current project. Use the project menu in the toolbar to change folders. Opening a specific result takes you to the relevant workspace. Only an explicit workspace selection changes your Home preference.
 
 On **Agent → Home**, choose **Manual** to work without an agent. Choose **Agent** to ask a question with **Analyze traces** or **Find research**. Review the request before sending. On Windows, [restart with WSL 2](#train-with-wsl-2) to use an agent.
 
@@ -156,7 +156,7 @@ Samples stay separate from real runs. Prompt simulations belong in **Agent**. Th
 
 ### Run a regression check from the terminal
 
-In the development build, choose **Agent → Evidence → Regression**. Select the baseline and candidate, apply any scoring rules and open **Review report → CLI & CI**. Copy the JSONL command for your pipeline, or choose **Show local command** and run it from the project folder with the [development CLI](regression.md). The local command checks the selected versions, plan if present, scoring rules and evidence stamp. Reopen the comparison after an edit to get a new command.
+Choose **Agent → Evidence → Regression**. Select the baseline and candidate, apply any scoring rules and open **Review report → CLI & CI**. Copy the JSONL command for your pipeline, or choose **Show local command** and run it from the project folder with the [CLI](regression.md). The local command checks the selected versions, plan if present, scoring rules and evidence stamp. Reopen the comparison after an edit to get a new command.
 
 ### Switch agents
 
