@@ -8,6 +8,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmente
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useNativeWindows } from "@/platform"
 import { count } from "@/lib/words"
+import { useCodeLaunch } from "@/parts/code-launch"
 import { AgentMap } from "@/parts/agent-map"
 import { Approval } from "@/parts/agent-approval"
 import { useAgentChoice } from "@/parts/agent-switcher"
@@ -62,6 +63,7 @@ function Assistant({ path, apply, cancel }: { path: string; apply: (hint: Hint) 
 function Plan({ info, path, destination, started, receive }: {
   info: ProjectInfo; path: string; destination: Destination; started: Started; receive: () => void
 }) {
+  const editCode = useCodeLaunch()
   const [entry, setEntry] = useState(info.entries[0])
   const [adapter, setAdapter] = useState<Adapter>(info.detected)
   const windows = useNativeWindows()
@@ -79,6 +81,7 @@ function Plan({ info, path, destination, started, receive }: {
         <p className="font-medium">{detected.join(" · ") || "No known framework detected"}</p>
         <p className="text-xs text-muted-foreground">{count(info.scanned, "file")} inspected{info.truncated && " · Partial scan. Choose a smaller folder to narrow the search."}</p>
       </div>
+      {!windows && !asking && <Button type="button" variant="outline" size="sm" disabled={action.going} onClick={() => editCode({ source: info.root })}>Edit code</Button>}
       {!windows && !asking && <Button type="button" variant="outline" size="sm" disabled={action.going} onClick={() => setAsking(true)}><Bot />Ask my agent</Button>}
     </div>
     {asking && <Assistant path={path} apply={suggestion => {

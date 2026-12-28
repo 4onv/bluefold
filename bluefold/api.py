@@ -36,6 +36,14 @@ from .agent_capture import (
 )
 from .agent_discovery import inspect_agent_project, setup_preview, suggest_setup
 from .automatic_diagnosis import automatic_diagnosis, diagnosis_groups
+from .code_edits import (
+    apply_code,
+    code_preview,
+    code_project,
+    discard_code,
+    draft_code,
+    undo_code,
+)
 from .diagnosis import (
     diagnose_traces,
     diagnosis_preview,
@@ -103,6 +111,7 @@ __all__ = [
     "project_experiments", "organize_experiment", "inference_versions", "inference_preview", "inference_comparison", "save_inference_comparison",
     "training_log", "training_workflow", "review_training", "draft_training_trial",
     "inspect_agent_project", "setup_preview", "suggest_setup", "capture_preview", "run_agent_capture", "agent_capture", "stop_agent_capture", "receive_agent_traces",
+    "code_project", "code_preview", "draft_code", "discard_code", "apply_code", "undo_code",
     "harness_optimization_options", "harness_optimization_preview", "save_harness_optimization", "harness_draft_preview", "draft_harness",
     "replay_options", "replay_case", "reproduction_preview", "run_reproduction", "reproduction_result", "remove_reproduction",
     "try_refund_fix", "workflows", "workflow_preview", "run_workflow", "workflow_stability",

@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { count, shortModel } from "@/lib/words"
 import { Assistant, PromptTrial, type ResearchAction } from "@/parts/assistance"
 import { AutomaticDiagnosis } from "@/parts/automatic-diagnosis"
+import { EditPlan } from "@/parts/code-launch"
 import { ChangePlan } from "@/parts/change-plan"
 import { cycleLink, nextCase, primaryStages, stageFor } from "@/parts/cycle"
 import { Efficiency, type EfficiencyReport } from "@/parts/efficiency"
@@ -213,6 +214,7 @@ function PlanSummary({ trace }: { trace: Trace }) {
     {trace.changeReportId && <ReportLink id={trace.changeReportId} />}
     {trace.changePaper && <p>arXiv {trace.changePaper.id} · {trace.changePaper.title}</p>}
     <Actions><Link href={at("eval", trace.id, "plan")}>Edit change</Link>
+      <EditPlan trace={trace} />
       {trace.use === "regression" ? <>
         {trace.changeKind === "prompt" && !trace.changeHarness && !windows && <Link href={cycleLink("test", trace.id)}>Test prompt</Link>}
         {!windows && <Link primary={!!trace.changeHarness} href={cycleLink("workflow", trace.id)}>Run workflow</Link>}

@@ -2,7 +2,7 @@ import { usePreferences } from "@/parts/preferences"
 import { useState } from "react"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Assistant, type ResearchAction } from "@/parts/assistance"
-import { Activity, ArrowRight, ChartNoAxesCombined, ChevronRight, Layers, ListChecks, Plug, Radio, Route, Upload, Database, type LucideIcon } from "lucide-react"
+import { Activity, ArrowRight, ChartNoAxesCombined, ChevronRight, CodeXml, Layers, ListChecks, Plug, Radio, Route, Upload, Database, type LucideIcon } from "lucide-react"
 import { call, going, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { ago } from "@/lib/words"
@@ -118,6 +118,7 @@ export function HomePage({ research, project, onSample }: Props) {
       {!compact && <h2 className="mb-1 text-xs font-medium text-muted-foreground">Use your own data</h2>}
       <div className={compact ? "flex flex-wrap gap-x-6 text-muted-foreground" : "grid gap-1"}>
         {!assisted && <Launch icon={ListChecks} page="baseline" title="Import agent results" detail={compact ? undefined : "Check a JSONL file against expected answers."} />}
+        {!windows && <Launch icon={CodeXml} page="code" title="Edit code with an agent" detail={compact ? undefined : "Open a source folder and review changes before writing them."} />}
         <Launch icon={Plug} page="connect" title="Connect an agent" detail={compact ? undefined : "Detect your app, receive traces or inspect coding sessions."} />
         <Launch icon={Radio} page="live" title="Follow a live log" detail={compact ? undefined : "Watch steps and tool calls as they happen."} />
         <Launch icon={Upload} page="import" title="Import a trace" detail={compact ? undefined : "Review tool calls, timing and errors in a runtime log."} />

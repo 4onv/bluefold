@@ -110,7 +110,7 @@ jobs:
       - name: Test desktop workflows in headless Chromium
         working-directory: ui
         run: |
-          for suite in cycle efficiency harness optimization agent-run verification reproduction automatic-diagnosis workspaces post-training assistant home connect understand improve eval research deep-research switch-agent remote-gpu settings windows; do
+          for suite in code cycle efficiency harness optimization agent-run verification reproduction automatic-diagnosis workspaces post-training assistant home connect understand improve eval research deep-research switch-agent remote-gpu settings windows; do
             echo "::group::$suite"
             node "$suite.mjs"
             echo "::endgroup::"

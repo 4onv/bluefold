@@ -16,6 +16,7 @@ import { CyclePage } from "@/pages/cycle"
 import { stageFor } from "@/parts/cycle"
 import { useWorkspace, workspaceId, WorkspaceNav } from "@/parts/workspaces"
 import type { ResearchAction, ResearchLaunch } from "@/parts/assistance"
+import { CodeLaunch, type CodeIntent } from "@/parts/code-launch"
 import { ConnectPage } from "@/pages/connect"
 import { EvalPage } from "@/pages/eval"
 import type { Handoff } from "@/pages/examples"
@@ -37,6 +38,7 @@ import { at, go, useRoute } from "@/route"
 
 const ExperimentsPage = lazy(() => import("@/pages/experiments"))
 const InferencePage = lazy(() => import("@/pages/inference"))
+const CodePage = lazy(() => import("@/pages/code"))
 const RunPage = lazy(() => import("@/pages/run"))
 const NewRunPage = lazy(() => import("@/pages/new-run"))
 const ImprovePage = lazy(() => import("@/pages/improve"))
@@ -178,7 +180,7 @@ function Activity({ runs }: { runs: Run[] }) {
 }
 
 const evalPages = ["connect", "eval", "baseline", "live", "import", "regression", "examples"]
-const pages: Record<string, string> = { home: "Home", experiments: "Experiments", inference: "Inference", baseline: "Import agent results", connect: "Connect an agent", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
+const pages: Record<string, string> = { home: "Home", code: "Code", experiments: "Experiments", inference: "Inference", baseline: "Import agent results", connect: "Connect an agent", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
 
 export function App() {
   const route = useRoute()
@@ -189,6 +191,7 @@ export function App() {
   const windows = platform === "windows"
   const [dialog, setDialog] = useState<"new" | "open" | null>(null)
   const [researchIntent, setResearchIntent] = useState<{ project: string | null; intent: ResearchLaunch }>()
+  const [editor, setEditor] = useState<{ project: string | null; intent: CodeIntent; session: number }>()
   const [visitedResearch, setVisitedResearch] = useState(false)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
   const [pending, setPending] = useState<{ folder: string; id?: string; from: string } | null>(null)
@@ -197,9 +200,21 @@ export function App() {
   const detail = page === requested ? route[1] : undefined
   const workspace = useWorkspace(page, route)
   const next = page === "cycle" ? "home" : evalPages.includes(page) ? "eval"
-    : ["home", "research", "compare", "prepare", "new", "improve", "experiments", "inference"].includes(page) ? page : "runs"
+    : ["home", "code", "research", "compare", "prepare", "new", "improve", "experiments", "inference"].includes(page) ? page : "runs"
   const { data: projects, problem, reload } = useCall<Project[]>("projects")
   const project = projects?.[0]?.folder ?? null
+  const editing = editor?.project === project ? editor : undefined
+  function editCode(intent: CodeIntent) {
+    const previous = editing?.intent
+    const samePlan = intent.plan && previous?.plan?.id === intent.plan.id && previous.plan.instruction === intent.plan.instruction
+    if (!samePlan && !(intent.source && intent.source === previous?.source)) {
+      setEditor({ project, intent: { source: previous?.source, ...intent }, session: (editing?.session ?? 0) + 1 })
+    }
+    go("code")
+  }
+  useEffect(() => {
+    if (page === "code" && !editing && projects) setEditor({ project, intent: {}, session: 0 })
+  }, [page, editing, project, projects])
   const research: ResearchAction = intent => {
     setResearchIntent({ project, intent })
     go("research")
@@ -234,6 +249,7 @@ export function App() {
   return (
     <NativeWindows value={windows}>
       <AgentProvider>
+      <CodeLaunch value={editCode}>
       <TooltipProvider><SidebarProvider collapsed={collapsed} onCollapsedChange={sidebarCollapsed => update({ sidebarCollapsed })}>
         <UpdateProvider training={!!runs?.some(run => going(run.state) && !run.computer && run.origin === "made here")}>
         <header className="workspace-bar sticky top-0 z-30 flex items-center gap-1 pr-2.5" data-mac={macWindow || undefined} data-compact={collapsed || undefined}>
@@ -264,7 +280,11 @@ export function App() {
                 {(visitedResearch || page === "research") && <RetainedView mode={page === "research" ? "visible" : "hidden"}>
                   <ResearchPage project={project} intent={researchIntent?.project === project ? researchIntent.intent : undefined} />
                 </RetainedView>}
-                {page === "research" ? null
+                {editing && <RetainedView mode={page === "code" ? "visible" : "hidden"}>
+                  <CodePage key={JSON.stringify([project, editing.session])} project={project} intent={editing.intent}
+                    onFolder={source => setEditor(current => current === editing ? { ...current, intent: { ...current.intent, source } } : current)} />
+                </RetainedView>}
+                {page === "research" || page === "code" ? null
                   : page === "cycle" ? <CyclePage key={JSON.stringify([project, detail, route[2], route[3]])} stage={detail === "workflow" || detail === "test" || detail === "experiment" || detail === "results" ? detail : stageFor(detail).id} focus={route[2]} project={project} runs={runs ?? []} research={research} />
                   : page === "experiments" ? <ExperimentsPage key={project} project={project} scope={workspaceId(detail) ?? "all"} focus={route[2]} />
                   : page === "inference" || page === "home" && workspace === "inference" ? <InferencePage key={JSON.stringify([project, page, detail])} project={project} id={page === "inference" ? detail : undefined} />
@@ -294,6 +314,7 @@ export function App() {
         <ProjectDialog kind={dialog} next={next} onDone={() => { setDialog(null); reload() }} />
         </UpdateProvider>
       </SidebarProvider></TooltipProvider>
+      </CodeLaunch>
       </AgentProvider>
     </NativeWindows>
   )

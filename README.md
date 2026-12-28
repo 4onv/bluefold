@@ -2,7 +2,7 @@
 
 **Build better agents and models.** Bluefold is an open-source desktop app for evaluating AI agents and fine-tuning language models on macOS, Windows and Linux. Trace a failed task, test a fix on the same cases and catch regressions even when the overall score goes up.
 
-Work manually or ask Codex, Claude Code or a local model for help. [Connect your app](docs/connect.md), [turn research into an experiment](#from-paper-to-experiment) or [analyze a training run](#try-fine-tuning).
+Work manually or ask Codex, Claude Code or a local model for help. [Connect your app](docs/connect.md), [edit code with an agent](docs/connect.md#edit-code-with-an-agent), [turn research into an experiment](#from-paper-to-experiment) or [analyze a training run](#try-fine-tuning).
 
 [Download Bluefold](https://bluefold-ai.github.io/bluefold/#download) · [Try the browser demo](https://bluefold-ai.github.io/bluefold/#example) · [Test your own agent](#test-your-own-agent) · [Website](https://bluefold-ai.github.io/bluefold/) · [Python API](docs/api.md) · [Community](#community)
 
@@ -57,7 +57,7 @@ On **Home**, use **Manual** mode to work locally. Native Windows opens in this m
 
 **Trace a failure.** [Try a LangGraph refund lookup](docs/connect.md#try-a-refund-lookup) with a simulated model. Watch a tool fail and retry, compare the call durations and see which branch the agent skipped. Bluefold also supports the OpenAI Agents SDK and OpenTelemetry. Captures save call structure, timing, status and available token counts. Choose **Label task** to add the expected and observed answers.
 
-**Test a real change.** Keep a failed case alongside one that passed. Apply the change in your own agent, rerun the original inputs and use **Verify change → Score a new version** to [compare the results](docs/eval.md#walk-through-a-regression). You can also [run a trusted test workflow](docs/eval.md#run-a-workflow) after approving the inputs and repeat count. Use WSL 2 for external workflows on Windows.
+**Test a real change.** Keep a failed case alongside one that passed. In a source build, open **Agent → Code** or choose **Edit code** on a saved plan. Review and apply the fix, rerun the original inputs and use **Verify change → Score a new version** to [compare the results](docs/eval.md#walk-through-a-regression). You can also [run a trusted test workflow](docs/eval.md#run-a-workflow) after approving the inputs and repeat count. Use WSL 2 for external workflows on Windows.
 
 **Did the agent really save the item?** In the [SQLite example](examples/verified-save/) for source builds, three runs all return `saved`. One commits the write. Another passes by switching to a weaker check. Open **Regression** to see which change earned a fix and [how to supply evidence](docs/eval.md#did-the-check-change) from your own test harness.
 
@@ -206,6 +206,8 @@ In this example, the offline fixed plan trained for a second epoch. The practice
 Bluefold starts the program you installed, exactly as its maker ships it, and that program uses the sign-in you made there. The agent switcher does not ask for or store a password or access token. The questions count towards your own plan, and the terms of that plan apply. For a team or a service that runs without you, use an API key.
 
 **For training plans, the agent gets** the settings, the losses, how many answers were right, how the runs ended, the names of the tool and the base model, and the goal you typed. Practice questions with their answers and your system prompt only when you allow a number of them. Test questions never. When a tool fails, the agent learns what kind of error it was, and the words of the error stay with you, because they can hold a path or a piece of a row. The window shows the first message before anything is sent, and the exact text of every message is kept in your project.
+
+**Code edits.** The selected provider receives your approved instructions, relative filenames and full text of the selected files. Review the preview for secrets. Bluefold computes the diff and writes files only after you choose **Apply changes**.
 
 **Agent access.** Bluefold starts each CLI session in an empty folder and disables tools where the program allows. On macOS it also tries to block access to your project. Use only programs you trust. For training, the agent proposes numbers within fixed limits and Bluefold starts the runs. You set how many runs and how many minutes at most.
 

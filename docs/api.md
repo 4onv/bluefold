@@ -309,7 +309,7 @@ The toolbar shares a local preference across Eval, Train and Research. It applie
 | `set_agent_preference(agent, model=None, effort=None)` | Save a known program or server ID with an optional model and effort locally and return the saved choice. To clear the choice, call `set_agent_preference(None)`. The fixed plan is a training mode and cannot be saved as an agent. The preference contains no credentials. |
 | `agents()` | Who can plan: `{id, name, maker, kind, program, installed, version, signedIn, account, plans, signIn, offline, tested, models, link, note}`. `kind` is `plan` (the fixed plan), `program` or `server`. `account` says who pays, never a name or an address. `offline` means that nothing leaves this computer |
 | `agent_choices(agent, refresh=None)` | The models an agent offers and how much of your plan is used, as the agent itself reports it. See [Models and usage](#models-and-usage) |
-| `agent_questions(days=30)` | What Bluefold itself asked in these days: `{days, agents}`. Each agent has `{agent, name, lastAt, questions, uncounted, inputTokens, outputTokens, models, uses}`. `uncounted` is the number of requests whose tokens the agent did not count. `uses` splits them into `improve`, `analysis`, `review`, `trial`, `research` and `test`. The file is `~/.bluefold/agent-questions.jsonl`. It holds no text of a request |
+| `agent_questions(days=30)` | What Bluefold itself asked in these days: `{days, agents}`. Each agent has `{agent, name, lastAt, questions, uncounted, inputTokens, outputTokens, models, uses}`. `uncounted` is the number of requests whose tokens the agent did not count. `uses` splits them into `improve`, `analysis`, `review`, `draft`, `trial`, `research`, `code` and `test`. The file is `~/.bluefold/agent-questions.jsonl`. It holds no text of a request |
 | `test_agent(agent, model=None, effort=None)` | Asks for one tiny answer: `{seconds, fenced, model}`. `fenced` says whether the system also keeps the agent out of the project folder. `model` is the one that answered, if the agent says so |
 | `message_to_agent(project, run, runs=3, minutes=60, goal="", examples=0)` | The first message, word for word, with the numbers as they are now. Nothing is sent |
 | `improve(project, run, agent="fixed", runs=3, minutes=60, goal="", examples=0, model=None, on=None, effort=None)` | Task. Up to `runs` new runs like `run`. Result: `{id, best, sentence, outcome, runs}`. `outcome` is `sentence` without the reason why it stopped, if the last round says that already |
@@ -605,6 +605,16 @@ A capitalized kind followed by a space and a number from 1 to 200, such as `Tool
 ## Change review
 
 `decision_report(project, before, after, plan_id=None, deadline_ms=None, budget_usd=None, require_checks=False, stamp=None)` builds a local summary of the same evidence as `agent_scorecard`. Pass the scorecard stamp and the same rules to reject a changed comparison. The result includes `status` (blocked, incomplete or review), `reasons`, comparable and excluded counts, fixes, regressions, unknowns and `markdown`. No code is run, decision saved or message sent. A review status is an invitation to inspect the evidence, never release authorization.
+
+## Editing project code
+
+Use these calls in one process. Temporary IDs are single-use, expire after 30 minutes and may be evicted as new requests arrive. A restart clears them. On Windows use WSL 2.
+
+1. `code_project(path)` lists eligible relative paths, the canonical `root` and `truncated`. No agent is called.
+2. `code_preview(root, files, instruction, revision=None)` reads up to eight existing UTF-8 files (128 KiB total). Display `role` and `prompt` to the user. These include the selected source, relative paths and instructions. For a follow-up, pass the current draft ID as `revision` with the same files. The preview uses the proposed text and up to five earlier requests.
+3. After approval, call `draft_code(id, agent, model=None, effort=None, approved=False)` with the preview ID and `approved=True`. A successful reply replaces the previous draft. Review the returned summary and per-file diffs against disk. No files have been written.
+4. `discard_code(id)` drops a handle or requests cancellation using the in-flight preview ID. A provider may already have received the request.
+5. After separate confirmation, `apply_code(id, approved=False)` with the draft ID and `approved=True` checks the source again, writes the reviewed changes and returns an `undo` ID. Use `undo_code(id, approved=False)` with that ID and `approved=True` to restore the prior contents if the edited files are still unchanged. Neither operation runs a test or records a passing result.
 
 ## Automatic agent connections
 

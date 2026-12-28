@@ -42,7 +42,7 @@ export function tokens(s: { questions: number; uncounted: number; inputTokens: n
 }
 
 /** What a request to an agent was for. */
-export const uses = { improve: "Training plans", analysis: "Trace analyses", review: "Trace reviews", draft: "Prompt drafts", trial: "Prompt tests", research: "Research", test: "Connection tests", other: "Other" }
+export const uses = { improve: "Training plans", analysis: "Trace analyses", review: "Trace reviews", draft: "Prompt drafts", trial: "Prompt tests", research: "Research", test: "Connection tests", code: "Code edits", other: "Other" }
 
 export const effortNames: Record<string, string> = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" }
 

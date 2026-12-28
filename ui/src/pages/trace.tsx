@@ -11,6 +11,7 @@ import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
+import { EditPlan } from "@/parts/code-launch"
 import { ChangePlan } from "@/parts/change-plan"
 import { HarnessOptimization } from "@/parts/harness-patch"
 import type { Comparison } from "@/parts/insights"
@@ -194,6 +195,7 @@ export function TracePage({ project, id, comparison, onChange }: { project: stri
     {trace.changeKind && <section className="grid min-w-0 gap-2 border-t border-border pt-4">
       <SectionHeader title={`Planned change · ${changeKinds[trace.changeKind]}`} actions={<>
         <Button variant="ghost" size="sm" onClick={() => setDialog("plan")}>Edit change</Button>
+        <EditPlan trace={trace} />
         {training && !windows && <Button asChild variant="outline" size="sm"><a href={at("new")}>Open Train<ArrowRight /></a></Button>}
         {trace.use === "regression" && <Button asChild size="sm"><a href={at("regression", "case-" + trace.id)}>Verify change<ArrowRight /></a></Button>}
         {trace.use === "none" && <Button variant="outline" size="sm" onClick={() => setDialog("regression")}>Label for regression</Button>}
