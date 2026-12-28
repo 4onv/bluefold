@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { count, moment } from "@/lib/words"
 import { Approval } from "@/parts/agent-approval"
-import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
+import { AgentFields, useTaskAgent } from "@/parts/agent-switcher"
 import { ProblemNote } from "@/parts/state"
 import type { Trace } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
@@ -73,7 +73,8 @@ function Result({ batch, trace, project, reload }: { batch: Batch; trace: Trace;
 
 function Trials({ project, trace }: Props) {
   const windows = useNativeWindows()
-  const { active, ask } = useAgentChoice()
+  const task = useTaskAgent()
+  const { active, ask } = task
   const [current, setCurrent] = useState("")
   const [version, setVersion] = useState("")
   const [limit, setLimit] = useState(2)
@@ -129,7 +130,7 @@ function Trials({ project, trace }: Props) {
             </label>
           </div>
         </fieldset>
-        <AgentFields label="Trial" disabled={prepare.going} />
+        <AgentFields task={task} label="Trial" disabled={prepare.going} />
         <p className={hint}>Stops on a regression against the control or recorded answers, a missing score, an error or the trial limit. Review both messages before sending.</p>
         <Button className="justify-self-start" variant="outline" size="sm" loading={prepare.going}
           disabled={!selected || !version.trim() || prepare.going}
@@ -148,12 +149,12 @@ function Trials({ project, trace }: Props) {
           <pre tabIndex={0} className="max-h-40 overflow-auto rounded-md bg-muted p-3 text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</pre>
         </div>)}
         <p className={hint}>Check both messages for sensitive text. Expected answers stay local. The request limit does not cap provider charges.</p>
-        <Approval key={review.stamp} label="Trial" action="Start trials" description={`Send up to ${review.maxCalls} requests to`}
-          ready={!!selected} busy={busy} send={agent => void start.run(async () => {
+        <Approval selection={task} key={review.stamp} label="Trial" action="Start trials" description={`Send up to ${review.maxCalls} requests to`}
+          ready={!!selected} busy={busy} send={() => void start.run(async () => {
             setPacket(undefined)
             history.reload()
             try {
-              await ask<Batch>("run_research_trials", { ...args, preview: review.message, stamp: review.stamp }, agent)
+              await ask<Batch>("run_research_trials", { ...args, preview: review.message, stamp: review.stamp })
               setVersion("")
             } finally { history.reload() }
           })} />

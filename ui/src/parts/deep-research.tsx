@@ -8,7 +8,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmente
 import { toast } from "@/components/ui/toast"
 import { Textarea } from "@/components/ui/textarea"
 import { ago, count } from "@/lib/words"
-import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
+import { AgentFields, useTaskAgent } from "@/parts/agent-switcher"
 import { ReadingOptions } from "@/parts/reading-tools"
 import { ChangePlan } from "@/parts/change-plan"
 import type { Paper } from "@/parts/research"
@@ -140,7 +140,6 @@ function Handoff({ report, project, caseId, papers, refresh, close }: Props & { 
 
 export default function DeepResearch(props: Props) {
   const windows = useNativeWindows()
-  const { active, ask, title, preference, agents, discover, looking, error } = useAgentChoice()
   const read = (source: StudySource) => {
     const saved = props.papers.find(p => p.id === source.id)
     if (saved && differs(saved, source)) {
@@ -166,6 +165,11 @@ export default function DeepResearch(props: Props) {
   const [trail, setTrail] = useState<SearchLog[]>([])
   const [failures, setFailures] = useState<string[]>([])
   const [review, setReview] = useState(false)
+  // Planning receives a question. Synthesis has a separate recipient and receives selected records.
+  const planner = useTaskAgent()
+  const writer = useTaskAgent(review ? "review" : "sources")
+  const task = review ? writer : planner
+  const { active, ask, title, preference, agents, discover, looking, error } = task
   const [previousId, setPreviousId] = useState<string>()
   const [report, setReport] = useState<ResearchReport>()
   const [confirm, setConfirm] = useState(false)
@@ -197,6 +201,7 @@ export default function DeepResearch(props: Props) {
     back()
     setLinked(undefined)
     setReplace(undefined)
+    planner.reset()
     setTopic("")
     setFilter("")
     setPreviousId(undefined)
@@ -347,6 +352,7 @@ export default function DeepResearch(props: Props) {
       if (busy) return
       back()
       setLinked(undefined)
+      planner.reset()
       setTopic(report.topic)
       setPreviousId(report.id)
       // The report keeps its history. A follow-up starts a fresh search allowance.
@@ -375,7 +381,7 @@ export default function DeepResearch(props: Props) {
         <p className="reading-copy mt-2">{row.text}</p>
       </details></li>)}
     </ul>
-    {!windows && (agents ? <AgentFields label="Report" disabled={busy} /> : <div className="flex flex-wrap items-center gap-3">
+    {!windows && (agents ? <AgentFields label="Report" task={task} disabled={busy} /> : <div className="flex flex-wrap items-center gap-3">
       <Button size="sm" variant="outline" disabled={busy || looking} onClick={() => discover(true)}><Bot />{looking ? "Checking agents…" : "Choose an agent"}</Button>
       <span className={hint}>Check configured providers without sending the study.</span>
       <ProblemNote problem={error} />
@@ -428,16 +434,14 @@ export default function DeepResearch(props: Props) {
         select(draft.sources.map(s => s.ref))
       }} />
       {!windows ? <div className="flex flex-wrap items-center gap-3">
-        {preference && !agents ? <>
-          <Button size="sm" variant="outline" disabled={busy || looking} onClick={() => discover(true)}><Bot />{looking ? "Checking agents…" : "Use " + title}</Button>
-          <p className={hint + " min-w-40 flex-1"}>Check configured providers to plan searches, or enter terms yourself.</p>
+        {agents ? <AgentFields label="Plan" task={task} disabled={busy} /> : <>
+          <Button size="sm" variant="outline" disabled={busy || looking} onClick={() => discover(true)}><Bot />{looking ? "Checking agents…" : preference ? "Use " + title : "Choose an agent"}</Button>
           <ProblemNote problem={error} />
-        </> : <>
+        </>}
         <Button size="sm" variant="outline" disabled={busy || !question || !active} onClick={() => start("Planning searches…", async () => {
           setSteps(await ask<Step[]>("research_plan", { topic: question }))
-        })}><Bot />Plan searches</Button>
-        <p className={hint + " min-w-40 flex-1"}>{active ? "Sends only your question to " + title + ". Review the terms before searching." : "Choose an agent in the toolbar to plan searches, or enter terms yourself."}</p>
-        </>}
+        })}>Plan searches</Button>
+        <p className={hint + " min-w-40 flex-1"}>{active ? "Sends only your question to " + title + ". Review the terms before searching." : "Choose an agent to plan searches, or enter terms yourself."}</p>
       </div> : <p className={hint}>Search and read saved reports here. Restart with WSL 2 for agent planning and synthesis.</p>}
     </section>
     <section className="grid min-w-0 gap-3 border-t border-border pt-4">

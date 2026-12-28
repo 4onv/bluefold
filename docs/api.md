@@ -361,7 +361,7 @@ Bluefold uses the `ssh` program and settings you already have. It never asks for
 
 ## Agents and improvements
 
-The toolbar shares a local preference across Eval, Train and Research. It applies to future actions. Switching agents leaves running jobs unchanged. Scripts still pass an agent explicitly to the calls below. The default for `improve` remains `"fixed"`.
+Settings → Agents stores the default for new tasks. The picker beside a request overrides it for that task only. Set as default saves that choice for future tasks. Running jobs keep their settings. Scripts still pass an agent explicitly to the calls below. The default for `improve` remains `"fixed"`.
 
 | Call | Result |
 | --- | --- |
@@ -372,7 +372,8 @@ The toolbar shares a local preference across Eval, Train and Research. It applie
 | `set_agent_preference(agent, model=None, effort=None)` | Save a known program or server ID with an optional model and effort locally and return the saved choice. To clear the choice, call `set_agent_preference(None)`. The fixed plan is a training mode and cannot be saved as an agent. The preference contains no credentials. |
 | `agents()` | Who can plan: `{id, name, maker, kind, program, installed, version, signedIn, account, plans, signIn, offline, tested, models, link, note}`. `kind` is `plan` (the fixed plan), `program` or `server`. `account` says who pays, never a name or an address. `offline` means that nothing leaves this computer |
 | `agent_choices(agent, refresh=None)` | The models an agent offers and how much of your plan is used, as the agent itself reports it. See [Models and usage](#models-and-usage) |
-| `agent_questions(days=30)` | What Bluefold itself asked in these days: `{days, agents}`. Each agent has `{agent, name, lastAt, questions, uncounted, inputTokens, outputTokens, models, uses}`. `uncounted` is the number of requests whose tokens the agent did not count. `uses` splits them into `improve`, `analysis`, `review`, `draft`, `trial`, `research`, `code` and `test`. The file is `~/.bluefold/agent-questions.jsonl`. It holds no text of a request |
+| `usage_overview(project=None)` | Local subscription cache IDs in `cachedAgents` and saved project subtotals in `project` (null without a project). Each of `traces` and `inference` reports `count`, `tokenCount`, `totalTokens`, `costCount` and `totalCostUsd`. Counts show how many records reported each metric. Traces exclude examples and prompt trials. Inference includes measured sample requests and excludes warmups. Costs reflect reported amounts or saved benchmark pricing. No provider is contacted. |
+| `agent_questions(days=30)` | What Bluefold itself asked in these days: `{days, agents}`. Each agent has `{agent, name, lastAt, questions, uncounted, inputTokens, outputTokens, models, uses}`. `uncounted` is the number of requests whose tokens the agent did not count. `uses` splits them into `improve`, `analysis`, `review`, `trial`, `research` and `test`. The file is `~/.bluefold/agent-questions.jsonl`. It holds no text of a request |
 | `test_agent(agent, model=None, effort=None)` | Asks for one tiny answer: `{seconds, fenced, model}`. `fenced` says whether the system also keeps the agent out of the project folder. `model` is the one that answered, if the agent says so |
 | `message_to_agent(project, run, runs=3, minutes=60, goal="", examples=0)` | The first message, word for word, with the numbers as they are now. Nothing is sent |
 | `improve(project, run, agent="fixed", runs=3, minutes=60, goal="", examples=0, model=None, on=None, effort=None)` | Task. Up to `runs` new runs like `run`. Result: `{id, best, sentence, outcome, runs}`. `outcome` is `sentence` without the reason why it stopped, if the last round says that already |

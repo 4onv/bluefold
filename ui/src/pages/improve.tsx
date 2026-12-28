@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { NumberField } from "@/components/ui/number-field"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
-import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
+import { AgentFields, useAgentChoice, useTaskAgent } from "@/parts/agent-switcher"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { Timeline, TimelineItem } from "@/components/ui/timeline"
@@ -63,10 +63,11 @@ export default function ImprovePage({ project, runs, open, from, onChange }: { p
 }
 
 function NewSession({ project, runs, onStart, initial }: { initial?: string; project: string; runs: Run[]; onStart: (id: string) => void }) {
-  const { active, selected: agent } = useAgentChoice()
   const able = runs.filter(r => r.origin === "made here" && over(r.state) && !r.exported)
   const [from, setFrom] = useState<string | undefined>(initial)
   const start = from ? able.find(r => r.run === from) : [...able].reverse().find(r => r.state === "finished") ?? able.at(-1)
+  const task = useTaskAgent(start?.run)
+  const { active, selected: agent } = task
   const [guided, setGuided] = useState(false)
   const [many, setMany] = useState<number | null>(3)
   const [minutes, setMinutes] = useState<number | null>(60)
@@ -96,7 +97,7 @@ function NewSession({ project, runs, onStart, initial }: { initial?: string; pro
               className="rounded-md px-3 py-1 text-xm text-muted-foreground focus-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
               onClick={() => setGuided(!!i)}>{name}</button>)}
         </div>
-        {guided ? <AgentFields label="Training" disabled={act.going} /> :
+        {!guided &&
           <p className="text-xm text-muted-foreground">Try one change at a time from the best run so far. Works offline.</p>}
       </div>
       <div className="grid gap-5 sm:grid-cols-3">
@@ -121,9 +122,9 @@ function NewSession({ project, runs, onStart, initial }: { initial?: string; pro
         </div>
       )}
       <ProblemNote problem={act.problem} />
-      <div className="flex flex-wrap items-center gap-3">
-      <Button type="submit" className="w-fit" disabled={act.going || guided && !active} loading={act.going && !reading}><Route aria-hidden="true" />Plan and train</Button>
-        <span className="text-xs text-muted-foreground">Up to {count(many ?? 3, "run")} · {count(minutes ?? 60, "minute")} total</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {guided && <AgentFields task={task} label="Training" disabled={act.going} />}
+        <Button type="submit" className="w-fit" disabled={act.going || guided && !active} loading={act.going && !reading}><Route aria-hidden="true" />Plan and train</Button>
       </div>
       <Dialog open={reading} onOpenChange={setReading}>
         <DialogContent className="sm:max-w-3xl"><DialogHeader><DialogTitle>The first message to {agent?.name}</DialogTitle><DialogDescription>Word for word{start.answers?.practice && start.answers["practice-before"] ? "" : `, except that ${start.run} answers the practice questions first and what comes out is added`}. Later messages add the runs in between, and every one of them is kept in your project.</DialogDescription></DialogHeader>{text && <CodeBlock title="Message" label="Message" wrap code={text} className="[--code-height:55vh]" />}</DialogContent>

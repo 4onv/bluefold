@@ -4,7 +4,7 @@
 
 [Bluefold](https://bluefold-ai.github.io/bluefold/) is an open-source AI agent for AI researchers, engineers, and infrastructure teams. Use the desktop app to turn papers into experiments, debug agent runs, and fine-tune models. The [development build](#benchmark-a-model-server) also lets you benchmark inference on your own endpoints.
 
-[Download Bluefold 0.1.6](https://github.com/bluefold-ai/bluefold/releases/tag/v0.1.6) for your operating system. The app includes Python, uv, and the interface.
+[Download Bluefold 0.2.0](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.0) for your operating system. The app includes Python, uv, and the interface.
 
 [macOS](#macos) · [Windows](#windows) · [Linux](#linux) · [Updates](#updating-bluefold) · [Local files](#local-files)
 
@@ -53,11 +53,11 @@ Training packages, model weights, and third-party agents are separate. **Train o
 
 ## Updating Bluefold
 
-**Using 0.0.1–0.1.5?** Save your work and stop local training. Choose **Bluefold → Check for Updates… → Update**. Version 0.1.6 adds OpenTelemetry support and native controls for connecting your app. It needs a full desktop installation. Complete the installer steps or replace your AppImage, then reopen Bluefold. Future releases with the same runtime can update in place.
+**Using 0.0.1–0.1.6?** Save your work and stop local training. Choose **Bluefold → Check for Updates… → Update**. Version 0.2.0 adds background downloads and lets you install updates later. It needs a full desktop installation. Complete the installer steps or replace your AppImage, then reopen Bluefold. Future releases with the same runtime can update in place.
 
-### Moving from 0.2.0–0.6.0
+### Moving from legacy 0.2.0–0.6.0 builds
 
-**Install 0.1.6 manually once.** Bluefold’s version numbering has restarted. Older apps can’t offer a lower version through **Check for Updates…**.
+**Install 0.2.0 manually once.** Bluefold’s version numbering has restarted. Older apps can’t offer an equal or lower version through **Check for Updates…**.
 
 1. Save your work, stop local training and quit Bluefold. Back up your [project and data folders](#local-files) and keep them in place.
 2. Replace the app using the instructions for [macOS](#macos), [Windows](#windows) or [Linux](#linux). If you installed the CLI separately, [reinstall it with uv](#command-line).
@@ -161,25 +161,34 @@ In the development build, choose **Agent → Evidence → Regression**. Select t
 ### Switch agents
 
 1. Sign in through your agent’s own program. On Windows, [restart with WSL 2](#train-with-wsl-2) first.
-2. Open **Agent** in the toolbar and choose a signed-in program or a configured model server. Bluefold saves the agent ID with your model and effort locally. The program handles authentication.
-3. Choose a **Model** and an **Effort** in the same menu. The list comes from the agent’s own program. You can also type an ID. Each agent gets its last model back when you return to it.
-4. Open the menu under the selected agent’s name to switch, or choose **No agent** to clear the preference. The new choice applies to future requests. Existing jobs keep their original agent.
-
-The toolbar shows the agent, its model and the limit you are closest to. The menu lists every limit of your plan with the time it resets. Claude Code and Codex report them. For Cursor, the menu links to your account page. See [what each agent reports](../README.md#choose-a-model-and-check-your-usage).
+2. In **Settings → Agents**, choose a default program or model server, model and reasoning effort. A program can also accept a typed model ID. Choose **No agent** to clear the saved choice.
+3. Open a task such as **Agent review**. Select the assistant beside **Send for review**. You can change the model and reasoning effort here without changing the default for other tasks.
+4. Use **Set as default** to save the current choice for new tasks. Running jobs keep their original settings. Review the message and the recipient before sending.
 
 If an agent is missing, choose **Manage agents** to check setup. After signing in, choose **Refresh agents**. If your saved agent is unavailable, choose another explicitly.
 
 For example, ask Codex to review a trace, then switch to Claude Code to study a paper. **Post-training → Plan runs** starts with **Fixed plan**. Choose **Use agent** if you want the selected agent to propose settings. See [agent setup](../README.md#your-agent-your-own-sign-in).
 
+### Usage
+
+Click the **Usage** icon beside **Settings** at the bottom of the sidebar. The popover shows saved plan limits and reset times, including activity outside Bluefold. Switching accounts here leaves your task and default agent unchanged.
+
+If the list is empty, choose **Find agents**. Refresh the selected account for a new reading. See [what each agent reports](../README.md#choose-a-model-and-check-your-usage).
+
+Open either view in the popover without leaving your work.
+
+- **Project usage** shows tokens and costs for saved traces and inference requests separately. Trace totals exclude examples and prompt trials. Benchmarks include measured sample workloads, use saved rates and exclude warmups. Partial totals show how many records contributed. Missing amounts appear as **Not reported**.
+- **Request history** counts assistant calls across projects on this computer over 7, 30 or 90 days. It shows reported tokens without estimating subscription charges.
+
 ### Settings
 
-Choose the gear in the top right or press **⌘,** on macOS and **Ctrl+,** on Windows or Linux. Settings opens over the current page. Changes save automatically. Press **Esc** to return to your work.
+Choose **Settings** at the bottom of the sidebar or press **⌘,** on macOS and **Ctrl+,** on Windows or Linux. Settings opens over the current page. Changes save automatically. Press **Esc** to return to your work.
 
 | Section | What you can change |
 | --- | --- |
 | Appearance | Choose a color theme and a light or dark mode. Preview the interface font, text size and code font. Reduce motion across the app. A missing font uses a local fallback. |
 | General | Choose **Experiments** or another launch page. Set the Home workspace, default Agent Home mode and first Research tab. Collapse the docked sidebar or open the pages for tools, models and computers. Direct links still open the requested page. |
-| Agents | [Select an agent](#switch-agents), its model and its reasoning effort when available. Refresh the list or open **Manage agents** for setup. The toolbar always uses the same choice. |
+| Agents | [Select an agent](#switch-agents), its model and its reasoning effort when available. Refresh the list or open **Manage agents** for setup. A task can override this default. |
 | Workflows | Set refresh intervals for Live trace and Watch. Set the number of attempts for new workflow verifications and the default method for new training runs. Data sent from Eval keeps its own method. Existing plans keep their approval requirements. |
 | Privacy | Hide recent activity and suggestions on Home. Stop remembering log paths to clear the Watch shortcuts from this browser or desktop session. The log files stay on disk. |
 | Updates | See the running version. The new desktop installer adds manual and optional daily update checks here. Earlier installations can use the application menu after an in-app update. Development builds and browser sessions link to GitHub releases. |
@@ -190,7 +199,7 @@ Choose the gear in the top right or press **⌘,** on macOS and **Ctrl+,** on Wi
 
 In **Settings → Appearance**, select **Bluefold** (default), **GitHub**, **VS Code**, or **Solarized** under **Color theme**. The previews show how each palette looks in the current mode. Choose **System** to follow your device, or select **Light** or **Dark** to keep a fixed mode.
 
-The toolbar’s **Appearance** menu offers the same choices. Changing the mode keeps the selected color theme.
+Changing the mode keeps the selected color theme.
 
 | Desktop action | macOS | Windows and Linux |
 | --- | --- | --- |
@@ -207,13 +216,13 @@ On macOS, use **Bluefold → Settings…** or the **View** menu for navigation. 
 
 ## Check your download
 
-Download [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/SHA256SUMS) from the same release. Run the command for your platform in the download folder, substituting the exact filename you downloaded.
+Download [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/SHA256SUMS) from the same release. Run the command for your platform in the download folder, substituting the exact filename you downloaded.
 
 | System | Command |
 | --- | --- |
-| macOS | `shasum -a 256 Bluefold-0.1.6-mac-arm64.dmg` |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Bluefold-0.1.6-win-x64.exe` |
-| Linux | `sha256sum Bluefold-0.1.6-linux-x64.AppImage` |
+| macOS | `shasum -a 256 Bluefold-0.2.0-mac-arm64.dmg` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Bluefold-0.2.0-win-x64.exe` |
+| Linux | `sha256sum Bluefold-0.2.0-linux-x64.AppImage` |
 
 Compare the full hash with the line for your filename. Letter case is immaterial. If the values differ, stop and download the file again from the release page.
 
@@ -221,13 +230,13 @@ The macOS app is ad hoc signed and has no Apple notarization. The Windows instal
 
 ## macOS
 
-The app requires macOS 13 or newer. Choose the [Apple silicon DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/Bluefold-0.1.6-mac-arm64.dmg) for an M-series Mac or the [Intel DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/Bluefold-0.1.6-mac-x64.dmg) for an Intel Mac. Open the disk image, drag Bluefold to Applications and launch it from there.
+The app requires macOS 13 or newer. Choose the [Apple silicon DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/Bluefold-0.2.0-mac-arm64.dmg) for an M-series Mac or the [Intel DMG](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/Bluefold-0.2.0-mac-x64.dmg) for an Intel Mac. Open the disk image, drag Bluefold to Applications and launch it from there.
 
 Local training requires Apple silicon. TRL requires macOS 14 or later and MLX-LM requires macOS 15 or later. On Intel, you can compare evaluation files and monitor logs. Use the Apple silicon build on an M-series Mac so the trainers see its native architecture.
 
 ## Windows
 
-Run the [Windows x64 installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/Bluefold-0.1.6-win-x64.exe) and open Bluefold. It starts in native Windows mode. WSL is optional for working with existing data and results.
+Run the [Windows x64 installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/Bluefold-0.2.0-win-x64.exe) and open Bluefold. It starts in native Windows mode. WSL is optional for working with existing data and results.
 
 | Task | Where to start |
 | --- | --- |
@@ -258,13 +267,13 @@ If the app cannot connect, reopen Bluefold in Windows mode. Check that your defa
 
 Choose one package for x86-64 Linux.
 
-- **[AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/Bluefold-0.1.6-linux-x64.AppImage)**. After checking the file, run `chmod +x Bluefold-0.1.6-linux-x64.AppImage`, then `./Bluefold-0.1.6-linux-x64.AppImage` from the same folder.
-- **[Debian or Ubuntu package](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/Bluefold-0.1.6-linux-x64.deb)**. Open the file in your package manager, install it and launch Bluefold from the applications menu.
+- **[AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/Bluefold-0.2.0-linux-x64.AppImage)**. After checking the file, run `chmod +x Bluefold-0.2.0-linux-x64.AppImage`, then `./Bluefold-0.2.0-linux-x64.AppImage` from the same folder.
+- **[Debian or Ubuntu package](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/Bluefold-0.2.0-linux-x64.deb)**. Open the file in your package manager, install it and launch Bluefold from the applications menu.
 
-If you already installed the Debian package from the previous series, the package manager treats 0.1.6 as a downgrade. From the folder containing the [verified download](#check-your-download), run the following command and review the proposed changes before confirming.
+If you already installed the Debian package from the previous series, the package manager treats 0.2.0 as a downgrade. From the folder containing the [verified download](#check-your-download), run the following command and review the proposed changes before confirming.
 
 ```sh
-sudo apt install --allow-downgrades ./Bluefold-0.1.6-linux-x64.deb
+sudo apt install --allow-downgrades ./Bluefold-0.2.0-linux-x64.deb
 ```
 
 The AppImage keeps a copy of its Python runtime under `$XDG_DATA_HOME/bluefold` (normally `~/.local/share/bluefold`) so training environments still work after the image unmounts.
@@ -273,15 +282,15 @@ For a machine without a graphical desktop, use the CLI or [connect to it over SS
 
 ## Command line
 
-To install the standalone CLI, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.1.6/bluefold-0.1.6-py3-none-any.whl) or install the tagged source with Git as shown below. For training on Windows, run these commands inside WSL 2.
+To install the standalone CLI, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/bluefold-0.2.0-py3-none-any.whl) or install the tagged source with Git as shown below. For training on Windows, run these commands inside WSL 2.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.1.6
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.2.0
 bluefold --version
 bluefold
 ```
 
-To replace an existing uv installation, use `uv tool install --reinstall git+https://github.com/bluefold-ai/bluefold.git@v0.1.6`. Check that `bluefold --version` prints `0.1.6`.
+To replace an existing uv installation, use `uv tool install --reinstall git+https://github.com/bluefold-ai/bluefold.git@v0.2.0`. Check that `bluefold --version` prints `0.2.0`.
 
 Running `bluefold` opens the interface in your default browser. See the [terminal walkthrough](../README.md#command-line) for a complete sample run. You can use the desktop app without installing this separate CLI.
 

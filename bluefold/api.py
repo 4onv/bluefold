@@ -157,6 +157,7 @@ from .training_workflow import (
     training_log,
     training_workflow,
 )
+from .usage import usage_overview
 from .workflows import run_workflow, workflow_preview, workflow_stability, workflows
 
 __all__ = [
@@ -171,7 +172,7 @@ __all__ = [
     "replay_options", "replay_case", "reproduction_preview", "run_reproduction", "reproduction_result", "remove_reproduction",
     "try_refund_fix", "workflows", "workflow_preview", "run_workflow", "workflow_stability",
     "client_preferences", "set_client_preferences", "reading_view", "keep_reading_view", "dismiss_reading_item",
-    "agent_preference", "set_agent_preference", "add_model_server", "forget_model_server", "model_servers",
+    "agent_preference", "set_agent_preference", "usage_overview", "add_model_server", "forget_model_server", "model_servers",
     "search_research", "research_answer_preview", "research_answer", "research_answers", "research_answer_detail", "remove_research_answer",
     "research_recommendations", "rate_research_source", "research_cases", "link_research_case",
     "research_trial_preview", "research_trials", "run_research_trials", "stop_research_trials",

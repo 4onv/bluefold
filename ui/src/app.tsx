@@ -1,13 +1,16 @@
 import { Activity as RetainedView, lazy, Suspense, useEffect, useState } from "react"
-import { Check, ChevronDown, ChevronRight, SunMoon, FolderOpen, FolderPlus } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, Gauge, Settings, FolderOpen, FolderPlus } from "lucide-react"
 import { over, going, useAction, useCall, call, type Project, type Run, type Task, ended } from "@/api"
+import { Popover } from "radix-ui"
 import { Button } from "@/components/ui/button"
+import { menuPanel } from "@/components/ui/menu-styles"
+import { Spinner } from "@/components/ui/spinner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Progress } from "@/components/ui/progress"
-import { Sidebar, SidebarFooter, SidebarProvider, SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
+import { Sidebar, SidebarFooter, SidebarItem, SidebarProvider, SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
@@ -27,11 +30,11 @@ import { RunsPage } from "@/pages/runs"
 import { StartPage } from "@/pages/start"
 import { WindowsStart } from "@/pages/windows"
 import { NativeWindows, type Platform, useNativeWindows } from "@/platform"
-import { AgentProvider, AgentSwitcher } from "@/parts/agent-switcher"
+import { AgentProvider } from "@/parts/agent-switcher"
 import { amount, ProblemNote } from "@/parts/state"
-import { colorThemes, usePreferences, type Preferences } from "@/parts/preferences"
+import { usePreferences } from "@/parts/preferences"
 import { UpdatePill, UpdateProvider } from "@/parts/updates"
-import { SettingsButton } from "@/parts/settings"
+import { SettingsDialog } from "@/parts/settings"
 import { at, go, useRoute } from "@/route"
 
 const ConnectPage = lazy(() => import("@/pages/connect").then(module => ({ default: module.ConnectPage })))
@@ -53,27 +56,7 @@ const ToolsPage = lazy(() => import("@/pages/tools"))
 const desktop = navigator.userAgent.includes("BluefoldDesktop/")
 const macWindow = desktop && navigator.userAgent.includes("Macintosh")
 
-function Theme() {
-  const { prefs, update } = usePreferences()
-  return <DropdownMenu>
-    <DropdownMenuTrigger asChild>
-      <Button variant="ghost" size="icon" aria-label="Appearance" title="Appearance" className="text-muted-foreground"><SunMoon aria-hidden="true" /></Button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="min-w-40">
-      <DropdownMenuLabel>Mode</DropdownMenuLabel>
-      <DropdownMenuRadioGroup value={prefs.theme} onValueChange={theme => update({ theme: theme as Preferences["theme"] })}>
-        <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
-      </DropdownMenuRadioGroup>
-      <DropdownMenuSeparator />
-      <DropdownMenuLabel>Color theme</DropdownMenuLabel>
-      <DropdownMenuRadioGroup value={prefs.colorTheme} onValueChange={colorTheme => update({ colorTheme: colorTheme as Preferences["colorTheme"] })}>
-        {colorThemes.map(([value, label]) => <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>)}
-      </DropdownMenuRadioGroup>
-    </DropdownMenuContent>
-  </DropdownMenu>
-}
+const Usage = lazy(() => import("@/parts/usage"))
 
 function NavigationToggle() {
   const { mobile, open, setOpen, collapsed, setCollapsed } = useSidebar()
@@ -183,6 +166,22 @@ function Activity({ runs }: { runs: Run[] }) {
   return training ? <a href={at("runs", training.run)} className={look + " focus-ring hover:text-foreground"}>{inner}</a> : <div className={look}>{inner}</div>
 }
 
+function UsageButton({ project }: { project: string | null }) {
+  return <Popover.Root>
+    <Popover.Trigger asChild>
+      <Button size="icon" variant="ghost" aria-label="Usage" title="Usage" className="size-8 text-muted-foreground hover:text-foreground pointer-coarse:size-11">
+        <Gauge aria-hidden="true" className="size-4" />
+      </Button>
+    </Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content aria-label="Usage" side="top" sideOffset={5} collisionPadding={8}
+        className={cn(menuPanel, "max-h-[min(24rem,var(--radix-popover-content-available-height))] w-[19rem] max-w-[calc(100vw-1rem)] origin-(--radix-popover-content-transform-origin) overscroll-contain text-xm")}>
+        <Suspense fallback={<Spinner className="m-2" />}><Usage key={project} project={project} /></Suspense>
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>
+}
+
 const evalPages = ["connect", "eval", "baseline", "live", "import", "regression", "examples"]
 const pages: Record<string, string> = { home: "Home", code: "Code", experiments: "Experiments", inference: "Inference", benchmark: "Inference benchmark", baseline: "Import agent results", connect: "Connect an agent", research: "Research", eval: "Monitor", live: "Live trace", import: "Import trace", regression: "Regression", examples: "Training examples", runs: "Runs", "training-compare": "Compare runs", "training-review": "Training review", prepare: "Prepare data", new: "New run", improve: "Plan runs", cycle: "Improvement", compare: "Compare", watch: "Watch", tools: "Tools", models: "Models", agents: "Agents", computers: "Computers" }
 
@@ -190,6 +189,7 @@ export function App() {
   const route = useRoute()
   const { prefs, update } = usePreferences()
   const collapsed = prefs.sidebarCollapsed
+  const [settings, setSettings] = useState(false)
   const [startPage] = useState(prefs.startPage)
   const { data: platform, problem: platformProblem } = useCall<Platform>("platform")
   const windows = platform === "windows"
@@ -199,7 +199,7 @@ export function App() {
   const [visitedResearch, setVisitedResearch] = useState(false)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
   const [pending, setPending] = useState<{ folder: string; id?: string; from: string } | null>(null)
-  const requested = route[0] ?? startPage
+  const requested = route[0] === "usage" ? "home" : route[0] ?? startPage
   const page = windows && ![...evalPages, "cycle", "home", "experiments", "inference", "benchmark", "research", "runs", "watch", "compare", "training-compare", "training-review", "tools", "prepare"].includes(requested) ? "runs" : requested
   const detail = page === requested ? route[1] : undefined
   const workspace = useWorkspace(page, route)
@@ -271,16 +271,21 @@ export function App() {
             entry={{ href: page === "research" ? at(page) : page === "home" ? at(page, workspace) : route[0] === page ? at(...route) : at(page),
               title: page === "home" ? { agent: "Agent home", training: "Post-training home", inference: "Inference" }[workspace] :
                 page === "research" ? "Research" : [pages[page], breadcrumb].filter(Boolean).join(" · ") }} />
-          <AgentSwitcher />
           <UpdatePill toolbar />
-          <Theme />
-          <SettingsButton />
         </header>
         <div className="workspace flex min-h-[calc(100dvh-var(--bar-height))]">
           <Sidebar label="Bluefold" className="sticky top-(--bar-height) h-[calc(100dvh-var(--bar-height))] w-(--sidebar-size) p-2 data-collapsed:w-[49px]">
             <WorkspaceNav workspace={workspace} page={page} detail={detail} focus={cycleFocus} runs={runs?.length ?? 0} />
-            {!windows && <SidebarFooter><Activity runs={runs ?? []} /></SidebarFooter>}
-            <UpdatePill />
+            <SidebarFooter>
+              {!windows && <Activity runs={runs ?? []} />}
+              <UpdatePill />
+              <ul className="flex items-center justify-between gap-0.5 border-t border-sidebar-border pt-1.5 group-data-collapsed/sidebar:flex-col">
+                <SidebarItem id="settings-trigger" label="Settings" icon={<Settings aria-hidden="true" />} aria-haspopup="dialog"
+                  aria-keyshortcuts={navigator.userAgent.includes("Macintosh") ? "Meta+," : "Control+,"}
+                  className="gap-1.5 px-1.5 group-data-collapsed/sidebar:px-2" onClick={() => setSettings(true)} />
+                <li><UsageButton project={project} /></li>
+              </ul>
+            </SidebarFooter>
           </Sidebar>
           <div className="workspace-pane min-w-0 flex-1 bg-background">
             {/* Only the visible workspace can request the full pane. */}
@@ -322,6 +327,7 @@ export function App() {
             </main>
           </div>
         </div>
+        <SettingsDialog open={settings} setOpen={setSettings} />
         <Toaster />
         <ProjectDialog kind={dialog} next={next} onDone={() => { setDialog(null); reload() }} />
         </UpdateProvider>

@@ -197,14 +197,20 @@ try {
   await page.getByLabel("Log file path").fill("/test/unsaved")
   await page.setViewportSize({ width: 320, height: 480 })
   await button("Open sidebar").waitFor()
-  // Mac titlebar controls, a project and the three workspace actions must coexist at the largest text size.
+  // The titlebar is reserved for navigation, including at the largest text size.
   await page.waitForFunction(() => {
     const name = document.querySelector('header button[title="Switch project"] > span')
     return name && name.clientWidth >= 48
   })
-  for (const label of ["Switch agent", "Appearance", "Settings"]) {
-    assert.ok(await button(label).evaluate(el => el.getBoundingClientRect().right <= innerWidth), label)
-  }
+  assert.equal(await page.locator("header").getByRole("button", { name: /Switch agent|Appearance|Settings/ }).count(), 0)
+  await button("Open sidebar").click()
+  const footer = page.locator('[data-slot="sidebar-footer"]')
+  await footer.getByRole("button", { name: "Usage" }).waitFor()
+  await footer.getByRole("button", { name: "Settings" }).click()
+  await panel.waitFor()
+  await footer.waitFor({state: "detached"})
+  await dismiss()
+  await page.getByLabel("Log file path").focus()
   await page.keyboard.press("Meta+Comma")
   for (const name of ["Appearance", "General", "Workflows", "Privacy", "Updates"]) {
     await tab(name).click()
@@ -219,12 +225,13 @@ try {
   assert.equal(await page.getByLabel("Log file path").inputValue(), "/test/unsaved")
   assert.equal(await page.getByLabel("Log file path").evaluate(n => n === document.activeElement), true)
   await page.setViewportSize({ width: 1180, height: 760 })
-  await button("Appearance").click()
-  await page.getByRole("menuitemradio", { name: "Solarized" }).click()
+  await button("Settings").click()
+  await palette("Solarized").click()
   await page.waitForSelector("html:not(.dark)[data-color-theme=solarized]")
-  await button("Appearance").click()
-  await page.getByRole("menuitemradio", { name: "Dark" }).click()
+  await panel.getByRole("radio", {name:"Dark", exact:true}).click()
   await page.waitForSelector("html.dark[data-color-theme=solarized]")
+  await saved()
+  await dismiss()
   await button("Settings").click()
   await panel.getByRole("radio", { name: "Dark", checked: true }).waitFor()
   assert.equal(await palette("Solarized").getAttribute("aria-checked"), "true")
@@ -322,6 +329,7 @@ try {
   await page.evaluate(() => window.updatePhase("current"))
   await button("Done").click()
   await card.waitFor({ state: "detached" })
+  await button("Open sidebar").click()
   await button("Settings").click()
   await tab("Updates").click()
   await button("Check for Updates…").click()

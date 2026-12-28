@@ -1,6 +1,11 @@
 # Changes
 
-## Next version
+## 0.2.0
+
+- **Choose an agent for each task.** Switch the reviewer, model or effort beside the request. Choose **Set as default** to reuse that choice.
+- **Check usage without leaving your work.** Click the gauge beside **Settings** for plan limits and reset times. Open project costs or request history when needed.
+- **Review changes in Code.** Inspect edits to selected project files line by line and verify the result.
+- **Compare experiments across workspaces.** Track agent regressions, compare training runs and benchmark inference on local or remote GPUs.
 
 - **Keep evidence with your question.** Preview papers and posts in **Research → Inbox**. Select a passage, choose **Add as evidence** and revisit the original from [**Questions**](docs/research.md#collect-evidence-for-a-question). Link a report to see your project's decisions and regressions alongside the research.
 - **Compare evidence.** Search local papers, PDFs and posts, check cited answers across sources, and tune reading suggestions for each question.

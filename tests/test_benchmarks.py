@@ -151,6 +151,42 @@ def test_reviewed_workload_and_measured_repeats(place, server, config):
     assert api.benchmark_case(place, key, 0, 1) == dict(case, prompt=None, expected=None)
 
 
+def test_usage_across_loads_and_pricing_methods(place, config, server, monkeypatch):
+    config.update(optimization=dict(levels=[1, 2]), warmup=1)
+    config["before"].update(hourlyPrice=3, inputPrice=None, outputPrice=None)
+    key = start(place, config)
+    result = finished(place, key, "done")
+    levels = result["optimization"]["levels"]
+    cost = sum(row["summary"][side]["totalCostUsd"] for row in levels for side in ("before", "after"))
+    assert len(server.calls) == 36
+    monkeypatch.delenv(KEY_ENV)
+    # No provider probe, new network request, or reading of the API key is needed.
+    empty = dict(count=0, tokenCount=0, totalTokens=None, costCount=0, totalCostUsd=None)
+    usage = api.usage_overview(place)
+    assert usage["project"]["traces"] == empty
+    assert usage["project"]["inference"] == dict(count=32, tokenCount=32, totalTokens=32 * 12,
+                                               costCount=32, totalCostUsd=pytest.approx(cost))
+    assert "PRIVATE_" not in json.dumps(usage)
+    assert len(server.calls) == 36
+    api.remove_benchmark(place, key)
+    assert api.usage_overview(place)["project"]["inference"] == empty
+
+
+def test_usage_keeps_known_amounts_when_a_request_fails(place, config, server):
+    suite(place)
+    config.update(version="suite")
+    server.errors.add("PRIVATE_2")
+    config["after"].update(inputPrice=None, outputPrice=None)
+    key = start(place, config)
+    result = finished(place, key, "done")
+    assert result["summary"]["before"]["totalCostUsd"] is None
+    # Six of eight requests reported tokens. Only the baseline was priced.
+    usage = api.usage_overview(place)["project"]
+    assert usage["traces"] == dict(count=4, tokenCount=0, totalTokens=None, costCount=0, totalCostUsd=None)
+    assert usage["inference"] == dict(count=8, tokenCount=6, totalTokens=6 * 12,
+                                      costCount=3, totalCostUsd=pytest.approx(3 * .000014))
+
+
 def test_approval_binds_project_destination_settings_and_workload(place, server, config):
     stamp = api.benchmark_preview(place, config)["stamp"]
     other = place / "other"

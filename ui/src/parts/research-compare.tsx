@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { count, moment } from "@/lib/words"
-import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
+import { AgentFields, useTaskAgent } from "@/parts/agent-switcher"
 import type { ExcerptInput } from "@/parts/excerpt"
 import { locationLabel, type Question } from "@/parts/research-questions"
 import { ProblemNote } from "@/parts/state"
@@ -91,7 +91,8 @@ export default function Compare({ question, papers, open, save, clear }: Props) 
   const pending = useRef<AbortController | null>(null)
   const search = useAction(), action = useAction()
   const windows = useNativeWindows()
-  const { active, ask } = useAgentChoice()
+  const task = useTaskAgent()
+  const { active, ask } = task
   const saved = useCall<Pick<Answer, "topic" | "id" | "createdAt" | "agent">[]>("research_answers", { question_id: question?.id })
   const excerpts: Hit[] = question?.excerpts.map(({id, createdAt: _, ...excerpt}) =>
     ({ ref: null, question: question.topic, questionId: question.id, excerptId: id, excerpt })) ?? []
@@ -217,7 +218,7 @@ export default function Compare({ question, papers, open, save, clear }: Props) 
           <label className="grid gap-2 font-medium">Ask across sources
             <Textarea value={topic} maxLength={500} placeholder="Where do these results disagree, and what changed between tests?" onChange={e => setTopic(e.target.value)} disabled={action.going} /></label>
           {asking ? <>
-            <AgentFields label="Comparison" disabled={action.going} />
+            <AgentFields task={task} label="Comparison" disabled={action.going} />
             <Button size="sm" className="justify-self-start" disabled={!usable || !topic.trim() || !active || action.going} loading={action.going}
               onClick={() => void action.run(async () => {
                 if (!active) return

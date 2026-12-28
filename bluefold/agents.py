@@ -114,7 +114,8 @@ def claude_ask(path, folder, prompt, schema, model, effort=None, *, role=ROLE):
         if said.get("is_error"):
             raise Problem(str(said.get("result") or said.get("subtype")), "agent_failed")
         used = said.get("usage") or {}
-        tokens = sum(used.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+        inputs = [used[k] for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens") if used.get(k) is not None]
+        tokens = sum(inputs) if inputs else None
         models = said.get("modelUsage") or {}  # a small model may have helped, so the one that wrote most is the one that answered
         by = max(models, key=lambda name: models[name].get("outputTokens") or 0, default=None)
         return said.get("structured_output") or found_json(said.get("result")), tokens, used.get("output_tokens"), by

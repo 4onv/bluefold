@@ -50,7 +50,10 @@ function reviewer() {
 }
 const command = join(place, "reviewer.cjs")
 writeFileSync(command, "(" + reviewer.toString() + ")()")
-writeFileSync(join(home, "agents.json"), JSON.stringify({ reviewer: { name: "Test reviewer", command: [process.execPath, command] } }))
+writeFileSync(join(home, "agents.json"), JSON.stringify({
+  planner: { name: "Test planner", command: [process.execPath, command] },
+  reviewer: { name: "Test reviewer", command: [process.execPath, command] },
+}))
 const script = `import sys
 sys.path.insert(0, sys.argv[1])
 from bluefold import server, paper_sources
@@ -94,7 +97,7 @@ try {
   browser = await chromium.launch()
   page = await browser.newPage({ viewport: { width: 1250, height: 820 }, colorScheme: "light" })
   page.setDefaultTimeout(8000)
-  const calls = [], errors = []
+  const calls = [], errors = [], defaults = []
   let discoveries = 0, savingPlan = false, linked = ""
   page.on("pageerror", e => errors.push(e.message))
   page.on("response", response => {
@@ -108,6 +111,7 @@ try {
     const url = new URL(route.request().url())
     if (url.origin !== new URL(address).origin) { errors.push("external request"); return route.abort() }
     if (url.pathname === "/api/agents") discoveries++
+    if (url.pathname === "/api/set_agent_preference") defaults.push(route.request().postDataJSON().agent)
     if (url.pathname === "/api/download_pdf") { errors.push("unexpected paper download"); return route.abort() }
     if (url.pathname === "/api/plan_trace_change") {
       if (!savingPlan || linked) { errors.push("unexpected plan write"); return route.abort() }
@@ -121,6 +125,22 @@ try {
   const button = name => page.getByRole("button", { name, exact: true })
   const tab = name => page.getByRole("tab", { name, exact: true }).click()
   const field = name => page.getByLabel(name, { exact: true })
+  const choose = async (label, name, save = false) => {
+    await button(label + " agent").click()
+    const options = page.getByRole("dialog", { name: label + " options" })
+    const agent = options.getByRole("combobox", { name: label + " agent", exact: true })
+    await agent.click()
+    await page.getByRole("option", { name }).click()
+    await agent.filter({ hasText: name }).waitFor()
+    if (save) {
+      const written = page.waitForResponse(r => r.url().endsWith("/api/set_agent_preference"))
+      await button("Set as default").click()
+      assert.ok((await written).ok())
+    }
+    if (await options.isVisible()) await page.keyboard.press("Escape")
+    await options.waitFor({ state: "detached" })
+    await button(label + " agent").filter({ hasText: name }).waitFor()
+  }
   const select = title => page.getByRole("checkbox", { name: "Select " + title, exact: true })
   const shot = async name => {
     if (screens) await page.screenshot({ path: join(screens, name + ".png"), animations: "disabled" })
@@ -140,10 +160,8 @@ try {
   await field("Study question").fill(topic)
   assert.equal(await button("Plan searches").isDisabled(), true)
   assert.equal(discoveries, 0)
-  await button("Switch agent").click()
-  await page.getByRole("radio", { name: "Test reviewer" }).click()
-  await button("Switch agent").filter({ hasText: "Test reviewer" }).waitFor()
-  await page.keyboard.press("Escape")
+  await button("Choose an agent").click()
+  await choose("Plan", "Test planner")
   assert.deepEqual(calls, [])
   await button("Plan searches").click()
   await field("Search terms 2").waitFor()
@@ -158,7 +176,7 @@ try {
   await shot("deep-plan")
   assert.deepEqual(calls.map(c => c.name), ["research_plan"])
   assert.equal(calls[0].args.topic, topic)
-  assert.equal(calls[0].args.agent, "reviewer")
+  assert.equal(calls[0].args.agent, "planner")
 
   await button("Search papers").click()
   await select("Cost of recovery").waitFor()
@@ -185,6 +203,15 @@ try {
   await page.getByText("Saved drafts · 1").waitFor()
   await button("Review sources").click()
   await button("Create report").waitFor()
+  assert.ok(await button("Create report").isDisabled(), "permission to plan does not select the recipient for sources")
+  await choose("Report", "Test reviewer")
+  assert.deepEqual(defaults, [])
+  await button("Back to sources").click()
+  await button("Plan agent").filter({ hasText: "Test planner" }).waitFor()
+  await button("Review sources").click()
+  assert.ok(await button("Create report").isDisabled(), "returning to source selection drops the temporary report recipient")
+  await choose("Report", "Test reviewer", true)
+  assert.deepEqual(defaults, ["reviewer"])
   assert.equal(await page.getByText("Unrelated work", { exact: true }).count(), 0)
   await page.locator("summary").filter({ hasText: "Retry policies" }).click()
   await page.getByText("A simulation. Some retries recovered failed tasks.", { exact: true }).waitFor()
@@ -295,6 +322,7 @@ try {
   assert.equal(await field("Study question").inputValue(), "")
   // Questions hold only report IDs. Resolve decision details from the active project,
   // including after a reload, without copying private case data into the shared store.
+  await button("Plan agent").filter({ hasText: "Test reviewer" }).waitFor()
   const beforeReload = discoveries
   const question = "How do retry limits affect cost per pass?"
   await tab("Questions")
@@ -369,7 +397,7 @@ try {
   assert.equal(discoveries, beforeReload, "manual follow-up and source review must not probe providers")
   await button("Back to sources").click()
   await button("Use reviewer").click()
-  await button("Plan searches").waitFor()
+  await button("Plan agent").filter({ hasText: "Test reviewer" }).waitFor()
   assert.equal(discoveries, beforeReload + 1)
   assert.equal(calls.length, 6)
 

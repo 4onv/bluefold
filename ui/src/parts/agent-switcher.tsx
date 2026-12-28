@@ -1,16 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
-import { Bot, Check, ChevronDown, RefreshCw, Settings2, TriangleAlert } from "lucide-react"
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { Bot, ChevronDown, RefreshCw } from "lucide-react"
 import { Popover } from "radix-ui"
 import { call, Problem, useAction, useCall, type Agent, type Choices } from "@/api"
 import { Button } from "@/components/ui/button"
-import { menuPanel, menuRow } from "@/components/ui/menu-styles"
+import { menuPanel } from "@/components/ui/menu-styles"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "@/components/ui/toast"
 import { cn } from "@/lib/utils"
-import { chosen, closest, EffortPicker, modelOf, ModelPicker, named, Percent, PlanUsage, sent, unread, UsageLine, useNow, usual, type Choice, type Reading } from "@/parts/agent-choice"
+import { chosen, closest, EffortPicker, modelOf, ModelPicker, named, Percent, sent, unread, UsageLine, useNow, usual, type Choice, type Reading } from "@/parts/agent-choice"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
-import { at, go } from "@/route"
+import { at } from "@/route"
 
 /** `model` and `effort` are what goes to the agent. `earlier` has the same for each agent that was chosen before. */
 type Preference = (Choice & { agent: string; earlier: Record<string, Choice> }) | null
@@ -18,6 +18,8 @@ const labels: Record<string, string> = {
   codex: "Codex", claude: "Claude Code", gemini: "Gemini CLI", cursor: "Cursor", antigravity: "Antigravity",
   ollama: "Ollama", lmstudio: "LM Studio", llamacpp: "llama.cpp",
 }
+
+export const agentLabel = (id: string) => Object.hasOwn(labels, id) ? labels[id] : id
 
 export const readyAgent = (a: Agent) => a.kind !== "plan" && a.installed && a.signedIn !== false && a.models?.length !== 0
 
@@ -97,6 +99,29 @@ const ofServer = (a: Agent): Reading => ({ ...unread, data: {
   usual: null, modelsNote: null, modelsAt: null, usage: null, usageNote: null, usageLink: null, usageAt: null,
 } })
 
+/** Translate between a displayed option and the exact model ID the program needs. */
+function nextPreference(previous: Preference | undefined, agent: Agent, data: Choices | null, choice?: Choice) {
+  const old = previous?.earlier[agent.id]
+  const { model, effort } = choice ? sent(choice, data?.models ?? [])
+    : agent.models ? { model: agent.models.find(m => m === old?.model) ?? agent.models[0] ?? null, effort: null } : old ?? usual
+  return { agent: agent.id, model, effort, earlier: { ...previous?.earlier, [agent.id]: { model, effort } } }
+}
+
+function resolve(preference: Preference | undefined, agents: Agent[] | undefined, readings: Record<string, Reading>, busy: boolean, error: Problem | null) {
+  const id = preference?.agent
+  const ready = agents?.filter(readyAgent) ?? []
+  const selected = ready.find(a => a.id === id)
+  const reading = selected?.kind === "server" ? ofServer(selected) : id ? readings[id] ?? unread : unread
+  // A server has a complete list. What a program offers changes, and people may type an ID.
+  const missingModel = !!selected?.models && (!preference?.model || !selected.models.includes(preference.model))
+  const stale = !!agents && !!preference && (!selected || missingModel)
+  const active = !busy && !error && !stale && selected && preference ? { agent: selected.id, model: preference.model, effort: preference.effort, local: selected.offline } : undefined
+  const title = id ? agents?.find(a => a.id === id)?.name ?? agentLabel(id) : "Agent"
+  const models = reading.data?.models ?? []
+  const choice = chosen(preference ?? usual, models), names = named(choice, models)
+  return { active, selected, preference, ready, stale, title, reading, choice, names }
+}
+
 function useSelection() {
   const windows = useNativeWindows()
   const initial = useCall<Preference>(windows ? null : "agent_preference")
@@ -108,6 +133,7 @@ function useSelection() {
   } : saved
   const id = preference?.agent
   const [found, setFound] = useState<Agent[]>()
+  const committed = useRef<Preference>(undefined)
   const { run, going: looking, problem } = useAction()
   const write = useAction(), writes = useRef(Promise.resolve())
   const { readings, peek, read, blocked, discard, restore } = useReadings()
@@ -139,26 +165,20 @@ function useSelection() {
 
   // Only the preference and the last answers are read on startup. Discovery can contact configured providers.
   useEffect(() => { if (id) void peek(id) }, [id, peek])
-  const ready = agents?.filter(readyAgent) ?? []
-  const selected = ready.find(a => a.id === id)
-  const reading = selected?.kind === "server" ? ofServer(selected) : id ? readings[id] ?? unread : unread
-  // A server has a complete list. What a program offers changes, and people may type an ID.
-  const missingModel = !!selected?.models && (!preference?.model || !selected.models.includes(preference.model))
-  const stale = !!agents && !!preference && (!selected || missingModel)
   const busy = looking || (preference === undefined && !initial.problem)
-  const error = write.problem ?? problem ?? (changed === undefined ? initial.problem : null)
-  const active = !busy && !error && !stale && selected && preference ? { agent: selected.id, model: preference.model, effort: preference.effort, local: selected.offline } : undefined
-
+  const unavailable = problem ?? (changed === undefined ? initial.problem : null)
+  const error = write.problem ?? unavailable
+  const resolved = resolve(preference, agents, readings, busy, error)
   /** Shows at once. One is saved after the other, so the last choice is the one that stays. */
   function save(next: Preference) {
-    const before = preference
     setChanged(next)
     writes.current = writes.current.then(() => write.run(async () => {
       try {
         const saved = await call<Preference>("set_agent_preference", { agent: next?.agent ?? null, model: next?.model ?? null, effort: next?.effort ?? null })
+        committed.current = saved
         setChanged(now => now !== next ? now : saved && next ? { ...saved, earlier: { ...next.earlier, ...saved.earlier } } : saved)
       } catch (err) {
-        setChanged(now => now === next ? before : now)
+        setChanged(now => now === next ? committed.current : now)
         toast.error("Could not save agent selection")
         throw err
       }
@@ -168,12 +188,11 @@ function useSelection() {
   function choose(agent: Agent | null, choice?: Choice) {
     if (busy || (agent && !readyAgent(agent))) return
     if (!agent) return save(null)
-    const next = choice ? sent(choice, readings[agent.id]?.data?.models ?? []) : choiceFor(agent, preference)
-    save({ agent: agent.id, ...next, earlier: { ...preference?.earlier, [agent.id]: next } })
+    save(nextPreference(preference, agent, readings[agent.id]?.data ?? null, choice))
     if (agent.kind === "program" && agent.id !== id) void read(agent.id, "old")
   }
-  /** Refresh usage after a request, except when the agent itself is unavailable. */
-  async function ask<T>(name: string, args: object, who: { agent: string; model: string | null; effort: string | null } | undefined = active) {
+  /** One request to an agent, with its model. Afterwards its program is asked how much of the plan is used now, also when the request failed. */
+  async function ask<T>(name: string, args: object, who: { agent: string; model: string | null; effort: string | null } | undefined = resolved.active) {
     if (!who) throw new Problem("Choose an agent first", "bad_input", null, null)
     const { agent, model, effort } = who
     let refresh = agents?.find(a => a.id === agent)?.kind === "program"
@@ -189,12 +208,7 @@ function useSelection() {
       if (refresh) void read(agent, "usage")
     }
   }
-  const title = id ? agents?.find(a => a.id === id)?.name ?? (Object.hasOwn(labels, id) ? labels[id] : id) : "Agent"
-  const models = reading.data?.models ?? []
-  /** What to show in the fields, and its name. */
-  const raw = preference ? { model: preference.model, effort: preference.effort } : usual
-  const choice = chosen(raw, models), names = named(raw, models)
-  return { agents, discover, choose, ask, active, selected, preference, ready, busy, looking, error, stale, title, reading, readings, peek, read, choice, names }
+  return { agents, discover, choose, ask, busy, looking, error, unavailable, readings, peek, read, saving: write.going, ...resolved }
 }
 
 const Context = createContext<ReturnType<typeof useSelection> | null>(null)
@@ -223,115 +237,102 @@ export function unavailable(a?: Agent) {
   return !a.installed ? "Not installed" : a.signedIn === false ? "Sign in required" : "Unavailable"
 }
 
-export function AgentSwitcher() {
-  const windows = useNativeWindows()
-  const [open, setOpen] = useState(false)
-  const { agents, preference, reading, stale, title, names } = useAgentChoice()
+/**
+ * A task shares discovery and subscription data, never its draft choice. The key
+ * identifies a new task when its host stays mounted (e.g. another paper).
+ */
+export function useTaskAgent(key?: string) {
+  const defaults = useAgentChoice()
+  const [draft, setDraft] = useState<{ key?: string; preference: NonNullable<Preference> }>()
+  if (draft && draft.key !== key) setDraft(undefined)
+  const preference = draft && draft.key === key ? draft.preference : defaults.preference
+  const { agents, readings, busy, unavailable } = defaults
+  // A failed attempt to save a default must not block a valid one-off choice or its retry.
+  const task = resolve(preference, agents, readings, busy, unavailable)
+  const isDefault = preference?.agent === defaults.preference?.agent && preference?.model === defaults.preference?.model && preference?.effort === defaults.preference?.effort
+  function choose(agent: Agent, choice?: Choice) {
+    if (busy || !readyAgent(agent)) return
+    setDraft({ key, preference: nextPreference(preference, agent, readings[agent.id]?.data ?? null, choice) })
+  }
+  function setDefault() {
+    if (task.selected && task.active && !isDefault) defaults.choose(task.selected, task.choice)
+  }
+  function ask<T>(name: string, args: object) {
+    // Passing undefined to defaults.ask would silently send to the default.
+    if (!task.active) throw new Problem("Choose an agent first", "bad_input", null, null)
+    return defaults.ask<T>(name, args, task.active)
+  }
+  const reset = useCallback(() => setDraft(undefined), [])
+  return { ...defaults, ...task, choose, ask, isDefault, setDefault, reset }
+}
+
+type TaskAgent = ReturnType<typeof useTaskAgent>
+const fieldRow = "grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 text-xm"
+const hint = "text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere]"
+
+/** This control only appears at an explicit request surface. Opening the app does not start a program. */
+export function AgentFields({ task, label, disabled }: { task: TaskAgent; label: string; disabled: boolean }) {
+  const { agents, discover, choose, selected, preference, ready, busy, looking, stale, error, title, reading, read, choice, names } = task
+  const program = selected?.kind === "program" ? selected.id : null
+  useEffect(() => { discover() }, [discover])
+  useEffect(() => { if (program) void read(program, "old") }, [program, read])
+  const model = modelOf(choice, reading.data?.models ?? [])
   const limit = closest(reading.data, preference?.model ?? null, useNow())
-  const issue = stale ? unavailable(agents?.find(a => a.id === preference?.agent)) : null
-  const description = issue ? `${title} · ${issue}` : [title, names.model, names.effort, limit && `${limit.name} ${Math.round(limit.used)}% used`].filter(Boolean).join(" · ")
-  return <Popover.Root open={open} onOpenChange={setOpen}>
+  const display = stale ? "Unavailable" : preference ? title : looking ? "Checking agents…" : "Choose agent"
+  const detail = [names.model ?? reading.data?.usual, names.effort].filter(Boolean).join(" · ")
+  const description = [title, detail, stale ? "Unavailable" : limit && `${limit.name} · ${Math.round(limit.used)}% used`].filter(Boolean).join(" · ")
+  return <Popover.Root>
     <Popover.Trigger asChild>
-      <button type="button" aria-label="Switch agent" aria-description={description} title={description}
-        className="flex size-8 shrink-0 items-center justify-center gap-1.5 rounded-md text-xm sm:w-auto sm:px-2 focus-ring hover:bg-control-hover data-[state=open]:bg-control-hover">
-        {issue ? <TriangleAlert className="size-4 text-warning" aria-hidden="true" /> : <Bot className="size-4 text-muted-foreground" aria-hidden="true" />}
-        <span className="hidden max-w-36 truncate sm:block">{preference || windows ? title : "Choose agent"}</span>
-        {issue ? <span className="hidden text-xs text-warning sm:block">{issue}</span> : names.model && <span className="hidden max-w-36 truncate text-muted-foreground md:block">{names.model}</span>}
-        {limit && !stale && <Percent limit={limit} className={limit.tone ? "hidden sm:block" : "hidden md:block"} />}
-        <ChevronDown aria-hidden="true" className="hidden size-3.5 text-muted-foreground sm:block" />
-      </button>
+      <Button type="button" size="sm" variant="ghost" disabled={disabled} aria-label={label + " agent"} aria-description={description}
+        title={description} className="group w-fit max-w-full min-w-0 gap-1.5 px-1.5 font-normal data-[state=open]:bg-control-hover">
+        <Bot aria-hidden="true" className="text-muted-foreground" />
+        <span className={cn("max-w-40 truncate", (stale || error) && "text-warning")}>{display}</span>
+        {detail && !stale && <span className="max-w-44 truncate text-xs text-muted-foreground">{detail}</span>}
+        {limit?.tone && !stale && <Percent limit={limit} />}
+        <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground group-data-[state=open]:rotate-180" />
+      </Button>
     </Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content align="end" sideOffset={4} collisionPadding={8} aria-label="Agent for new requests"
-        className={cn(menuPanel, "max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-1rem)] origin-(--radix-popover-content-transform-origin) p-0 text-xm")}>
-        {windows ? <p className="px-3 py-2.5 text-xs leading-5 text-muted-foreground">To use agents, choose Bluefold → Restart with WSL 2.</p> : <Panel description={description} close={() => setOpen(false)} />}
+      <Popover.Content side="top" align="start" sideOffset={6} collisionPadding={8} aria-label={label + " options"}
+        className={cn(menuPanel, "grid max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] gap-3 overscroll-contain p-3.5 text-xm")}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-medium">{label === "Review" ? "Reviewer" : label + " agent"}</span>
+          <span className={hint}>This task only</span>
+        </div>
+        {agents && ready.length > 0 && <div className={fieldRow}>
+          <span>Agent</span>
+          <Select disabled={disabled || busy} value={selected?.id ?? ""} onValueChange={id => {
+            const next = ready.find(a => a.id === id)
+            if (next) choose(next)
+          }}>
+            <SelectTrigger aria-label={label + " agent"} className="min-w-0"><SelectValue placeholder="Choose an agent" /></SelectTrigger>
+            <SelectContent>{ready.map(a => <SelectItem key={a.id} value={a.id}>{a.name}{a.offline ? " · local" : ""}</SelectItem>)}</SelectContent>
+          </Select>
+          {selected && reading.data?.takesModel !== false && <>
+            <span>Model</span>
+            <ModelPicker label={label + " model"} agent={selected.name} choices={reading.data} asking={reading.asking} complete={selected.kind === "server"} value={choice} disabled={disabled || busy} onChange={next => choose(selected, next)} />
+            {!!model?.efforts.length && <>
+              <span>Effort</span>
+              <EffortPicker label={label + " effort"} model={model} value={choice.effort} disabled={disabled || busy} onChange={effort => choose(selected, { ...choice, effort })} />
+            </>}
+          </>}
+        </div>}
+        {looking ? <p role="status" className={hint}>Checking availability…</p>
+          : stale ? <p role="status" className={hint}>{title}{names.model && " · " + names.model} is unavailable. Refresh or choose another agent or model.</p>
+          : agents && !ready.length ? <p className={hint}>Sign in to an agent or start a model server, then refresh.</p>
+          : selected?.offline ? <p className={hint}>Local model</p>
+          : selected && <UsageLine agent={title} choices={reading.data} model={preference?.model ?? null} />}
+        <ProblemNote problem={error ?? reading.problem} />
+        <div className="flex flex-wrap items-center justify-between gap-1 border-t border-border pt-2">
+          <div className="flex items-center gap-1.5">
+            <Button size="icon-sm" type="button" variant="ghost" aria-label="Refresh agents" title="Refresh agents" disabled={disabled || busy || reading.asking}
+              onClick={() => { discover(true); if (program) void read(program, "all") }}><RefreshCw aria-hidden="true" /></Button>
+            <a className="rounded-sm text-xs text-muted-foreground focus-ring hover:underline" href={at("agents")}>Manage agents</a>
+          </div>
+          {task.active && (task.isDefault ? <span className={hint} role="status">{task.saving ? "Saving…" : "Current default"}</span> :
+            <Button type="button" variant="outline" size="xs" disabled={disabled || task.saving} onClick={task.setDefault}>Set as default</Button>)}
+        </div>
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>
-}
-
-const agentRow = "w-full disabled:pointer-events-none disabled:opacity-50"
-
-function Panel({ description, close }: { description: string; close: () => void }) {
-  const { agents, discover, choose, selected, preference, ready, busy, looking, error, stale, title, reading, readings, peek, read, choice } = useAgentChoice(true)
-  const now = useNow(), rows = [null, ...ready]
-  // No row has the mark while it is not known, or not in the list, what was chosen.
-  const checked = preference === undefined || stale ? -1 : rows.findIndex(a => a?.id === preference?.agent)
-  // Opening the panel asks the agents that were chosen before, so that their limits can be compared. One that was never chosen is not asked.
-  const programs = ready.filter(a => a.kind === "program").map(a => a.id).join("\n")
-  useEffect(() => {
-    for (const id of programs.split("\n").filter(Boolean)) void peek(id).then(data => { if (data || readings[id]?.data || id === preference?.agent) void read(id, "old") })
-  }, [programs]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  function move(event: KeyboardEvent<HTMLDivElement>) {
-    const all = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")], from = all.indexOf(event.target as HTMLButtonElement)
-    const to = { ArrowDown: from + 1, ArrowUp: from - 1, Home: 0, End: all.length - 1 }[event.key]
-    if (to === undefined) return
-    event.preventDefault()
-    all.at(to % all.length)?.focus() // the arrow keys only pass over an agent. Enter or space chooses it
-  }
-  const models = reading.data?.models ?? [], takesModel = reading.data?.takesModel !== false
-  return <div className="divide-y divide-border">
-    <div className="p-1.25">
-      <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Agent for new requests</p>
-      <div role="radiogroup" aria-label="Agent" onKeyDown={move}>
-        {rows.map((a, i) => {
-          const limit = a?.kind === "program" ? closest(readings[a.id]?.data ?? null, choiceFor(a, preference).model, now) : null
-          return <button key={a?.id ?? ""} type="button" role="radio" data-slot="agent-row" aria-checked={i === checked} tabIndex={i === Math.max(0, checked) ? 0 : -1} disabled={busy}
-            className={cn(menuRow, agentRow, "pr-2 pl-7 text-left")} onClick={() => { if (!a || i !== checked || stale || error) choose(a) }}>
-            {i === checked && <Check aria-hidden="true" className="absolute left-2" />}
-            <span className="min-w-0 flex-1 truncate">{a?.name ?? "No agent"}</span>
-            {a?.offline ? <span className="text-xs text-muted-foreground">Local</span> : limit && <Percent limit={limit} />}
-          </button>
-        })}
-      </div>
-      {looking && <p role="status" className="px-2 py-1 text-xs text-muted-foreground">Checking availability…</p>}
-      {error && <p role="alert" className="px-2 py-1 text-xs text-destructive [overflow-wrap:anywhere]">{error.message}</p>}
-      {stale && <p role="status" className="flex items-start gap-1.5 px-2 py-1.5 text-xs text-warning [overflow-wrap:anywhere]"><TriangleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0" />{description}</p>}
-      {agents && !ready.length && <p className="px-2 py-1 text-xs text-pretty text-muted-foreground">No agents available. Sign in to your CLI or start a model server.</p>}
-    </div>
-    {preference && (selected || !agents) && takesModel && <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 p-3">
-      <span className="text-xs text-muted-foreground">Model</span>
-      <ModelPicker label="Model" agent={title} choices={reading.data} asking={reading.asking} complete={selected?.kind === "server"} value={choice} disabled={!selected} onChange={next => { if (selected) choose(selected, next) }} />
-      {!!modelOf(choice, models)?.efforts.length && <>
-        <span className="text-xs text-muted-foreground">Effort</span>
-        <EffortPicker label="Effort" model={modelOf(choice, models)} value={choice.effort} disabled={!selected} onChange={effort => { if (selected) choose(selected, { ...choice, effort }) }} />
-      </>}
-    </div>}
-    {preference && (selected ? selected.kind === "program" : !agents) && (reading.data || reading.asking || reading.problem) &&
-      <PlanUsage agent={title} reading={reading} model={preference.model} onAgain={() => void read(preference.agent, "all")} className="p-3" />}
-    <div className="p-1.25">
-      <button type="button" data-slot="agent-row" disabled={busy} className={cn(menuRow, agentRow, "px-2")} onClick={() => discover(true)}><RefreshCw aria-hidden="true" />Refresh agents</button>
-      <button type="button" data-slot="agent-row" className={cn(menuRow, agentRow, "px-2")} onClick={() => { close(); go("agents") }}><Settings2 aria-hidden="true" />Manage agents…</button>
-    </div>
-  </div>
-}
-
-/** The same choice is editable before each new request. The calling view still owns consent. */
-export function AgentFields({ label, disabled }: { label: string; disabled: boolean }) {
-  const { agents, discover, choose, selected, preference, ready, busy, looking, stale, error, title, reading, read, choice, names } = useAgentChoice(true)
-  const program = selected?.kind === "program" ? selected.id : null
-  useEffect(() => { if (program) void read(program, "old") }, [program, read])
-  const model = modelOf(choice, reading.data?.models ?? [])
-  return <div className="grid min-w-0 gap-2 text-xm">
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
-      {looking || !agents && !error ? <span>Checking availability…</span> : agents && !ready.length ? <span>Sign in to an agent or start a model server.</span> :
-        <Select disabled={disabled || busy} value={error || !selected ? "" : selected.id} onValueChange={id => {
-          const next = ready.find(a => a.id === id)
-          if (next) choose(next)
-        }}>
-          <SelectTrigger aria-label={label + " agent"} size="sm" className="max-w-full"><SelectValue placeholder="Choose an agent" /></SelectTrigger>
-          <SelectContent>{ready.map(a => <SelectItem key={a.id} value={a.id}>{a.name}{a.offline ? " · local" : ""}</SelectItem>)}</SelectContent>
-        </Select>}
-      {selected && !looking && reading.data?.takesModel !== false && <>
-        <ModelPicker label={label + " model"} agent={selected.name} choices={reading.data} asking={reading.asking} complete={selected.kind === "server"} value={choice} disabled={disabled || busy} size="sm" onChange={next => choose(selected, next)} />
-        <EffortPicker label={label + " effort"} model={model} value={choice.effort} disabled={disabled || busy} size="sm" onChange={effort => choose(selected, { ...choice, effort })} />
-      </>}
-      <a className="text-muted-foreground hover:underline" href={at("agents")}>Manage agents</a>
-      <Button size="xs" type="button" variant="ghost" disabled={disabled || busy} onClick={() => discover(true)}>Refresh</Button>
-    </div>
-    {selected && !stale && <UsageLine agent={selected.name} choices={reading.data} model={preference?.model ?? null} />}
-    {stale && <p className="text-muted-foreground [overflow-wrap:anywhere]">{title}{names.model && " · " + names.model} is unavailable. Refresh or choose another agent or model.</p>}
-    <ProblemNote problem={error} />
-  </div>
 }

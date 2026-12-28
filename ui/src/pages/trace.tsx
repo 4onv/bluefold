@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { AgentFields, useAgentChoice } from "@/parts/agent-switcher"
+import { AgentFields, useTaskAgent } from "@/parts/agent-switcher"
 import { EditPlan } from "@/parts/code-launch"
 import { ChangePlan } from "@/parts/change-plan"
 import { HarnessOptimization } from "@/parts/harness-patch"
@@ -30,7 +30,8 @@ type Editor = Props & { close: () => void }
 
 function Review({ project, trace, reload, close }: Editor) {
   const { data: preview, problem } = useCall<string>("trace_message", { project, id: trace.id })
-  const { active: agent, ask } = useAgentChoice()
+  const task = useTaskAgent(trace.id)
+  const { active: agent, ask } = task
   const action = useAction()
   return <>
     <DialogHeader>
@@ -39,17 +40,19 @@ function Review({ project, trace, reload, close }: Editor) {
     </DialogHeader>
     {preview && <pre className="max-h-52 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{preview}</pre>}
     <div className="grid gap-2 text-sm">
-      <AgentFields label="Review" disabled={action.going} />
       <p className="text-xm text-muted-foreground">{agent ? (agent.local ? "Uses your local model." : "Your program or provider may send this message outside this computer and charge for usage.") : "No request is sent until you choose an agent and confirm."}</p>
       {trace.review && <p className="text-xm">A new review replaces the one on this trace.</p>}
     </div>
     <ProblemNote problem={problem ?? action.problem} />
-    <DialogFooter>
-      <Button variant="outline" onClick={close} disabled={action.going}>Cancel</Button>
-      <Button disabled={!agent || !preview || action.going} loading={action.going} onClick={() => void action.run(async () => {
-        await ask("review_trace", { project, id: trace.id, revision: trace.revision, preview })
-        reload(); close()
-      })}>Send for review</Button>
+    <DialogFooter className="flex-row flex-wrap items-center sm:justify-between">
+      <AgentFields task={task} label="Review" disabled={action.going} />
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        <Button variant="outline" onClick={close} disabled={action.going}>Cancel</Button>
+        <Button disabled={!agent || !preview || action.going} loading={action.going} onClick={() => void action.run(async () => {
+          await ask("review_trace", { project, id: trace.id, revision: trace.revision, preview })
+          reload(); close()
+        })}>Send for review</Button>
+      </div>
     </DialogFooter>
   </>
 }

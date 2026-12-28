@@ -6,7 +6,7 @@ import { QuestionWorkspace, ClipDialog, type Question, type QuestionSummary } fr
 import { cn } from "@/lib/utils"
 import { usePreferences } from "@/parts/preferences"
 import { Activity, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { Archive, Bot, ChevronDown, ChevronRight, Inbox, RefreshCw, Search } from "lucide-react"
+import { X, Archive, Bot, ChevronDown, ChevronRight, Inbox, RefreshCw, Search } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -15,9 +15,9 @@ import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "@/components/ui/toast"
-import { useAgentChoice } from "@/parts/agent-switcher"
+import { AgentFields, useTaskAgent } from "@/parts/agent-switcher"
 import { ago, count } from "@/lib/words"
-import { AgentChoice, FOR_YOU, PostReader, Reader, Topics, type Paper, type Post, type ReadingList, type Saved, type SavedPost } from "@/parts/research"
+import { ResearchNotice, FOR_YOU, PostReader, Reader, Topics, type Paper, type Post, type ReadingList, type Saved, type SavedPost } from "@/parts/research"
 import type { ResearchLaunch } from "@/parts/assistance"
 import { ChangePlan } from "@/parts/change-plan"
 import type { Trace } from "@/parts/trace"
@@ -69,8 +69,11 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const searchField = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState("")
   const [goal, setGoal] = useState("")
-  const [enabled, setEnabled] = useState(false)
-  const { active: agent, ask } = useAgentChoice()
+  const [guidedProject, setGuidedProject] = useState<string | null>()
+  const enabled = !windows && guidedProject === project
+  // Discover stays mounted while a paper, study or another workspace is open.
+  const task = useTaskAgent(project ?? undefined)
+  const { active: agent, ask, reset: resetAgent } = task
   const [results, setResults] = useState<Paper[]>()
   const [review, setReview] = useState<Paper[]>()
   const [searched, setSearched] = useState("")
@@ -133,7 +136,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
     setLinkingCase(false)
     last.current = undefined
     setProposal(undefined)
-    setEnabled(false)
+    setGuidedProject(undefined)
     setGoal("")
     setQuery("")
     setResults(undefined)
@@ -145,13 +148,14 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   useEffect(() => {
     if (!intent || intent === last.current || action.going || opened || (intent.paperId && !data)) return
     last.current = intent
+    resetAgent()
     setProposal(undefined)
     if (intent.paperId) {
       const item = data?.find(p => p.id === intent.paperId)
       if (item) { setOpened(item); return }
     }
     if (intent.linkCase && intent.caseId) {
-      setEnabled(false)
+      setGuidedProject(undefined)
       setQuery("")
       setGoal("")
       setResults(undefined)
@@ -163,13 +167,13 @@ export default function ResearchPage({ project, intent }: { project: string | nu
     const deep = prefs.researchTab === "deep"
     setTab(deep ? "deep" : "discover")
     if (deep) setStudying(true)
-    setEnabled(!!intent.guided && !windows)
+    setGuidedProject(intent.guided ? project : undefined)
     setQuery(intent.keywords)
     setGoal(intent.question)
     setResults(undefined)
     setReview(undefined)
     action.clear()
-  }, [intent, action.going, action.clear, opened, data, windows, prefs.researchTab])
+  }, [intent, action.going, action.clear, opened, data, project, prefs.researchTab, resetAgent])
 
   function study(next: StudyRequest) {
     setRequest(next)
@@ -298,16 +302,21 @@ export default function ResearchPage({ project, intent }: { project: string | nu
         <div className="flex flex-wrap justify-between gap-2">
           <Input ref={searchField} type="search" size="sm" className="min-w-40 flex-1 max-sm:basis-full" autoComplete="off" aria-label="Paper search" aria-describedby="paper-search-help" maxLength={180}
             placeholder="Keywords, arXiv ID or link" value={query} disabled={action.going} onChange={e => setQuery(e.target.value)} />
-          {!windows && <Button type="button" size="sm" variant="ghost" aria-pressed={enabled} disabled={action.going} onClick={() => setEnabled(!enabled)}>
-            <Bot aria-hidden="true" />Use agent
-          </Button>}
+          {!windows && <div className="flex min-w-0 max-w-full items-center gap-1">
+            {enabled && <AgentFields label="Research" task={task} disabled={action.going} />}
+            <Button type="button" size={enabled ? "icon-sm" : "sm"} variant="ghost" aria-pressed={enabled} aria-label="Use agent"
+              title={enabled ? "Turn off agent reviews" : "Use agent"} disabled={action.going}
+              onClick={() => { resetAgent(); setGuidedProject(enabled ? undefined : project) }}>
+              {enabled ? <X aria-hidden="true" /> : <><Bot aria-hidden="true" />Use agent</>}
+            </Button>
+          </div>}
           <Button type="submit" size="sm" disabled={!text || action.going || enabled && !agent}>
             <Search aria-hidden="true" />{guided ? lookup ? "Find & review" : "Search & review" : lookup ? "Look up" : "Search"}
           </Button>
         </div>
         <p id="paper-search-help" className="text-xs leading-5 text-muted-foreground">Search sends {lookup ? "only the paper ID" : "keywords"} to arXiv, or to Hugging Face Papers if unavailable. {windows && "Use WSL 2 for agent reviews."}</p>
         {enabled && <div className="grid min-w-0 gap-3 border-y border-border py-4 text-xm">
-          <AgentChoice disabled={action.going} />
+          <ResearchNotice local={agent?.local} />
           <label htmlFor="research-goal" className="text-xm font-medium">Research question <span className="font-normal text-muted-foreground">· Optional, shared with your agent</span></label>
           <div className="flex flex-wrap gap-2">
             <Input size="sm" id="research-goal" className="min-w-44 flex-1" maxLength={500} value={goal} disabled={action.going}
@@ -343,7 +352,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
     </section>
   </div>
   return <>
-  {opened && ("ref" in opened ? <Reader key={opened.ref} paper={opened} saved={byId.get(opened.id)} refresh={changed} save={save} back={back} onClip={setClip} anchor={anchor} />
+  {opened && ("ref" in opened ? <Reader key={opened.ref} project={project} paper={opened} saved={byId.get(opened.id)} refresh={changed} save={save} back={back} onClip={setClip} anchor={anchor} />
     : <PostReader key={opened.id} post={opened} saved={mineToo(opened)} refresh={changed} save={savePost} back={back} onClip={setClip} anchor={anchor} />)}
   {linkingCase && project && intent?.caseId && <CaseQuestion key={project + intent.caseId} project={project} source={intent.caseId}
     questions={questions.data ?? []} initial={intent.question} close={() => setLinkingCase(false)}

@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
-import { ArrowUpRight, Bot, Check, ChevronDown, ChevronRight, CircleArrowDown, Monitor, Moon, RotateCcw, Search, Settings, ShieldCheck, SlidersHorizontal, Sun, Workflow, X } from "lucide-react"
+import { ArrowUpRight, Bot, Check, ChevronDown, ChevronRight, CircleArrowDown, Monitor, Moon, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Sun, Workflow, X } from "lucide-react"
 import { RadioGroup, Tabs } from "radix-ui"
 import { useCall } from "@/api"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Switch } from "@/components/ui/switch"
@@ -284,14 +284,16 @@ function SettingsPanel({ close, query, search }: { close: () => void; query: str
   </Tabs.Root>
 }
 
-export function SettingsButton() {
-  const [open, setOpen] = useState(false)
+/** Keep the keyboard and desktop menu actions available when the sidebar is hidden. */
+export function SettingsDialog({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
+  const returnTo = useRef<HTMLElement | null>(null)
   const [query, search] = useState("")
   useEffect(() => { if (!open) search("") }, [open])
   const mac = navigator.userAgent.includes("Macintosh")
   useEffect(() => {
     function show() {
       if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return
+      returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
       setOpen(true)
     }
     function shortcut(event: KeyboardEvent) {
@@ -306,13 +308,16 @@ export function SettingsButton() {
       window.removeEventListener("bluefold-navigation", command)
       window.removeEventListener("keydown", shortcut)
     }
-  }, [mac])
+  }, [mac, setOpen])
   return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger asChild>
-      <Button variant="ghost" size="icon" aria-label="Settings" aria-keyshortcuts={mac ? "Meta+," : "Control+,"}
-        title={mac ? "Settings (⌘,)" : "Settings (Ctrl+,)"} className="text-muted-foreground"><Settings aria-hidden="true" /></Button>
-    </DialogTrigger>
-    <DialogContent className="settings-dialog" showCloseButton={false} onEscapeKeyDown={e => { if (query) { e.preventDefault(); search("") } }}>
+    <DialogContent className="settings-dialog" showCloseButton={false} onEscapeKeyDown={e => { if (query) { e.preventDefault(); search("") } }} onCloseAutoFocus={event => {
+      event.preventDefault()
+      const source = document.getElementById("settings-trigger")
+      const menu = document.querySelector<HTMLElement>('[data-slot="sidebar-trigger"][aria-label="Open sidebar"]')
+      const target = returnTo.current?.isConnected ? returnTo.current : source ?? menu
+      returnTo.current = null
+      target?.focus()
+    }}>
       <SettingsPanel query={query} search={search} close={() => setOpen(false)} />
     </DialogContent>
   </Dialog>
