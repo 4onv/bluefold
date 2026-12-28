@@ -144,9 +144,15 @@ def read_page(path):
             self.headings = 0
             self.titles = []
             self.capture = None
+            self.table_rows = []
+            self.in_body = False
 
         def handle_starttag(self, tag, attrs):
             fields = dict(attrs)
+            if tag == "tbody":
+                self.in_body = True
+            if tag == "tr" and self.in_body:
+                self.table_rows.append([])
             if "id" in fields:
                 self.ids.add(fields["id"])
             if tag == "a" and "href" in fields:
@@ -165,6 +171,8 @@ def read_page(path):
                 self.capture = tag
 
         def handle_data(self, data):
+            if self.in_body and data.strip():
+                self.table_rows[-1].append(data.strip())
             if self.anchor is not None and data.strip().startswith("Star "):
                 self.star_links.append((data.strip(), self.anchor))
             if self.capture == "title":
@@ -173,6 +181,8 @@ def read_page(path):
                 json.loads(data)
 
         def handle_endtag(self, tag):
+            if tag == "tbody":
+                self.in_body = False
             if tag == "a":
                 self.anchor = None
             if tag == self.capture:
@@ -224,6 +234,38 @@ def test_site_discovery():
     assert seen == set(pages)
     assert len({page.titles[0] for page in pages.values()}) == len(pages)
     assert len({page.meta["description"] for page in pages.values()}) == len(pages)
+
+
+def test_labs_links():
+    """Both experiments and their local reproduction guides have static links."""
+    root = Path(__file__).resolve().parents[1]
+    home = read_page(root / "site/index.html")
+    labs = read_page(root / "site/labs/index.html")
+    assert {"#labs", "labs/", "paper/?k=3", "labs/template-overlap/"} <= home.links
+    assert {"../paper/?k=3", "template-overlap/", "../#download"} <= labs.links
+    for example in ("paper-to-experiment", "template-overlap"):
+        assert f"https://github.com/bluefold-ai/bluefold/tree/main/examples/{example}" in labs.links
+        assert (root / "examples" / example / "README.md").is_file()
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Browser scoring runs in JavaScript")
+def test_labs_recorded_results():
+    """Check the public table against the same votes and tie breaks as the interactive replay."""
+    site = Path(__file__).resolve().parents[1] / "site"
+    script = """
+        global.window = {}
+        require("./paper/recording.js")
+        require("./paper/experiment.js")
+        const { score, compareOrder } = window.bluefoldExperiment
+        console.log(JSON.stringify([3, 5, 7].map(k => {
+            const result = score(window.bluefoldRecording, k)
+            const n = result.rows.length
+            return [k + " samples", result.after.totalTokens.toLocaleString("en-US"),
+                result.after.pass + "/" + n, compareOrder(result).pass + "/" + n]
+        })))
+    """
+    expected = json.loads(subprocess.check_output(["node", "-e", script], cwd=site, timeout=10))
+    assert read_page(site / "labs/index.html").table_rows == expected
 
 
 def test_community_links():
