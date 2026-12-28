@@ -4,22 +4,23 @@
 
 Bluefold is an open-source AI agent for AI researchers, engineers, and infrastructure teams. Debug agents, fine-tune models, and optimize inference in one workspace.
 
-**[Try the browser demo](https://bluefold-ai.github.io/bluefold/#example)** · [Download Bluefold](https://bluefold-ai.github.io/bluefold/#download) · [Website](https://bluefold-ai.github.io/bluefold/) · [Python API](docs/api.md) · [Community](#community)
+**[Explore experiments in Bluefold Labs](https://bluefold-ai.github.io/bluefold/labs/)** · [Download Bluefold](https://bluefold-ai.github.io/bluefold/#download) · [Website](https://bluefold-ai.github.io/bluefold/) · [Python API](docs/api.md) · [Community](#community)
 
-Would you ship a refund agent that went from **6/8 to 7/8**? Inspect the case it used to get right, then set a **2 s** deadline and see what happens to the score. The demo uses simulated refunds and needs no installation or account.
+Try these experiments in your browser. No account, installation, or GPU needed.
 
-| Where to start | First experiment | Guide or demo |
+| Experiment | What to try | Run locally |
 | --- | --- | --- |
-| [**Research**](#from-paper-to-experiment) | Try a paper’s voting method on 16 math problems. Do five answers improve accuracy enough to justify the extra tokens? | [Replay the experiment](https://bluefold-ai.github.io/bluefold/paper/) |
-| [**Agents**](#test-your-own-agent) | Trace a failed tool call. Test a prompt change on the failure and a case that already passed. | [AI agent evaluation](https://bluefold-ai.github.io/bluefold/ai-agent-evaluation/) |
-| [**Models**](#try-fine-tuning) | Spot overfitting in a LoRA run. Try fewer steps and compare answers on the same practice questions. | [LLM fine-tuning](https://bluefold-ai.github.io/bluefold/llm-fine-tuning/) |
-| [**Infrastructure**](#optimize-inference) | Compare latency, throughput, and cost per correct answer. Test your own endpoints. | [Inference benchmark](https://bluefold-ai.github.io/bluefold/llm-inference-benchmark/) |
+| [**Inference optimization**](https://bluefold-ai.github.io/bluefold/paper/?k=3&q=Q08#order) | In one Qwen2.5 1.5B recording, three samples used **40% fewer tokens** than five. Both settings solved the same **8 of 16** problems. See which answers change when you reverse the order. | [Replay the votes](examples/paper-to-experiment/) |
+| [**Model post-training**](https://bluefold-ai.github.io/bluefold/labs/template-overlap/) | In a synthetic support dataset, **0 of 40** test prompts appeared verbatim in training. Hide the product names and **all 40** match a training template. | [Audit your data](examples/template-overlap/#audit-your-own-data) |
+| [**Agent evaluation**](https://bluefold-ai.github.io/bluefold/#example) | Would you ship a simulated refund agent that improved from **6/8 to 7/8**? Inspect the case it used to get right, then set a **2 s** deadline. | [Trace the failure](#turn-failures-into-tests) |
+
+[Benchmark inference](#optimize-inference) · [Try fine-tuning](#try-fine-tuning) · [Test your own agent](#test-your-own-agent) · [Turn a paper into an experiment](#from-paper-to-experiment)
 
 The desktop app runs on macOS, Windows, and Linux. Work manually or connect [Codex, Claude Code, or a local model](#your-agent-your-own-sign-in). You review what goes to your assistant and decide which changes to keep.
 
 ## Turn failures into tests
 
-A refund agent says `settled`. Both lookups failed. The runtime finished normally, but the agent gave the wrong answer. **How do you fix that without breaking refunds that have a receipt?**
+A [refund agent](https://bluefold-ai.github.io/bluefold/ai-agent-evaluation/) says `settled`. Both lookups failed. The runtime finished normally, but the agent gave the wrong answer. **How do you fix that without breaking refunds that have a receipt?**
 
 [![Bluefold shows RF-018 with a failed task, an OK runtime and two HTTP 503 errors in the execution trace](site/assets/eval.png)](https://bluefold-ai.github.io/bluefold/#desktop)
 
@@ -139,6 +140,8 @@ Start in **Agent** to investigate a failure. **Home** brings back your planned c
 
 ### Optimize inference
 
+**How many samples do you need?** [Compare three, five, and seven samples](https://bluefold-ai.github.io/bluefold/labs/#voting) from the same Qwen recording. Three used 10,273 tokens and five used 17,220. Both scored 8/16. When we reversed each vote’s sample order, the scores changed to 5/16 and 10/16 because the first tied answer wins.
+
 **How many correct answers arrive on time?** Select **2 s** in the [refund demo](https://bluefold-ai.github.io/bluefold/#example). The gain from 6/8 to 7/8 disappears. Both versions answer only 4/8 correctly within the deadline. To try this on desktop, expand **Scoring rules**, set **Deadline (s)** to **2** and choose **Apply**.
 
 With your own results, [compare P95 latency, tokens, and cost per pass](docs/eval.md#read-the-measurements). Failed attempts count toward the cost.
@@ -147,7 +150,7 @@ With your own results, [compare P95 latency, tokens, and cost per pass](docs/eva
 
 **Compare recorded results.** [Import two versions](docs/desktop.md#compare-inference-results) to compare answers and timing without sending new requests. Choose **Save comparison** to keep the measurements alongside your experiment.
 
-**Test a serving change.** Choose [**Inference → New benchmark**](docs/desktop.md#benchmark-a-model-server). Run identical prompts on two endpoints, including a [remote GPU over SSH](docs/remote-gpu.md#run-an-inference-benchmark). Review the prompts and request count before sending. Inspect newly failing answers alongside P95 latency, throughput, and estimated cost per pass.
+**Test a serving change.** Choose [**Inference → New benchmark**](docs/desktop.md#benchmark-a-model-server). [Benchmark two endpoints](https://bluefold-ai.github.io/bluefold/llm-inference-benchmark/) with identical prompts. You can also test a [remote GPU over SSH](docs/remote-gpu.md#run-an-inference-benchmark). Review the prompts and request count before sending. Inspect newly failing answers alongside P95 latency, throughput, and estimated cost per pass.
 
 **Find a serving configuration.** [**Inference → Optimize inference**](docs/remote-gpu.md#optimize-inference) tests several concurrency levels against the same baseline. [Inspect the results](site/assets/inference.png) for throughput, first-token latency, and new failures. Adjust your quality or latency limits locally to see which tested settings qualify without sending the requests again.
 
@@ -167,7 +170,7 @@ Bluefold sends no telemetry. You can [work offline](#without-internet) once your
 
 ### Try fine-tuning
 
-**Inspect a run without a GPU.** Choose **Home → Analyze training → Explore example**. Start in **Post-training**. In this [simulated run](site/assets/training.png), validation loss starts rising after step 60 while training loss keeps falling. Would a shorter run give better answers?
+**Inspect a run without a GPU.** Choose **Home → Analyze training → Explore example**. Start in **Post-training**. In this [simulated run](site/assets/training.png), validation loss starts rising after step 60 while training loss keeps falling. [Check for overfitting](https://bluefold-ai.github.io/bluefold/llm-fine-tuning/) before deciding whether to try a shorter run.
 
 **Did training help?** [Check your training data](docs/post-training.md#check-data-before-training) before starting SFT or DPO. After training, choose [**Compare runs**](docs/post-training.md#compare-practice-answers). A model going from 30/40 to 34/40 may have fixed five answers and broken one. Inspect that regression, then save a decision in **Experiments** before spending a held-out test.
 
@@ -175,7 +178,7 @@ Bluefold sends no telemetry. You can [work offline](#without-internet) once your
 
 On Apple silicon, Linux, or [WSL 2](docs/desktop.md#train-with-wsl-2), start an empty project. Open **Post-training**, then choose **Runs → Train on the sample**. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
 
-All sample messages follow the same 20 patterns. In one trial the model got all 40 test questions right, but only 13 of 20 reworded messages. Use the sample to learn the workflow.
+**Can the model handle unfamiliar wording?** [Mask the product names](https://bluefold-ai.github.io/bluefold/labs/template-overlap/?row=2) in the sample. All 17 sentence patterns in the test set appear among the 20 training patterns. In one trial, the model classified all 40 test messages correctly but only 13 of 20 reworded messages.
 
 ### Command line
 
