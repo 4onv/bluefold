@@ -177,7 +177,7 @@ def test_private_ssh_forward_revalidated_and_closed_on_error(place, monkeypatch)
     monkeypatch.setenv("PATH", str(place))
     stub = place / "ssh"
     stub.write_text(f"""#!{sys.executable}
-import json, os, sys, socket
+import http.client, json, os, sys, socket
 from pathlib import Path
 assert "{KEY_ENV}" not in os.environ
 path, destination, port = sys.argv[sys.argv.index('-L') + 1].split(':')
@@ -186,10 +186,12 @@ listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 listener.bind(path)
 listener.listen()
 client, _ = listener.accept()
-raw = b''
-while b'\\r\\n\\r\\n' not in raw:
-    raw += client.recv(8192)
-assert raw.startswith(b'POST /v1/chat/completions ')
+# The body may arrive in a separate write. Read it before closing the socket.
+with client.makefile("rb") as request:
+    assert request.readline().startswith(b'POST /v1/chat/completions ')
+    headers = http.client.parse_headers(request)
+    payload = json.loads(request.read(int(headers["Content-Length"])))
+    assert payload["messages"] == {MESSAGES!r}
 body = {json.dumps(completion("forwarded")).encode()!r}
 client.sendall(b'HTTP/1.0 200 OK\\r\\nContent-Length: '+str(len(body)).encode()+b'\\r\\n\\r\\n'+body)
 client.close()
