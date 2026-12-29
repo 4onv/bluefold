@@ -2,6 +2,7 @@ import { Activity, Braces, Bug, CodeXml, Cpu, Gauge, ListChecks, MemoryStick, Se
 import { Button } from "@/components/ui/button"
 import type { CodeExperiment } from "@/parts/code-launch"
 import type { Workspace } from "@/parts/workspaces"
+import { VerifyServing } from "@/parts/serving-results"
 import { KernelComparison } from "@/parts/kernel-comparison"
 import { TrainingCodeComparison } from "@/parts/training-code-comparison"
 import { at } from "@/route"
@@ -61,6 +62,7 @@ export function VerifyExperiment({ workspace, experiment }: { workspace: Exclude
     <p className="text-xs leading-5 text-muted-foreground">{rollouts ? "Replay the scorer on the same training prompts and inspect the new rollout file. Check practice quality separately." : training
       ? "Run the changed trainer separately with the same model, splits and seed. Compare validation metrics and practice answers before using the final test."
       : "Build and run the change on your GPU separately. Check reference outputs first, then compare latency and throughput on the same workload."}</p>
+    {experiment?.workspace === "inference" && experiment.serving && <VerifyServing baseline={experiment.serving} />}
     {experiment?.workspace === "inference" && experiment.kernel && <KernelComparison baseline={experiment.kernel} />}
     {experiment?.workspace === "training" && !!experiment.baseline?.metrics.length && <TrainingCodeComparison baseline={experiment.baseline} />}
     <div className="flex flex-wrap gap-2">

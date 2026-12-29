@@ -240,11 +240,32 @@ try {
   await button("Undo changes").click()
   await button("Undo changes").waitFor({ state: "hidden" })
   assert.equal(read("reduce.cu"), kernel)
+  await button("Resources").click()
+  await side("Tools")
+  const serve = (input, latency) => page.getByLabel(input, { exact: true }).setInputFiles({
+    name: "PRIVATE.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
+      duration: 5, completed: 20, failed: 0, total_input_tokens: 1280, total_output_tokens: 640, request_throughput: 4,
+      output_throughput: 128, p95_ttft_ms: latency, model_id: "PRIVATE_MODEL", generated_texts: ["PRIVATE_output"],
+    })),
+  })
+  await serve("Detect report type", 120)
+  await button("Edit serving code").click()
+  await role("heading", "Serving experiment").waitFor()
+  assert.match(await composer.inputValue(), /P95 TTFT \(ms\) = 120/)
+  // The preceding kernel task already opened the same inference source folder.
+  await role("radiogroup", "File type").waitFor()
+  await apply("reduce.cu", kernel, "serving")
+  await serve("Candidate serving results", 90)
+  await role("table", "Serving measurements").getByText("-25%", { exact: true }).waitFor()
+  await shot("serving-verified")
+  await button("Undo changes").click()
+  await button("Undo changes").waitFor({ state: "hidden" })
+  assert.equal(read("reduce.cu"), kernel)
   await switchTo("Agent")
   await side("Code")
   await page.waitForURL("**/#/code")
   assert.equal(await composer.inputValue(), "Keep my agent task")
-  assert.equal(requests().length, 2)
+  assert.equal(requests().length, 3)
   assert.deepEqual(errors, [])
   console.log("Code experiments passed. Private context, independent tasks, consent, edits, comparisons and undo.")
 } catch (error) {

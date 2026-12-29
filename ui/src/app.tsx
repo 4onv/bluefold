@@ -15,6 +15,7 @@ import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
+import { reports } from "@/lib/tool-reports"
 import { stageFor } from "@/parts/cycle"
 import { WorkspaceMemory } from "@/parts/workspace-memory"
 import { QuickOpen } from "@/parts/quick-open"
@@ -244,7 +245,8 @@ export function App() {
     setPending({ folder, id, from: page })
     reload()
   }
-  const breadcrumb = page === "code" ? { agent: undefined, training: "Post-training", inference: "Inference" }[workspace]
+  const breadcrumb = page === "tools" ? reports.find(r => r.id === detail)?.title
+    : page === "code" ? { agent: undefined, training: "Post-training", inference: "Inference" }[workspace]
     : page === "home" || page === "experiments" || page === "baseline" || page === "training-review" || page === "benchmark" ? undefined : page === "inference" && detail ? (detail === "live" ? "Live monitor" : "Saved comparison") : page === "cycle" ? (detail === "workflow" ? "Workflow verification" : detail === "test" ? "Test prompt" : detail === "experiment" ? "Prompt experiment" : detail === "results" ? "Experiment results" : stageFor(detail).title) : page === "regression" && detail?.startsWith("case-") ? "Verify change" : page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : page === "improve" && detail === "from" ? route[2] : detail
   useEffect(() => { document.title = `${breadcrumb ?? pages[page] ?? "Bluefold"} · Bluefold` }, [page, route])
   useEffect(() => { window.scrollTo(0, 0) }, [page, route[1], route[2]])
@@ -314,7 +316,7 @@ export function App() {
                   : page === "home" ? <HomePage research={research} key={project} project={project} onSample={openTraces} />
                   : page === "connect" ? <ConnectPage project={projects[0]} onSaved={openTraces} onCreated={reload} />
                   : evalPages.includes(page) ? <EvalPage research={research} key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
-                  : page === "tools" ? <ToolsPage />
+                  : page === "tools" ? <ToolsPage detail={detail} workspace={workspace} project={project} />
                   : page === "models" ? <ModelsPage />
                   : page === "agents" ? <AgentsPage />
                   : page === "computers" ? <ComputersPage />

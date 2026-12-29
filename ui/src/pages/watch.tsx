@@ -1,3 +1,4 @@
+import { reports, reportRoute } from "@/lib/tool-reports"
 import { usePreferences } from "@/parts/preferences"
 import { useNativeWindows } from "@/platform"
 import { useEffect, useMemo, useState } from "react"
@@ -53,9 +54,13 @@ function Choose() {
         <p className="text-xs leading-5 text-muted-foreground">Bluefold reads logs and nearby training configs or scripts locally. It does not run code, edit files or connect to a GPU.</p>
         <details className="text-xm text-muted-foreground">
           <summary className="w-fit cursor-pointer focus-ring">Supported training logs</summary>
-          <p className="mt-1">TensorBoard, MLflow, Trackio, trainer_state.json, or JSON and CSV rows with a step number. This includes logs from verl, OpenRLHF, NeMo RL, LlamaFactory, ms-swift, Axolotl and TRL.</p>
+          <p className="mt-1">TensorBoard, MLflow, Trackio, trainer_state.json, or JSON and CSV rows with a step number. Open a DeepSpeed or Megatron-LM console log as a .log or .txt file. Other supported logs include those from verl, OpenRLHF, NeMo RL, LlamaFactory, ms-swift, Axolotl and TRL.</p>
         </details>
       </form>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xm">
+        <span className="text-muted-foreground">Analyze saved reports</span>
+        {reports.filter(r => r.shared).map(r => <a key={r.id} className="underline underline-offset-4 focus-ring" href={reportRoute(r, "training")}>{r.title}</a>)}
+      </div>
       <section className="grid max-w-2xl gap-2 border-t border-border pt-5">
         <SectionHeader title="When should training stop?" description="Follow a simulated fine-tuning run where training and validation loss move apart. No model or GPU needed." />
         <Button asChild variant="outline" className="w-fit"><a href={at("watch", "example", "sft")}>Explore example</a></Button>

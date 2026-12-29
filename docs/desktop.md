@@ -36,6 +36,8 @@ Choose the workspace name at the top of the sidebar. **Agent** has the four impr
 
 **Start with a paper.** Open **Research** to [search for papers](research.md#find-something-worth-testing) or look one up by arXiv ID. Save a paper and write down one change you could test. You can [attach the citation](eval.md#plan-and-verify-a-change) to an evaluation plan. Use [Deep research](research.md#deep-research) to compare several sources and bring one proposed experiment into a case plan. Check the quoted passages, save your assessment and [return to the report](research.md#check-the-findings-against-your-own-agent) after verification to see decisions and regressions. Research never starts a run.
 
+**Inspect your tools.** In a source build, open [**Resources → Tools**](tools.md). Check a local environment or saved SSH host. Drop a benchmark or profiler export on **Open report** for local analysis. Use **Watch** for growing training logs.
+
 **Use a remote GPU.** Choose **Inference → Model servers** for HTTPS. Add an SSH computer in **Resources → Computers** and select it in [**Inference → Benchmark**](#benchmark-a-model-server) for automatic forwarding. On Windows, [switch to WSL 2](#train-with-wsl-2) first. [Set up a remote connection](remote-gpu.md).
 
 ### Test a change

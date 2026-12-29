@@ -160,6 +160,7 @@ from .study_drafts import (
     research_source,
     save_research_draft,
 )
+from .tool_inventory import tool_inventory, tool_support
 from .training_audit import training_data_audit
 from .training_comparison import training_comparison_case, training_comparison_example
 from .training_optimization import draft_training_optimization, training_optimization
@@ -182,6 +183,7 @@ __all__ = [
     "project_experiments", "organize_experiment", "inference_versions", "inference_preview", "inference_comparison", "save_inference_comparison",
     "gpu_architectures", "review_metric_diagnosis", "inference_live_options", "inference_live_preview", "start_inference_live", "inference_live_sample", "stop_inference_live",
     "benchmark_example", "benchmark_options", "benchmark_preview", "run_benchmark", "benchmark_result", "benchmark_case", "cancel_benchmark", "remove_benchmark", "recent_benchmarks", "review_optimization",
+    "tool_inventory", "tool_support",
     "training_data_audit", "training_comparison", "training_comparison_case", "training_comparison_example", "record_training_review", "training_review",
     "training_log", "training_rollouts", "training_workflow", "review_training", "draft_training_trial", "training_optimization", "draft_training_optimization",
     "agent_check_options", "agent_check_preview", "run_agent_check", "stop_agent_check",

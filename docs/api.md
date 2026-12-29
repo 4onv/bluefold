@@ -454,6 +454,8 @@ The result is `{agent, takesModel, models, usual, modelsNote, modelsAt, usage, u
 
 | Call | Result |
 | --- | --- |
+| `tool_support()` | Static client capabilities. `extra` lists additional tools with `id, name, kind, what, actions`. `checks` maps tool IDs from both lists to fixed `commands` and `packages` names. No environment access |
+| `tool_inventory(computer=None, host=None, environment=None, approved=False)` | Requires explicit `approved=True`. Check this process’s PATH and active virtual or Conda environment by default, or supply a local environment folder. For SSH, supply a saved computer name and its exact host instead (commands only). Returns matching `commands` and `packages`, whether metadata directories were checked (`scannedPackages`), and `partial` when limited. Presence is independent of installation records and readiness |
 | `tools()` | As above, with three more fields. `label` is one of the labels on the Tools page, `how` says how this kind of connection is used, `connect` what is special about this tool, or null |
 | `read_log(path, tags=None)` | `{path, kind, tags, shown, runs, series}` of a file or a folder: TensorBoard, MLflow, Trackio, `trainer_state.json`, lines of JSON, or CSV. `series` is `{tag: {run: [[step, value], …]}}` with at most 400 points for each line. Works while the run is going on |
 | `keep_log(project, path, run=None, adapter=None, name="")` | A new run in the project from one run of such a log |

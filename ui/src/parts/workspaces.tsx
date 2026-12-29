@@ -30,6 +30,7 @@ export function useWorkspace(page: string, route: string[]) {
   else if (page === "inference" || page === "benchmark") current = "inference"
   else if (["runs", "examples", "new", "watch", "improve", "prepare", "training-compare", "training-review"].includes(page)) current = "training"
   else if (page === "cycle") current = route[2]?.startsWith("run:") ? "training" : "agent"
+  else if (page === "tools" && (route[2] === "inference" || route[2] === "training")) current = route[2]
   else if (page === "code") current = workspaceId(route[1]) ?? "agent"
   else if (["connect", "eval", "live", "import", "regression"].includes(page)) current = "agent"
   else if (page === "baseline") current = route[1] === "inference" ? "inference" : "agent"

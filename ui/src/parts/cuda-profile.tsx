@@ -95,9 +95,9 @@ function Kernels({ profile }: { profile: KernelProfile & { example?: boolean } }
   </div>
 }
 
-export function CudaProfile() {
+export function CudaProfile({ monitoring = true, initial }: { monitoring?: boolean; initial?: KernelProfile }) {
   const windows = useNativeWindows()
-  const [profile, setProfile] = useState<KernelProfile & { request: number; example?: boolean }>()
+  const [profile, setProfile] = useState<KernelProfile & { request: number; example?: boolean } | undefined>(initial && { ...initial, request: 0 })
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
   const current = useRef(0)
@@ -129,7 +129,7 @@ export function CudaProfile() {
 
   return <section className="grid min-w-0 gap-3" aria-labelledby="cuda-profile-title">
     <SectionHeader titleId="cuda-profile-title" title="CUDA kernel profile"
-      description={"Inspect a saved capture from a local or remote GPU. The CSV stays local." + (windows ? "" : " Opening Code keeps the selected launch and stops live monitoring.")}
+      description={"Inspect a saved capture from a local or remote GPU. The CSV stays local." + (windows || !monitoring ? "" : " Opening Code keeps the selected launch and stops live monitoring.")}
       actions={profile ? <Button size="sm" variant="ghost" onClick={() => reset()}>Clear profile</Button> :
         <Button size="sm" variant="outline" disabled={busy} onClick={() => {
           reset()

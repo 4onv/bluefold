@@ -1,3 +1,4 @@
+import { reports, reportRoute } from "@/lib/tool-reports"
 import { LiveInference } from "./live-inference"
 import { matching, NoMatches, RecordSearch } from "@/parts/model-review"
 import { useState, type ReactNode } from "react"
@@ -258,6 +259,10 @@ function Choose({ project }: { project: string | null }) {
       <SectionHeader title="Already running vLLM?"
         description="Inspect a detailed benchmark JSON locally. Find slow requests and test timing limits without another GPU run."
         actions={<Button variant="outline" size="sm" asChild><a href={at("benchmark", "vllm")}>Analyze vLLM report<ChevronRight /></a></Button>} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xm">
+        <span className="text-muted-foreground">Analyze saved reports</span>
+        {reports.map(r => <a key={r.id} className="underline underline-offset-4 focus-ring" href={reportRoute(r, "inference")}>{r.id === "serving" ? "vLLM / SGLang" : r.title}</a>)}
+      </div>
     </section>}
     {project && versions.length > 0 && <SectionHeader title="Recorded results" />}
     <ProblemNote problem={problem} />

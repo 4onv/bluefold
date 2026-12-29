@@ -1,3 +1,4 @@
+import { reports, reportRoute } from "@/lib/tool-reports"
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import {
   ArrowLeft, ArrowRight, BookOpen, Bot, ChartNoAxesCombined, Check, ClipboardCheck, Clock3, CodeXml,
@@ -71,6 +72,7 @@ function pages({ project, workspace, subject }: Context, windows: boolean) {
   }
   add("Import inference results", Upload, "Inference", "baseline", "inference")
   add("Tools", Package, "Resources", "tools")
+  for (const report of reports) entries.push({ title: report.title, icon: Activity, detail: "Tools · " + report.formats, href: reportRoute(report, workspace) })
   if (!windows) {
     add("Agents", Bot, "Resources · Model servers", "agents")
     add("Models", HardDrive, "Resources", "models")

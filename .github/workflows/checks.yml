@@ -135,8 +135,8 @@ jobs:
       - name: Test desktop workflows in headless Chromium
         working-directory: ui
         run: |
-          node --experimental-strip-types --test nsight.test.mjs
-          for suite in code code-experiments cycle efficiency harness optimization agent-run verification reproduction automatic-diagnosis workspaces post-training training-workspace inference-benchmark inference-local inference-live assistant home connect understand improve eval research deep-research switch-agent resources remote-gpu settings usage windows; do
+          node --experimental-strip-types --test nsight.test.mjs torch-profile.test.mjs nccl.test.mjs serving-results.test.mjs sanitizer.test.mjs llama-bench.test.mjs vllm.test.mjs
+          for suite in code code-experiments tool-integrations cycle efficiency harness optimization agent-run verification reproduction automatic-diagnosis workspaces post-training training-workspace inference-benchmark inference-local inference-live assistant home connect understand improve eval research deep-research switch-agent resources remote-gpu settings usage windows; do
             echo "::group::$suite"
             node "$suite.mjs"
             echo "::endgroup::"
