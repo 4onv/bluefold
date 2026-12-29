@@ -223,6 +223,11 @@ def test_parallel_jobs_cover_each_offline_browser_suite_once():
     assert sorted(suites) == sorted(expected)
 
 
+def test_ui_smoke_installs_the_dev_dependencies_used_by_training_fixtures():
+    job = yaml.safe_load((ROOT / ".github/workflows/checks.yml").read_text())["jobs"]["ui-smoke"]
+    assert any('.venv/bin/python -m pip install -q -e ".[dev]"' in step.get("run", "") for step in job["steps"])
+
+
 def test_pr_consumers_replace_the_checkout_with_the_same_fresh_window():
     jobs = yaml.safe_load((ROOT / ".github/workflows/checks.yml").read_text())["jobs"]
     pr = jobs["pr-window"]
