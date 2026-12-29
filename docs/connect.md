@@ -14,7 +14,7 @@ uv pip install --python "$demo/.venv/bin/python" 'langgraph==1.3.6' 'langchain-c
 echo "$demo"
 ```
 
-1. Under **My app**, paste the printed folder path and choose **Detect**. Bluefold reads source and dependency files locally without running or editing the project.
+1. Under **My app**, paste the printed folder path and choose **Detect**. Loopomi reads source and dependency files locally without running or editing the project.
 2. Check the destination project, version, interpreter, entry point (`trace_agent.py`) and tracing adapter (**LangGraph / LangChain**). Leave temporary downloads enabled for this example. To see `find_receipt` and its definition line, enable **Show matching function names and lines**.
 3. Choose **Run and capture**. In **Calls**, select the failed tool call and its successful retry. **Timing** shows how long each took. In **Workflow**, look for the unvisited branch marked **Not observed**.
 4. Choose **Inspect saved run**. The task stays unverified until you supply evidence. Use [**Label task**](eval.md#connect-an-agent) to record expected and observed answers.
@@ -24,7 +24,7 @@ echo "$demo"
 In a source build on macOS, Linux or WSL 2, choose **My app → Detect → Auto improve**. You can also start from a completed local capture in the same view. A public top-level function must accept one text argument. Sync and async functions can return a nonempty string or a dictionary with `response` and optional `inputTokens`, `outputTokens`, `costUsd`, `toolCalls` and `toolErrors`.
 
 1. Use a new version name. Add 2–12 distinct tasks, including one that should keep passing. Alternatively, select an existing version with 2–12 real exact-answer checks. Simulations, external verdicts, state checks and incomplete answers are excluded.
-2. Choose **Review checks** and inspect the interpreter, entry, tasks and expected answers. **Run baseline** runs each input in a fresh process. Only the task is passed to the function. Bluefold compares trimmed text locally and stores the labelled answers in the project for later comparisons.
+2. Choose **Review checks** and inspect the interpreter, entry, tasks and expected answers. **Run baseline** runs each input in a fresh process. Only the task is passed to the function. Loopomi compares trimmed text locally and stores the labelled answers in the project for later comparisons.
 3. Choose **Review fix request** to inspect the selected file and excerpts from failed tasks and observed answers. Check for private data. The request excludes the separate reference fields and passing examples. **Propose fix** sends it to your selected assistant after approval. The provider may charge for this.
 4. Inspect the diff and syntax result. **Apply change** writes the selected file and prepares a fresh preview. If you edited the file yourself, choose **Verify local change**. Choose **Run candidate** to approve execution on the saved inputs. A new failure blocks a positive recommendation even when the total score rises. Review each case and run independent tests.
 5. **Undo change** restores the original file only while it still matches the applied edit. Leaving the view or dismissing undo leaves the file on disk. Undo expires after 30 minutes or earlier if evicted.
@@ -35,13 +35,13 @@ In a source build on macOS, Linux or WSL 2, choose **My app → Detect → Auto 
 
 In a source build on macOS, Linux or WSL 2, open **Code** in **Agent**, **Inference** or **Post-training**. For kernel and training changes, see [Code experiments](#code-experiments). Choose a local source folder, with or without Git. If you have already detected your app, choose **Edit code** to use that folder. Starting from a saved change plan fills in the request for you.
 
-1. Click a filename to read it locally. Use **Find in file** or Cmd/Ctrl+F to search the open file. Attach files with their checkboxes, the paperclip, or by typing `@` in your message. Select up to eight existing UTF-8 files, 128 KiB combined. A source folder can be separate from the Bluefold project where you keep evaluations.
+1. Click a filename to read it locally. Use **Find in file** or Cmd/Ctrl+F to search the open file. Attach files with their checkboxes, the paperclip, or by typing `@` in your message. Select up to eight existing UTF-8 files, 128 KiB combined. A source folder can be separate from the Loopomi project where you keep evaluations.
 2. Describe the fix. For example, “When both lookups fail, return unknown. Keep the status from a valid receipt.”
 3. Choose **Preview request** or press Cmd/Ctrl+Enter. Check the selected files for credentials, private data and anything you do not want to send. Approve the request for your chosen agent and select **Send to agent**. The provider receives your instructions, relative filenames and the selected contents. It may charge for this request.
 4. Open **Changes** to inspect each diff. Drag the divider to widen the panel for a side-by-side view. Hover over a line and select its comment button, then **Add to request**. Edit or remove queued comments in the composer. To refine the draft, preview the comments and any new instructions together. The agent sees the current draft and up to five prior requests. **Discard** leaves the source alone. **Apply changes** writes the reviewed files after checking that the inputs still match.
 5. Use [Check draft](research.md#check-a-code-change) before applying to compare syntax and optionally run selected tests in Docker. Rerun your agent on the same inputs. Choose **Verify change** to compare results. Applying a draft does not execute your project or mark a test as passed.
 
-**Undo changes** restores the edited files only if they have not changed since the write. Keep a backup or use version control. Bluefold replaces files individually and attempts to roll back failures. A multi-file write can fail partway through. File mode is preserved, but extended attributes and custom access lists may be lost.
+**Undo changes** restores the edited files only if they have not changed since the write. Keep a backup or use version control. Loopomi replaces files individually and attempts to roll back failures. A multi-file write can fail partway through. File mode is preserved, but extended attributes and custom access lists may be lost.
 
 Use **New task** (+) to start a separate conversation in the same folder. The folder menu can open another folder in a new task. Each project and workspace keeps its own tasks in this window. Tasks that point to the same folder share the files on disk. If another task changes a selected file, review its new contents and request a fresh draft.
 
@@ -64,7 +64,7 @@ Work on a local source checkout, even when the GPU runs elsewhere. Applying a pa
 
 ## Run your own script
 
-Install your app's dependencies first. Bluefold looks for Python in `.venv` or `venv` before checking the system path and its own runtime. Detection checks up to 192 files (6 MiB total). For a partial scan, choose a smaller folder or enter the full script path.
+Install your app's dependencies first. Loopomi looks for Python in `.venv` or `venv` before checking the system path and its own runtime. Detection checks up to 192 files (6 MiB total). For a partial scan, choose a smaller folder or enter the full script path.
 
 **Review next run** scans the project again and asks you to check the new plan. Local names are optional hints matched against unique function definitions in the entry script. They disappear when you leave the view. Neither names nor line numbers go into the saved trace.
 
@@ -77,14 +77,14 @@ For help picking an entry and adapter, choose **Ask my agent**. Review the frame
 | OpenTelemetry SDK | Spans created by your Python app |
 | Python process only | Duration and exit status |
 
-**Run only trusted code.** The script runs as you without arguments or interactive input. It can read credentials, change files, incur charges and send data to existing providers. With downloads enabled, uv installs missing tracing packages in a temporary folder. Bluefold saves available steps when the run ends (five minutes and 2,000 steps maximum). **Stop capture** cannot undo side effects.
+**Run only trusted code.** The script runs as you without arguments or interactive input. It can read credentials, change files, incur charges and send data to existing providers. With downloads enabled, uv installs missing tracing packages in a temporary folder. Loopomi saves available steps when the run ends (five minutes and 2,000 steps maximum). **Stop capture** cannot undo side effects.
 
 ## Receive traces
 
-1. Choose **Receive traces → Start receiver**. Keep the temporary write key private. Only one capture can run per Bluefold service.
+1. Choose **Receive traces → Start receiver**. Keep the temporary write key private. Only one capture can run per Loopomi service.
 2. Apply the displayed settings to an instrumented app or collector on this computer, including Node.js apps. In a POSIX shell, prefix each assignment with `export`. The temporary endpoint `http://127.0.0.1:<port>/v1/traces` accepts uncompressed OTLP/HTTP JSON and, when shown, Protobuf.
 3. Run a task and flush the exporter. The preview shows the most recently updated trace as completed spans arrive. Choose **Finish and save** to save all received traces. The receiver also finishes after 10 idle minutes or one hour.
 
 Filter sensitive fields before exporting. Raw spans can remain in memory until the receiver closes. Keep requests within 2 MiB and each capture within 16 MiB, 100 traces and 5,000 spans.
 
-Both modes save structural evidence in the local project, including call relationships, timing, status and available token counts. Bluefold excludes raw prompts, answers, tool names and arguments from these saved traces. [Automate captures with the Python API](api.md#automatic-agent-connections).
+Both modes save structural evidence in the local project, including call relationships, timing, status and available token counts. Loopomi excludes raw prompts, answers, tool names and arguments from these saved traces. [Automate captures with the Python API](api.md#automatic-agent-connections).

@@ -102,8 +102,8 @@ function Endpoint({ title, side, options, update, optimize }: {
       </div>
       <label className={field}>Key variable (optional)
         <Input size="sm" className="text-foreground" aria-label={title + " key variable"} autoCapitalize="none" spellCheck={false}
-          pattern="BLUEFOLD_GPU_[A-Z0-9_]+" title="Enter a variable name starting with BLUEFOLD_GPU_" maxLength={128}
-          placeholder="BLUEFOLD_GPU_KEY" value={ssh.keyEnv ?? ""} onChange={e => update({ target: { ...ssh, keyEnv: e.target.value || null } })} />
+          pattern="(?:LOOPOMI|BLUEFOLD)_GPU_[A-Z0-9_]+" title="Enter a variable name starting with LOOPOMI_GPU_" maxLength={128}
+          placeholder="LOOPOMI_GPU_KEY" value={ssh.keyEnv ?? ""} onChange={e => update({ target: { ...ssh, keyEnv: e.target.value || null } })} />
       </label>
     </div>}
   </section>
@@ -157,10 +157,10 @@ function Review({ project, config, preview, edit }: { project: string; config: C
       actions={<Button variant="outline" disabled={start.going} onClick={edit}>{choice || config.refineOf ? "Back to results" : "Edit settings"}</Button>} />
     {config.refineOf && <p>Test an intermediate load against the original baseline and both neighboring loads. This sweep creates a separate result.</p>}
     {choice && <p>Check <strong>{titles[choice.side]} at concurrency {choice.level}</strong> against the baseline.
-      Bluefold will repeat the full sweep with the same prompts, endpoints and prices under the reviewed limits.</p>}
+      Loopomi will repeat the full sweep with the same prompts, endpoints and prices under the reviewed limits.</p>}
     <Settings config={config} data={preview} />
     <section className={section}>
-      <SectionHeader title={count(preview.cases.length, "prompt")} description="Only the prompts go to both endpoints. Bluefold checks exact matches locally. Reference answers stay here. Tools and external checks will not run." />
+      <SectionHeader title={count(preview.cases.length, "prompt")} description="Only the prompts go to both endpoints. Loopomi checks exact matches locally. Reference answers stay here. Tools and external checks will not run." />
       <ol aria-label="Prompts to send" className="max-h-60 min-w-0 divide-y divide-border overflow-y-auto border-y border-border">
         {preview.cases.map((item, i) => <li key={i} className="grid gap-1 py-2">
           <span className="text-xs text-muted-foreground">{i + 1} · {item.name}</span>
@@ -172,7 +172,7 @@ function Review({ project, config, preview, edit }: { project: string; config: C
     </section>
     <label className="flex items-start gap-2">
       <input type="checkbox" checked={approved} disabled={start.going || !!start.problem} onChange={e => approve(e.target.checked)} className="mt-1 shrink-0" />
-      <span>I approve sending these prompts to both endpoints{config.optimization?.gpu && " and running nvidia-smi on the listed hosts"}. Providers may charge for requests. Bluefold saves benchmark replies locally.</span>
+      <span>I approve sending these prompts to both endpoints{config.optimization?.gpu && " and running nvidia-smi on the listed hosts"}. Providers may charge for requests. Loopomi saves benchmark replies locally.</span>
     </label>
     <ProblemNote problem={start.problem}>{choice || config.refineOf ? "Go back and review the sweep again." : "Edit settings and preview the requests again before retrying."}</ProblemNote>
     <Button className="justify-self-start" disabled={!approved || !!start.problem} loading={start.going} onClick={run}>
@@ -187,9 +187,9 @@ function SweepBrief({ suggestion }: { suggestion: SweepSuggestion }) {
     <p>{suggestion.evidence} · {suggestion.experiment}</p>
     <p className="text-xs text-muted-foreground">Check · {suggestion.guardrail}</p>
     {suggestion.gpuReference && <p className="text-xs text-muted-foreground">Enable Sample NVIDIA GPUs on the matched endpoint to check the host GPU on a repeat. Sampling covers the entire device.
-      {suggestion.gpuHypothesis && " Bluefold will compare the lowest and highest loads in both sweeps to check whether the predicted pattern repeats."}</p>}
+      {suggestion.gpuHypothesis && " Loopomi will compare the lowest and highest loads in both sweeps to check whether the predicted pattern repeats."}</p>}
     <p className="text-xs text-muted-foreground">{suggestion.tp ?
-      "Use two existing endpoints with the same model and different tensor parallel settings. Bluefold cannot change or validate worker placement. Inspect both endpoints at each matched load, then repeat with Verify recommendation." :
+      "Use two existing endpoints with the same model and different tensor parallel settings. Loopomi cannot change or validate worker placement. Inspect both endpoints at each matched load, then repeat with Verify recommendation." :
       "This sweep varies client concurrency only. Compare graded requests at each load, then use Verify recommendation to repeat the sweep. Server settings stay unchanged."}</p>
   </section>
 }
@@ -321,7 +321,7 @@ function Setup({ project, options, copy, optimize, suggestion }: {
           "Choose two running endpoints. The candidate is never selected automatically." : suggestion ?
           "Choose the monitored server or SSH computer. No unique ready profile matched the connection." :
           "An endpoint is missing or unavailable. Choose a configured endpoint for each side."}</p>}
-        {ssh && <p className="text-xs text-muted-foreground">Bluefold opens a temporary SSH tunnel to a running chat server on the remote computer. Enter only the name of a local key variable. Never paste a secret.</p>}
+        {ssh && <p className="text-xs text-muted-foreground">Loopomi opens a temporary SSH tunnel to a running chat server on the remote computer. Enter only the name of a local key variable. Never paste a secret.</p>}
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <a className={link} href={at("agents")}>Add model server</a>
           <a className={link} href={at("computers")}>Connect SSH computer</a>
@@ -437,13 +437,13 @@ function Create({ project, copyId, optimize, suggestion }: { project: string; co
     <PageHeader title={optimize || copy.data?.config.optimization ? "Inference optimization" : "Inference benchmark"}
       description="Choose how to reach an OpenAI-compatible chat server. You can use the same model on both sides." />
     {suggestion && <SweepBrief suggestion={suggestion} />}
-    {data.servers.length > 0 && <p className="text-warning">The saved servers need keys. Check their environment variables and restart Bluefold.</p>}
+    {data.servers.length > 0 && <p className="text-warning">The saved servers need keys. Check their environment variables and restart Loopomi.</p>}
     <section className={section}>
       <SectionHeader title="Model server" description="Use an HTTPS endpoint or a local server on loopback."
         actions={<Button asChild><a href={at("agents")}>Add model server<ArrowRight /></a></Button>} />
     </section>
     <section className={section}>
-      <SectionHeader title="Remote GPU over SSH" description="Start a model server on the remote computer. Bluefold can open a temporary tunnel to its local port."
+      <SectionHeader title="Remote GPU over SSH" description="Start a model server on the remote computer. Loopomi can open a temporary tunnel to its local port."
         actions={<Button asChild variant="outline"><a href={at("computers")}>Connect SSH computer<ArrowRight /></a></Button>} />
     </section>
     <p className="text-xs text-muted-foreground">Return here after setup to choose your endpoints and review the prompts.</p>
