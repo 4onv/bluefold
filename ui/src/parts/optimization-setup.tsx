@@ -91,7 +91,7 @@ export function OptimizationSetup({ plan, hosts = [], update, reviewOnly = false
         <input type="checkbox" className="mt-1 shrink-0" aria-label="Sample NVIDIA GPUs" disabled={!hosts.length} checked={plan.gpu}
           onChange={e => change({ gpu: e.target.checked })} />
         <span>Sample NVIDIA GPUs<span className="block text-xs text-muted-foreground">
-          {hosts.length ? "Run nvidia-smi on " + hosts.join(" and ") + ". Samples include other workloads." :
+          {hosts.length ? "Run nvidia-smi on " + hosts.join(" and ") + " for utilization, memory, power and temperature. Samples include other workloads." :
             "Requires an SSH computer or a loopback server."}
         </span></span>
       </label>
@@ -109,6 +109,6 @@ export function PlanSummary({ plan, hosts }: { plan: Plan; hosts: string[] }) {
     {plan.goal === "goodput" && <p>Goodput counts correct answers per second within the selected time limits. These limits also apply to each request.</p>}
     <p>Each configuration must retain every baseline pass at concurrency {plan.levels[0]}.</p>
     <p>{plan.stream ? "Streaming on · Measure time to first token" : "Streaming off"} · {plan.gpu ?
-      "Run nvidia-smi on " + hosts.join(" and ") + " for host-wide GPU samples" : "GPU sampling off"}</p>
+      "Run nvidia-smi on " + hosts.join(" and ") + " for host-wide utilization, memory, power and temperature" : "GPU sampling off"}</p>
   </div>
 }

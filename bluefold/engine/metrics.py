@@ -16,6 +16,17 @@ from .files import read_lines
 
 FIELDS = ("loss", "evalLoss", "learningRate", "gradNorm", "tokens", "seconds", "memory")
 
+# Keep TRL's additional step measurements when normalizing a Trackio row. Preserve
+# the original phase and tag. Arbitrary trainer metadata stays in the source log.
+_TRACKIO_TAGS = frozenset(
+    f"{phase}/{tag}" for phase in ("train", "eval")
+    for tag in (
+        "mean_token_accuracy", "entropy", "num_tokens", "aux_loss", "step_time", "tokens_per_second",
+        "rewards/margins", "rewards/accuracies", "rewards/chosen", "rewards/rejected",
+        "logps/chosen", "logps/rejected", "logits/chosen", "logits/rejected",
+    )
+)
+
 
 def number(value):
     if isinstance(value, bool) or value is None:
@@ -106,6 +117,13 @@ class Trackio:
                 memory=near[-1] if near else None,
             )
             if row:
+                for tag in sorted(_TRACKIO_TAGS.intersection(m)):
+                    try:
+                        value = number(m[tag])
+                    except OverflowError:
+                        continue
+                    if value is not None and math.isfinite(value):
+                        row[tag] = value
                 result.append(row)
         return result
 

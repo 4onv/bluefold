@@ -3,6 +3,7 @@
 import math
 import sys
 from collections import Counter
+from statistics import mean
 
 from .engine import Problem
 from .engine.evidence import ENOUGH
@@ -102,19 +103,40 @@ def _case(index, repeats, before, after):
                 unstable=any(len(observed) > 1 for observed in seen))
 
 
+def _distribution(readings):
+    """Nearest ranks over measured completions, with a denominator for every series."""
+    values = sorted(value for value in readings if value is not None)
+    count = len(values)
+
+    def percentile(percent):
+        return values[(count * percent - 1) // 100] if count else None
+
+    return dict(count=count, mean=mean(values) if count else None,
+                p50=percentile(50), p95=percentile(95), p99=percentile(99))
+
+
 def _side(records, seconds, expected, hourly):
     counts = Counter(row["status"] for row in records)
     completed = [row for row in records if row["status"] != "error"]
-    latency = sorted(row["elapsedMs"] for row in completed)
-    first = sorted(row["ttftMs"] for row in completed if row.get("ttftMs") is not None)
-    gaps = sorted(value for row in completed if (value := _gap(row)) is not None)
-    server_queue = sorted(value for row in completed if _nonnegative(value := row.get("serverQueueMs")))
-    server_first = sorted(value for row in completed if _nonnegative(value := row.get("serverTtftMs")))
-    tokens = [r["inputTokens"] + r["outputTokens"] for r in completed
-              if r.get("inputTokens") is not None and r.get("outputTokens") is not None]
-    output = [r["outputTokens"] for r in completed if r.get("outputTokens") is not None]
+    inputs = [r["inputTokens"] for r in completed if r.get("inputTokens") is not None]
+    outputs = [r["outputTokens"] for r in completed if r.get("outputTokens") is not None]
+    token_count = sum(r.get("inputTokens") is not None and r.get("outputTokens") is not None for r in completed)
+    input_total = sum(inputs) if len(inputs) == expected else None
+    output_total = sum(outputs) if len(outputs) == expected else None
+    total = input_total + output_total if token_count == expected else None
+    # TPOT is a request-level estimate. Visible text chunks may each contain multiple tokens.
+    distributions = dict(
+        latencyMs=_distribution(r["elapsedMs"] for r in completed),
+        ttftMs=_distribution(r.get("ttftMs") for r in completed),
+        tpotMs=_distribution((r["elapsedMs"] - r["ttftMs"]) / (r["outputTokens"] - 1)
+                             for r in completed if r.get("ttftMs") is not None and (r.get("outputTokens") or 0) > 1),
+        inputTokens=_distribution(inputs),
+        outputTokens=_distribution(outputs),
+        maxTextGapMs=_distribution(_gap(r) for r in completed),
+        serverQueueMs=_distribution(r["serverQueueMs"] for r in completed if _nonnegative(r.get("serverQueueMs"))),
+        serverTtftMs=_distribution(r["serverTtftMs"] for r in completed if _nonnegative(r.get("serverTtftMs"))),
+    )
     costs = [r["costUsd"] for r in completed if r.get("costUsd") is not None]
-    total = sum(tokens) if len(tokens) == expected else None
     cost = math.fsum(costs) if len(costs) == expected else None
     if hourly is not None:
         cost = seconds * hourly / 3600 if seconds and len(completed) == expected else None
@@ -122,20 +144,25 @@ def _side(records, seconds, expected, hourly):
     # make the per-pass denominator unknown or undefined.
     passes = counts["passed"] if counts["passed"] + counts["failed"] == expected else 0
 
-    def complete_p95(values):
-        return values[math.ceil(.95 * expected) - 1] if len(values) == expected else None
+    def complete(key, percentile="p95"):
+        # Qualification and comparison still require every planned request to report this metric.
+        series = distributions[key]
+        return series[percentile] if series["count"] == expected else None
 
-    return dict(count=len(records), **{s: counts[s] for s in _STATUSES},
-                p50TtftMs=first[math.ceil(.5 * expected) - 1] if len(first) == expected else None,
-                p95TtftMs=complete_p95(first), ttftCount=len(first), activeSeconds=seconds,
-                p95MaxTextGapMs=complete_p95(gaps), gapCount=len(gaps),
-                p95ServerQueueMs=complete_p95(server_queue), serverQueueCount=len(server_queue),
-                p95ServerTtftMs=complete_p95(server_first), serverTtftCount=len(server_first),
-                p50Ms=latency[math.ceil(.50 * len(latency)) - 1] if latency else None,
-                p95Ms=latency[math.ceil(.95 * len(latency)) - 1] if latency else None,
-                requestsPerSecond=len(completed) / seconds if seconds else None,
-                outputTokensPerSecond=sum(output) / seconds if seconds and len(output) == expected else None,
-                tokenCount=len(tokens), costCount=expected if hourly is not None and cost is not None else len(costs), totalTokens=total, totalCostUsd=cost,
+    def rate(value):
+        return value / seconds if seconds and value is not None else None
+
+    return dict(count=len(records), **{s: counts[s] for s in _STATUSES}, distributions=distributions,
+                p50TtftMs=complete("ttftMs", "p50"), p95TtftMs=complete("ttftMs"),
+                ttftCount=distributions["ttftMs"]["count"], activeSeconds=seconds,
+                p95MaxTextGapMs=complete("maxTextGapMs"), gapCount=distributions["maxTextGapMs"]["count"],
+                p95ServerQueueMs=complete("serverQueueMs"), serverQueueCount=distributions["serverQueueMs"]["count"],
+                p95ServerTtftMs=complete("serverTtftMs"), serverTtftCount=distributions["serverTtftMs"]["count"],
+                p50Ms=distributions["latencyMs"]["p50"], p95Ms=distributions["latencyMs"]["p95"],
+                requestsPerSecond=rate(len(completed)), inputTokens=input_total, outputTokens=output_total,
+                inputTokensPerSecond=rate(input_total), outputTokensPerSecond=rate(output_total),
+                totalTokensPerSecond=rate(total), tokenCount=token_count, totalTokens=total,
+                costCount=expected if hourly is not None and cost is not None else len(costs), totalCostUsd=cost,
                 tokensPerPass=total / passes if total is not None and passes else None,
                 costPerPass=cost / passes if cost is not None and passes else None)
 

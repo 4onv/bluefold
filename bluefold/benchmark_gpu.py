@@ -15,7 +15,8 @@ from .engine import Problem
 
 # One persistent shell per host connection. Its input consists only of empty lines.
 # Querying on demand avoids buffering and leaves the GPU idle between batches.
-_QUERY = "nvidia-smi --query-gpu=index,name,memory.used,memory.total,utilization.gpu --format=csv,noheader,nounits"
+_QUERY = ("nvidia-smi --query-gpu=index,name,memory.used,memory.total,utilization.gpu,"
+          "utilization.memory,power.draw,temperature.gpu --format=csv,noheader,nounits")
 _LOOP = f"while IFS= read -r tick; do {_QUERY} || exit 1; echo; done"
 _INTERVAL = .2
 
@@ -54,6 +55,16 @@ def _start(target, where):
                             env=dict(env, LC_ALL="C"), bufsize=0, **programs.SESSION)
 
 
+def _reading(raw, low, high):
+    # A driver can report a subset of the requested fields on each device.
+    if raw in ("N/A", "[N/A]", "[Not Supported]", "[Not Available]"):
+        return None
+    value = float(raw)
+    if not low <= value <= high:
+        raise ValueError("Invalid GPU reading")
+    return value
+
+
 def _sample(child):
     child.stdin.write(b"\n")
     devices = {}
@@ -64,14 +75,18 @@ def _sample(child):
         if not line.endswith(b"\n") or len(line) > 1024:
             break
         parts = next(csv.reader([line.decode()], skipinitialspace=True, strict=True))
-        index, name, used, total, utilization = (part.strip() for part in parts)
+        index, name, used, total, utilization, *extra = (part.strip() for part in parts)
         if (index in devices or not re.fullmatch("[0-9]{1,5}", index)
                 or not name or not name.isprintable() or len(name) > 128):
             break
         used, total, utilization = int(used), int(total), int(utilization)
         if not (0 <= used <= total and 0 < total <= 2**30 and 0 <= utilization <= 100):
             break
-        devices[index] = (name, used, total, utilization)
+        if extra:
+            # Memory utilization is the fraction of time spent reading or writing device memory.
+            memory, power, temperature = extra
+            extra = [_reading(memory, 0, 100), _reading(power, 0, 1_000_000), _reading(temperature, -273.15, 255)]
+        devices[index] = (name, used, total, utilization, *extra)
     raise ValueError("No complete GPU sample")
 
 
@@ -122,12 +137,20 @@ class _Monitor:
             (row["name"], row["totalMemoryMiB"]) != (devices[i][0], devices[i][2]) for i, row in readings.items()
         )):
             raise ValueError("GPU inventory changed")
-        for index, (name, used, total, utilization) in devices.items():
+        for index, (name, used, total, utilization, *extra) in devices.items():
             row = readings.setdefault(index, dict(index=index, name=name, totalMemoryMiB=total, peakMemoryMiB=0,
                                                   meanUtilization=0, peakUtilization=0))
             row["peakMemoryMiB"] = max(row["peakMemoryMiB"], used)
             row["peakUtilization"] = max(row["peakUtilization"], utilization)
             row["meanUtilization"] += (utilization - row["meanUtilization"]) / (previous + 1)
+            if extra:
+                for key, value in zip(("memoryBusy", "powerWatts", "temperatureC"), extra, strict=True):
+                    stats = row.setdefault(key, dict(count=0, mean=None, peak=None))
+                    if value is not None:
+                        count = stats["count"] + 1
+                        mean = value if count == 1 else stats["mean"] + (value - stats["mean"]) / count
+                        peak = value if count == 1 else max(value, stats["peak"])
+                        row[key] = dict(count=count, mean=mean, peak=peak)
         self.levels[level] = previous + 1, readings
 
     def summary(self, level):

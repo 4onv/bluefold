@@ -4,7 +4,8 @@ import { Dropzone, DropzoneDescription, DropzoneHeader, DropzoneTitle, DropzoneT
 import { Input } from "@/components/ui/input"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
-import { parseVllm, type VllmResult } from "@/lib/vllm"
+import { InferenceMetrics } from "@/parts/inference-metrics"
+import { distribution, parseVllm, type Distribution, type VllmResult } from "@/lib/vllm"
 import { count } from "@/lib/words"
 import { latency, number } from "@/parts/benchmark-results"
 import { at } from "@/route"
@@ -38,12 +39,9 @@ function nextCheck(row: Row, sort: Metric) {
   return "Compare requests with similar output lengths. Repeat with the same prompts and a smaller output limit, then check for truncated or incorrect answers."
 }
 
-function TimingTable({ rows }: { rows: Row[] }) {
+function TimingTable({ rows, stats }: { rows: Row[]; stats: Record<Metric, Distribution> }) {
   const [sort, setSort] = useState<Metric>("elapsed")
-  const extra = useMemo(() => diagnostics.flatMap(key => {
-    const times = rows.map(row => row[key]).filter((v): v is number => v != null).sort((a, b) => a - b)
-    return times.length ? [{ key, n: times.length, p95: times[Math.ceil(times.length * .95) - 1] }] : []
-  }), [rows])
+  const extra = diagnostics.filter(key => stats[key].count > 0).map(key => ({ key, n: stats[key].count, p95: stats[key].p95 }))
   const columns = [...fields, ...extra.map(item => item.key)]
   const [limit, show] = useState(10)
   const ordered = useMemo(() => [...rows].sort((a, b) => (b[sort] ?? -1) - (a[sort] ?? -1)), [rows, sort])
@@ -95,10 +93,12 @@ function Analysis({ data }: { data: VllmResult }) {
   const [limits, setLimits] = useState({ elapsed: "", ttft: "", tpot: "" })
   const active = fields.filter(key => limits[key] !== "")
   const valid = active.every(key => Number.isFinite(+limits[key]) && +limits[key] > 0)
-  const stats = useMemo(() => fields.map(key => {
-    const times = rows.map(row => row[key]).filter((v): v is number => v != null).sort((a, b) => a - b)
-    return { key, n: times.length, p95: times[Math.ceil(times.length * .95) - 1] }
-  }), [rows])
+  const measured = useMemo(() => {
+    const stats = (key: Exclude<keyof Row, "index">) => distribution(rows.map(row => row[key]))
+    return { elapsed: stats("elapsed"), ttft: stats("ttft"), tpot: stats("tpot"), input: stats("input"), output: stats("output"),
+      clientQueue: stats("clientQueue"), serverQueue: stats("serverQueue"), serverTtft: stats("serverTtft") }
+  }, [rows])
+  const stats = fields.map(key => ({ key, n: measured[key].count, p95: measured[key].p95 }))
   let missing = 0, late = 0
   for (const row of rows) {
     if (active.some(k => row[k] != null && row[k]! > +limits[k])) late++
@@ -107,7 +107,11 @@ function Analysis({ data }: { data: VllmResult }) {
   const onTime = rows.length - missing - late
   return <>
     <section className="grid min-w-0 gap-3">
-      <SectionHeader title="Completed requests" description={count(rows.length, "completion") + " · " + failed + " failed · " + number(duration) + " s · " + number(rows.length / duration) + " completed/s"} />
+      <SectionHeader title="Completed requests" description={count(rows.length, "completion") + " · " + failed + " failed · " + number(duration) + " s · " + number(rows.length / duration) + " completed/s"}
+        actions={<InferenceMetrics expected={rows.length + failed} samples={[{ name: "Report", measurements: {
+          latencyMs: measured.elapsed, ttftMs: measured.ttft, tpotMs: measured.tpot, inputTokens: measured.input, outputTokens: measured.output,
+          clientQueueMs: measured.clientQueue, serverQueueMs: measured.serverQueue, serverTtftMs: measured.serverTtft,
+        } }]} />} />
       <div className="grid gap-3 @xl:grid-cols-3">
         {stats.map(({ key, n, p95 }) => <label key={key} className="grid min-w-0 gap-1.5">
           <span className="font-medium">{labels[key]}</span>
@@ -124,7 +128,7 @@ function Analysis({ data }: { data: VllmResult }) {
           </div>}
       <p className="text-xs text-muted-foreground">Timing only. This report has no correctness labels. Failed requests and missing timings cannot count toward the confirmed rate.</p>
     </section>
-    <TimingTable rows={rows} />
+    <TimingTable rows={rows} stats={measured} />
   </>
 }
 

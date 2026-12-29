@@ -78,12 +78,13 @@ def test_only_explicit_opt_in_for_current_targets(local, monkeypatch):
 def test_no_queries_outside_active_windows_and_independent_levels(local, place, monkeypatch):
     program(place, "nvidia-smi", """
 assert "BLUEFOLD_GPU_SAMPLE_TEST" not in os.environ and "OTHER_SECRET" not in os.environ
-assert sys.argv[1:] == ["--query-gpu=index,name,memory.used,memory.total,utilization.gpu", "--format=csv,noheader,nounits"]
+assert sys.argv[1:] == ["--query-gpu=index,name,memory.used,memory.total,utilization.gpu,utilization.memory,power.draw,temperature.gpu",
+                        "--format=csv,noheader,nounits"]
 file = Path("load")
 file.with_suffix(".sampled").touch()
 val = int(file.read_text())
-print("0, Device A, %d, 8192, %d" % (val * 2, val))
-print("1, Device B, 500, 4096, 0")
+print("0, Device A, %d, 8192, %d, %d, 101.50, 49" % (val * 2, val, val + 1))
+print("1, Device B, 500, 4096, 0, N/A, 0.00, [Not Supported]")
 """)
     marker = place / "load.sampled"
     monkeypatch.setattr(gpu, "_INTERVAL", .16)
@@ -99,11 +100,18 @@ print("1, Device B, 500, 4096, 0")
             marker.unlink()
     first = probe.summary(1)
     assert first["samples"] >= 1
-    assert first["devices"][0] == dict(index="0", name="Device A", samples=first["samples"], peakMemoryMiB=10,
-                                       totalMemoryMiB=8192, peakUtilization=5, meanUtilization=5)
+    samples = first["samples"]
+    assert first["devices"][0] == dict(index="0", name="Device A", samples=samples, peakMemoryMiB=10,
+                                       totalMemoryMiB=8192, peakUtilization=5, meanUtilization=5,
+                                       memoryBusy=dict(count=samples, mean=6, peak=6),
+                                       powerWatts=dict(count=samples, mean=101.5, peak=101.5),
+                                       temperatureC=dict(count=samples, mean=49, peak=49))
     assert first["devices"][1]["peakUtilization"] == 0
+    assert first["devices"][1]["memoryBusy"] == first["devices"][1]["temperatureC"] == dict(count=0, mean=None, peak=None)
+    assert first["devices"][1]["powerWatts"] == dict(count=samples, mean=0, peak=0)
     assert "Loopback" in first["note"] and "other processes" in first["note"]
     assert probe.summary(2)["devices"][0]["peakMemoryMiB"] == 60
+    assert probe.summary(2)["devices"][0]["memoryBusy"]["mean"] == 31
     assert probe.summary(4)["devices"] == []
 
 
@@ -118,6 +126,26 @@ def test_multiple_observations_report_means_and_peaks():
     with pytest.raises(ValueError, match="inventory"):
         probe.record(1, {"0": ("Changed GPU", 1024, 4096, 10)})
     assert probe.summary(1)["samples"] == 3
+
+
+def test_optional_readings_have_independent_coverage_and_valid_zeroes():
+    child = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(
+        b"0, GPU, 30, 8192, 10, 0, 125.25, N/A\n\n"
+        b"0, GPU, 50, 8192, 20, N/A, 150.75, 26\n\n"
+        b"0, GPU, 40, 8192, 30, 80, [N/A], 30\n\n"
+    ))
+    probe = gpu._Monitor("ssh", True)
+    probe.record(1, gpu._sample(child))
+    first = probe.summary(1)["devices"][0]
+    for _ in range(2):
+        probe.record(1, gpu._sample(child))
+    row = probe.summary(1)["devices"][0]
+    assert row["samples"] == 3 and row["meanUtilization"] == 20
+    assert row["memoryBusy"] == dict(count=2, mean=40, peak=80)
+    assert row["powerWatts"] == dict(count=2, mean=138, peak=150.75)
+    assert row["temperatureC"] == dict(count=2, mean=28, peak=30)
+    assert first["powerWatts"] == dict(count=1, mean=125.25, peak=125.25)
+    assert first["temperatureC"] == dict(count=0, mean=None, peak=None)
 
 
 @POSIX
@@ -135,6 +163,7 @@ assert "BLUEFOLD_GPU_SAMPLE_TEST" not in os.environ and "OTHER_SECRET" not in os
 Path("command").write_text(json.dumps(sys.argv[1:]))
 os.execv("/bin/sh", ["sh", "-c", sys.argv[-1]])
 """)
+    # An old five-column sample still yields the original device fields.
     program(place, "nvidia-smi", 'print("0, GPU, 0, 4096, 1")')
     with gpu.monitor(target, True) as probe, probe.measure(8):
         wait_for(lambda: probe.summary(8)["samples"])
@@ -144,6 +173,7 @@ os.execv("/bin/sh", ["sh", "-c", sys.argv[-1]])
     assert "nvidia-smi" in argv[-1] and target["model"] not in str(argv) and KEY not in str(argv)
     assert gpu.location(target) == "ssh"
     assert probe.summary(8)["devices"][0]["peakMemoryMiB"] == 0
+    assert "powerWatts" not in probe.summary(8)["devices"][0]
 
 
 @POSIX
@@ -197,6 +227,9 @@ time.sleep(10)
     b"", b"irrelevant diagnostic\n", b"0, Device, 1, 2, N/A\n\n", b"0, Device, 1, 2, 101\n\n",
     b"0, Device, 2, 1, 30\n\n", b"0, Device, 1, 1, 30\n0, Device, 1, 1, 30\n\n",
     b"0, Device, 1, 2, 30\n", b"1" * 2000, b"\xff\n", b"1, bad\x00name, 1, 2, 4\n\n",
+    b"0, Device, 1, 2, 30, 20, 40\n\n", b"0, Device, 1, 2, 30, 101, 100, 55\n\n",
+    b"0, Device, 1, 2, 30, 1, -100, 55\n\n", b"0, Device, 1, 2, 30, 1, nan, 55\n\n",
+    b"0, Device, 1, 2, 30, 1, 100, inf\n\n", b"0, Device, 1, 2, 30, 1, 100, 65535\n\n",
 ])
 def test_invalid_or_partial_observations_are_never_counted(data):
     child = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(data))

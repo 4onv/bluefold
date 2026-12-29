@@ -58,6 +58,16 @@ Open **Inference → Optimize inference** in the development build. Start with o
 4. Review the prompts, limits, destinations and optional GPU query. **Run optimization** starts a single experiment. Bluefold measures one side at a time, alternating batches. It steps up concurrency in ascending order. The last batch may be smaller. This measures batches of concurrent requests from the client. Production traffic and server queues can behave differently.
 5. Use the curve to compare throughput, goodput, P95 latency, P95 time to first token (TTFT) or cost per pass. Select a concurrency level to see the paired replies and individual GPU samples summarized by device. The curve connects measured points. Only tested settings are eligible for a recommendation.
 
+### Explore metrics
+
+Choose **Explore metrics** in a new benchmark, at a measured concurrency level, or in **Analyze vLLM report**. Select a measurement to compare the mean, P50, P95 and P99. Each series shows its measured and expected request counts. The denominator includes failed attempts. For fewer than 100 readings, nearest-rank P99 equals the maximum. Retest before interpreting a single outlier as typical tail latency.
+
+- Compare input and output tokens per request before attributing a change in total latency to the serving engine. The benchmark table also reports input, output and combined token rates over active batch seconds when counts are complete.
+- TTFT measures the initial wait. Time per output token (TPOT) averages the remaining duration over the remaining tokens for each eligible request, including any trailing overhead. Replies with one output token cannot contribute. The longest visible pause uses the timing of text chunks.
+- Inspect queue measurements separately. Subtracting the server P95 from the client P95 cannot isolate a network delay. Those percentiles can refer to different requests.
+
+The explorer can show partial distributions. Eligibility checks still use the stricter measurements from the benchmark. Older saved results without distributions retain their original summary view.
+
 ### Timing and hardware
 
 **Stream replies** requests OpenAI-compatible chat completions over server-sent events, including usage when supplied. Both endpoints must accept streaming with `stream_options.include_usage`. The client measures through the first nonempty text delta. Connection setup, network transit and server queues contribute to TTFT. The longest text gap measures the largest pause between consecutive visible chunks in a reply. It needs at least two chunks. A text chunk can contain several tokens. Role messages, comments and reasoning events do not stop the clock. A malformed or incomplete stream fails without an automatic retry. A missing reading leaves that configuration's TTFT percentiles unavailable.
@@ -66,7 +76,7 @@ For [vLLM versions with per-request metrics](https://github.com/vllm-project/vll
 
 **Sample NVIDIA GPUs** runs a fixed `nvidia-smi` query on the SSH computer or this computer for a loopback profile. An SSH target needs permission to run the query in addition to port forwarding. For a manual tunnel saved as localhost, readings describe the client machine. Use a saved SSH computer to measure the remote host. Hosted HTTPS endpoints do not expose hardware through the model API.
 
-Only samples that start and finish inside an active measurement batch count. The sampler attempts at most five readings per second per endpoint. The results include observed peak memory and mean and peak utilization for each device across the host. Other processes can contribute. Missing tools, unavailable access and very short measurement windows can leave no samples. A missing reading stays unavailable. Monitoring is optional and its absence does not invalidate text answers.
+Only samples that start and finish inside an active measurement batch count. The sampler attempts at most five readings per second per endpoint. The results include peak memory used and mean and peak GPU utilization, memory I/O busy time, board power and temperature when available. Partial readings show a sample count per metric. [NVIDIA defines memory utilization](https://docs.nvidia.com/deploy/nvidia-smi/) as the time spent reading or writing device memory during the sampling period. Measuring bandwidth or [SM occupancy](https://docs.nvidia.com/datacenter/dcgm/latest/learn/modules/profiling.html) requires additional counters. Other processes can contribute. Missing tools, unavailable access and very short measurement windows can leave no samples. A missing reading stays unavailable. Monitoring is optional and its absence does not invalidate text answers.
 
 ### How a setting qualifies
 

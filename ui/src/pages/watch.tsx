@@ -169,7 +169,7 @@ function Open({ project, path, example = false }: { project: string | null; path
             )
           })}
         </ul>
-        <p className="text-xs text-muted-foreground">{count(log.runs.length, "run")}, up to five in the charts. {project ? "Keep as a run imports loss, learning rate and gradient norm when available. A loss series is required." : <>To keep a run, <a href={at("runs")} className="underline underline-offset-2">open a project</a> first.</>}</p>
+        <p className="text-xs text-muted-foreground">{count(log.runs.length, "run")}, up to five in the charts. {project ? "Keep as a run saves supported training and validation metrics. A loss series is required." : <>To keep a run, <a href={at("runs")} className="underline underline-offset-2">open a project</a> first.</>}</p>
       </section>}
       {!log.runs.length && <p role="status" className="text-sm text-muted-foreground">
         {log.kind === "Recipe" ? "Viewing a recipe only. Open the run folder to follow metrics as they arrive." :

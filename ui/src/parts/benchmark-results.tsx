@@ -6,8 +6,12 @@ import { SectionHeader } from "@/components/ui/page-header"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
 import { ProblemNote } from "@/parts/state"
+import { InferenceMetrics, type Distributions } from "@/parts/inference-metrics"
 
 export type Measurements = {
+  distributions?: Distributions
+  inputTokens?: number | null; outputTokens?: number | null
+  inputTokensPerSecond?: number | null; totalTokensPerSecond?: number | null
   p50TtftMs?: number | null; p95TtftMs?: number | null; ttftCount?: number; activeSeconds?: number; hourlyPrice?: number | null
   serverQueueCount?: number; serverTtftCount?: number; p95ServerQueueMs?: number | null; p95ServerTtftMs?: number | null
   goodputPerSecond?: number | null; inBudgetPasses?: number | null; latePasses?: number | null
@@ -43,7 +47,7 @@ export function latency(n: number) {
 
 function MeasurementsTable({ summary, before, after }: { summary: Summary; before: string; after: string }) {
   const { before: a, after: b, expected, paired } = summary
-  function row(label: string, key: keyof Measurements, format: (n: number, side: Measurements) => string = number, absolute = false) {
+  function row(label: string, key: Exclude<keyof Measurements, "distributions">, format: (n: number, side: Measurements) => string = number, absolute = false) {
     const left = a[key], right = b[key]
     let change = "—"
     if (paired === expected && left != null && right != null && (absolute || left > 0)) {
@@ -96,7 +100,11 @@ function MeasurementsTable({ summary, before, after }: { summary: Summary; befor
           {row("Streams with gaps", "gapCount", n => n + " / " + expected, true)}
           {row("P95 longest pause", "p95MaxTextGapMs", latency)}
         </>}
+        {(a.inputTokensPerSecond != null || b.inputTokensPerSecond != null) && row("Input tokens / s", "inputTokensPerSecond")}
         {row("Output tokens / s", "outputTokensPerSecond")}
+        {(a.totalTokensPerSecond != null || b.totalTokensPerSecond != null) && row("Total tokens / s", "totalTokensPerSecond")}
+        {(a.inputTokens != null || b.inputTokens != null) && row("Input tokens", "inputTokens")}
+        {(a.outputTokens != null || b.outputTokens != null) && row("Output tokens", "outputTokens")}
         {row("Total tokens", "totalTokens")}
         {row("Tokens per pass", "tokensPerPass")}
         {row("Estimated cost", "totalCostUsd", usd)}
@@ -175,7 +183,12 @@ export function BenchmarkResults({ summary, names, before, after, ...source }: S
   const rows = [...summary.cases].sort((a, b) => priority(a, source.repeats) - priority(b, source.repeats))
   return <>
     <section className="grid gap-2 border-t border-border pt-4">
-      <SectionHeader title={states[summary.status]} description={summary.nextStep} />
+      <SectionHeader title={states[summary.status]} description={summary.nextStep} actions={
+        <InferenceMetrics expected={summary.expected} samples={[
+          { name: "Baseline", measurements: summary.before.distributions ?? {} },
+          { name: "Candidate", measurements: summary.after.distributions ?? {} },
+        ]} />
+      } />
       <p className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
         <span>{summary.paired} of {summary.expected} attempts paired</span>
         <span className={cn(summary.regressed > 0 && "font-medium text-destructive")}>{count(summary.regressed, "regression")}</span>

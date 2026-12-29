@@ -11,6 +11,7 @@ from .engine.api import call, shown
 from .engine.files import digest, read_json, read_lines
 from .engine.project import Project
 from .training_discovery import inspect_recipe, recipe_file
+from .training_metrics import metric_series
 from .training_signals import analyze
 
 _TOOLS = {"trl": "TRL", "mlx-lm": "MLX-LM", "axolotl": "Axolotl", "llamafactory": "LlamaFactory",
@@ -51,9 +52,12 @@ def _experiment(findings, settings):
 def _report(recipe, series, row=None):
     row = row or {}
     result = analyze(series, recipe["method"], recipe["settings"], row.get("endedBy"))
+    charts = metric_series(series)
+    if result["step"] is None and charts:
+        result["step"] = max(chart["lastStep"] for chart in charts)
     data = _numbers(row.get("rows"), ("train", "practice"))
     practice = _practice(row)
-    return dict(**result, recipe=recipe, data=data, practice=practice, state=row.get("state"),
+    return dict(**result, recipe=recipe, data=data, practice=practice, state=row.get("state"), metricSeries=charts,
                 remote=bool(row.get("computer")), experiment=_experiment(result["findings"], recipe["settings"]),
                 trial=None, comparison=None, review=None)
 
@@ -79,6 +83,18 @@ def _example():
     training = [2.25, 1.86, 1.55, 1.31, 1.15, 1.02, 0.91, 0.84, 0.76, 0.70, 0.61, 0.55, 0.48]
     series = {"loss": [(i * 10, loss, None) for i, loss in enumerate(training)],
               "eval_loss": [(i * 30, loss, None) for i, loss in enumerate(checks)]}
+    series["eval_mean_token_accuracy"] = [(i * 30, value, None) for i, value in enumerate([0.38, 0.65, 0.78, 0.75, 0.71])]
+    examples = {
+        "mean_token_accuracy": [0.36, 0.44, 0.52, 0.60, 0.66, 0.71, 0.76, 0.79, 0.82, 0.85, 0.88, 0.90, 0.91],
+        "entropy": [2.4, 2.0, 1.8, 1.7, 1.6, 1.4, 1.2, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5],
+        "grad_norm": [1.1, 1.4, 1.2, 1.8, 1.2, 1.3, 1.1, 0.9, 1.0, 0.8, 0.7, 0.6, 0.5],
+        "learning_rate": [0.0002 * (12 - i) / 12 for i in range(13)],
+        "num_tokens": [i * 20480 for i in range(13)],
+        "step_time": [0.8, 0.7, 0.6, 0.58, 0.57, 0.58, 0.63, 0.57, 0.59, 0.55, 0.56, 0.54, 0.56],
+        "gpu/memory_gib": [12.8, 16.1, 16.2, 16.3, 16.3, 16.5, 16.2, 16.3, 16.4, 16.2, 16.4, 16.3, 16.4],
+    }
+    for tag, values in examples.items():
+        series[tag] = [(i * 10, value, None) for i, value in enumerate(values)]
     return name, recipe, series
 
 
@@ -102,7 +118,7 @@ def training_log(path=None, run=None, tags=None, example=False):
     """Show the charts and analyze one explicit run from the same read, before downsampling."""
     if example is True:
         name, recipe, series = _example()
-        result = logs.display(".", "Simulated SFT", {name: series})
+        result = logs.display(".", "Simulated SFT", {name: series}, ["loss", "eval_loss"])
         snapshots = []
         for step, _, _ in series["loss"]:
             # Replay only the measurements available at this point. A final

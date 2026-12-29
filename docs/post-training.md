@@ -10,6 +10,27 @@ Choose **Compare example answers**. The simulated 60-step run improves from 30 t
 
 Choose **Try 90 steps** to see a possible outcome halfway between the two training budgets. The simulated follow-up gets 33 receipts right, keeps RF-030 correct and has no regressions against the original 120-step run. Both comparisons use fictional answers and stay out of your experiments. This walkthrough never launches a trainer.
 
+## Explore metrics
+
+Select **Explore metrics** in the post-training workflow. Search for a name, group or original log field. Filter by **Training** or **Validation**. **Compare phases** overlays matching measurements when a single series exists for each phase with the same label, group and unit. The summary stays on the selected series. The table leaves unreported steps blank. A side-by-side latest reading appears only when the last steps match.
+
+Try **Explore example → Explore metrics → Validation · Mean token accuracy → Compare phases**. In the simulated SFT run, training token accuracy rises from 76% at step 60 to 91% at step 120 while validation falls from 78% to 71%. Check paired answers before choosing a checkpoint. [TRL's token accuracy](https://huggingface.co/docs/trl/main/en/sft_trainer#logged-metrics) scores the predicted tokens under the training mask. A full answer can still be wrong.
+
+| Group | Measurements to look for | How to interpret them |
+| --- | --- | --- |
+| Objective | Training and validation loss, mean token accuracy | Check the gap on a fixed split. Keep per-step loss separate from the whole-run average. |
+| Preferences | Chosen and rejected rewards, margin, accuracy, log probabilities | A wider [DPO margin](https://huggingface.co/docs/trl/main/en/dpo_trainer#logged-metrics) can come from either side of the pair. |
+| Rewards | Reward, standard deviation, zero spread, critic scores | Check whether the scorer distinguishes different answers to the same prompt. |
+| Rollouts | Completion length, truncated completions, responses at the length cap | Review termination and token budgets separately. |
+| Policy | KL, entropy, policy clipping | [GRPO policy clipping](https://huggingface.co/docs/trl/main/en/grpo_trainer#logged-metrics) concerns the update. Completion clipping concerns the generated text. |
+| Optimization | Learning rate, gradient norm, epoch | Compare spikes with the schedule and validation checks. |
+| Throughput | Step duration, batch tokens, generation time, tokens per second | Keep [verl throughput per GPU](https://github.com/verl-project/verl/blob/main/verl/trainer/ppo/metric_utils.py) separate from whole-job throughput. |
+| Resources | Peak allocated and reserved memory, host memory | Check which memory pool the trainer actually measured. |
+
+For a second exercise, open the [simulated GRPO log](../examples/training-metrics/grpo-simulated.jsonl) in **Analyze training**. Search for **Reward** and compare phases. Training reward rises to 0.78 while validation reward slips from 0.48 to 0.44. Check `frac_reward_zero_std` and `completions/clipped_ratio` alongside the answers. The example contains no model outputs.
+
+The explorer shows recognized numeric fields supplied by the current run. It preserves step numbers, source tags and units, shows ratios as percentages, and uses at most 120 representative points per chart. Summary values use the full set of valid steps. Extra series stay local when you preview an agent review. Check the exact summary before sending it.
+
 ## Inspect training rollouts
 
 Open **Post-training → Inspect rollouts → Try example**. Start with group 4. Two copies of the answer `3` receive different scores for the same division question. Recheck the scorer, environment state and reward weights before changing the policy. Group 1 shows a different pattern. Two distinct wrong answers receive the same score. A tie can be appropriate.
@@ -77,7 +98,7 @@ Checks run locally. Each split accepts up to 20,000 rows and 500 MB, with a 4 Mi
 
 ## Open your own run
 
-- Under **Train → Watch**, open a training folder, log or recipe. Watch follows TensorBoard, MLflow, Trackio, `trainer_state.json`, and JSON Lines or CSV metrics with a step number. For multiple runs, choose **Analyze** beside one run. The charts can show up to five together. **Keep as a run** needs a loss series and imports the standard loss, learning rate and gradient norm fields. Use Watch to inspect the original preference or reinforcement learning metrics.
+- Under **Train → Watch**, open a training folder, log or recipe. Watch follows TensorBoard, MLflow, Trackio, `trainer_state.json`, and JSON Lines or CSV metrics with a step number. For multiple runs, choose **Analyze** beside one run. The charts can show up to five together. **Keep as a run** needs a loss series and retains supported extra metrics at their original steps. Keep the source log for fields the explorer does not recognize.
 - For a Bluefold job, open **Train → Runs** and select the run. **Remote mirror** uses progress already copied from the training computer. Opening the report starts no SSH connection or training job.
 
 **Data** shows available split sizes. **Recipe** shows saved job settings or hints from nearby files. **Train** and **Validate** summarize recorded measurements. **Verify** shows available practice scores. A recipe alone cannot establish that training ran.

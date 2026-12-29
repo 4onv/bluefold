@@ -40,7 +40,7 @@ const endpoint = createServer(async (request, reply) => {
   }))
 })
 await new Promise(resolve => endpoint.listen(0, "127.0.0.1", resolve))
-writeFileSync(join(home, "nvidia-smi"), "#!/bin/sh\necho '0, Example GPU, 3790, 16384, 62'\n", { mode: 0o700 })
+writeFileSync(join(home, "nvidia-smi"), "#!/bin/sh\necho '0, Example GPU, 3790, 16384, 62, 34, 151.5, 61'\n", { mode: 0o700 })
 const env = { HOME: home, BLUEFOLD_HOME: join(home, ".bluefold"), PATH: home + ":/usr/bin:/bin", BLUEFOLD_GPU_KEY: "fixture-only" }
 const url = "http://127.0.0.1:" + endpoint.address().port + "/v1"
 const backend = spawn(join(root, ".venv/bin/python"), ["-I", "-c", `
@@ -231,6 +231,13 @@ try {
   await page.getByText("P95 server queue", { exact: true }).waitFor()
   await page.getByText("P95 server TTFT", { exact: true }).waitFor()
   await heading("GPU samples")
+  await page.getByText(/Board power 151.5 W mean/).first().waitFor()
+  await page.getByText(/Memory I\/O busy 34% mean/).first().waitFor()
+  await page.getByText(/Temperature 61 °C mean/).first().waitFor()
+  await button("Explore metrics").click()
+  await button("Time per output token").click()
+  await page.getByRole("dialog").getByText("P99", { exact: true }).waitFor()
+  await page.keyboard.press("Escape")
   await button(/^Case 1 · /).click()
   await page.getByText("Candidate · failed", { exact: true }).waitFor()
   await page.getByText("Server queue 1 ms · Server TTFT 5 ms", { exact: true }).first().waitFor()

@@ -147,3 +147,21 @@ def test_a_long_line_keeps_its_shape():
     points[50_123] = (50_123, 9.0, None)
     short = logs.fewer(points)
     assert len(short) <= logs.MOST_POINTS and max(p[1] for p in short) == 9.0 and (short[0][0], short[-1][0]) == (0, 99_999)
+
+
+def test_kept_metrics_keep_one_canonical_field_and_no_test_timestamps():
+    tags = {
+        "train/loss": [(8, 1.1, 100)],
+        "loss": [(8, 1.7, 100)],
+        "evalLoss": [(8, 1.33, 100)],
+        "learningRate": [(8, 1e-4, 100)],
+        "gradNorm": [(8, 3.5, 100)],
+        "reward_std": [(10, 0.65, 104)],
+        "test/mean_token_accuracy": [(8, 0.71, 2), (13, 0.75, 110)],
+    }
+    assert logs.as_rows(tags) == [
+        dict(step=8, loss=1.1, evalLoss=1.33, learningRate=1e-4, gradNorm=3.5, seconds=0),
+        dict(step=10, reward_std=0.65, seconds=4),
+    ]
+    with pytest.raises(Problem, match="holds no loss"):
+        logs.as_rows({"reward_std": tags["reward_std"], "test/loss": tags["loss"]})

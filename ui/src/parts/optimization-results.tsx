@@ -11,9 +11,11 @@ import { Button } from "@/components/ui/button"
 import { ProblemNote } from "@/parts/state"
 import { invalidLimit, OptimizationSetup, type Plan } from "@/parts/optimization-setup"
 
+type GpuMetric = { count: number; mean: number | null; peak: number | null }
 type Samples = {
   samples: number; note: string
-  devices: { index: string; name: string; peakMemoryMiB: number; totalMemoryMiB: number; meanUtilization: number; peakUtilization: number }[]
+  devices: { memoryBusy?: GpuMetric; powerWatts?: GpuMetric; temperatureC?: GpuMetric
+    index: string; name: string; peakMemoryMiB: number; totalMemoryMiB: number; meanUtilization: number; peakUtilization: number }[]
 }
 type Point = Measurements & {
   reasons: string[]; quantization: string; gpu: Samples | null
@@ -187,6 +189,14 @@ function RequestBudget({ point, plan }: { point: Level; plan: Plan }) {
   </section>
 }
 
+function GpuReading({ label, unit, metric, samples }: { label: string; unit: string; metric?: GpuMetric; samples: number }) {
+  if (!metric) return null
+  return <p>{label} {metric.mean == null || metric.peak == null ? "unavailable" :
+    number(metric.mean) + unit + " mean · " + number(metric.peak) + unit + " peak"}
+    {metric.count < samples && <span className="text-muted-foreground"> · {metric.count}/{samples} measured</span>}
+  </p>
+}
+
 function GpuReadings({ point }: { point: Level }) {
   const note = point.summary.before.gpu?.note
   const sharedNote = note && note === point.summary.after.gpu?.note
@@ -201,11 +211,16 @@ function GpuReadings({ point }: { point: Level }) {
             <p>GPU {gpu.index} · {gpu.name}</p>
             <p>Peak VRAM {number(gpu.peakMemoryMiB)} / {number(gpu.totalMemoryMiB)} MiB</p>
             <p>Utilization {number(gpu.meanUtilization)}% mean · {number(gpu.peakUtilization)}% peak</p>
+            <GpuReading label="Memory I/O busy" unit="%" metric={gpu.memoryBusy} samples={samples.samples} />
+            <GpuReading label="Board power" unit=" W" metric={gpu.powerWatts} samples={samples.samples} />
+            <GpuReading label="Temperature" unit=" °C" metric={gpu.temperatureC} samples={samples.samples} />
           </div>)}
           {!sharedNote && <p className="mt-1 text-muted-foreground">{samples?.note ?? "No access to this host through the model API."}</p>}
         </div>
       })}
     </div>
+    {sides.some(s => point.summary[s].gpu?.devices.some(g => g.memoryBusy)) &&
+      <p className="text-xs text-muted-foreground">Memory I/O busy measures time spent reading or writing device memory. Bandwidth and SM occupancy require separate counters.</p>}
     {sharedNote && <p className="text-xs text-muted-foreground">{note}</p>}
   </section>
 }

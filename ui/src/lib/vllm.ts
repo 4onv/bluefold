@@ -79,3 +79,13 @@ export function parseVllm(text: string): VllmResult {
   if (rows.length !== completed) throw new Error(failures)
   return { duration, failed, rows }
 }
+
+export type Distribution = { count: number; mean: number | null; p50: number | null; p95: number | null; p99: number | null }
+
+/** Match the benchmark summary's nearest ranks and retain the number of valid readings. */
+export function distribution(raw: (number | null)[]): Distribution {
+  const readings = raw.filter((v): v is number => v != null).sort((a, b) => a - b)
+  const count = readings.length
+  const rank = (pct: number) => count ? readings[Math.ceil(count * pct / 100) - 1] : null
+  return { count, mean: count ? readings.reduce((a, b) => a + b, 0) / count : null, p50: rank(50), p95: rank(95), p99: rank(99) }
+}

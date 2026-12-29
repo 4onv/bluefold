@@ -14,6 +14,7 @@ import { at, go } from "@/route"
 import { Approval } from "./agent-approval"
 import { useAgentChoice } from "./agent-switcher"
 import { ProblemNote } from "./state"
+import { TrainingMetrics, type MetricSeries } from "./training-metrics"
 
 const stages = [
   ["data", "Data", Database], ["recipe", "Recipe", SlidersHorizontal], ["train", "Train", Activity],
@@ -28,6 +29,7 @@ type Score = { rows?: number; matches?: number; practiceLossAfter?: number }
 type Packet = { message: string; stamp: string }
 type Source = { project?: string; run: string | null; path?: string }
 export type TrainingReport = {
+  metricSeries?: MetricSeries[]
   trialOptions?: TrialOptions | null
   experiment?: Change & { code: string; fixed: Record<string, number>; check: string } | null
   projectHint?: string
@@ -143,7 +145,12 @@ function StageDetail({ stage, report }: { stage: Stage; report: TrainingReport }
     <p className="text-muted-foreground">Compare answers on the same practice set. Reserve final test results for a separate check.</p>
   </div>
   const selected = metrics.filter(m => (m.key === "evalLoss") === (stage === "validate"))
-  return selected.length ? <Measurements metrics={selected} /> : <p className="text-muted-foreground">{stage === "train" ?
+  if (selected.length) return <Measurements metrics={selected} />
+  const recorded = report.metricSeries?.filter(m => m.phase === stage)
+  if (recorded?.length) return <p className="text-muted-foreground">
+    {count(recorded.length, stage === "train" ? "training metric" : "validation metric")} recorded. Open Explore metrics for values and trends.
+  </p>
+  return <p className="text-muted-foreground">{stage === "train" ?
     "Waiting for training metrics. A recipe alone cannot confirm that a run started." : "No validation loss recorded. Check a fixed validation split at regular steps."}</p>
 }
 
@@ -153,12 +160,13 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
   const [request, setRequest] = useState<Packet>()
   const { recipe, metrics, step, findings, trial, comparison, experiment } = report
   const validation = metrics.find(m => m.key === "evalLoss")
+  const validationMetrics = report.metricSeries?.filter(m => m.phase === "validate").length
   const active = selected ?? findings[0]?.stage ?? (step == null ? "recipe" : "train")
   const labels = {
     data: report.data.train ? count(report.data.train, "row") : "Unknown",
     recipe: [recipe.method, recipe.tuning].filter(Boolean).join(" · ") || recipe.framework || (recipe.signals.length ? "Detected" : "Unknown"),
     train: step == null ? "No steps" : "Step " + number(step),
-    validate: validation ? count(validation.count, "check") : "No loss",
+    validate: validation ? count(validation.count, "check") : validationMetrics ? count(validationMetrics, "metric") : "No loss",
     verify: scoreText(report.practice.practice)
   }
   const hasRollouts = ["GRPO", "RL", "RLHF", "PPO", "RLOO"].includes(recipe.method ?? "") ||
@@ -173,6 +181,7 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
   const draft = !windows && report.trialOptions && <NewTrial key={report.trialOptions.stamp + trial?.stamp} source={source} trial={trial} options={report.trialOptions} />
   return <section aria-label="Post-training workflow" className="@container grid min-w-0 gap-3 rounded-(--radius-panel) border border-border bg-card p-panel text-xm">
     <SectionHeader title="Post-training workflow" description={summary || "Only observed signals are shown. Select a stage to inspect the evidence."} actions={<>
+      {!!report.metricSeries?.length && <TrainingMetrics series={report.metricSeries} />}
       {hasRollouts && <Button asChild size="sm" variant="outline"><a href={at("watch", "inspect", "rollouts")}>Inspect rollouts</a></Button>}
       {!experiment && plan.length > 0 && <CopyButton value={instruction} label="Copy experiment plan" />}
       {!windows && report.review && <Button variant="outline" size="sm" onClick={() => setRequest(report.review ?? undefined)}><Bot />Ask my agent</Button>}

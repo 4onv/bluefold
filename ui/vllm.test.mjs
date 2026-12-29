@@ -1,7 +1,7 @@
 // Run with node --experimental-strip-types --test ui/vllm.test.mjs
 import assert from "node:assert/strict"
 import test from "node:test"
-import { parseVllm } from "./src/lib/vllm.ts"
+import { distribution, parseVllm } from "./src/lib/vllm.ts"
 
 const privateText = "PRIVATE_PROMPT_AND_TOKEN"
 const sample = {
@@ -16,6 +16,12 @@ function rejects(value) {
   const text = typeof value === "string" ? value : JSON.stringify(value)
   assert.throws(() => parseVllm(text), error => error instanceof Error && !!error.message && !error.message.includes(privateText))
 }
+
+test("nearest ranks use only measured readings, including zero", () => {
+  assert.deepEqual(distribution([null]), {count: 0, mean: null, p50: null, p95: null, p99: null})
+  assert.deepEqual(distribution([null, 15, 0, 5, 8]), {count: 4, mean: 7, p50: 5, p95: 15, p99: 15})
+  assert.deepEqual(distribution(Array.from({ length: 100 }, (_, i) => 100 - i)), {count: 100, mean: 50.5, p50: 50, p95: 95, p99: 99})
+})
 
 test("returns only numeric evidence for successful requests, preserving original positions", () => {
   assert.deepEqual(parseVllm(JSON.stringify(sample)), {

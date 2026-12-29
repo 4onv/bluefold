@@ -162,3 +162,70 @@ def test_latency_tradeoffs_are_for_review_only_on_stable_complete_measurements()
     assert "More answers passed" in result["nextStep"]
     rows[0]["status"] = "error"
     assert summarize(rows, 1, 1, 0.1, 0.2)["status"] == "incomplete"
+
+
+def test_distributions_use_nearest_ranks_and_one_tpot_observation_per_reply():
+    rows = [request("before", i - 1, elapsedMs=3 * i, ttftMs=i, inputTokens=i, outputTokens=3)
+            for i in range(1, 101)]
+    result = summarize(rows[::-1], 100, 1, 20, 20)["before"]
+    stats = result["distributions"]
+    assert stats["latencyMs"] == dict(count=100, mean=151.5, p50=150, p95=285, p99=297)
+    assert stats["ttftMs"] == stats["tpotMs"] == stats["inputTokens"] == dict(
+        count=100, mean=50.5, p50=50, p95=95, p99=99)
+    assert stats["outputTokens"] == dict(count=100, mean=3, p50=3, p95=3, p99=3)
+    assert result["inputTokens"] == 5050 and result["outputTokens"] == 300 and result["totalTokens"] == 5350
+    assert result["inputTokensPerSecond"] == 252.5 and result["outputTokensPerSecond"] == 15
+    assert result["totalTokensPerSecond"] == 267.5
+
+
+def test_partial_distributions_show_coverage_without_relaxing_complete_metrics():
+    rows = [request("before", ttftMs=20, outputTokens=5, serverQueueMs=0, serverTtftMs=15,
+                    textChunks=2, lastTextMs=90, maxTextGapMs=70),
+            request("before", 1, status="failed", ttftMs=30, outputTokens=1),
+            request("before", 2, status="capped", ttftMs=10, outputTokens=11, inputTokens=None),
+            request("before", 3, outputTokens=0),
+            request("before", 4, status="error", elapsedMs=1, serverQueueMs=1, ttftMs=1)]
+    result = summarize(rows, 6, 1, 2, 2)
+    side = result["before"]
+    stats = side["distributions"]
+    assert result["expected"] == 6 and side["count"] == 5
+    assert stats["latencyMs"]["count"] == 4 and stats["latencyMs"]["mean"] == 100
+    assert stats["tpotMs"] == dict(count=2, mean=14.5, p50=9, p95=20, p99=20)
+    assert stats["ttftMs"]["count"] == 3 and stats["ttftMs"]["p95"] == 30
+    assert stats["inputTokens"]["count"] == 3 and stats["outputTokens"]["count"] == 4
+    assert stats["serverQueueMs"] == dict(count=1, mean=0, p50=0, p95=0, p99=0)
+    assert stats["serverTtftMs"]["count"] == 1 and stats["serverTtftMs"]["p95"] == 15
+    assert stats["maxTextGapMs"]["count"] == 1 and stats["maxTextGapMs"]["p95"] == 70
+    assert side["p95TtftMs"] is side["p95ServerQueueMs"] is side["p95ServerTtftMs"] is side["p95MaxTextGapMs"] is None
+    assert side["inputTokens"] is side["outputTokens"] is side["totalTokensPerSecond"] is None
+    for series in result["after"]["distributions"].values():
+        assert series == dict(count=0, mean=None, p50=None, p95=None, p99=None)
+    json.dumps(result, allow_nan=False)
+
+
+def test_input_and_output_coverage_are_independent_of_each_other_and_wall_time():
+    rows = [request("before", inputTokens=0, outputTokens=None, ttftMs=10),
+            request("after", inputTokens=None, outputTokens=7, ttftMs=None)]
+    result = summarize(rows, 1, 1, 1, 2)
+    a, b = result["before"], result["after"]
+    assert a["inputTokens"] == a["inputTokensPerSecond"] == 0
+    assert a["outputTokens"] is a["outputTokensPerSecond"] is a["totalTokensPerSecond"] is None
+    assert b["inputTokens"] is b["inputTokensPerSecond"] is b["totalTokensPerSecond"] is None
+    assert b["outputTokens"] == 7 and b["outputTokensPerSecond"] == 3.5
+    assert a["distributions"]["tpotMs"]["count"] == b["distributions"]["tpotMs"]["count"] == 0
+    no_clock = summarize([request("before")], 1, 1, 0, 0)["before"]
+    assert no_clock["inputTokens"] == 3 and no_clock["outputTokens"] == 7
+    assert no_clock["inputTokensPerSecond"] is no_clock["outputTokensPerSecond"] is no_clock["totalTokensPerSecond"] is None
+
+
+def test_offline_example_shows_lengths_and_keeps_single_token_tpot_unavailable():
+    from bluefold.benchmark_example import benchmark_example
+
+    for level in benchmark_example()["optimization"]["levels"]:
+        for name in ("before", "after"):
+            point = level["summary"][name]
+            assert point["distributions"]["latencyMs"]["p95"] == point["p95Ms"]
+            assert point["distributions"]["inputTokens"]["count"] == 8
+            assert point["distributions"]["outputTokens"]["p99"] == 1
+            assert point["distributions"]["tpotMs"]["count"] == 0
+            assert point["distributions"]["tpotMs"]["p99"] is None

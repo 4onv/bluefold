@@ -361,9 +361,10 @@ def fewer(points, most=MOST_POINTS):
     """A line that looks the same with less: the lowest and the highest of every stretch."""
     if len(points) <= most:
         return points
-    result, size = [points[0]], (len(points) - 2) / (most // 2 - 1)
-    for i in range(most // 2 - 1):
-        part = points[1 + int(i * size) : 1 + int((i + 1) * size)]
+    # Integer boundaries keep the penultimate observation inside the last bin.
+    result, size, bins = [points[0]], len(points) - 2, most // 2 - 1
+    for i in range(bins):
+        part = points[1 + i * size // bins : 1 + (i + 1) * size // bins]
         low, high = min(part, key=lambda p: p[1]), max(part, key=lambda p: p[1])
         result += sorted({low, high})
     return result + [points[-1]]
@@ -429,19 +430,32 @@ if brought not in metrics.MORE:
 
 def as_rows(tags):
     """One of these runs in Bluefold's own names, to keep it next to the runs made here."""
-    result = {}
-    for field, names in (("loss", LOSS), ("evalLoss", CHECK), ("learningRate", RATE), ("gradNorm", NORM)):
-        found = next((tags[n] for n in names if tags.get(n)), [])
-        for step, value, _ in found:
+    from .training_metrics import extra_readings
+
+    result, kept = {}, set()
+    for field, names in (("loss", LOSS), ("evalLoss", (*CHECK, "eval_metrics/eval_loss")), ("learningRate", RATE), ("gradNorm", NORM)):
+        source = next((n for n in (*names, field) if tags.get(n)), None)
+        if source is None:
+            continue
+        kept.add(source)
+        for step, value, _ in tags[source]:
             result.setdefault(step, dict(step=step))[field] = value
     if not any("loss" in r or "evalLoss" in r for r in result.values()):
         raise Problem("This log holds no loss, so it cannot be kept as a run. You can still watch it")
-    starts = min((p[2] for points in tags.values() for p in points if p[2]), default=None)
-    if starts:
-        for points in tags.values():
-            for step, _, when in points:
-                if when and step in result:
-                    result[step]["seconds"] = max(result[step].get("seconds", 0), round(when - starts, 2))
+    # Keep uncharted steps too. Sampling happens only when viewing this run.
+    for source, values in extra_readings({tag: points for tag, points in tags.items() if tag not in kept}):
+        kept.add(source)
+        for step, value in values:
+            result.setdefault(step, dict(step=step))[source] = value
+    # An unrelated test event must not change a run's elapsed time.
+    if not kept.intersection(("seconds", "elapsed_seconds")):
+        events = [tags[tag] for tag in kept if tag in tags]
+        starts = min((when for points in events for _, _, when in points if when), default=None)
+        if starts:
+            for points in events:
+                for step, _, when in points:
+                    if when and step in result:
+                        result[step]["seconds"] = max(result[step].get("seconds", 0), round(when - starts, 2))
     return [result[s] for s in sorted(result)]
 
 

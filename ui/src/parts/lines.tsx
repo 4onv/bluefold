@@ -18,7 +18,7 @@ function between(low: number, high: number) {
 }
 
 /** One number, one line for each run. The runs keep their colours in every chart of the page. */
-export function LinesChart({ name, runs, low: marker }: { name: string; low?: { step: number; value: number; colour: string }; runs: { name: string; colour: string; points: Point[] }[] }) {
+export function LinesChart({ name, runs, low: marker, exactSteps = false }: { name: string; exactSteps?: boolean; low?: { step: number; value: number; colour: string }; runs: { name: string; colour: string; points: Point[] }[] }) {
   const [box, width] = useWidth()
   const [at, setAt] = useState<number | null>(null)
   const [table, setTable] = useState(false)
@@ -43,7 +43,7 @@ export function LinesChart({ name, runs, low: marker }: { name: string; low?: { 
     event.preventDefault()
     setAt(steps[Math.min(steps.length - 1, Math.max(0, (at === null ? steps.length : steps.indexOf(at)) + move))])
   }
-  const said = at === null ? [] : runs.flatMap(r => { const p = nearest(r.points, at); return p ? [{ ...r, p }] : [] })
+  const said = at === null ? [] : runs.flatMap(r => { const p = exactSteps ? r.points.find(([step]) => step === at) : nearest(r.points, at); return p ? [{ ...r, p }] : [] })
 
   return (
     <figure className="min-w-0 rounded-(--radius-panel) border border-border bg-card p-3">
