@@ -57,6 +57,8 @@ if (input.sources) {
 writeFileSync(join(home, "agents.json"), JSON.stringify({ reviewer: { name: "Test reviewer", command: [process.execPath, reviewer] } }))
 const fixture = `
 import base64
+import struct
+import zlib
 from bluefold import blogs, paper_sources, paper_reader, papers
 from bluefold.engine import Problem
 def row(id,title):
@@ -94,6 +96,10 @@ page = """<html><head><title>How we measure agents</title><script>MathJax = {tex
 <ul><li>Every task is run at least three times for all agents that took part in it.<sup><a href="#note">1</a></sup></li><li>The judge does not know which agent gave an answer.<sup><a href="#note">1</a></sup></li><li>Answers that were cut off do not count.<sup><a href="#note">1</a></sup></li></ul>
 <h2 id="root">Results</h2><div class="surface-loading" id="fig-1"><figure><img src="/chart.png" srcset="/chart-large.png 2x" loading="lazy" onload="window.active = 1" alt="Scores"><figcaption>Scores of $N$ runs.</figcaption></figure></div>
 <p>Scores rise in Figure <a class="xref" href="#fig-1">1</a> and stay in Table <a class="xref" href="#tab-2">2</a>.</p><div><h3>Social tasks shared by two agents</h3></div>
+<figure><img src="/wide.png" alt="Accuracy comparison"><figcaption>Accuracy by task.</figcaption></figure>
+<p>Run <img src="/badge.png" alt="Status"> complete.</p>
+<p><img src="/detail.png" width="95" height="80" alt="Breakdown"></p>
+<p><img src="/long.png" alt="Full run log"></p>
 <svg viewBox="0 0 960 400" role="img" aria-label="Score by step">""" + '<line class="grid" x2="960"></line>' * 6 + """</svg><svg viewBox="0 0 16 16"><path d="M0 0h9"></path></svg>
 <p><img src="/gone.png" alt="Costs"></p><form action="https://evil.example/"><input name="key" placeholder="Your key"></form><iframe src="https://video.example/1"></iframe>
 <table id="tab-2"><tr>""" + "".join(f"<th>A long column {n}</th>" for n in range(12)) + "</tr><tr>" + "".join(f"<td>{n}</td>" for n in range(12)) + """</tr></table><pre><code>""" + "a_long_line_of_code " * 12 + """</code></pre>
@@ -104,6 +110,18 @@ def once(url, source):
     read.append(url)
     return page
 def picture(url):
+    # Real bitmaps with intrinsic sizes independent of the publisher's HTML.
+    sizes = {"wide.png": (1600, 800), "badge.png": (16, 16), "detail.png": (420, 210), "long.png": (640, 3600)}
+    if url.removeprefix("https://lab.example/") in sizes:
+        w, h = sizes[url.rsplit("/", 1)[1]]
+        def chunk(tag, data):
+            return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+        def row(y):
+            n = w * (2 + 7 * y // h) // 10 if y * 6 % h < h * .75 else 0
+            return bytes([0]) + bytes([60, 118, 202]) * n + bytes([245, 247, 250]) * (w - n)
+        header = chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+        data = chunk(b"IDAT", zlib.compress(b"".join(row(y) for y in range(h))))
+        return b"\\x89PNG\\r\\n\\x1a\\n" + header + data + chunk(b"IEND", b""), ".png"
     if url != "https://lab.example/chart.png": raise TimeoutError
     return base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), ".png"
 blogs.page, blogs.picture = once, picture
@@ -439,7 +457,27 @@ try {
     assert.equal(await post.getByText("The judge does not know").count(), 1)
     assert.equal(await post.getByText("Scores rise in Figure").textContent(), "Scores rise in Figure 1 and stay in Table 2.")
     assert.equal(await post.getByText("Scores rise in Figure").locator("a").first().getAttribute("href"), "#fig-1")
-    assert.ok(await post.locator("img").evaluate(async picture => { await picture.decode(); return picture.naturalWidth === 1 && picture.getAttribute("src").startsWith("/posts/") }))
+    await post.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode())))
+    assert.ok(await post.locator('img[alt="Scores"]').evaluate(el => el.naturalWidth === 1 && el.width <= 1 && el.getAttribute("src").startsWith("/posts/")))
+    const checkPostImages = async () => {
+      const column = await post.boundingBox()
+      const height = await page.locator(".reading-scroll").evaluate(el => el.clientHeight)
+      for (const alt of ["Accuracy comparison", "Breakdown", "Full run log"]) {
+        const image = post.locator('img[alt="' + alt + '"]')
+        const box = await image.boundingBox()
+        const [w, h] = await image.evaluate(el => [el.naturalWidth, el.naturalHeight])
+        assert.ok(box.width <= Math.min(column.width, w) + 1 && box.height <= height, alt + " fits the reading area")
+        assert.ok(Math.abs(box.width - box.height * w / h) < 1, alt + " preserves aspect ratio")
+        assert.ok(Math.abs(box.x + box.width / 2 - column.x - column.width / 2) < 1, alt + " is centered")
+        if (w > h) assert.ok(box.width > .8 * Math.min(column.width, w), alt + " uses available space")
+      }
+      assert.ok(await post.locator('img[alt="Status"]').evaluate(el => {
+        const line = el.closest("p")
+        return el.width > 0 && el.width <= el.naturalWidth && el.tabIndex < 0 &&
+          line.getBoundingClientRect().height <= parseFloat(getComputedStyle(line).lineHeight) + 1
+      }), "An inline badge stays on its line without becoming a full-size figure")
+    }
+    await checkPostImages()
     assert.deepEqual(await post.locator("math").evaluateAll(all => all.map(m => m.childElementCount > 0 && m.getBoundingClientRect().width > 2)), Array(5).fill(true))
     for (const [name, href] of [["the other post", "https://lab.example/other"], ["the paper", "https://paper.example/a"], ["Chart · Score by step", "https://lab.example/3"], ["Open media", "https://video.example/1"]]) assert.deepEqual(await leads(post.getByText(name, { exact: true })), [href, "_blank", "noreferrer"])
     assert.equal(await post.locator('a:not([href^="https://"]):not([href^="#"])').count(), 0)
@@ -459,9 +497,22 @@ try {
     await page.keyboard.press("Escape")
     await enlarged.waitFor({ state: "hidden" })
     await page.waitForFunction(el => document.activeElement === el, await picture.elementHandle())
+    const portrait = post.getByRole("button", { name: "Enlarge Full run log" })
+    await portrait.press("Enter")
+    const log = page.getByRole("dialog", { name: "Full run log" })
+    await log.getByRole("button", { name: "Zoom in" }).click()
+    assert.ok(await log.locator("canvas").evaluate(el => el.clientWidth >= Math.min(el.width, el.parentElement.clientWidth)
+      && el.clientHeight > el.parentElement.clientHeight && el.parentElement.scrollTop === 0), "Tall screenshots zoom to readable width from the top")
+    await page.keyboard.press("Escape")
+    await log.waitFor({ state: "hidden" })
+    await page.waitForFunction(el => document.activeElement === el, await portrait.elementHandle())
     assert.equal(pictureCalls(), fetched)
-    await page.locator(".reading-scroll").evaluate(el => { el.scrollTop = 0 })
-    // Width changes affect the prose itself, including posts styled by the typography plugin.
+    // Let the reader record the new scroll anchor before resizing the viewport.
+    await page.locator(".reading-scroll").evaluate(el => {
+      el.scrollTop = 0
+      return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    })
+    // Reading preferences must affect the article content as well as its wrapper.
     await page.setViewportSize({ width: 1440, height: 900 })
     const measure = () => post.evaluate(el => el.clientWidth)
     const wide = await measure()
@@ -478,7 +529,15 @@ try {
     assert.ok(await chooseWidth("Full") > wide + 100)
     assert.equal(await chooseWidth("Wide"), wide)
     const spacing = page.getByRole("radiogroup", { name: "Line spacing" })
-    const leading = () => post.evaluate(el => parseFloat(getComputedStyle(el).lineHeight))
+    const paragraph = post.locator("p").first()
+    const family = () => paragraph.evaluate(el => getComputedStyle(el).fontFamily)
+    const appFont = await family()
+    await page.getByRole("radio", { name: "Serif" }).click()
+    assert.notEqual(await family(), appFont)
+    assert.equal(await post.getByRole("heading", { name: "Results" }).evaluate(el => getComputedStyle(el).fontFamily), await family())
+    await page.getByRole("radio", { name: "App font" }).click()
+    assert.equal(await family(), appFont)
+    const leading = () => paragraph.evaluate(el => parseFloat(getComputedStyle(el).lineHeight))
     const normal = await leading()
     await spacing.getByRole("radio", { name: "Relaxed" }).click()
     assert.ok(await leading() > normal)
@@ -669,6 +728,7 @@ try {
     await page.getByRole("menuitem", { name: "Results", exact: true }).click()
     await shot("post")
     await page.setViewportSize({ width: 390, height: 820 })
+    await checkPostImages()
     assert.equal(await sideways(), 0)
     await page.setViewportSize({ width: 1250, height: 820 })
     await capture(post.locator("li").filter({ hasText: "The judge" }))

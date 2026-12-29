@@ -167,7 +167,8 @@ Select a post and choose **Open reader** to read it in the window. Bluefold down
 
 - Jump between headings with **Contents**. After following an internal reference, choose **Back to passage** to continue reading. Saved posts remember your approximate scroll position.
 - **Original** opens the post in your browser. Use it for paid posts, where a blog only sends the free part. A video, an interactive page or a chart that only the blog itself can draw leaves a link in its place.
-- Click a standalone image or focus it and press Enter to enlarge it. Use **Zoom in** to inspect details, **Fit image** to see the whole figure and Escape to return. The viewer uses the downloaded image and shows a still frame for animations. Linked images keep their original links.
+- Figures fit the reading column and tall images fit within the reading area. Small icons stay in line with the text. Use **Aa** to adjust the font, size, spacing or column width.
+- Click a standalone image or focus it and press Enter to enlarge it. **Zoom in** starts at the top of a long screenshot so you can scroll down through it. Choose **Fit image** to see the whole figure and press Escape to return. The viewer uses the downloaded image and shows a still frame for animations. Linked images keep their original links.
 - A post you save from the list is available offline once you have opened it. The library then shows **Offline page**.
 - A post that you read but did not save is deleted at the first refresh after a day.
 

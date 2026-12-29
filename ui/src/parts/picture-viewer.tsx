@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog"
 
 /** Use the decoded picture without moving its place in the text or requesting its URL again. */
-function PictureCanvas({ image, zoom, vector }: { image: HTMLImageElement; zoom: boolean; vector: boolean }) {
+function PictureCanvas({ image, zoom, vector, long }: { image: HTMLImageElement; zoom: boolean; vector: boolean; long: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const { naturalWidth: w, naturalHeight: h } = image
   const ratio = w / h
@@ -18,13 +18,17 @@ function PictureCanvas({ image, zoom, vector }: { image: HTMLImageElement; zoom:
   useLayoutEffect(() => {
     const viewport = canvas.current!.parentElement!
     viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2
-    viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2
-  }, [zoom])
+    viewport.scrollTop = long ? 0 : (viewport.scrollHeight - viewport.clientHeight) / 2
+  }, [zoom, long])
+  // A double-sized preview can still be a thin strip for a long screenshot.
+  // Show at least its original width up to the viewport, starting at the top.
+  const fit = `min(100cqw, ${ratio * 100}cqh)`
+  const enlarged = long ? `max(2 * ${fit}, min(100cqw, ${w}px))` : `calc(2 * ${fit})`
   return <canvas ref={canvas} width={Math.max(1, Math.round(w * scale))} height={Math.max(1, Math.round(h * scale))}
-    role="img" aria-label={image.alt || "Image"} style={{ width: `calc(min(100cqw, ${ratio * 100}cqh) * ${zoom ? 2 : 1})` }} />
+    role="img" aria-label={image.alt || "Image"} style={{ width: zoom ? enlarged : fit }} />
 }
 
-export function Picture({ image, vector = false, close }: { image: HTMLImageElement; vector?: boolean; close: () => void }) {
+export function Picture({ image, vector = false, long = false, close }: { image: HTMLImageElement; vector?: boolean; long?: boolean; close: () => void }) {
   const [zoom, setZoom] = useState(false)
   return <Dialog open onOpenChange={open => { if (!open) close() }}>
     <DialogContent showCloseButton={false} aria-describedby={undefined}
@@ -35,7 +39,7 @@ export function Picture({ image, vector = false, close }: { image: HTMLImageElem
         <DialogClose asChild><Button variant="ghost" size="icon-sm" aria-label="Close image"><X /></Button></DialogClose>
       </div>
       <div tabIndex={0} className="reading-image-view focus-ring-inset">
-        <PictureCanvas image={image} zoom={zoom} vector={vector} />
+        <PictureCanvas image={image} zoom={zoom} vector={vector} long={long} />
       </div>
     </DialogContent>
   </Dialog>

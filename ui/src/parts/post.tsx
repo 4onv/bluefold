@@ -10,7 +10,7 @@ const FOREIGN = "user-content-"
 const RULES = {
   USE_PROFILES: { html: true, mathMl: true }, SANITIZE_NAMED_PROPS: true, ALLOW_DATA_ATTR: false, ADD_ATTR: ["target"],
   FORBID_TAGS: ["style", "form", "input", "button", "select", "textarea", "dialog", "audio", "video", "source", "canvas", "map", "template"],
-  FORBID_ATTR: ["style", "class", "srcset", "sizes", "loading", "usemap", "background", "autofocus", "tabindex", "popover", "popovertarget", "xlink:href"],
+  FORBID_ATTR: ["style", "class", "face", "size", "color", "bgcolor", "srcset", "sizes", "loading", "usemap", "background", "autofocus", "tabindex", "popover", "popovertarget", "xlink:href"],
 }
 /** Stands for the page itself while Defuddle reads it. */
 const INSIDE = "https://inside.invalid/?"
@@ -88,6 +88,19 @@ function article(html: string, id: string, url: string, offline: boolean) {
   return DOMPurify.sanitize(body.innerHTML, RULES)
 }
 
+// A high-resolution emoji can have a large bitmap. Only use the publisher's
+// size as an icon hint when the image actually sits in a line of text.
+function inlinePicture(image: HTMLImageElement) {
+  const { naturalWidth: w, naturalHeight: h } = image
+  const width = Number(image.getAttribute("width"))
+  const height = Number(image.getAttribute("height"))
+  const small = Math.max(w, h) <= 64 || (h <= 36 && w <= 240) ||
+    (width > 0 && width <= 40) || (height > 0 && height <= 32 && w <= h * 6)
+  if (!small) return false
+  const line = image.closest("p, li, td, th, h1, h2, h3, h4, h5, h6, summary, figcaption")
+  return !!line?.textContent?.trim()
+}
+
 /** A blog post as an article in the style of the window. */
 export default function Post({ html, id, url, failed, offline = false }: { html: string; id: string; url: string; failed: React.ReactNode; offline?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
@@ -105,7 +118,12 @@ export default function Post({ html, id, url, failed, offline = false }: { html:
     const parts = box.current
     if (!parts || !text) return
     const ready = ({ target }: Pick<Event, "target">) => {
-      if (!(target instanceof HTMLImageElement) || target.closest("a[href], summary") || !target.naturalWidth || !target.naturalHeight) return
+      if (!(target instanceof HTMLImageElement) || !target.naturalWidth || !target.naturalHeight) return
+      if (inlinePicture(target)) {
+        target.setAttribute("data-inline", "")
+        return
+      }
+      if (target.closest("a[href], summary")) return
       if (!target.closest("figure") && Math.max(target.naturalWidth, target.naturalHeight) < 48) return
       target.tabIndex = 0
       target.setAttribute("role", "button")
@@ -155,6 +173,6 @@ export default function Post({ html, id, url, failed, offline = false }: { html:
       event.preventDefault()
       enlarge(event.target)
     }} />
-    {picture && <Picture image={picture} close={() => setPicture(undefined)} />}
+    {picture && <Picture image={picture} long={picture.naturalHeight > picture.naturalWidth * 1.5} close={() => setPicture(undefined)} />}
   </> : failed
 }
