@@ -205,7 +205,7 @@ def packet(project, config, stamp=None):
         if identify:
             # Bind the expanded command without changing approvals for the original eight fields.
             gpu_query = query(identify)
-            warnings.append("Bluefold compares the GPU UUID with the monitored device and saves only a local fingerprint of the UUID. "
+            warnings.append("Loopomi compares the GPU UUID with the monitored device and saves only a local fingerprint of the UUID. "
                             "Host samples cannot identify which GPU handled a request.")
     if code := config.get("gpuHypothesis"):
         warnings.append(f"Test the hypothesis of {_GPU_HYPOTHESES[code]} by varying only client concurrency. "
@@ -298,7 +298,7 @@ def run_benchmark(project, config, stamp, approved=False):
         with traces.store(project, writing=True) as db:
             item = get(db, key)
             if item["state"] == "waiting":
-                update(db, dict(item, state="failed", reason="Bluefold could not start the benchmark worker."))
+                update(db, dict(item, state="failed", reason="Loopomi could not start the benchmark worker."))
         raise
     return dict(id=key)
 
