@@ -183,9 +183,13 @@ Choose **Bilingual reading** to compare a paragraph or selection with its transl
 
 Use the arrows to move between paragraphs. The panel keeps up to 100 translations while the view stays open. Bluefold substitutes markers for supported inline formulas and code in a paragraph, then restores the originals in the translation. If the markers change, retry with a different agent. Check terminology, numbers and PDF text against the original.
 
-## Ask about a passage
+## Ask about a paper or post
 
-Open **Ask agent** in a source preview or the full reader. You can start a conversation right away. To give the agent context, choose **Include abstract** for a paper or **Include summary** for a post, or select a passage. Review the quoted text before sending.
+Open **Ask agent** in a preview or the full reader and ask your question. **Summarize paper** or **Summarize post** fills in a draft. By default, the assistant includes the title and the available abstract or post summary. Expand the row above the question to review exactly which parts of the document will be shared. Choose **Remove document** to chat without it. **Include paper** or **Include post** restores it.
+
+For more specific questions, Bluefold searches the open text, PDF or post on this computer. Ask about a term or a page, such as *What did the authors measure on page 4?* It can include up to three matching passages of 1,200 characters each, along with the title and up to 4,000 characters of summary. Without a summary, it can use the opening passage. The page buttons under a reply jump to the PDF pages shared with the agent.
+
+Search uses keywords and a small set of Chinese and English research terms. It can miss matches, especially in scans or long documents. It reads up to 300 PDF pages and about two million characters. If only the title or abstract is available, select a passage to ask about details.
 
 Selecting text opens **Reading assistant** beside the source or below it in a narrow window. Your Notes draft stays intact. In **Bilingual reading**, selections stay in the translation panel until you choose **Ask agent**. You can quote text across PDF pages for chat. For a highlight, saved evidence or an experiment, select text on a single page.
 
@@ -193,9 +197,9 @@ Write a question or use **Explain**, **Translate** or **Summarize** on a passage
 
 **Show in source** returns to the quoted words and briefly highlights them. For a selection spanning several PDF pages, the reader jumps to the first selected line and marks the rest as you read on. Your conversation and draft stay open.
 
-**Remove passage** returns to direct chat and keeps your draft. When a new selection could change an existing conversation, choose **Use new selection** or **Keep current**. Drag the divider to resize the panel or double-click to reset it. To copy text without opening the panel, turn off **Open assistant on selection** in **Aa** or the assistant's **…** menu.
+An attached selection replaces the automatic document context. **Remove passage** returns to the previous conversation and keeps your draft. When a new selection could change an existing conversation, choose **Use new selection** or **Keep current**. Drag the divider to resize the panel or double-click to reset it. To copy text without opening the panel, turn off **Open assistant on selection** in **Aa** or the assistant's **…** menu.
 
-Selecting text sends nothing to an agent. Sending shares your question, any attached passage (up to 4,000 characters) and up to three recent exchanges from the same conversation, agent, model and account. Direct chat and passage questions keep separate histories. The rest of the document and private notes stay local. Bluefold records usage without saving a transcript. Your provider may retain requests.
+Nothing goes to the agent until you send. The request includes your question, the displayed context and up to three recent exchanges from the same conversation, agent, model and account. Removing the document also excludes earlier document exchanges from the next request. Passage questions have a separate history. Private notes stay local. Bluefold records usage without saving a transcript. Your provider may retain requests.
 
 For a saved item, use the notebook icon beside the passage to add just the quote to your private draft. Beside a reply, **Add exchange to notes** includes the quote, question and answer with an agent label. Review your draft and click **Save notes** to keep it. Only the original passage can be added as evidence.
 

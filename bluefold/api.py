@@ -1001,9 +1001,9 @@ def trace_training_data(project, method, ids):
 
 
 @call
-def ask_reading_passage(quote, question, agent, model=None, effort=None, history=None, request_id=None):
-    """Ask with one passage or use quote=None for direct chat. No library access or saved transcript."""
-    return _paper_agent.passage(quote, question, agent, model, effort, history, request_id)
+def ask_reading_passage(quote, question, agent, model=None, effort=None, history=None, request_id=None, document=None):
+    """Ask about a selection, supplied document context or neither. No library access or saved transcript."""
+    return _paper_agent.passage(quote, question, agent, model, effort, history, request_id, document)
 
 
 @call

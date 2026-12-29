@@ -3,7 +3,7 @@ import "@/styles/pdf.css"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { ChevronDown, ChevronUp, List, Minus, Plus, Search, Undo2, X } from "lucide-react"
-import { getDocument, GlobalWorkerOptions } from "pdfjs-dist"
+import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-dist"
 import { EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs"
 import workerFile from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 import { Button } from "@/components/ui/button"
@@ -23,6 +23,45 @@ const fits = { auto: "Fit to the window", "page-width": "Fit width", "page-fit":
 type Item = { title: string; dest: string | unknown[] | null; items: Item[] }
 type Entry = { title: string; dest: string | unknown[]; depth: number }
 type Spot = { pageNumber: number; left: number; top: number }
+type ReaderPage = { text: string; page: number; section: string }
+export type ReaderPdf = { read: (signal: AbortSignal) => Promise<ReaderPage[]>; goTo: (page: number) => void }
+
+// Read only on demand. Keep the text with the open document so follow-ups
+// can reuse it without starting a second PDF.js job or touching rendered pages.
+function pageReader(pdf: PDFDocumentProxy, closed: AbortSignal): ReaderPdf["read"] {
+  const cache = new Map<number, string>()
+  return async signal => {
+    const pages: ReaderPage[] = []
+    let remaining = 2_000_000
+    for (let page = 1; page <= Math.min(pdf.numPages, 300) && remaining > 0; page++) {
+      if (closed.aborted || signal.aborted) break
+      let text = cache.get(page)
+      if (text === undefined) {
+        try {
+          const sheet = await pdf.getPage(page)
+          if (closed.aborted || signal.aborted) break
+          const { items } = await sheet.getTextContent()
+          if (closed.aborted || signal.aborted) break
+          text = ""
+          const limit = Math.min(remaining, 200_000)
+          for (const item of items) {
+            if (!("str" in item)) continue
+            text += item.str
+            if (item.hasEOL) text += " "
+            if (text.length >= limit) break
+          }
+          text = text.slice(0, limit).trim()
+          cache.set(page, text)
+        } catch { continue } // A damaged page shouldn't hide the rest of the paper.
+      }
+      if (text) {
+        pages.push({ page, text: text.slice(0, remaining), section: "" })
+        remaining -= text.length
+      }
+    }
+    return closed.aborted ? [] : pages
+  }
+}
 
 const flat = (items: Item[], depth = 0): Entry[] => items.flatMap(({ title, dest, items }) => [...dest ? [{ title, dest, depth }] : [], ...depth < 2 ? flat(items, depth + 1) : []])
 
@@ -40,8 +79,9 @@ function zoomStep(viewer: PDFViewer, steps: 1 | -1) {
 }
 
 /** The pages of a PDF on this computer, with contents, search and zoom. PDF.js draws them. */
-export default function Pdf({ url, title, page: start, onPage, lead, actions, evidence, children }: {
+export default function Pdf({ url, title, page: start, onPage, onReaderPdf, lead, actions, evidence, children }: {
   url: string; title: string; page: number; onPage: (page: number) => void; lead: ReactNode; actions: ReactNode; evidence?: ExcerptInput; children?: ReactNode
+  onReaderPdf?: (pdf: ReaderPdf | undefined) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const sheets = useRef<HTMLDivElement>(null)
@@ -139,6 +179,8 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
       revealed.current = evidence
     })
     bus.on("pagesinit", () => {
+      const pdf = viewer.pdfDocument
+      if (!pdf || over.signal.aborted) return
       const { page, zoom, spot } = last.current
       ready = true
       if (evidence && page > viewer.pagesCount) revealEvidence(null, container, evidence)
@@ -146,6 +188,14 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
       if (spot && zoom !== "page-fit") links.goToXY(spot.pageNumber, spot.left, spot.top)
       else viewer.currentPageNumber = Math.min(page, viewer.pagesCount)
       setOpen({ viewer, links, bus, pages: viewer.pagesCount })
+      onReaderPdf?.({
+        read: pageReader(pdf, over.signal),
+        goTo(page) {
+          if (over.signal.aborted || !Number.isInteger(page) || page < 1 || page > pdf.numPages) return
+          links.goToPage(page)
+          if (activePane(container)) container.focus({ preventScroll: true })
+        },
+      })
       if (activePane(container)) container.focus({ preventScroll: true })
     })
     bus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
@@ -217,10 +267,11 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
       viewer.setDocument(null)
       links.setDocument(null)
       over.abort()
+      onReaderPdf?.(undefined)
       void job.destroy()
       setOpen(undefined)
     }
-  }, [url, evidence])
+  }, [url, evidence, onReaderPdf])
 
   const find = (query: string, type: "" | "again", findPrevious = false) =>
     open?.bus.dispatch("find", { source: null, type, query, findPrevious, highlightAll: true, caseSensitive: false, entireWord: false, matchDiacritics: false })

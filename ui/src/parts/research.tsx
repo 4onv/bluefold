@@ -219,6 +219,7 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
   const [fetching, setFetching] = useState<"text" | "pdf">()
   const [downloaded, setDownloaded] = useState<Section[]>()
   const place = useRef(anchor?.page ?? saved?.page ?? 1)
+  const [readerPdf, setReaderPdf] = useState<import("@/parts/pdf").ReaderPdf>()
   const targetExcerpt = useRef(anchor)
   useLayoutEffect(() => {
     if (!anchor || targetExcerpt.current === anchor) return
@@ -278,7 +279,7 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
   })
   useTabClose(tabClose, leave, work.going)
   const { details, setDetails, trigger, assistant } = useReadingAssistant({
-    project, source: paper, container: mode === "overview" ? abstract : reader,
+    project, source: paper, container: mode === "overview" ? abstract : reader, pdf: pdf ? readerPdf : undefined,
     mode: mode === "overview" ? "abstract" : mode, onClip, onNote,
   }, mode !== "overview" && !!paper.guide && paper.ref !== saved?.ref)
   const leaving = <Button aria-label="Back" variant="ghost" size="sm" disabled={work.going && !fetching} onClick={leave}><ArrowLeft /><span className="reader-label">Back</span></Button>
@@ -379,7 +380,7 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
   if (pdf || mode === "text") return <div ref={reader} data-pane="full" className={pane}>
     {!details && (work.problem || work.going) && <div className="px-4 py-2">{status}</div>}
     {pdf ? <Suspense fallback={<div className="flex items-center gap-3 px-3 py-1.5 text-xm text-muted-foreground">{leaving}<span role="status">Opening the paper…</span></div>}>
-      <Pdf url={`/papers/${target}.pdf`} title={paper.title} page={place.current} onPage={turned} evidence={evidence}
+      <Pdf url={`/papers/${target}.pdf`} title={paper.title} page={place.current} onPage={turned} evidence={evidence} onReaderPdf={setReaderPdf}
         lead={<>{leaving}{modes}<span className="ml-2 hidden min-w-0 truncate text-xm font-medium lg:block" title={paper.title}>{paper.title}</span></>}
         actions={actions}>{side}</Pdf>
     </Suspense> : <ReadingPane evidence={evidence} title={paper.title} lead={<>{leaving}{modes}</>} actions={actions} progress={progress}

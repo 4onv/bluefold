@@ -1,0 +1,82 @@
+// Run with node --experimental-strip-types --test ui/reading-context.test.mjs
+import assert from "node:assert/strict"
+import test from "node:test"
+import { needsPassages, rankPassages } from "./src/lib/reading-context.ts"
+
+const summary = "A method for merging experts."
+const page = (page, text) => ({ page, text, section: "" })
+const section = (section, text) => ({ page: null, text, section })
+
+test("overview questions need just the available summary, even after a specific question", () => {
+  for (const question of ["这篇论文讲什么", "请概括一下这篇文章的主要内容", "What is this paper about?", "Summarize this post"]) {
+    assert.equal(needsPassages(question, summary, "Why ablation?"), false)
+    assert.deepEqual(rankPassages([page(1, "Not needed")], question, summary, "Why ablation?"), [])
+  }
+  assert.equal(needsPassages(" ", ""), false)
+  assert.deepEqual(rankPassages([page(1, "Not needed")], " ", ""), [])
+})
+
+test("without a summary use a readable opening, but never guess an unavailable page", () => {
+  const parts = [page(1, " \n\0"), page(2, "Our study"), page(3, "More text")]
+  assert.equal(needsPassages("这篇论文讲什么？", ""), true)
+  assert.deepEqual(rankPassages(parts, "这篇论文讲什么？", ""), [parts[1]])
+  assert.deepEqual(rankPassages(parts, "Any F1 results?", ""), [parts[1]])
+  assert.deepEqual(rankPassages(parts, "What is on page 4?", ""), [])
+  assert.deepEqual(rankPassages([], "What is this paper about?", ""), [])
+})
+
+test("Chinese paper questions find specific evidence deep within English PDF pages", () => {
+  const parts = [
+    page(1, "Results were promising."),
+    page(2, "Context. ".repeat(600) + "Ablation experiments show that accuracy fell by 5%."),
+    page(3, "A separate ablation study measured execution time."),
+    page(4, "Limitations include the small sample."),
+  ]
+  assert.equal(needsPassages("消融实验结果如何", summary), true)
+  const hits = rankPassages(parts, "消融实验结果如何", summary)
+  assert.deepEqual(hits.map(hit => hit.page), [2, 3])
+  assert.ok(hits[0].text.includes("accuracy fell by 5%"))
+  assert.ok(hits[0].text.length <= 1200)
+  assert.deepEqual(rankPassages(parts, "有什么局限性？", summary), [parts[3]])
+})
+
+test("short follow-ups can reuse the last question, new topics replace it", () => {
+  const parts = [page(1, "Ablation study"), page(2, "Latency")]
+  for (const question of ["Why?", "还有呢？", "为什么？"]) {
+    assert.equal(needsPassages(question, summary, "Ablation?"), true)
+    assert.deepEqual(rankPassages(parts, question, summary, "Ablation?"), [parts[0]])
+  }
+  assert.deepEqual(rankPassages(parts, "Latency?", summary, "Ablation?"), [parts[1]])
+})
+
+test("explicit page questions keep the page and exclude competing matches", () => {
+  const parts = [page(1, "Our methods"), page(2, "Results"), page(3, "More results")]
+  for (const question of ["第 3 页", "What does page 3 say?", "Results on p. 3?"]) {
+    assert.equal(needsPassages(question, summary), true)
+    assert.deepEqual(rankPassages(parts, question, summary), [parts[2]])
+  }
+  assert.deepEqual(rankPassages(parts, "第3节的方法", summary), [parts[0]])
+  const longPage = page(12, "Start of the page. " + "More text. ".repeat(160) + "12 tests")
+  const [opening] = rankPassages([longPage], "What does page 12 say?", summary)
+  assert.match(opening.text, /^Start of the page/)
+})
+
+test("headings count, duplicate excerpts and summary text are skipped, only three hits are sent", () => {
+  const parts = [
+    section("Intro", summary), section("Latency", "  At\n 10   ms. "), section("Elsewhere", "At 10 ms."),
+    section("A", "Latency on CPU"), section("B", "Latency on GPU"), section("C", "Latency on TPU"),
+  ]
+  assert.deepEqual(rankPassages(parts, "What is the latency?", summary), [
+    section("Latency", "At 10 ms."), parts[3], parts[4],
+  ])
+  assert.deepEqual(rankPassages(parts, "Merging?", summary), [])
+  assert.deepEqual(rankPassages([page(1, "F16")], "What is F1?", summary), [])
+})
+
+test("control characters are removed and UTF-16 caps preserve whole code points", () => {
+  const parts = [section("\0" + "π".repeat(199) + "😀", "\ud800" + "你".repeat(1199) + "😀tail")]
+  assert.deepEqual(rankPassages(parts, "Summarize", ""), [section("π".repeat(199), "你".repeat(1199))])
+  const [hit] = rankPassages([page(5, "a".repeat(949) + "😀" + "b".repeat(300) + " latency")], "latency?", summary)
+  assert.ok(hit.text.includes("latency"))
+  assert.doesNotMatch(hit.text, /[\p{Cc}\p{Cs}]/u)
+})
