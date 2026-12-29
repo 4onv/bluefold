@@ -180,6 +180,7 @@ from .training_adapter import training_adapter
 from .training_audit import review_training_data, training_data_audit
 from .training_comparison import training_comparison_case, training_comparison_example
 from .training_fetch import training_fetch, training_hub_files
+from .training_loop import start_training_loop, training_loop_preview
 from .training_optimization import draft_training_optimization, training_optimization
 from .training_preparation import (
     prepare_training_data,
@@ -219,6 +220,7 @@ __all__ = [
     "tool_inventory", "tool_support", "training_reward_columns", "inference_range", "inference_range_import", "inference_range_preview",
     "remote_jobs", "zotero_library", "training_adapter", "training_tracker", "profile_reader_preview", "read_profile", "suggest_trial",
     "training_recipe", "training_inventory", "suggest_training_mapping", "preview_training_preparation", "prepare_training_data",
+    "training_loop_preview", "start_training_loop",
     "training_sweep", "recommend_training_trial", "draft_training_sweep",
     "training_source", "training_fetch", "training_hub_files",
     "review_training_data", "training_data_audit", "training_comparison", "training_comparison_case", "training_comparison_example", "record_training_review", "training_review",

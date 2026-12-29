@@ -11,6 +11,7 @@ You can keep Bluefold on a laptop and run inference or training on hardware you 
 | [Benchmark two models or settings](#run-an-inference-benchmark) | **Inference → Benchmark** | The same prompts on both endpoints |
 | Ask a research question, review a trace or compare prompts | **Agents → Remote GPU** | Chat completions on a model server |
 | [Run the paper experiment](../examples/paper-to-experiment/README.md#run-on-a-remote-gpu) | `record.py --base-url` | One greedy answer and seven samples for each of 16 questions |
+| [Automate post-training experiments](post-training.md#auto-training) | **Post-training → Plan runs → Auto training** | A reference and controlled trials on one selected Linux NVIDIA GPU |
 | [Fine-tune a model](#train-over-ssh) | **Computers → Connect one** | A training job on an SSH host |
 
 On Windows, [switch to WSL 2](desktop.md#train-with-wsl-2) to run benchmarks, call agents or train models. The native app can open saved benchmark results. The [CLI](desktop.md#command-line) includes `bluefold servers`. The paper recorder runs separately with Python 3.11+.

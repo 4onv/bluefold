@@ -38,7 +38,7 @@ export function useCall<T>(name: string | null, args: object = {}, every?: numbe
   // Do not retain case labels, agent messages or large trace bodies after closing the view.
   const cache = name !== "agent_accounts" && name !== "steering_status" &&
     !(name === "task" && "id" in args && String(args.id).startsWith("reproduction-")) &&
-    !["project_experiments", "inference_versions", "inference_live_options", "inference_preview", "inference_comparison", "benchmark_options", "benchmark_preview", "benchmark_result", "benchmark_case", "recent_benchmarks", "review_optimization", "automatic_diagnosis", "diagnosis_groups", "replay_options", "replay_case", "reproduction_result", "training_log", "training_rollouts", "training_optimization", "training_workflow", "training_inventory", "training_sweep", "training_data_audit", "training_comparison", "training_comparison_case", "training_review", "agent_capture", "agent_check_options", "capture_preview", "code_project", "code_file", "setup_preview", "inspect_agent_project", "harness_optimization_options", "harness_optimization_preview", "harness_draft_preview", "agent_efficiency", "case_contrast", "decision_report", "workflow_stability", "workflows", "workflow_preview", "preview_session", "discover_sessions", "traces", "trace", "monitor_insights", "trace_message", "regression_suite", "agent_scorecard", "paper_library", "research_report", "research_reports", "research_trials", "research_cases", "research_recommendations", "research_answers", "research_questions", "research_question", "reading_view", "research_experiments", "research_drafts", "research_draft", "read_paper", "reading_annotations", "saved_posts", "iterations", "diagnosis_preview", "prompt_preview", "draft_preview", "experiment_preview", "experiment_result", "prompt_experiments"].includes(name ?? "")
+    !["project_experiments", "inference_versions", "inference_live_options", "inference_preview", "inference_comparison", "benchmark_options", "benchmark_preview", "benchmark_result", "benchmark_case", "recent_benchmarks", "review_optimization", "automatic_diagnosis", "diagnosis_groups", "replay_options", "replay_case", "reproduction_result", "training_log", "training_rollouts", "training_optimization", "training_workflow", "training_inventory", "training_sweep", "training_loop_preview", "training_data_audit", "training_comparison", "training_comparison_case", "training_review", "agent_capture", "agent_check_options", "capture_preview", "code_project", "code_file", "setup_preview", "inspect_agent_project", "harness_optimization_options", "harness_optimization_preview", "harness_draft_preview", "agent_efficiency", "case_contrast", "decision_report", "workflow_stability", "workflows", "workflow_preview", "preview_session", "discover_sessions", "traces", "trace", "monitor_insights", "trace_message", "regression_suite", "agent_scorecard", "paper_library", "research_report", "research_reports", "research_trials", "research_cases", "research_recommendations", "research_answers", "research_questions", "research_question", "reading_view", "research_experiments", "research_drafts", "research_draft", "read_paper", "reading_annotations", "saved_posts", "iterations", "diagnosis_preview", "prompt_preview", "draft_preview", "experiment_preview", "experiment_result", "prompt_experiments"].includes(name ?? "")
   const key = name && `${name} ${JSON.stringify(args)}`
   const [state, setState] = useState<{ key: string | null; data: T | undefined; problem: Problem | null }>({ key, data: key ? kept.get(key) as T : undefined, problem: null })
   const pace = useRef(every)
@@ -156,9 +156,23 @@ export type Choices = {
 export type Spent = { questions: number; uncounted: number; inputTokens: number; outputTokens: number }
 export type Use = "improve" | "analysis" | "review" | "draft" | "trial" | "research" | "test" | "code"
 export type Questions = { days: number; agents: (Spent & { agent: string; name: string; lastAt: string; models: (Spent & { model: string | null })[]; uses: (Spent & { use: Use | null })[] })[] }
+export type LoopTarget = { name: string; host: string; index: string; nameOfGPU: string; memory: number }
+export type TrainingLoop = {
+  goal: string; setting: string; values: number[] | null; target: LoopTarget | null
+  needsReference: boolean; baseline: string | null; phase: string; deadline?: number; asking?: number
+}
+type TrialResult = {
+  status: string; reason: string; fixed: number; regressed: number; paired: number
+  before: number | null; after: number | null; unit: string
+  label: string; samples: number
+}
 /** `questions`, `model` and a session's `model`, `effort` and `spent` are missing in older sessions. */
-export type Round = { n: number; at: string; reason: string; changed: Record<string, number> | null; run: string | null; stopped: boolean; inputTokens: number | null; outputTokens: number | null; questions?: number; model?: string | null }
+export type Round = { n: number; at: string; reason: string; changed: Record<string, number> | null; run: string | null; stopped: boolean; inputTokens: number | null; outputTokens: number | null; questions?: number; model?: string | null
+  patch?: string; result?: TrialResult; review?: { observation: string; hypothesis: string; check: string; stop: string }
+}
 export type Session = {
+  loop?: TrainingLoop
+  on?: string | null
   id: string; createdAt: string; agent: string; agentName: string; startingRun: string; runs: number; minutes: number; goal: string; examples: number; model?: string | null; effort?: string | null; spent?: Spent; rounds: Round[]; best: string | null; sentence: string | null; outcome: string | null
   state: Task["state"]; reason: string; code: string | null; detail: string | null
 }

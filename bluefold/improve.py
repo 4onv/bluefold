@@ -58,7 +58,7 @@ def origin(project, run):
     return made, spec
 
 
-def again(project, run, settings, note, tag, on=None):
+def again(project, run, settings, note, tag, on=None, *, device=None):
     """A new run like `run`, with other settings."""
     made, spec = origin(project, run)
     base = spec["base"]
@@ -74,8 +74,8 @@ def again(project, run, settings, note, tag, on=None):
         own = models.shown(Path(source), think)[0] if source else None
         return api.create_run(
             str(project.root), files["train"], files["practice"], files.get("test"), tool=made["tool"], method=made["method"], model=base["model"], revision=base["revision"],
-            system=spec["systemPrompt"], chat_template=str(template) if made["method"] != "dpo" and template.read_text(encoding="utf-8") != own else None, thinking=think,
-            device=spec["device"], settings=settings, note=note, tag=tag, on=on,
+            system=spec["systemPrompt"], chat_template=str(template) if (made["method"] != "dpo" or made["tool"] != "trl") and template.read_text(encoding="utf-8") != own else None, thinking=think,
+            device=device or spec["device"], settings=settings, note=note, tag=tag, on=on,
         )  # fmt: skip
 
 
@@ -269,7 +269,7 @@ def folder_of(project, id):
     return project.root / "improve" / id
 
 
-def start(project, run, agent=agents.FIXED, runs=3, minutes=60, goal="", examples=0, model=None, on=None, effort=None):
+def start(project, run, agent=agents.FIXED, runs=3, minutes=60, goal="", examples=0, model=None, on=None, effort=None, *, loop=None):
     project = Project(project)
     origin(project, run)
     model = model.strip() or None if isinstance(model, str) else model
@@ -295,7 +295,10 @@ def start(project, run, agent=agents.FIXED, runs=3, minutes=60, goal="", example
     write_json(folder_of(project, id) / "session.json", dict(
         id=id, createdAt=now(), agent=agent, agentName=a["name"], agentVersion=a["version"], account=a["account"], maker=a["maker"], model=model, effort=effort, startingRun=run, runs=int(runs), minutes=minutes,
         profileId=profile.id if profile else None, profileKey=profile.cache_key if profile else None,
-        goal=goal, examples=int(examples), on=on, rounds=[], spent=spent.nothing(), best=None, sentence=None, outcome=None))  # fmt: skip
+        goal=goal, examples=int(examples), on=on, rounds=[], spent=spent.nothing(), best=None, sentence=None, outcome=None, **({"loop": loop} if loop else {})))  # fmt: skip
+    if loop:
+        from .training_loop import checkpoint
+        checkpoint(project, read_json(folder_of(project, id) / "session.json"))
     return tasks.begin("improve", dict(project=where, run=run, agent=agent), dict(root=str(project.root), id=id), id=id, total=int(runs), unit="runs")
 
 
@@ -325,6 +328,9 @@ def carry_on(project, id):
     if s["sentence"]:
         raise Problem("This improvement has ended", "not_ready")
     _profile(s)
+    if s.get("loop"):
+        from .training_loop import check_resume
+        check_resume(project, s)
     where = str(project.root.resolve())
     return tasks.begin("improve", dict(project=where, run=s["startingRun"], agent=s["agent"]), dict(root=str(project.root), id=id), id=id, total=s["runs"], unit="runs")
 
@@ -393,6 +399,9 @@ def work(task, root, id):
     place = folder_of(project, id)
     s = read_json(place / "session.json")
     _profile(s)
+    if s.get("loop"):
+        from .training_loop import run_loop
+        return run_loop(task, project, s)
     run, name = s["startingRun"], s["agentName"]
     first = api.run(root, run)
     if first["state"] not in (*ENDED, "ready"):  # the person started it a moment ago. Its time is not part of the minutes

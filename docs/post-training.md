@@ -8,6 +8,7 @@
 | Prepare a portable SFT, preference or reward model job | [Build recipe](training-recipes.md) |
 | Test how reward weights change the preferred completion | [Inspect rollouts → Try reward mix](training-reward-analysis.md) |
 | Compare new hyperparameters with previous attempts | [Plan sweep](#plan-a-parameter-sweep) |
+| Train and verify several changes locally or over SSH | [Auto training](#auto-training) |
 
 ## Inspect a run without training
 
@@ -163,6 +164,32 @@ Use **Copy experiment plan** to take the measurements, proposed value, known fix
 Choose **Plan a trial** on an eligible run, or **Review trial** to start from a suggested change. Edit the step budget, initial learning rate or batch size. Review the old and new values and select **Create draft**. Changing batch size preserves the step budget, so the total number of examples seen can change. All other settings stay fixed. Bluefold checks the original job, dependencies and data before drafting. Choose **Start training** separately. Once both linked runs finish, the report compares available practice scores and loss if the model revision, data, method, tool version, device and other settings match.
 
 Drafts require a finished, failed or stopped local job created in Bluefold with a supported trainer version. External logs, remote runs and the example cannot create local drafts. For multiple jobs, **Train → Plan runs → Plan and train** starts training within your run and time limits using a fixed plan or your agent.
+
+## Auto training
+
+Open a finished Bluefold run and select **Auto training**, or go to **Post-training → Plan runs → Auto training**. Keep at least 30 distinct practice questions for verification. Use a completed schedule with the original job files, template, pinned model revision and trainer dependencies. Resolve capped answers and previously released test sets before starting. For third-party logs, start in **Watch**. The loop needs a reproducible job to train.
+
+1. Choose the baseline and training computer. Local training uses the installed trainer and model. For a remote GPU, first [connect your Linux computer over SSH](remote-gpu.md#train-over-ssh). It needs an NVIDIA GPU and uv. Choose a downloadable model. MLX-LM remains local.
+2. Select **Practice accuracy**, **GPU memory** or **Token throughput**. Leave **Trial parameter** on **Suggested changes** for an adaptive plan. To bound the search further, choose learning rate, steps or rows per step and optionally supply up to eight values. For example, a four-row batch can be compared with two and one.
+3. Set a trial limit of 1–8 and a wall-clock budget of 1–1,440 minutes. The default is three trials within one hour. Choose **Local planner** to use the built-in rules or **Use agent** to select a configured planner such as Codex or Claude Code.
+4. Select **Preview training loop**. Inspect the GPU, proposed changes, data transfer and optional agent message. Preview uses the saved GPU inventory. It starts no jobs. After approval, **Start auto training** can install the trainer on the selected host, download model weights there, train and score each trial. Compute and provider charges may apply.
+5. Follow the plan in **Plan runs**. Open the run to see its metrics. Expand **Training configuration diff** for the generated patch or **Agent assessment** for the hypothesis and check. Use **Compare practice answers** to examine individual fixes and regressions. **Review in Code** hands the result to a separate code review where you can attach files and approve broader changes.
+
+### What the loop runs
+
+Each trial gets a new job and changes one logical parameter from the same reference. Bluefold regenerates the trainer configuration, checks the job inputs and records the actual changes in `improve/<session>/round-<n>/config.patch`. A single batch-size setting may change both training and evaluation batches. Total examples seen can change with batch size or steps. The original files and adapters stay intact.
+
+When moving a run to a GPU or using an older run without a recorded GPU identity, Bluefold first measures a new reference with the baseline settings on that GPU. This is one additional job **inside the time budget**, separate from the trial count. The SSH address, card index, model and reported memory are checked against the reviewed destination. Identical replacement cards at the same index cannot be distinguished. Training data, practice questions, the system prompt and trainer files go to that computer. Model weights are downloaded there if needed. Final test questions stay local.
+
+With an agent, each round sends at most one request containing aggregate measurements, settings, previous outcomes and numbered candidates. The first measured GPU reference can change the initial suggestions. The agent can select a candidate or stop. Bluefold validates the choice and generates the configuration. The automatic path accepts no model-written shell commands or Python. Inspect the exact messages and responses from the session. The local planner uses the same evidence without a model call.
+
+### How results are verified
+
+- **Practice accuracy** requires at least one newly correct answer and no previously correct answer turning wrong. The comparison uses every practice case and checks the adapter, prompt, token limit and answer grouping.
+- **GPU memory** requires at least a 2% reduction in sampled peak usage. **Token throughput** requires at least a 2% increase in median token rate. Both need three or more matched readings or intervals and no practice regressions. Incomplete measurements remain inconclusive. The 2% threshold is a practical filter. Repeat the trial under comparable load before interpreting small gains.
+- A regression or a flat result feeds the next round. The planner avoids earlier matching attempts. After an out-of-memory failure it can only try an eligible smaller batch. The loop stops on a verified gain, insufficient evidence, no eligible change, an agent stop, a nonrecoverable failure or an exhausted budget. It never deploys the adapter or consumes the final test. Verify any promising candidate separately on fresh cases.
+
+**Stop** cancels the active work. **Carry on** resumes an eligible interrupted plan using the same deadline, account, destination and saved rounds. Reopening the app never resets the budget. An interrupted agent request without a saved decision needs a new preview to avoid duplicate charges. The remote worker also enforces its own remaining time during training and practice scoring. Network delays, setup, shutdown and copying results can delay the status update. A time limit is not a billing cap. Check the host directly if a disconnection prevents confirmation.
 
 ## Plan a parameter sweep
 

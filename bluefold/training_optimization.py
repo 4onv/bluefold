@@ -58,12 +58,13 @@ def _job_context(p, run, hashes):
 
 
 def related_trials(p, base, rows):
-    hosts = computers.sent(p)
-    candidates = [(row, key) for row in rows if hosts.get(row["run"]) == hosts.get(base["run"])
+    events = p.events()
+    targets = {e["run"]: (e["to"], e.get("target")) for e in events if e["event"] == "sent"}
+    candidates = [(row, key) for row in rows if targets.get(row["run"]) == targets.get(base["run"])
                   and (key := _axis(base, row))]
     if not candidates:
         return []
-    hashes = {e["run"]: e.get("jobSha") for e in p.events() if e["event"] == "created"}
+    hashes = {e["run"]: e.get("jobSha") for e in events if e["event"] == "created"}
     context = _job_context(p, base["run"], hashes)
     return [(row, key) for row, key in candidates if context and _job_context(p, row["run"], hashes) == context]
 
