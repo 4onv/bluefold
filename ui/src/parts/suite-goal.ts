@@ -5,7 +5,7 @@ export type SuiteGoal = {
   threshold: number
   value: number | null
   status: "met" | "missed" | "incomplete"
-  reason: "met" | "threshold" | "regression" | "coverage" | "measurements" | "zero" | "edited" | "stale"
+  reason: "met" | "threshold" | "regression" | "unresolved" | "coverage" | "measurements" | "zero" | "edited" | "stale"
 }
 
 export const reductionMeasures = {

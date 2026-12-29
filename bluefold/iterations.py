@@ -105,6 +105,9 @@ def record(project, id, revision, candidate_id, candidate_revision, decision, no
                      target=source.get("changeTarget", ""), paper=source.get("changePaper"), decision=decision, note=note)
         if source.get("changeReportId"):
             entry["reportId"] = source["changeReportId"]
+        if reading := source.get("changeReading"):
+            # Retain the method and baseline counts, not the other case names.
+            entry["reading"] = {k: v for k, v in reading.items() if k not in ("protected", "baseline")}
         if source.get("changeHarness"):
             entry["harness"] = source["changeHarness"]
         if stamp is not None:

@@ -39,6 +39,16 @@ Open **Search & compare** to search the material on this computer. Try a metric 
 - Open the cited passages to check the answer. Bluefold checks that quotes appear in the selected text and that agreements and conflicts cite distinct works. Read the limitations before deciding what to test. An exact quote cannot establish that the interpretation is correct.
 - **Answers** reopens previous comparisons locally. An answer retains copies of its selected passages even after you delete a source or question. Choose **Delete answer** to remove that copy. Open **All questions** to see answers beyond the current question.
 
+## Test a method you read about
+
+1. Open a paper or blog in a project with a failed case. Select the method, then choose **Plan experiment** in the reading assistant. You can also open **Highlights** and use the flask beside a saved passage. Select text on one page at a time in a PDF.
+2. Choose a failure. Bluefold shows its baseline, the regression cases to repeat and previous passes to protect. An existing plan opens for review. For a new plan, Bluefold matches common methods to local templates. If nothing matches, adapt the suggested starting point to the passage.
+3. Optionally choose **Draft with agent**. Describe the desired behavior without private details. Review the selection and description, choose an agent and click **Send for draft**. Those two fields go to the agent with drafting instructions. Bluefold excludes the case record, reference answers, notes and reading chat. Usage charges may apply.
+4. Edit the change, metric and target. For a regression failure, the initial goal requires one more passing case. To meet a numerical goal, the selected failure must pass and all previous passes must hold. **Save experiment** checks that the baseline has not changed, then stores the plan and source in this project. Saving makes no code changes or agent requests.
+5. Use **Review prompt trials** for a prompt plan on a regression case, or **Edit code** to review a code change. Each has a separate preview and approval. Choose **Verify change** to compare results on the original tasks. In **Experiments** you can reopen the plan. Expand **Reading method** on the case or a saved decision to see the original selection.
+
+The project keeps its copy of the selection even if you delete the library item or highlight. Case names and results stay out of the shared reading library.
+
 ## Start from a failed case
 
 1. In **Monitor**, open a failed task and choose **Research this failure**. Describe the behavior you want to improve without private details, or select an existing question. You can also use **Questions → Link failure** with a project open.

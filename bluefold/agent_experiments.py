@@ -40,6 +40,7 @@ def _plan(db, item):
         SELECT json_extract(record,'$.changeStartRevision'), json_extract(record,'$.changeUpdatedAt'),
                json_extract(record,'$.changeMetric'), json_extract(record,'$.changeHarness') IS NOT NULL,
                json_extract(record,'$.changeReportId') IS NOT NULL OR json_extract(record,'$.changePaper') IS NOT NULL
+               OR json_type(record,'$.changeReading') = 'object'
         FROM traces WHERE id=?""", (item["id"],)).fetchone()
     kind = "Harness" if patch else _CHANGES.get(item["changeKind"], "Other")
     label = f"{kind} change · {item['version']}"

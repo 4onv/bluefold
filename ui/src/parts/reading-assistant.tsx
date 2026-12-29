@@ -1,6 +1,6 @@
 import "@/styles/reading-assistant.css"
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react"
-import { AlignLeft, ArrowUp, BookPlus, Bot, ChevronDown, Ellipsis, Highlighter, Languages, LocateFixed, MessageSquareText, NotebookPen, RotateCcw, TextQuote, X } from "lucide-react"
+import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react"
+import { AlignLeft, ArrowUp, BookPlus, Bot, ChevronDown, Ellipsis, FlaskConical, Highlighter, Languages, LocateFixed, MessageSquareText, NotebookPen, RotateCcw, TextQuote, X } from "lucide-react"
 import { Problem } from "@/api"
 import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/ui/copy-button"
@@ -28,6 +28,7 @@ type Turn = { question: string; answer: string; by: string; recipient: string }
 type Tab = "notes" | "agent" | "bilingual" | null
 type Thread = { excerpt?: ExcerptInput; draft: string; turns: Turn[]; asking?: string; problem?: Problem }
 const empty: Thread = { draft: "", turns: [] }
+const ReadingExperiment = lazy(() => import("@/parts/reading-experiment"))
 let visiblePanels = 0
 
 // The reader owns each view's conversation, including answers that arrive
@@ -48,7 +49,10 @@ export function useReadingAssistant(options: Source, initialNotes = false) {
       return { project, threads: { ...current.threads, [mode]: { ...previous, ...changes } } }
     })
   }
-  const annotations = useReadingAnnotations(options)
+  const [method, setMethod] = useState<{ project: string | null; excerpt: ExcerptInput }>()
+  if (method && method.project !== project) setMethod(undefined)
+  const plan = (excerpt: ExcerptInput) => setMethod({ project, excerpt: { ...excerpt, context: "" } })
+  const annotations = useReadingAnnotations(options, plan)
   const visible = tab === "agent"
   // Place save notifications away from the composer or translation action.
   // Either side of a split reader can keep its panel open independently.
@@ -64,7 +68,9 @@ export function useReadingAssistant(options: Source, initialNotes = false) {
   return {
     details: tab === "notes",
     setDetails: (value: boolean) => select(value ? "notes" : null),
-    trigger: <>{annotations.trigger}{!windows && <>
+    trigger: <>{annotations.trigger}
+      {method && method.project === project && <Suspense><ReadingExperiment project={project} excerpt={method.excerpt} close={() => setMethod(undefined)} /></Suspense>}
+      {!windows && <>
       <BilingualButton open={tab === "bilingual"} toggle={() => select(tab === "bilingual" ? null : "bilingual")} />
       <Button size="sm" variant="ghost" aria-label="Ask agent" title="Ask agent about a passage"
       aria-pressed={visible} onMouseDown={e => e.preventDefault()} onClick={() => select(visible ? null : "agent")}>
@@ -74,7 +80,7 @@ export function useReadingAssistant(options: Source, initialNotes = false) {
     assistant: !windows && <>
       <BilingualPanel key={JSON.stringify([project, mode, "translation"])} {...options} task={task}
         open={tab === "bilingual"} close={() => select(null)} excerpt={thread.excerpt} />
-      <Assistant key={JSON.stringify([project, mode])} {...options} onHighlight={annotations.onHighlight}
+      <Assistant key={JSON.stringify([project, mode])} {...options} onHighlight={annotations.onHighlight} plan={plan}
         tab={tab} select={select} thread={thread} update={update} task={task} />
     </>,
   }
@@ -162,6 +168,7 @@ function mark(view: HTMLElement | null, excerpt: ExcerptInput, action: "open" | 
 }
 
 function Assistant(props: Source & {
+  plan: (excerpt: ExcerptInput) => void
   tab: Tab; select: (tab: Tab) => void; task: ReturnType<typeof useTaskAgent>
   thread: Thread; update: (changes: Partial<Thread>) => void
   onHighlight: (excerpt: ExcerptInput, turn?: Turn) => void
@@ -347,9 +354,11 @@ function Assistant(props: Source & {
         </div>
         <blockquote ref={quote} className="assistant-quote" dir="auto" data-expanded={expanded}>{excerpt.quote}</blockquote>
         {tooLong ? <p role="alert" className="mt-3 text-xm text-warning">Select up to 4,000 characters to ask about this passage.</p> :
-          !turns.length && !busy && (!question || prompts.some(p => p.text === draft)) && <div className="mt-4 flex flex-wrap gap-1.5">
-            {prompts.map(({ label, icon: Icon, text }) => <Button type="button" key={label} variant="outline" size="sm" className="gap-1 px-1.5"
+          <div className="mt-3 flex flex-wrap gap-1">
+            {!turns.length && !busy && (!question || prompts.some(p => p.text === draft)) && prompts.map(({ label, icon: Icon, text }) => <Button type="button" key={label} variant="outline" size="sm" className="gap-1 px-1.5"
               disabled={!!pending} onClick={() => suggest(text)}><Icon />{label}</Button>)}
+            <Button type="button" variant="outline" size="sm" className="gap-1 px-1.5"
+              disabled={!!pending} onClick={() => props.plan(excerpt)}><FlaskConical />Plan experiment</Button>
           </div>}
         {turns.map(({ question, answer, by }, i) => <section key={i} data-exchange className="mt-5 grid gap-2">
           <p dir="auto" className="max-w-[92%] justify-self-end rounded-xl rounded-br-sm bg-(--selection-tint) px-3 py-2 whitespace-pre-wrap">{question}</p>

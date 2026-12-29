@@ -1,0 +1,99 @@
+"""Prepare a private experiment from a selected method and one failed project case."""
+
+import re
+
+from . import diagnostic_signals, papers, research_questions, traces
+from .engine import Problem
+from .engine.api import call
+from .engine.files import digest
+from .repeats import judge
+
+# The saved note can later become an instruction in a prompt trial. Use fixed
+# starters, never untrusted article text, private case labels or reference answers.
+_METHODS = (
+    (r"\b(?:self[- ]consistency|majority vot\w*|plurality vot\w*)\b|自洽性?|多数(?:票|投票)", "workflow",
+     "Sample three independent answers with the same model and prompt. Return the majority answer. "
+     "Use the first answer if all three differ."),
+    (r"\b(?:retr(?:y|ies|ying)|backoff|timeouts?|idempot\w*)\b|重试|退避|超时|幂等", "tools",
+     "Before retrying a timed-out action, check its status using the original request ID. "
+     "Retry once only if the first action is confirmed to have had no effect."),
+    (r"\b(?:retriev\w*|rag|rerank\w*)\b|检索|重排序?", "context",
+     "Rerank the same retrieved passages by relevance to the request before filling the existing context budget. "
+     "Keep the model, prompt and source collection fixed."),
+    (r"\b(?:context (?:window|compression|truncation)|truncat\w*)\b|上下文(?:窗口|压缩|截断)", "context",
+     "Preserve the task constraints and most recent tool result when trimming history to the current token budget."),
+    (r"\b(?:quantiz\w*|quantis\w*|nvfp4|int[48]|fp[48])\b|量化", "model",
+     "Test a lower-precision copy of the same model. Keep the hardware, inputs, prompt and decoding settings fixed."),
+    (r"\b(?:json|schemas?|structured outputs?)\b|结构化输出", "prompt",
+     "Check each required field and its type against the requested schema. Return only a valid result in that format."),
+    (r"\b(?:receipts?|confirmations?|tool results?)\b|回执|凭证|工具结果", "prompt",
+     "Report completion only when a receipt or a successful tool result confirms it. "
+     "If confirmation is missing, report the status as unknown."),
+    (r"\b(?:verif(?:y|ies|ied|ication)|fact[- ]check\w*|self[- ]check\w*)\b|验证|核实|核验|自检", "prompt",
+     "Before answering, verify each factual claim against the supplied evidence. "
+     "If the evidence is insufficient, state what is unknown."),
+)
+
+
+def _proposal(quote, case):
+    for pattern, kind, note in _METHODS:
+        if re.search(pattern, quote, re.IGNORECASE):
+            return dict(kind=kind, note=note, methodMatched=True)
+    # A new method may not have a local template. Distinguish a case-based
+    # starter from a match so the reader can adapt it or ask for a proposal.
+    proposal = diagnostic_signals.classify(case)["proposal"]
+    if proposal and proposal["kind"] != "prompt":
+        return dict(kind=proposal["kind"], note=proposal["note"], methodMatched=False)
+    return dict(kind="prompt", methodMatched=False,
+                note="Check the requested constraints against the available facts before answering. "
+                     "Ask for clarification if a required detail is missing.")
+
+
+def _baseline(project, db, library, id, revision, excerpt):
+    case = traces.read(db, id, revision)
+    if judge(case["outcome"], case.get("verdict")) != "fail":
+        raise Problem("Choose a failed case in this project.")
+    if case.get("changeKind"):
+        raise Problem("This case already has a plan. Review it or choose a different failure.", "changed")
+    research_questions.check_passage(library, excerpt)
+    selection = dict(excerpt, context="")
+    version = case["version"]
+    suite = traces.regression(db, version, summaries=True)
+    protected = [name for name, row in suite.items() if judge(row["outcome"], row.get("verdict")) == "pass"]
+    stamp = digest([str(traces.folder(project).resolve()), id, revision, version, traces.suite_stamp(suite), selection])
+    return case, selection, dict(stamp=stamp, version=version, count=len(suite), passes=len(protected), protected=protected)
+
+
+@call
+def preview_reading_experiment(project, id, revision, excerpt):
+    """Check the source and show a draft against the current baseline without writing anything."""
+    with papers._store() as library, traces.store(project) as db:
+        case, selection, baseline = _baseline(project, db, library, id, revision, excerpt)
+    threshold = None
+    if case["use"] == "regression":
+        count, required = baseline["count"], baseline["passes"] + 1
+        # Round down, so the achievable score (e.g. 2/3) meets the displayed goal.
+        threshold = (10_000 * required // count) / 100
+        target = (f"Fix this case and keep every previous pass. Require at least {required} of {count} "
+                  "passes on the same inputs, references and checks.")
+    elif case["use"] == "train":
+        target = "Keep training inputs out of regression. Reproduce this failure on a held-out case, then fix it without losing any previous passes."
+    else:
+        target = ("Label this case for regression first. Replay the same inputs and checks. "
+                  "Fix this case without losing any previous passes.")
+    return dict(**baseline, **_proposal(selection["quote"], case), metric="correctness", threshold=threshold, target=target)
+
+
+@call
+def save_reading_experiment(project, id, revision, excerpt, stamp, kind, note, target, metric="correctness", threshold=None):
+    """Confirm this exact method and baseline, then save an editable plan without running it."""
+    fields = traces.change_fields(kind, note, target, metric, threshold, require_target=True)
+    with papers._store() as library, traces.store(project, writing=True) as db:
+        case, selection, baseline = _baseline(project, db, library, id, revision, excerpt)
+        if stamp != baseline["stamp"]:
+            raise Problem("The passage or baseline changed. Preview the plan again before saving.", "changed")
+        if case["use"] == "regression":
+            baseline["baseline"] = traces.reading_baseline(traces.records(db, "regression", case["version"]))
+        case.update(**traces.plan_metadata(case), **fields, changePaper=None,
+                    changeReading=dict(**baseline, excerpt=selection))
+        return traces._with_findings(traces.persist(db, case))

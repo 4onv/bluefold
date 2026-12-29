@@ -136,7 +136,7 @@ def _efficiency(pairs, cohorts, deadline_ms, budget_usd, require_checks, *, for_
 
 
 def _goal(report, plan, stale=False):
-    """Evaluate only the explicit numerical goal. Task checks and resource caps stay separate."""
+    """Evaluate the numerical goal and, for a reading experiment, its linked failure."""
     metric, threshold = plan["changeMetric"], plan["changeThreshold"]
     comparison = report.get("efficiency", report) if metric != "correctness" else report
     before, after, n = comparison["before"], comparison["after"], report["cases"]
@@ -169,10 +169,17 @@ def _goal(report, plan, stale=False):
             reduction = 100 * (a - b) / a
             if math.isfinite(reduction):
                 goal["value"] = reduction
+    # Another case can lift the aggregate score without fixing the selected failure.
+    if reason == "met" and plan.get("changeReading"):
+        linked = next((row for row in report["rows"] if row["before"]["id"] == plan["id"]), None)
+        if not linked or linked["before"]["checked"] != "fail":
+            reason = "stale"
+        elif linked["change"] != "fixed":
+            reason = "unresolved"
     # A confirmed new failure is decisive even when another row is incomplete.
     if comparison["regressed"] and not stale:
         reason = "regression"
-    status = "met" if reason == "met" else "missed" if reason in ("regression", "threshold") else "incomplete"
+    status = "met" if reason == "met" else "missed" if reason in ("regression", "threshold", "unresolved") else "incomplete"
     return dict(**goal, status=status, reason=reason)
 
 

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { ProblemNote } from "@/parts/state"
+import { ReadingMethod } from "@/parts/reading-source"
 import { reductionMeasures } from "@/parts/suite-goal"
 import { changeKinds, changeMetrics, type Trace } from "@/parts/trace"
 import { useNativeWindows } from "@/platform"
@@ -182,6 +183,7 @@ export function ChangePlan({ project, trace, initialKind, suggestion, reload, cl
           <DialogDescription>Save a private plan in this project. You apply the change and check the results.</DialogDescription>
         </DialogHeader>
         <fieldset className="grid min-w-0 gap-3.5 text-sm" disabled={action.going}>
+          {trace.changeReading && <ReadingMethod source={trace.changeReading} />}
           <div className="grid gap-3 sm:grid-cols-[3fr_2fr]">
             <div className="grid gap-1.5">
               <label className="font-medium" htmlFor="change-kind">What to change</label>

@@ -1,5 +1,6 @@
 import { number } from "@/lib/words"
 import type { SuiteResult } from "@/parts/agent-scorecard"
+import type { ReadingSource } from "@/parts/reading-source"
 import { elapsed, type changeKinds, type changeMetrics, type Trace } from "@/parts/trace"
 
 export type IterationMetric = keyof typeof changeMetrics
@@ -13,6 +14,7 @@ export type Iteration = {
   id: string; createdAt: string; source: IterationSide; candidate: IterationSide
   kind: keyof typeof changeKinds; proposal: string; target: string; metric: IterationMetric
   reportId?: string
+  reading?: Omit<ReadingSource, "protected">
   paper: { id: string; title: string } | null; decision: IterationDecision; note: string
   suite?: SuiteResult & { regressions: { id: string; revision: number }[] }
 }

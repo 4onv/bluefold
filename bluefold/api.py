@@ -95,6 +95,8 @@ from .reading_annotations import (
     remove_reading_annotation,
     save_reading_annotation,
 )
+from .reading_experiments import preview_reading_experiment, save_reading_experiment
+from .reading_proposal import propose_reading_change
 from .reading_view import dismiss_reading_item, keep_reading_view, reading_view
 from .refund_demo import try_refund_fix
 from .replay import replay_case, replay_options
@@ -188,6 +190,7 @@ __all__ = [
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
     "download_pdf", "keep_place", "keep_reading_place", "ask_reading_passage", "reading_list", "refresh_reading_list",
     "reading_annotations", "save_reading_annotation", "remove_reading_annotation",
+    "preview_reading_experiment", "propose_reading_change", "save_reading_experiment",
     "read_post", "save_post", "saved_posts", "update_post", "remove_post",
     "import_agent_run", "agent_efficiency", "case_contrast", "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "research_experiments", "record_iteration", "iterations", "delete_iteration",
     "automatic_diagnosis", "diagnosis_groups", "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",

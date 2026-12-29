@@ -1,6 +1,6 @@
 import "@/styles/reading-annotations.css"
 import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react"
-import { Highlighter, LocateFixed, Pencil, Trash2, X } from "lucide-react"
+import { FlaskConical, Highlighter, LocateFixed, Pencil, Trash2, X } from "lucide-react"
 import { Popover } from "radix-ui"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -145,7 +145,7 @@ function Editor({ selection, items, close, cancel }: {
   </form>
 }
 
-function Highlights({ reader, edit }: { reader: Source; edit: RefObject<HighlightInput | null> }) {
+function Highlights({ reader, edit, plan }: { reader: Source; edit: RefObject<HighlightInput | null>; plan: (excerpt: ExcerptInput) => void }) {
   const { source, container, mode } = reader
   const kind = "ref" in source ? "paper" : "post"
   const { data, reload, problem } = useCall<Saved[]>("reading_annotations", { kind, id: source.id, mode })
@@ -195,11 +195,16 @@ function Highlights({ reader, edit }: { reader: Source; edit: RefObject<Highligh
         <ProblemNote problem={problem ?? action.problem} />
         {!data && !problem && <p role="status">Loading highlights…</p>}
         {data && (editing ? <Editor selection={editing} items={data} close={close} cancel={() => setEditing(undefined)} /> : <>
-          {selected && <Button variant="outline" size="sm" onClick={() => start(selected)}><Highlighter />Highlight selection</Button>}
+          {selected && <div className="flex flex-wrap gap-1">
+            <Button variant="outline" size="sm" onClick={() => start(selected)}><Highlighter />Highlight selection</Button>
+            {selected.quote.length <= 4000 && <Button variant="outline" size="sm" onClick={() => { close(); plan(selected) }}><FlaskConical />Plan experiment</Button>}
+          </div>}
           {!data.length && <p className="text-muted-foreground">Select a passage to save a highlight and add a private note.</p>}
           {data.map(item => <section key={item.id} className="grid min-w-0 gap-1.5 border-t pt-2">
             <div className="flex items-center gap-1">
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{location(item.excerpt)}</span>
+              <Button variant="ghost" size="icon-xs" aria-label="Plan experiment from highlight" title="Plan experiment from highlight"
+                onClick={() => { close(); plan(item.excerpt) }}><FlaskConical /></Button>
               <Button variant="ghost" size="icon-xs" aria-label="Show highlight" title="Show highlight"
                 onClick={() => { close(); show(item) }}><LocateFixed /></Button>
               <Button variant="ghost" size="icon-xs" aria-label="Edit highlight" title="Edit highlight"
@@ -230,10 +235,10 @@ function Highlights({ reader, edit }: { reader: Source; edit: RefObject<Highligh
   </Popover.Root>
 }
 
-export function useReadingAnnotations(reader: Source) {
+export function useReadingAnnotations(reader: Source, plan: (excerpt: ExcerptInput) => void) {
   const edit = useRef<HighlightInput>(null)
   return {
-    trigger: <Highlights key={reader.source.id + ":" + reader.mode} reader={reader} edit={edit} />,
+    trigger: <Highlights key={reader.source.id + ":" + reader.mode} reader={reader} edit={edit} plan={plan} />,
     onHighlight: (excerpt: ExcerptInput, turn?: Exchange) => edit.current?.(excerpt, turn),
   }
 }

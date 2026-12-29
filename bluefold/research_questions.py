@@ -66,14 +66,14 @@ def _sources(db, excerpt):
     """Read metadata only, including unsaved results scoped to this Bluefold home."""
     source, mode = excerpt["sourceId"], excerpt["mode"]
     if excerpt["kind"] == "paper":
-        row = db.execute("SELECT metadata,body IS NOT NULL FROM papers WHERE id=?", (source,)).fetchone()
+        row = db and db.execute("SELECT metadata,body IS NOT NULL FROM papers WHERE id=?", (source,)).fetchone()
         if row and (mode == "abstract" or (mode == "text" and row[1]) or (mode == "pdf" and papers.pdf(source).is_file())):
             yield json.loads(row[0])
         if mode == "abstract":
             yield from papers.previews(source)
             yield from (item["paper"] for item in reading._kept().get("papers", []) if item["paper"]["id"] == source)
     elif mode == "summary" or (reading._folder(source) / "page.html").is_file():
-        row = db.execute("SELECT metadata FROM posts WHERE id=?", (source,)).fetchone()
+        row = db and db.execute("SELECT metadata FROM posts WHERE id=?", (source,)).fetchone()
         if row:
             yield json.loads(row[0])
         yield from (post for post in reading._posts() if post["id"] == source)

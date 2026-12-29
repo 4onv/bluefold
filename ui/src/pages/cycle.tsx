@@ -1,4 +1,5 @@
 import { ReportLink } from "@/parts/report-link"
+import { ReadingMethod } from "@/parts/reading-source"
 import { lazy, Suspense, useState, type ReactNode } from "react"
 import { ArrowRight, BookOpen, ChevronRight } from "lucide-react"
 import { useCall, type Run } from "@/api"
@@ -208,6 +209,7 @@ function PlanSummary({ trace }: { trace: Trace }) {
     {trace.changeTarget && <p className="text-muted-foreground">Target · {trace.changeTarget}</p>}
     {trace.changeThreshold != null && <p>Suite goal · {suiteGoalLabel(trace.changeMetric ?? "correctness", trace.changeThreshold)}</p>}
     {trace.changeReportId && <ReportLink id={trace.changeReportId} />}
+    {trace.changeReading && <ReadingMethod source={trace.changeReading} />}
     {trace.changePaper && <p>arXiv {trace.changePaper.id} · {trace.changePaper.title}</p>}
     <Actions><Link href={at("eval", trace.id, "plan")}>Edit change</Link>
       <EditPlan trace={trace} />
