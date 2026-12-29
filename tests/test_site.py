@@ -84,7 +84,13 @@ def test_site_release_links():
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert all(link in readme for link in links)
     assert f"Desktop release · {version}" in html
-    assert f"New in {version}" in html
+    feed = json.loads((root / "site/updates.json").read_text())
+    assert feed["desktop"] == version
+    app = feed["version"]
+    notes = f"https://github.com/bluefold-ai/bluefold/releases/tag/v{app}"
+    assert f'href="{notes}">New in {app} ' in html
+    assert f'href="{notes}">Release notes ' in html
+    assert f"[Release notes]({notes})" in readme
 
 
 def test_workspace_tour():

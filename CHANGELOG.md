@@ -1,5 +1,12 @@
 # Changes
 
+## 0.2.2
+
+- **Switch Claude Code and Codex accounts.** [Add accounts](docs/reference.md#switch-accounts) in **Agents** and choose one beside a request. Turn on automatic switching to use another signed-in account for new requests when you hit a usage limit. Bluefold keeps running jobs on their original account and never resends a failed request automatically.
+- **Steer a reply in progress.** In **Code** and the **Research** reading assistant, [send a follow-up](docs/reference.md#steer-a-running-request) with **Steer** when supported, or choose **Queue** to keep it as a draft.
+- **Check Claude Code sign-in.** Bluefold rechecks the active CLI profile when you return from signing in. An inconclusive check no longer asks you to sign in again.
+- **Read with Gemini CLI.** Bluefold now works with Gemini CLI 0.16.0. If a request fails, the reader explains what happened and offers a next step, such as retrying or changing agents, without losing the selected passage.
+
 ## 0.2.1
 
 - **Test a method from a paper or blog.** Select a passage, choose [Plan experiment](docs/research.md#test-a-method-you-read-about) and link a failed case. Start with a local draft or ask an agent to adapt the method. Verify the change on the original tasks and keep the source with your decision.
