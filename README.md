@@ -18,17 +18,17 @@ No account, installation, or GPU needed.
 - **[Model post-training](https://bluefold-ai.github.io/bluefold/labs/template-overlap/).** No test message repeats a training prompt in this synthetic dataset. Hide the product names and all 40 match a training template. [Audit your data](examples/template-overlap/#audit-your-own-data).
 - **[Agent evaluation](https://bluefold-ai.github.io/bluefold/#example).** A simulated refund agent improves from 6/8 to 7/8. With a two-second deadline, both versions score 4/8.
 
-## Download Bluefold 0.2.0
+## Download Bluefold 0.2.1
 
 | Platform | Installer |
 | --- | --- |
-| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/Bluefold-0.2.0-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/Bluefold-0.2.0-mac-x64.dmg) |
-| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/Bluefold-0.2.0-win-x64.exe) |
-| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/Bluefold-0.2.0-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/Bluefold-0.2.0-linux-x64.deb) |
+| macOS | [Apple silicon](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.1/Bluefold-0.2.1-mac-arm64.dmg) · [Intel](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.1/Bluefold-0.2.1-mac-x64.dmg) |
+| Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.1/Bluefold-0.2.1-win-x64.exe) |
+| Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.1/Bluefold-0.2.1-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.1/Bluefold-0.2.1-linux-x64.deb) |
 
-[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/bluefold-0.2.0-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.0/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.0)
+[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.1/bluefold-0.2.1-py3-none-any.whl) · [SHA256SUMS](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.1/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.1)
 
-**Updating to 0.2.0?** Stop local training first. Use **Check for Updates** on 0.0.1–0.1.6. Legacy 0.2.0–0.6.0 builds need [one manual install](docs/desktop.md#updating-bluefold).
+**Updating to 0.2.1?** Save your work and stop local training. Use **Check for Updates** and complete the full installation. Legacy 0.2.0–0.6.0 builds need [one manual install](docs/desktop.md#updating-bluefold).
 
 The Mac app is ad hoc signed without notarization. The Windows installer is unsigned. If blocked, keep system protections enabled and use the [CLI](#command-line) where permitted.
 
@@ -58,7 +58,7 @@ At four concurrent requests, the faster endpoint failed a refund case. Bluefold 
 For the standalone CLI, install with [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.2.0
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.2.1
 bluefold
 ```
 

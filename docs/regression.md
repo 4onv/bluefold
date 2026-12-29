@@ -2,7 +2,7 @@
 
 Run `bluefold regression` after your evaluation job. It reads recorded answers, compares them under the same evidence rules as Verify and exits without starting a model, agent or training job. Only **exit code 0** passes.
 
-The command is in the 0.2.1 development build. Install the CLI separately from the desktop app. In a Python 3.11+ virtual environment, run `python -m pip install .` from a trusted checkout containing the command, or install its wheel.
+Install the CLI separately from the desktop app. In a Python 3.11+ virtual environment, run `python -m pip install .` from a trusted checkout containing the command, or install its wheel.
 
 ## Try a failing check
 

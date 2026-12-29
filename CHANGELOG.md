@@ -1,5 +1,14 @@
 # Changes
 
+## 0.2.1
+
+- **Test a method from a paper or blog.** Select a passage, choose [Plan experiment](docs/research.md#test-a-method-you-read-about) and link a failed case. Start with a local draft or ask an agent to adapt the method. Verify the change on the original tasks and keep the source with your decision.
+- **Read two sources side by side.** Use the wider reader, enter focus mode or compare papers and posts. Preview citations and return to your place after following a link.
+- **Ask about a passage.** Select text to open the reading assistant. Review a translation alongside the original, highlight key passages and save useful answers with your notes.
+- **Catch regressions behind a higher score.** A numerical goal for a reading experiment requires the selected case to pass and every earlier pass to hold. Bluefold flags changes to the saved baseline.
+
+This release requires a [full desktop update](docs/desktop.md#updating-bluefold). Save your work and stop local training before installing. After this upgrade, compatible application updates can use a smaller signed download.
+
 ## 0.2.0
 
 - **Choose an agent for each task.** Switch the reviewer, model or effort beside the request. Choose **Set as default** to reuse that choice.

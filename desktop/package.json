@@ -1,6 +1,6 @@
 {
   "name": "bluefold-desktop",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Build better agents and models. Trace failures, turn research into experiments and verify changes on the same tasks.",
   "main": "main.cjs",
