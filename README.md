@@ -1,22 +1,30 @@
-# Bluefold
+<h1 align="center">
+  <a href="https://bluefold-ai.github.io/bluefold/"><img src="site/icon.svg" width="44" alt="" valign="middle"></a> Bluefold
+</h1>
 
-**Build better agents and models. Run them more efficiently.**
+<p align="center">An open-source agent to fine-tune models, optimize inference, and build better agents.</p>
 
-Bluefold is an open-source AI agent that helps you optimize inference, fine-tune models, and catch regressions. Compare answers, latency, and cost on your own tasks.
+<p align="center">
+  <strong><a href="https://bluefold-ai.github.io/bluefold/#download">Download Bluefold</a></strong>
+  &nbsp;·&nbsp; <a href="https://bluefold-ai.github.io/bluefold/labs/">Try a demo</a>
+  &nbsp;·&nbsp; <a href="docs/desktop.md">Docs</a>
+</p>
 
-**[Try Bluefold Labs](https://bluefold-ai.github.io/bluefold/labs/)** · **[Download Bluefold](https://bluefold-ai.github.io/bluefold/#download)**
+[![Bluefold compares two inference endpoints. The faster one misses a refund the baseline handled correctly.](site/assets/inference.png)](https://bluefold-ai.github.io/bluefold/#inference)
 
-[![In one Qwen2.5 1.5B recording, voting on three samples used 10,273 tokens instead of 17,220 for five. Both solved the same 8 of 16 math problems.](docs/pictures/qwen-votes.svg)](https://bluefold-ai.github.io/bluefold/paper/?k=3&q=Q08#order)
+<p align="center"><sub>Simulated benchmark · The faster endpoint handled 144 requests per second but missed one of eight refunds.</sub></p>
 
-**Would you switch to three samples?** [Reverse the sample order](https://bluefold-ai.github.io/bluefold/paper/?k=3&q=Q08#order). The first tied answer wins, so three samples now score **5/16** and five score **10/16**.
+## Did the change help?
 
-## Try it in your browser
+Run both versions on the same tasks. See which answers changed, how long they took, and what they cost.
 
-No account, installation, or GPU needed.
+| Workspace | Try it in your browser | Use your own data |
+| --- | --- | --- |
+| **Inference** | [Can three votes match five with 40% fewer tokens?](https://bluefold-ai.github.io/bluefold/paper/?k=3) | [Benchmark two endpoints](docs/workflows.md#optimize-inference) |
+| **Post-training** | [Do the test prompts reuse training templates?](https://bluefold-ai.github.io/bluefold/labs/template-overlap/) | [Fine-tune a model](docs/workflows.md#try-fine-tuning) |
+| **Agent evaluation** | [Did the fix still help under a two-second deadline?](https://bluefold-ai.github.io/bluefold/#example) | [Connect a Python agent](docs/connect.md) |
 
-- **[Inference optimization](https://bluefold-ai.github.io/bluefold/paper/?k=7&q=Q07).** Can seven samples solve a problem that five missed? [Replay locally](examples/paper-to-experiment/).
-- **[Model post-training](https://bluefold-ai.github.io/bluefold/labs/template-overlap/).** No test message repeats a training prompt in this synthetic dataset. Hide the product names and all 40 match a training template. [Audit your data](examples/template-overlap/#audit-your-own-data).
-- **[Agent evaluation](https://bluefold-ai.github.io/bluefold/#example).** A simulated refund agent improves from 6/8 to 7/8. With a two-second deadline, both versions score 4/8.
+Run experiments manually or with [Codex, Claude Code, or a local model](docs/reference.md#your-agent-your-own-sign-in).
 
 ## Download Bluefold 0.2.3
 
@@ -28,26 +36,27 @@ No account, installation, or GPU needed.
 
 [Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/bluefold-0.2.3-py3-none-any.whl) · [Installer checksums](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.3)
 
-Already using Bluefold? Open **Settings → Updates** and choose **Download**. Save your work and finish local training before restarting or running the installer. Legacy 0.2.0–0.6.0 builds need [one manual install](docs/desktop.md#updating-bluefold).
+The macOS app has an ad hoc signature and lacks notarization. The Windows installer is unsigned. See [installation and update instructions](docs/desktop.md#updating-bluefold) or use the [CLI](#command-line).
 
-The Mac app is ad hoc signed without notarization. The Windows installer is unsigned. If blocked, keep system protections enabled and use the [CLI](#command-line) where permitted.
+<details>
+<summary>Training, updates, and older installations</summary>
 
-Local training requires Apple silicon on macOS. On Windows, use [WSL 2](docs/desktop.md#train-with-wsl-2) for training and agent calls.
+Local training on macOS requires Apple silicon. On Windows, use [WSL 2](docs/desktop.md#train-with-wsl-2) for training and agent calls.
+
+Open **Settings → Updates** and choose **Download**. Finish training and save your work before restarting. Legacy builds from the previous 0.2.0–0.6.0 series need [one manual install](docs/desktop.md#updating-bluefold).
+
+</details>
 
 <a name="turn-failures-into-tests"></a>
 
 ## Test your own agent
 
-Choose **Home → Manual → Open sample project** to inspect the refund failure offline. For your own tasks, [import saved responses](docs/eval.md#start-with-your-own-results) or [connect a Python agent](docs/connect.md). [Catch regressions in CI](examples/regression-ci/).
+[Import saved responses](docs/eval.md#start-with-your-own-results) or choose **Home → Manual → Open sample project** to try eight refund cases offline. [Run the same checks in CI](examples/regression-ci/).
 
 <details>
-<summary>See the desktop app and a simulated inference benchmark</summary>
+<summary>Explore the desktop app</summary>
 
-At four concurrent requests, the faster endpoint failed a refund case. Bluefold recommended the slower one because it still passed all eight.
-
-[![Bluefold compares throughput and failed requests in a simulated inference benchmark](site/assets/inference.png)](docs/desktop.md#find-a-serving-configuration)
-
-[Inspect training](site/assets/training.png) · [Connect an agent](site/assets/connect.png) · [Research a paper](site/assets/research.png)
+[Trace a tool call](site/assets/connect.png) · [Inspect training](site/assets/training.png) · [Read a paper](site/assets/research.png)
 
 [Evaluate](site/assets/score.png) → [Diagnose](site/assets/diagnose.png) → [Improve](site/assets/improve.png) → [Verify](site/assets/verify.png)
 
@@ -55,14 +64,14 @@ At four concurrent requests, the faster endpoint failed a refund case. Bluefold 
 
 ## Command line
 
-For the standalone CLI, install with [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git.
+Install with [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git.
 
 ```sh
 uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.2.3
 bluefold
 ```
 
-[Train from the terminal](docs/reference.md#command-line) · [Python API](docs/api.md)
+[CLI guide](docs/reference.md#command-line) · [Python API](docs/api.md) · [Remote GPUs](docs/reference.md#a-graphics-card-of-your-own)
 
 ## Guides
 
@@ -71,16 +80,12 @@ bluefold
 <a name="from-paper-to-experiment"></a>
 <a name="your-agent-your-own-sign-in"></a>
 <a name="choose-a-model-and-check-your-usage"></a>
-
-- **[Your agent, your own sign-in](docs/reference.md#your-agent-your-own-sign-in).** Use Codex, Claude Code, or a local model. [Check usage](docs/reference.md#choose-a-model-and-check-your-usage).
-- **[Desktop tools in this branch](docs/tools.md)** — Inspect GPU profiles, compare training metrics, check remote jobs and verify code changes. See [optional integrations](docs/lab-tools.md).
-- **[Walkthroughs](docs/workflows.md).** [Benchmark endpoints](docs/workflows.md#optimize-inference), [fine-tune a model](docs/workflows.md#try-fine-tuning), or [turn a paper into an experiment](docs/workflows.md#from-paper-to-experiment).
-
 <a name="without-internet"></a>
 <a name="a-graphics-card-of-your-own"></a>
 <a name="tested-and-not-tested"></a>
 
-[Offline setup and privacy](docs/reference.md#without-internet) · [Remote GPUs](docs/reference.md#a-graphics-card-of-your-own) · [Tested configurations](docs/reference.md#tested-and-not-tested)
+- [Workflows](docs/workflows.md) · [From paper to experiment](docs/workflows.md#from-paper-to-experiment) · [Account usage](docs/reference.md#choose-a-model-and-check-your-usage)
+- [Tools](docs/tools.md) · [Integrations](docs/lab-tools.md) · [Offline setup and privacy](docs/reference.md#without-internet) · [Tested configurations](docs/reference.md#tested-and-not-tested)
 
 ## Community
 
