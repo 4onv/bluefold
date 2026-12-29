@@ -5,11 +5,13 @@ const os = require("node:os")
 const path = require("node:path")
 const crypto = require("node:crypto")
 const { check, download, newer, names, verifyManifest } = require("./update-feed.cjs")
+const { runtime } = require("./update-runtime.json")
 
 const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519")
 const version = "0.10.0"
 const stable = { tag_name: "v" + version, draft: false, prerelease: false }
 const latest = "https://api.github.com/repos/bluefold-ai/bluefold/releases/latest"
+const updates = "https://bluefold-ai.github.io/bluefold/updates.json"
 const base = "https://github.com/bluefold-ai/bluefold/releases/download/v0.10.0/"
 const bytes = Buffer.from("Bluefold")
 const sha256 = crypto.createHash("sha256").update(bytes).digest("hex")
@@ -68,14 +70,78 @@ test("a signed manifest must name the entire release exactly once and bound each
   assert.equal(verifyManifest(sign({ ...payload, runtime: 2 }), publicKey).runtime, 2)
 })
 
+test("a patch must contain precisely one version-matched wheel, even when signed", () => {
+  const patch = { schema: 2, version, runtime, files: [wheel] }
+  assert.deepEqual(names(version, 2), [wheel.name])
+  assert.throws(() => names(version, 3))
+  assert.deepEqual(verifyManifest(sign(patch), publicKey, version), patch)
+  for (const change of [
+    { schema: 1 }, { schema: "2" }, { schema: 3 }, { runtime: 0 }, { url: base },
+    { files: [] }, { files }, { files: [wheel, wheel] }, { files: [files[1]] },
+    { files: [{ ...wheel, name: names("0.10.1", 2)[0] }] },
+    { files: [{ ...wheel, size: 64 * 1024 * 1024 + 1 }] }
+  ]) assert.throws(() => verifyManifest(sign({ ...patch, ...change }), publicKey))
+})
+
 test("only newer, published stable versions trigger a manifest request", async () => {
-  const fetch = async address => { assert.equal(address, latest); return Response.json(stable) }
+  const fetch = async address => {
+    if (address === latest) return Response.json(stable)
+    assert.equal(address, updates)
+    return Response.json({ desktop: version, version })
+  }
   for (const current of [version, "1.0.0"]) assert.equal(await check(current, publicKey, { fetch }), null)
   for (const invalid of [{ draft: true }, { prerelease: true }, { tag_name: "1.2.3" }, { tag_name: "v0.10.0-rc1" }]) {
     await assert.rejects(check("0.1.0", publicKey, { fetch: async () => Response.json({ ...stable, ...invalid }) }))
   }
   await assert.rejects(check("0.1.0", publicKey, { fetch: async () => new Response("denied", { status: 403 }) }), /403/)
   await assert.rejects(check("0.1.0", publicKey, { fetch: async () => new Response("x".repeat(512 * 1024 + 1)) }), /limit/)
+})
+
+test("a stale or invalid Pages index cannot direct a download or downgrade a patch", async () => {
+  const hint = { desktop: version, version: "0.10.123" }
+  const lookup = response => check("0.10.99", publicKey, {
+    fetch: async (url, options) => {
+      if (url === latest) return Response.json(stable)
+      assert.equal(url, updates)
+      assert.equal(options.redirect, "manual")
+      assert.equal(options.credentials, "omit")
+      return response
+    }
+  })
+  for (const change of [
+    { desktop: "0.9.9" }, { desktop: "0.11.0" }, { version }, { version: "0.10.98" }, { version: "0.10.99" },
+    { version: "0.11.0" }, { version: "1.10.123" }
+  ]) assert.equal(await lookup(Response.json({ ...hint, ...change })), null)
+  for (const invalid of [
+    null, {}, { ...hint, url: "https://example.org/" }, { ...hint, version: "../0.10.100" },
+    { ...hint, desktop: 1 }, { ...hint, version: "0.10.001" }
+  ]) await assert.rejects(lookup(Response.json(invalid)), /index|stable/)
+  await assert.rejects(lookup(new Response(" ".repeat(1025))), /size limit/)
+  await assert.rejects(lookup(Response.redirect("https://release-assets.githubusercontent.com/file")), /302/)
+})
+
+test("a patch requires the pinned signature, exact tag, patch schema and installed runtime", async () => {
+  const hint = { desktop: "0.2.1", version: "0.2.123" }
+  const patch = { schema: 2, version: hint.version, runtime, files: [{ ...wheel, name: names(hint.version, 2)[0] }] }
+  const lookup = raw => check("0.2.99", publicKey, {
+    fetch: async url => {
+      if (url === latest) return Response.json({ ...stable, tag_name: "v" + hint.desktop })
+      if (url === updates) return Response.json(hint)
+      assert.equal(url, "https://github.com/bluefold-ai/bluefold/releases/download/v0.2.123/Bluefold-update.json")
+      return new Response(raw)
+    }
+  })
+  const raw = sign(patch)
+  assert.deepEqual(await lookup(raw), { raw, manifest: patch })
+  await assert.rejects(lookup(JSON.stringify({ ...JSON.parse(raw), signature: JSON.parse(sign(payload)).signature })), /signature/)
+  await assert.rejects(lookup(sign(payload)), /does not match/)
+  await assert.rejects(lookup(sign({ ...patch, runtime: runtime + 1 })), /runtime/)
+  const full = { ...patch, schema: 1, files: names(hint.version).map(name => ({ ...wheel, name })) }
+  await assert.rejects(lookup(sign(full)), /schema/)
+  // /latest must remain usable by old clients, even if a patch is marked latest by mistake.
+  await assert.rejects(check(hint.desktop, publicKey, {
+    fetch: async url => url === latest ? Response.json({ ...stable, tag_name: "v" + hint.version }) : new Response(raw)
+  }), /schema/)
 })
 
 test("requests are anonymous, confined to GitHub and bound to the release version", async () => {

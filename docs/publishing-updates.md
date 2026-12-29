@@ -1,22 +1,29 @@
 # Publishing a desktop update
 
-Bluefold checks the latest stable GitHub release for `Bluefold-update.json`. Its signature covers the version, desktop runtime number, and exact filenames, sizes and SHA-256 hashes of the Python wheel and five installers. Bluefold verifies the signature with the public key shipped in the client.
+The [update index](../site/updates.json) has two version fields. `version` identifies the newest application and its release tag. `desktop` identifies the full installers. Use unique, increasing stable `X.Y.Z` versions for both release types. Keep all previous tags intact.
 
-Version 0.0.1 starts a new release series with desktop runtime 2. Users of the previous series need a [one-time manual installation](desktop.md#updating-bluefold). Runtime 2 ignores saved runtime 1 packages. Keep historical tags intact and choose an unused tag for each release.
+| Release | Example `version` | Example `desktop` | Assets | GitHub Latest |
+| --- | --- | --- | --- | --- |
+| Full desktop | 0.2.1 | 0.2.1 | Five installers, wheel, checksums and signed manifest | Moves to this release |
+| Application patch | 0.2.123 | 0.2.1 | Wheel, checksums and signed manifest | Stays on the full desktop |
 
-## Decide which components change
+**First deployment requires a full release.** Desktop 0.2.0 only understands manifests that include five installers. The first runtime 5 desktop adds patch discovery. Publish and verify that desktop before preparing a patch. The example versions here are illustrative.
 
-Keep the integer in [update-runtime.json](../desktop/update-runtime.json) for Python and web interface changes compatible with the installed desktop runtime. The wheel contains both components. Test it on the oldest supported desktop with that runtime number.
+## Choose the release type
 
-**Increase the integer before packaging** when a release requires changes to the Electron shell, native libraries, Python interpreter, bundled dependencies, WSL launcher, updater or other files outside the wheel. An older runtime then needs a full installer. Keep the number increasing across incompatible versions.
+For either type, update `version` in `site/updates.json`, `pyproject.toml` and `bluefold/__init__.py`, the first `## X.Y.Z` entry in `CHANGELOG.md`, and the application links in the README and desktop guide (wheel, CLI tag and release notes). Review the built UI in `bluefold/web/`. A release tag must be `vX.Y.Z` at the reviewed commit.
 
-The published packages come from `npm run build:release`. A plain `npm run build` makes [Bluefold Dev](../CONTRIBUTING.md#desktop-builds), which has another application ID and other filenames, so the staging steps reject it. Never change the published ID or profile name. Installed copies depend on them.
+**Full desktop.** Set `desktop` to the same version. Update `desktop/package.json`, both root versions in its lockfile, the installer links, installer checksums link and website text. Increase [the runtime number](../desktop/update-runtime.json) for changes to Electron, native libraries, the interpreter, bundled dependencies, WSL, the updater or other files required outside the wheel. This makes older desktops offer the installer. The published build uses `npm run build:release`. Keep the published ID and profile name stable. A plain `npm run build` produces [Bluefold Dev](../CONTRIBUTING.md#desktop-builds).
 
-Use the same stable `X.Y.Z` for the Python package, desktop package and lockfile. The release tag must be `vX.Y.Z`. Never replace a published release with a different build at the same version.
+**Application patch.** Change only the patch number within the same major and minor series. Keep `desktop`, the desktop package and lockfile, runtime, installer links and installer checksums at the current full release. The universal wheel contains the complete UI and Python service, so a user can skip intermediate patches. Use a full release if the application needs a different runtime or new dependencies.
+
+Run `python3 checks/patch_compat.py 0.2.1` with the real base version before tagging. The base tag must be a full release and an ancestor. CI compares production desktop files and packaging metadata against that tag, checks the wheel against the tracked source and launches the updated service with Python 3.12 and the pinned desktop dependencies. A failure blocks publication. Never override the check by changing only the advertised base.
+
+The client checks GitHub Latest for a full upgrade first. When none is newer, GitHub Pages can suggest an application version for the current full desktop. Only the signed manifest from the corresponding GitHub tag authorizes the wheel. It covers the version, runtime, schema, filename, size and SHA-256. Full releases use schema 1 and list all six packages. Patches use schema 2 and list one wheel.
 
 ## Prepare the release candidate
 
-Push the reviewed version bump and a final `## X.Y.Z` changelog heading to `main` together. The [Release workflow](../.github/workflows/release.yml) runs the main checks once. When this version is newer than the latest public release and has no existing draft, it also prepares all five installers and the wheel in parallel with those checks. Other main commits still run the checks. Pull requests run [Checks](../.github/workflows/checks.yml) without release permissions.
+Push the reviewed version bump and a final `## X.Y.Z` changelog heading to `main` together. The [Release workflow](../.github/workflows/release.yml) runs the main checks once. When this version is newer than the latest public release and has no existing draft, it also prepares the wheel. Only a full release schedules the five installers. Three groups of browser tests and the desktop updater tests run in parallel in both cases. Other main commits still run the checks. Pull requests run [Checks](../.github/workflows/checks.yml) without release permissions.
 
 Windows waits for its native tests and the WSL runtime. Both Mac architectures and Linux can start independently. A Mac request that waits 120 seconds without a runner also tries the other hosted image for the same architecture. The first assignment wins. The coordinator cancels only an unassigned request. If both machines start, both must pass. A failed test stops the release. See the linked **Desktop clients** runs for individual Mac logs.
 
@@ -28,23 +35,23 @@ To rehearse without creating a draft, manually run **Release** on a branch with 
 
 After the reviewed version bump reaches `main`, start from a clean checkout of that commit. Use Python 3.11+, Node 24, Git, and GitHub CLI authenticated for this repository. The release tool uses the existing local signing key at `~/.config/bluefold-release/updates-v1.pem`. Keep that file outside the checkout, readable only by its owner. Never add the key to Actions, an artifact or Git.
 
-For example, to publish the next patch after 0.0.2, first set all version fields to 0.0.3, add the first version section in CHANGELOG.md and update the README, desktop guide and website links. Then run this command once from the signing machine.
+Run the same command for both release types, substituting the application tag. For a patch, fetch the full release tag first and keep it unchanged.
 
 ```sh
-python3 checks/publish.py v0.0.3
+python3 checks/publish.py v0.2.123
 ```
 
 This command publishes publicly. It pushes a new lightweight tag at the exact commit on `origin/main` and waits up to one hour. Keep the terminal open and let the release finish before advancing main again.
 
-1. The release tag must point at the current commit on `main`. The workflow waits up to 12 minutes for a matching main build. If its checks, packages or provenance cannot be verified, it runs the full tests and build. The draft job recomputes all six hashes before attaching any files.
+1. The release tag must point at the current commit on `main`. The workflow waits up to 12 minutes for a matching main build. If its checks, packages or provenance cannot be verified, it runs the full tests and build. The draft job recomputes every package hash before attaching any files.
 2. The signing Mac checks the independent checksum artifact from the tag run, the draft, all sizes and digests. It signs the manifest offline, verifies the signature, uploads it and checks the uploaded files again before making the release public. The signing key stays on the Mac.
-3. The publisher deploys the tagged `site/` tree to `gh-pages`. It starts [two read-only checks](../.github/workflows/verify-release.yml) on the release tag. One downloads all eight public assets anonymously and verifies their sizes, hashes and signed manifest. The other checks the live website and installer links. A post-publication failure leaves the release online.
+3. The publisher deploys the tagged `site/` tree to `gh-pages`. It starts [two read-only checks](../.github/workflows/verify-release.yml) on the release tag. One downloads all public assets (eight for a desktop or three for a patch) anonymously and verifies their sizes, hashes and signed manifest. The other checks the live website and installer links. A post-publication failure leaves the release online.
 
-A plain tag push stops at the draft. To finish it or reconnect after an interruption, use `python3 checks/publish.py v0.0.3 --resume` with the actual tag. A resumed publisher checks for the same verification run by tag, commit and Pages revision. Add `--verify-locally` to do the full public download on the signing Mac instead. If the checksum artifact has expired, recover trusted build records before signing. Never retag a published version.
+A plain tag push stops at the draft. To finish it or reconnect after an interruption, use `python3 checks/publish.py v0.2.123 --resume` with the actual tag. A resumed publisher checks for the same verification run by tag, commit and Pages revision. Add `--verify-locally` to do the full public download on the signing Mac instead. If the checksum artifact has expired, recover trusted build records before signing. Never retag a published version.
 
 ## Manual recovery
 
-Use the following steps only when recovering a release outside the normal pipeline.
+Prefer `--resume`. The remaining instructions describe full desktop recovery. For a patch, use the same independent checks with only the wheel in `SHA256SUMS`, add `--patch --version X.Y.Z` to every signing and verification command, and publish with `--latest=false`. Confirm that GitHub Latest still points to the full desktop, then deploy the tagged `site/` tree and run `python3 checks/verify_release.py --site`. Never post the new index before the signed release is publicly readable.
 
 ## Prepare a draft
 

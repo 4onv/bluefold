@@ -140,7 +140,30 @@ def inspect_draft(release, tag, sha, signed=None):
     return packages, found
 
 
-def sign_and_publish(tag, sha, run_id):
+def published_tip(desktop=None):
+    """GitHub Latest tracks installers. Include wheel-only releases in the version floor."""
+    latest = api("releases/latest")
+    if desktop:
+        base = "v" + desktop
+        require(latest["tag_name"] == base, "The patch must target the current desktop release")
+        ref = api("git/ref/tags/" + base)["object"]
+        require(ref["type"] == "commit" and ref["sha"] == git("rev-parse", "refs/tags/" + base)
+                and ref["sha"] == latest["target_commitish"], "Desktop tag differs from the published commit")
+    tip = latest
+    page = 1
+    while True:
+        items = api(f"releases?per_page=100&page={page}")
+        for release in items:
+            if release["draft"] or release["prerelease"]:
+                continue
+            if version(release["tag_name"]) > version(tip["tag_name"]):
+                tip = release
+        if len(items) < 100:
+            return tip
+        page += 1
+
+
+def sign_and_publish(tag, sha, run_id, *, desktop=None):
     release = json.loads(run(GH, "release", "view", tag, "--repo", REPO, "--json", "databaseId"))
     endpoint = f"releases/{release['databaseId']}"
     with tempfile.TemporaryDirectory(prefix="bluefold-sign-") as tmp:
@@ -158,6 +181,8 @@ def sign_and_publish(tag, sha, run_id):
         assets.write_text(json.dumps(packages))
         check_ref(tag, sha)
         sign = ["node", "desktop/sign-update.cjs", "--dir", folder, "--assets", assets]
+        if desktop:
+            sign += ["--patch", "--version", tag[1:]]
         if not existing:
             run(*sign, "--key", KEY)
         run(*sign, "--verify")
@@ -168,8 +193,8 @@ def sign_and_publish(tag, sha, run_id):
         assets.write_text(json.dumps(packages))
         run(*sign, "--verify")
         check_ref(tag, sha)
-        require(version(api("releases/latest")["tag_name"]) < version(tag), "Refusing to replace a newer release")
-        run(GH, "release", "edit", tag, "--repo", REPO, "--draft=false", "--latest")
+        require(version(published_tip(desktop)["tag_name"]) < version(tag), "Refusing to replace a newer release")
+        run(GH, "release", "edit", tag, "--repo", REPO, "--draft=false", "--latest=false" if desktop else "--latest")
         print(f"Published https://github.com/{REPO}/releases/tag/{tag}", flush=True)
 
 
@@ -240,13 +265,18 @@ def deploy(tag, sha, *, verify_locally=False):
 
 def publish(tag, resume, *, verify_locally=False):
     version(tag)
-    require(tag == "v" + json.loads((ROOT / "desktop/package.json").read_text())["version"], "Version mismatch")
+    feed = json.loads((ROOT / "site/updates.json").read_text())
+    base = json.loads((ROOT / "desktop/package.json").read_text())["version"]
+    require(tag == "v" + feed["version"] and base == feed["desktop"], "Version mismatch")
+    desktop = base if feed["version"] != base else None
+    if desktop:
+        run(sys.executable, "checks/patch_compat.py", desktop)
     origins = {f"https://github.com/{REPO}.git", f"git@github.com:{REPO}.git"}
     for flags in ([], ["--push"]):
         require(git("remote", "get-url", *flags, "--all", "origin") in origins, "Unexpected release remote")
     sha = git("rev-parse", "HEAD")
     check_ref(tag, sha, new=not resume)
-    latest = api("releases/latest")
+    latest = published_tip(desktop)
     if resume and latest["tag_name"] == tag:
         require(latest["target_commitish"] == sha, "Published release points to another commit")
     else:
@@ -255,7 +285,7 @@ def publish(tag, resume, *, verify_locally=False):
         if not resume:
             print("Pushing", tag, "at", sha, flush=True)
             git("push", "origin", sha + ":refs/tags/" + tag)
-        sign_and_publish(tag, sha, wait_for_build(tag, sha))
+        sign_and_publish(tag, sha, wait_for_build(tag, sha), desktop=desktop)
     check_ref(tag, sha)
     deploy(tag, sha, verify_locally=verify_locally)
 

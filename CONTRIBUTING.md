@@ -84,10 +84,17 @@ Run these checks in `ui/` with the same Playwright setup. They use isolated proj
 | `node eval.mjs` | Trace previews and redaction, paired answers, regression scoring, DPO handoff and responsive layouts |
 | `node switch-agent.mjs` | Agent, model and effort selection across Eval, Train, and Research, plan usage, saved preferences, and consent |
 | `node research.mjs` | Research search, review, and reading workflows |
+| `node research-search.mjs` | Local search, saved evidence, comparison consent, citations and answer history |
+| `node research-workflow.mjs` | Research handoff to a code change, a bounded prompt experiment and regression checks |
 | `node resources.mjs` | Search a simulated inventory of tools, agents, computers and models, and check removal confirmation |
 | `node remote-gpu.mjs` | Add, test and remove a model server using a local stand-in |
 | `node settings.mjs` | Keyboard access, appearance, privacy and saved settings |
+| `node usage.mjs` | Usage popover, account selection, keyboard focus, partial costs and request history |
 | `node windows.mjs` | Windows navigation with a simulated platform response |
+
+### Parallel UI checks
+
+The [Checks workflow](.github/workflows/checks.yml) runs three groups in parallel. Each group logs the duration of every suite and continues after a failure. All three must pass. To include a new offline UI suite in CI, add its filename without `.mjs` to one group in the `ui-smoke` matrix. Use recent run times to keep the groups balanced.
 
 ## Regression checks
 

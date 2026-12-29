@@ -99,7 +99,7 @@ Once you have the tools and models, you can train, monitor runs, compare results
 
 | When | Where to | What is sent |
 | --- | --- | --- |
-| You check for desktop updates or enable daily checks | GitHub | A request for the latest stable release and its signed manifest. Selecting **Download** (or **Update** in earlier versions) requests the appropriate file. |
+| You check for desktop updates or enable daily checks | GitHub and GitHub Pages | Requests for the full release, the patch index on supported desktops and the signed manifest for an available update. Selecting **Download** (or **Update** in earlier versions) requests the appropriate file. |
 | You install a tool | PyPI, and GitHub if a matching Python is missing | the names of the packages |
 | You [run a local app](connect.md) | Your package index and services the app uses | Missing tracing package names if downloads are enabled. Your app controls its own outbound requests. |
 | You download a model | Hugging Face, or the address in `HF_ENDPOINT` | the model's name, and the Hugging Face login of this computer if there is one |

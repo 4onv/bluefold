@@ -111,15 +111,23 @@ def test_unassigned_runner_retries_at_most_twice_even_with_stale_api_data(monkey
     assert retries == [(TAG, SHA), (publish.GH, "run", "rerun", "17", "--failed", "--repo", publish.REPO)] * 2
 
 
-def test_verified_signature_precedes_publication_and_upload_is_checked(monkeypatch):
+@pytest.mark.parametrize("desktop", [None, "1.2.2"])
+def test_verified_signature_precedes_publication_and_upload_is_checked(monkeypatch, desktop):
     calls = []
     draft = dict(draft=True, prerelease=False, tag_name=TAG, target_commitish=SHA, assets=[dict(name="SHA256SUMS")])
     monkeypatch.setattr(publish, "check_ref", lambda tag, sha: None)
     monkeypatch.setattr(publish, "checksums", lambda run_id, sha: b"trusted")
-    monkeypatch.setattr(publish, "api", lambda path: {"tag_name": "v1.2.2"} if path == "releases/latest" else draft)
+    responses = {"releases/5": draft, "releases/latest": {"tag_name": "v1.2.2", "target_commitish": "previous"},
+                 "git/ref/tags/v1.2.2": {"object": {"type": "commit", "sha": "previous"}},
+                 "releases?per_page=100&page=1": [draft]}
+    monkeypatch.setattr(publish, "api", responses.__getitem__)
+    monkeypatch.setattr(publish, "git", lambda *args: "previous")
 
     def run(*args):
         if args[0] == "node":
+            assert ("--patch" in args) == bool(desktop)
+            if desktop:
+                assert args[6:9] == ("--patch", "--version", TAG[1:])
             folder = args[3]
             assert (folder / "SHA256SUMS").read_bytes() == b"trusted"
             if "--key" in args:
@@ -135,10 +143,49 @@ def test_verified_signature_precedes_publication_and_upload_is_checked(monkeypat
             draft["assets"].append(dict(name=publish.MANIFEST, size=len(raw), state="uploaded",
                                         digest="sha256:" + hashlib.sha256(raw).hexdigest()))
         elif args[2] == "edit":
+            assert args[-1] == ("--latest=false" if desktop else "--latest")
             calls.append("publish")
         else:
             raise AssertionError(args)
 
     monkeypatch.setattr(publish, "run", run)
-    publish.sign_and_publish(TAG, SHA, 17)
+    publish.sign_and_publish(TAG, SHA, 17, desktop=desktop)
     assert calls == ["sign", "verify", "upload", "verify", "publish"]
+
+
+def test_latest_installer_cannot_hide_a_newer_patch(monkeypatch):
+    desktop = dict(tag_name="v1.2.1", target_commitish="base", draft=False, prerelease=False)
+    patch = desktop | dict(tag_name="v1.2.123", target_commitish=SHA)
+    responses = {"releases/latest": desktop, "git/ref/tags/v1.2.1": {"object": {"type": "commit", "sha": "base"}},
+                 "releases?per_page=100&page=1": [desktop | dict(tag_name="v1.2.99")] * 100,
+                 "releases?per_page=100&page=2": [patch, patch | dict(tag_name="v1.3.0", draft=True),
+                                                  patch | dict(tag_name="v1.4.0", prerelease=True)]}
+    monkeypatch.setattr(publish, "api", responses.__getitem__)
+    monkeypatch.setattr(publish, "git", lambda *args: "base")
+    assert publish.published_tip() == patch
+    assert publish.published_tip("1.2.1") == patch
+    with pytest.raises(ValueError, match="current desktop"):
+        publish.published_tip("1.2.0")
+    monkeypatch.setattr(publish, "git", lambda *args: "different")
+    with pytest.raises(ValueError, match="Desktop tag"):
+        publish.published_tip("1.2.1")
+
+
+def test_resume_published_patch_only_rechecks_site_and_release(monkeypatch, tmp_path):
+    monkeypatch.setattr(publish, "ROOT", tmp_path)
+    (tmp_path / "desktop").mkdir()
+    (tmp_path / "desktop/package.json").write_text('{"version":"1.2.1"}')
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site/updates.json").write_text('{"desktop":"1.2.1","version":"1.2.3"}')
+    calls = []
+    monkeypatch.setattr(publish, "git", lambda *args: SHA if args[0] == "rev-parse" else f"https://github.com/{publish.REPO}.git")
+    monkeypatch.setattr(publish, "check_ref", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publish, "run", lambda *args: calls.append(args))
+    monkeypatch.setattr(publish, "deploy", lambda *args, **kwargs: calls.append(args))
+    tip = dict(tag_name=TAG, target_commitish=SHA)
+    monkeypatch.setattr(publish, "published_tip", lambda base: {"1.2.1": tip}[base])
+    publish.publish(TAG, True)
+    assert calls == [(publish.sys.executable, "checks/patch_compat.py", "1.2.1"), (TAG, SHA)]
+    tip["tag_name"] = "v1.2.4"
+    with pytest.raises(ValueError, match="advance"):
+        publish.publish(TAG, True)

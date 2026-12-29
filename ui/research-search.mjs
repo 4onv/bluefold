@@ -151,6 +151,7 @@ try {
   await agent.filter({ hasText: "Local reviewer" }).waitFor()
   await page.keyboard.press("Escape")
   await options.waitFor({ state: "detached" })
+  await button("Comparison agent").filter({ hasText: "Local reviewer" }).waitFor()
   await button("Preview question").click()
   await button("Send selected passages").waitFor()
   for (const quote of quotes) await compare.getByText(quote, { exact: true }).waitFor()

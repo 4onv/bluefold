@@ -19,7 +19,7 @@ def api(path):
     return json.loads(subprocess.check_output(["gh", "api", endpoint], timeout=30))
 
 
-def complete(run):
+def complete(run, *, patch=False):
     """Reject partial listings, failed checks and expired or ambiguous packages."""
     root = f"runs/{run['id']}"
     jobs = api(root + "/jobs?per_page=100")
@@ -32,9 +32,10 @@ def complete(run):
         return False
 
     result = api(root + "/artifacts?per_page=100")
+    required = {"release-wheel", "release-checksums"} if patch else ARTIFACTS
     files = [f for f in result["artifacts"] if f["name"].startswith("client-") or f["name"] in ARTIFACTS]
-    if (result["total_count"] != len(result["artifacts"]) or len(files) != len(ARTIFACTS)
-            or {f["name"] for f in files} != ARTIFACTS or len({f["id"] for f in files}) != len(files)):
+    if (result["total_count"] != len(result["artifacts"]) or len(files) != len(required)
+            or {f["name"] for f in files} != required or len({f["id"] for f in files}) != len(files)):
         return False
     now = datetime.now(UTC)
     for item in files:
@@ -49,7 +50,7 @@ def complete(run):
     return True
 
 
-def discover(branch):
+def discover(branch, *, patch=False):
     sha = os.environ["GITHUB_SHA"]
     current = int(os.environ["GITHUB_RUN_ID"])
     repo = os.environ["GITHUB_REPOSITORY"]
@@ -73,7 +74,7 @@ def discover(branch):
         run = max(candidates, key=lambda r: int(r["id"]))
         run_id = int(run["id"])
         if run["status"] == "completed":
-            if run["conclusion"] == "success" and complete(run):
+            if run["conclusion"] == "success" and complete(run, patch=patch):
                 print(f"Reusing verified release artifacts from run {run_id} at {sha}.")
                 return str(run_id)
             print(f"Run {run_id} has no complete, successful release build.")
@@ -87,6 +88,7 @@ def discover(branch):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--patch", action="store_true", help="Require the wheel and checksums only.")
     parser.add_argument("--rehearse", action="store_true", help="Look only on this manually dispatched branch.")
     args = parser.parse_args()
     branch = "main"
@@ -95,12 +97,12 @@ def main():
             parser.error("--rehearse requires a manual branch run")
         branch = os.environ["GITHUB_REF_NAME"]
     try:
-        source = discover(branch)
+        source = discover(branch, patch=args.patch)
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
         print(f"Could not verify the candidate ({type(exc).__name__}).")
         source = ""
     if not source:
-        print("Building all packages from this commit.")
+        print("Building the application patch." if args.patch else "Building all packages from this commit.")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
         print(f"source={source}", file=handle)
 

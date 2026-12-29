@@ -14,9 +14,9 @@ function fixture(t) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519")
   const bytes = Buffer.alloc(256 * 1024 + 13, 42)
   const sha256 = crypto.hash("sha256", bytes)
-  function release(version = "1.1.0", generation = runtime) {
-    const files = feed.names(version).map(name => ({ name, size: bytes.length, sha256 }))
-    const manifest = { schema: 1, runtime: generation, version, files }
+  function release(version = "1.1.0", generation = runtime, schema = 1) {
+    const files = feed.names(version, schema).map(name => ({ name, size: bytes.length, sha256 }))
+    const manifest = { schema, runtime: generation, version, files }
     const payload = Buffer.from(JSON.stringify(manifest))
     const raw = JSON.stringify({
       payload: payload.toString("base64"), signature: crypto.sign(null, payload, privateKey).toString("base64")
@@ -62,6 +62,29 @@ test("a saved wheel survives offline launches but only an explicit activation st
   newer.save({ staged: candidate.id })
   assert.equal(newer.staged(), null)
   await assert.rejects(newer.activate("1.1.0"))
+})
+
+test("offline patch trials roll back to the prior verified wheel and reject cross-runtime patches", async t => {
+  const { store, fetch, open, release } = fixture(t)
+  const patch = version => release(version, runtime, 2)
+  const first = patch("1.0.99")
+  await store.prepare(first, { fetch })
+  await open().activate("1.0.99")
+  const accepted = open()
+  const { update, trial } = accepted.boot()
+  assert.equal(trial, true)
+  accepted.save({ active: update.id })
+  await accepted.prepare(patch("1.0.123"), { fetch })
+  await accepted.activate("1.0.123")
+  assert.equal(open().boot().update.version, "1.0.123")
+  // Simulate a crash before the renderer confirms the new version.
+  const fallback = open()
+  assert.equal(fallback.boot().update.version, "1.0.99")
+  await assert.rejects(fallback.prepare(first, { fetch }), /out of date/)
+  for (const generation of [runtime - 1, runtime + 1]) {
+    await assert.rejects(fallback.prepare(release("1.0.124", generation, 2), { fetch }))
+  }
+  assert.equal(open().boot().update.version, "1.0.99")
 })
 
 test("a cross-runtime installer stays available for retry without ever entering boot", async t => {

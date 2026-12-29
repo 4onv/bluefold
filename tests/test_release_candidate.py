@@ -1,4 +1,4 @@
-"""Release reuse must keep the same revision, workflow, repository and six verified inputs."""
+"""Release reuse must keep the same revision, workflow, repository and verified inputs for the build mode."""
 
 import subprocess
 import sys
@@ -8,11 +8,12 @@ import pytest
 from checks import release_candidate as candidate
 
 SHA = "a" * 40
+PATCH_ARTIFACTS = {"release-checksums", "release-wheel"}
 REPO = {"full_name": "bluefold-ai/bluefold", "id": 7}
 
 
 @pytest.fixture
-def release(monkeypatch, tmp_path):
+def release(monkeypatch, tmp_path, request):
     for name, value in dict(SHA=SHA, RUN_ID="20", REPOSITORY=REPO["full_name"], REPOSITORY_ID="7", EVENT_NAME="push",
                             REF_TYPE="tag", REF_NAME="v1.2.3", OUTPUT=str(tmp_path / "output")).items():
         monkeypatch.setenv("GITHUB_" + name, value)
@@ -21,9 +22,10 @@ def release(monkeypatch, tmp_path):
                  repository=REPO, head_repository=REPO, status="completed", conclusion="success", run_attempt=1)
     check = dict(run_id=17, run_attempt=1, head_sha=SHA, name="checksums", status="completed", conclusion="success")
     source = dict(id=17, head_branch="main", head_sha=SHA, repository_id=7, head_repository_id=7)
+    artifacts = getattr(request, "param", candidate.ARTIFACTS)
     files = [dict(id=i, name=name, workflow_run=source.copy(), size_in_bytes=123,
                   expired=False, expires_at="2099-01-01T00:00:00Z", digest="sha256:" + "a" * 64)
-             for i, name in enumerate(sorted(candidate.ARTIFACTS), start=1)]
+             for i, name in enumerate(sorted(artifacts), start=1)]
     files.append(dict(name="wsl-runtime"))
     responses = {
         f"workflows/release.yml/runs?head_sha={SHA}&per_page=100": {"workflow_runs": [build, build | {"id": 20}]},
@@ -39,6 +41,38 @@ def test_main_can_supply_tag_build(release, tmp_path, event):
     release[0]["event"] = event
     candidate.main()
     assert (tmp_path / "output").read_text() == "source=17\n"
+
+
+@pytest.mark.parametrize(("release", "desktop", "patch"), [
+    (candidate.ARTIFACTS, "17", ""),
+    (PATCH_ARTIFACTS, "", "17"),
+    (PATCH_ARTIFACTS | {"client-linux"}, "", ""),
+    ({"release-wheel"}, "", ""),
+    ({"release-checksums"}, "", ""),
+    (["release-wheel", "release-wheel", "release-checksums"], "", ""),
+], indirect=["release"])
+def test_only_reuse_the_exact_artifact_set_for_the_requested_mode(release, desktop, patch, tmp_path, monkeypatch):
+    candidate.main()
+    monkeypatch.setattr(sys, "argv", ["release_candidate.py", "--patch"])
+    candidate.main()
+    assert (tmp_path / "output").read_text() == f"source={desktop}\nsource={patch}\n"
+
+
+@pytest.mark.parametrize("release", [PATCH_ARTIFACTS], indirect=True)
+def test_patch_reuse_checks_both_artifacts_and_the_checksums_job(release):
+    _, check, files = release
+    assert candidate.discover("main", patch=True) == "17"
+    for artifact in files:
+        if artifact["name"] not in PATCH_ARTIFACTS:
+            continue
+        artifact["expired"] = True
+        assert not candidate.discover("main", patch=True)
+        artifact["expired"] = False
+        artifact["workflow_run"]["head_sha"] = "b" * 40
+        assert not candidate.discover("main", patch=True)
+        artifact["workflow_run"]["head_sha"] = SHA
+    check["conclusion"] = "skipped"
+    assert not candidate.discover("main", patch=True)
 
 
 @pytest.mark.parametrize("change", [

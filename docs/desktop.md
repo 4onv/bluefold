@@ -80,11 +80,17 @@ The original desktop prompt works as follows through version 0.1.6.
 2. Review the new version and download size. Choose **Later** to continue working, or save any drafts and click **Update**. You can choose **Bluefold → Cancel Update** during the download.
 3. For a compatible update, Bluefold downloads the interface and Python service together and restarts. Reopen **Check for Updates…** to see the running version. The installed desktop shell can still show its original version in Finder or your system’s application list.
 
+### Application patches
+
+The updater in 0.2.0 needs one full desktop upgrade to support application-only releases. Install that upgrade when offered. After reopening Bluefold, check **Settings → Updates** again for newer patches.
+
+A compatible patch downloads the interface and local Python service in a single package. Choose **Download** and then **Restart to update** when ready. You can skip intermediate patches. **Settings → Updates** shows the running version even when the app in Finder or your system application list shows an earlier installer version. Changes to the desktop runtime still require an installer.
+
 ### Automatic checks
 
 For notifications, turn on **Bluefold → Automatically Check for Updates**. This is off by default. When enabled, Bluefold checks about once a day while open, including shortly after launch if a check is due. Only checks run automatically. No background service runs when Bluefold is closed.
 
-The check contacts GitHub without a login. The request includes no project content, agent credentials or device identifier. GitHub receives ordinary connection information, including your IP address. You can disable automatic checks and keep using the installed version offline.
+The check contacts GitHub without a login. Patch-capable desktops also check the public version index on GitHub Pages when no newer full release is available. The request includes no project content, agent credentials or device identifier. GitHub receives ordinary connection information, including your IP address. You can disable automatic checks and keep using the installed version offline.
 
 ### Recovery and native upgrades
 

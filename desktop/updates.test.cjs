@@ -8,15 +8,15 @@ const feed = require("./update-feed.cjs")
 const { chooseFile, UpdateController, UpdateStore } = require("./updates.cjs")
 const { runtime } = require("./update-runtime.json")
 
-function fixture(t, { version = "1.1.0", bundled = "1.0.0", generation = runtime } = {}) {
+function fixture(t, { version = "1.1.0", bundled = "1.0.0", generation = runtime, schema = 1 } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bluefold updates "))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519")
   const bytes = Buffer.from("package")
-  const files = feed.names(version).map(name => ({
+  const files = feed.names(version, schema).map(name => ({
     name, size: bytes.length, sha256: crypto.hash("sha256", bytes)
   }))
-  const manifest = { version, files, schema: 1, runtime: generation }
+  const manifest = { version, files, schema, runtime: generation }
   const payload = Buffer.from(JSON.stringify(manifest))
   const raw = JSON.stringify({
     payload: payload.toString("base64"), signature: crypto.sign(null, payload, privateKey).toString("base64")
@@ -26,7 +26,9 @@ function fixture(t, { version = "1.1.0", bundled = "1.0.0", generation = runtime
   t.mock.method(globalThis, "fetch", async url => {
     requests.push(url)
     if (network.offline) throw Error("Offline")
-    if (url.endsWith("/latest")) return Response.json({ tag_name: "v" + version, draft: false, prerelease: false })
+    const desktop = schema === 2 ? bundled : version
+    if (url.endsWith("/latest")) return Response.json({ tag_name: "v" + desktop, draft: false, prerelease: false })
+    if (url.endsWith("/updates.json")) return Response.json({ desktop, version })
     if (url.endsWith("Bluefold-update.json")) return new Response(raw)
     return new Response(network.broken ? "invalid" : bytes)
   })
@@ -70,6 +72,28 @@ test("0.0.1 can install the next signed patch in its release series", async t =>
   await f.controller.apply()
   assert.deepEqual(f.installs, ["restart"])
   assert.equal(f.open().boot().update.version, "0.0.2")
+})
+
+test("a patch only downloads the signed wheel after approval and restarts offline", async t => {
+  const f = fixture(t, { bundled: "0.2.1", version: "0.2.123", schema: 2 })
+  const root = "https://github.com/bluefold-ai/bluefold/releases/download/v0.2.123/"
+  await f.controller.check()
+  assert.equal(f.controller.snapshot().kind, "restart")
+  assert.deepEqual(f.requests, [
+    "https://api.github.com/repos/bluefold-ai/bluefold/releases/latest",
+    "https://bluefold-ai.github.io/bluefold/updates.json",
+    root + "Bluefold-update.json"
+  ])
+  await f.controller.download()
+  assert.equal(f.requests[3], root + "bluefold-0.2.123-py3-none-any.whl")
+  f.network.offline = true
+  assert.deepEqual(f.installs, [])
+  const offline = f.createController(f.open())
+  assert.equal(offline.snapshot().phase, "ready")
+  await offline.apply()
+  assert.deepEqual(f.installs, ["restart"])
+  assert.equal(f.open().boot().update.version, "0.2.123")
+  assert.equal(f.requests.length, 4)
 })
 
 test("check, download and restart require separate actions and ignore duplicate or out-of-order requests", async t => {
@@ -180,7 +204,7 @@ test("automatic checks stay quiet when offline, up to date or switched off mid-c
   assert.equal(c.snapshot().automatic, false)
   await c.check()
   assert.equal(c.snapshot().phase, "current")
-  assert.equal(f.requests.length, 4)
+  assert.equal(f.requests.length, 6)
   assert.deepEqual(f.errors, [])
   assert.deepEqual(f.installs, [])
 })

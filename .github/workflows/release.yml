@@ -32,6 +32,8 @@ jobs:
     timeout-minutes: 16
     outputs:
       build: ${{ steps.version.outputs.build }}
+      patch: ${{ steps.version.outputs.patch }}
+      desktop: ${{ steps.version.outputs.desktop }}
       source: ${{ steps.candidate.outputs.source }}
     steps:
       - uses: actions/checkout@v7
@@ -45,7 +47,7 @@ jobs:
         if: github.ref_type == 'tag' || inputs.reuse
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 checks/release_candidate.py ${{ inputs.reuse && '--rehearse' || '' }}
+        run: python3 checks/release_candidate.py ${{ steps.version.outputs.patch == 'true' && '--patch' || '' }} ${{ inputs.reuse && '--rehearse' || '' }}
 
   # Ordinary pushes to main run the same checks as PRs, without desktop packaging.
   checks:
@@ -54,10 +56,11 @@ jobs:
     uses: ./.github/workflows/checks.yml
     with:
       release-wheel: ${{ needs.validate.outputs.build == 'true' }}
+      patch-base: ${{ needs.validate.outputs.patch == 'true' && needs.validate.outputs.desktop || '' }}
 
   desktop:
     needs: validate
-    if: needs.validate.outputs.build == 'true' && needs.validate.outputs.source == ''
+    if: needs.validate.outputs.build == 'true' && needs.validate.outputs.patch == 'false' && needs.validate.outputs.source == ''
     permissions:
       contents: write
       actions: write
@@ -67,7 +70,9 @@ jobs:
     needs: [validate, checks, desktop]
     if: >-
       !cancelled() && needs.validate.result == 'success' && needs.validate.outputs.build == 'true' &&
-      ((needs.checks.result == 'success' && needs.desktop.result == 'success') ||
+      ((needs.checks.result == 'success' &&
+        ((needs.validate.outputs.patch == 'true' && needs.desktop.result == 'skipped') ||
+         (needs.validate.outputs.patch == 'false' && needs.desktop.result == 'success'))) ||
        (needs.validate.outputs.source != '' && needs.checks.result == 'skipped' && needs.desktop.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
