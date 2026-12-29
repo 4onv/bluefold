@@ -144,8 +144,12 @@ Tabs, unsaved drafts and conversations stay in the current window. Save notes or
 Select a result or saved paper and choose **Open reader**. The top bar keeps **Overview**, **Text** and **PDF** within reach. The first time you choose Text or PDF, Bluefold saves the paper and requests that format from arXiv. Once downloaded, both copies work offline. Switching views preserves draft notes.
 
 - **Overview** shows the abstract first. Expand long author lists, review an optional agent guide or write private notes.
-- **Text** gives you a single column with adjustable type. Open **Contents** to jump to a section. The footer shows your section, scroll progress and estimated reading time remaining. Bluefold typesets supported formulas in new copies and keeps unrecognized expressions as plain text. Some papers have no arXiv HTML version. Use PDF for those papers and to verify equations, figures and tables.
+- **Text** gives you a single column with adjustable type. Open **Contents** to jump to a section. The footer shows your section, scroll progress and estimated reading time remaining. Bluefold typesets supported formulas and keeps unrecognized expressions as plain text. Click a figure to enlarge it, then choose **Zoom in** or **Fit image**. Use **PDF** if arXiv has no HTML version or a diagram is missing.
 - **PDF** shows the original pages. Jump by page number or use **Contents** when the file includes an outline. Follow an internal citation and choose **Back to page** to return. Open **Zoom options** to fit the width, fit a page or use actual size. Click the percentage to reset. Trackpad pinch also works.
+
+On an older text copy, choose **Load figures from arXiv** below the title. Bluefold checks that the article still matches your saved text before adding figures. Your notes, highlights and passages stay in place.
+
+When you first download the text or add figures, Bluefold loads images as you scroll. Reopening a saved paper uses local copies. Choose **Load figure from arXiv** for a missing image or **Retry** after a failed download.
 
 Use **Aa** to change the reading font, size and line spacing without changing the interface. For paper text, abstracts and posts, choose **Compact**, **Wide** (default) or **Full** to adjust the column width. Bluefold remembers these choices in **Settings → Appearance**.
 
@@ -196,7 +200,7 @@ For a saved item, use the notebook icon beside the passage to add just the quote
 ## Data and accounts
 
 - Opening Research or Library contacts nobody. **Load latest** and **Refresh** read the public feed of each blog and the daily list of Hugging Face Papers. These requests contain the version of Bluefold and nothing you typed. For Anthropic, which has no feed of its own, Bluefold reads the feeds that [rss-feeds](https://github.com/Olshansk/rss-feeds) publishes on GitHub.
-- Downloading **Text** or **PDF** sends the arXiv ID to arXiv. Links inside a paper open in your browser. Bluefold never runs scripts from a PDF.
+- Downloading **Text** or **PDF** sends the arXiv ID to arXiv. The text reader requests figures only from the paper’s directory on arXiv. It keeps up to 64 MiB of images per paper in the local library. Removing the paper clears its images. Links inside a paper open in your browser. Bluefold never runs scripts from a PDF.
 - Opening a post asks its blog for the page, and the servers named in the page for its pictures. They see your IP address and the version of Bluefold, and no cookies. Scripts, forms and embedded frames in the page are removed before it is shown.
 - In Inbox, search keywords or the requested ID go to the public index. **Search & compare** runs locally until you explicitly submit an agent question. Preview and edit agent-suggested terms because those terms may reflect your private research question.
 - Choosing an agent uses the existing [agent setup](../README.md). Discovery can contact configured providers. The selected program handles sign-in and may use a paid plan. To rank papers Bluefold supplies the question or search topic, public titles, IDs, dates and abstracts. Private reading notes, article bodies, run data and trace contents stay out of the prompt. Only use programs you trust.

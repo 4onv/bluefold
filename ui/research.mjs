@@ -51,7 +51,8 @@ if (input.sources) {
 writeFileSync(join(home, "agents.json"), JSON.stringify({ reviewer: { name: "Test reviewer", command: [process.execPath, reviewer] } }))
 const fixture = `
 import base64
-from bluefold import blogs, paper_sources, paper_reader
+from bluefold import blogs, paper_sources, paper_reader, papers
+from bluefold.engine import Problem
 def row(id,title):
     return dict(id=id,title=title,abstract="A paper about evaluation and reliability in agent systems.",published="2025-05-10",authors=["Test author"],source="arXiv",url="",pdf="")
 def post(n, topic, title):
@@ -100,14 +101,26 @@ def picture(url):
     if url != "https://lab.example/chart.png": raise TimeoutError
     return base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), ".png"
 blogs.page, blogs.picture = once, picture
+tried = set()
+def figure(id, path):
+    if path == id + "/scores.svg":
+        return b'<svg xmlns="http://www.w3.org/2000/svg" width="700" height="180"><rect width="700" height="180" fill="white"/><script>window.active=1</script><path d="M50 140 L205 75 L310 100 L675 20" stroke="#376bc6" stroke-width="5" fill="none"/></svg>'
+    if path == id + "/older.png" and path in tried:
+        return picture("https://lab.example/chart.png")[0]
+    tried.add(path)
+    raise Problem("Not available")
+paper_reader.fetch_figure = figure
 def article(id):
     if id != "2402.03300v3":
+        if any(row["id"] == id and row["hasText"] for row in papers.library()):
+            return paper_reader._parse(b'<article><h2>Introduction</h2><p>Example article body.</p><img src="older.png" alt="Old chart" width="48" height="48"></article>', id)
         return [dict(heading="Introduction",paragraphs=["Example article body."])]
     paragraph = "<p>We measure success on the same tasks to see which problems were fixed and which answers regressed.</p>"
-    return paper_reader._parse(('<article><h2>Introduction</h2><p>As reported by <cite><a href="#bib.bib1">[1]</a></cite>.</p>' + paragraph * 25 +
+    return paper_reader._parse(('<article><h2>Introduction</h2><p>As reported by <cite><a href="#bib.bib1">[1]</a></cite>.</p>' +
+        '<figure><object type="image/svg+xml" data="' + id + '/scores.svg" width="700" height="180"></object><figcaption>Figure 1. Scores over time.</figcaption></figure>' + paragraph * 25 +
         '<h2>Evaluation method</h2><p>Check the paired observations and consider <math alttext="x^2">x</math>.</p>' +
         paragraph * 30 + "<h2>Limitations</h2><p>Check the paired observations.</p>" +
-        '<h2>References</h2><ul><li id="bib.bib1" class="ltx_bibitem">[1] Agent performance. <a href="https://arxiv.org/abs/2505.00001">arXiv</a></li></ul></article>').encode())
+        '<h2>References</h2><ul><li id="bib.bib1" class="ltx_bibitem">[1] Agent performance. <a href="https://arxiv.org/abs/2505.00001">arXiv</a></li></ul></article>').encode(), id)
 paper_reader.fetch_text = article
 paper_reader.fetch_pdf = lambda id: pdf()
 `
@@ -740,6 +753,22 @@ try {
     await button("Read text").click()
     const area = page.locator(".reading-scroll")
     await area.locator("math msup").waitFor({ state: "attached" })
+    const chart = area.locator("figure img")
+    await chart.evaluate(image => image.decode())
+    assert.ok(await chart.evaluate(image => image.naturalWidth === 700 &&
+      image.getAttribute("src") === "/paper-figures/2402.03300v3/0/0?download=1" &&
+      image.closest("figure").nextElementSibling.textContent === "Figure 1. Scores over time."))
+    assert.equal(await area.locator("object").count(), 0)
+    assert.equal(await page.evaluate(() => window.active), undefined)
+    await shot("paper-figure")
+    await button("Enlarge Figure 1. Scores over time.").press("Enter")
+    const large = page.getByRole("dialog", { name: "Figure 1. Scores over time." })
+    const width = await large.locator("canvas").evaluate(canvas => canvas.clientWidth)
+    await button("Zoom in").click()
+    assert.ok(await large.locator("canvas").evaluate(canvas => canvas.clientWidth) > width)
+    await button("Close image").click()
+    await large.waitFor({ state: "hidden" })
+    assert.equal(calls.filter(path => path.startsWith("/paper-figures/")).length, 1)
     const preview = page.getByRole("dialog", { name: "Citation preview" })
     await area.locator("[data-paper-citation]").first().hover()
     await preview.getByText(/In your library/).waitFor()
@@ -812,6 +841,7 @@ try {
     await button("Overview").click()
     await button("Read offline text").click()
     await area.locator("math").waitFor()
+    assert.equal(await chart.getAttribute("src"), "/paper-figures/2402.03300v3/0/0")
     await button("Ask agent").click()
     assert.equal(await composer.inputValue(), "Does this control for task difficulty?")
     await closeAssistant()
@@ -1107,6 +1137,18 @@ try {
   await page.getByRole("heading", { name: "Reading copy" }).waitFor()
   await page.waitForTimeout(200)
   await shot("article")
+  if (!live) {
+    const body = page.locator("[data-reading-text]")
+    const original = await body.textContent()
+    await button("Load figures from arXiv").click()
+    await button("Retry").waitFor()
+    assert.match(errors.pop(), /^\/paper-figures\//)
+    assert.equal(await body.textContent(), original)
+    await button("Retry").click()
+    await body.locator("figure img").evaluate(el => el.decode())
+    assert.equal(await body.textContent(), original)
+    assert.equal(await button("Load figures from arXiv").count(), 0)
+  }
   await button("Back").click()
   // The page is remembered across a restart, and nothing is downloaded twice.
   await page.getByText(/PDF, page 2/).waitFor()
@@ -1118,6 +1160,13 @@ try {
   if (!live) {
     await page.waitForFunction(() => [...(CSS.highlights.get("reader-highlights") ?? [])].some(r => r.toString() === "Reliability results."))
     await button("Read offline text").click()
+    await page.waitForFunction(() => document.querySelector(".reading-scroll")?.scrollTop > 1000)
+    const cached = page.locator("[data-reading-text] figure img")
+    assert.equal(await cached.getAttribute("src"), "/paper-figures/2402.03300v3/0/0")
+    await cached.scrollIntoViewIfNeeded()
+    await cached.evaluate(el => el.decode())
+    await button("Contents").click()
+    await page.getByRole("menuitem", { name: "Evaluation method" }).click()
     await page.waitForFunction(() => document.querySelector(".reading-scroll")?.scrollTop > 1000)
     await checkReaderTabs(page, screens, older)
     await button("Read PDF").click()

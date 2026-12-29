@@ -114,6 +114,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, b"Open the window from a terminal with: bluefold", "text/plain")
         if at.path.startswith("/papers/"):
             return self.paper(at.path.removeprefix("/papers/").removesuffix(".pdf"))
+        if at.path.startswith("/paper-figures/"):
+            return self.paper_figure(at.path, parse_qs(at.query))
         if at.path.startswith("/posts/"):
             return self.picture(at.path.removeprefix("/posts/"), parse_qs(at.query).get("url", [""])[0])
         name = at.path.lstrip("/") or "index.html"
@@ -127,6 +129,19 @@ class Handler(BaseHTTPRequestHandler):
         """The PDF of a saved paper, for the reader in the window."""
         try:
             self.reply(200, papers.pdf(id).read_bytes(), "application/pdf")
+        except (Problem, OSError):
+            self.reply(404, b"Not found", "text/plain")
+
+    def paper_figure(self, path, query):
+        if not self.ours():
+            return self.reply(403, b"Refused", "text/plain")
+        match = re.fullmatch(r"/paper-figures/([0-9.v]{1,40})/([0-9]{1,3})/([0-9]{1,3})", path)
+        if not match:
+            return self.reply(404, b"Not found", "text/plain")
+        try:
+            data, mime = papers.figure(match[1], int(match[2]), int(match[3]),
+                                       download=self.command == "GET" and query.get("download") == ["1"], retry=query.get("retry") == ["1"])
+            self.reply(200, data, mime, Content_Security_Policy="default-src 'none'; style-src 'unsafe-inline'; sandbox")
         except (Problem, OSError):
             self.reply(404, b"Not found", "text/plain")
 

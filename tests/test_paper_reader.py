@@ -55,7 +55,7 @@ def respond(monkeypatch, data=PAPER, mime="text/html"):
 def test_articles_are_plain_text_and_never_load_resources(monkeypatch):
     calls = respond(monkeypatch)
     assert reader.fetch_text("https://arxiv.org/pdf/2402.03300v2.pdf") == [
-        {"heading": "Abstract", "paragraphs": ["We measured accuracy & cost."]},
+        {"heading": "Abstract", "paragraphs": ["We measured accuracy & cost."], "figures": []},
         {"heading": "1 Approach", "paragraphs": []},
         {"heading": "1.1 Model", "paragraphs": [r"The baseline scores \alpha.", "Details follow.", "A | B", "Figure 1", "First", "Second"],
          "formulas": [{"paragraph": 0, "start": 20, "text": r"\alpha"}]},
@@ -65,6 +65,85 @@ def test_articles_are_plain_text_and_never_load_resources(monkeypatch):
     assert request.get_method() == "GET"
     assert request.get_header("User-agent").startswith("Bluefold/")
     assert 0 < timeout <= 15
+
+
+def test_figures_stay_with_their_captions_without_changing_the_text(monkeypatch):
+    body = b"""<article><h2>Abstract</h2><p>Summary.</p><h2>Results</h2><p>Before.</p>
+        <figure><object type="image/svg+xml" data="2501.12948v1/performance.svg" width="476" height="282">
+          <img src="fallback.png"></object>
+          <img src="2501.12948v1/figures/plot.png" alt="Refer to caption"/>
+          <figcaption><span>Figure 1:</span> Accuracy <math alttext="x"/> <a href="#bib.1">[1]</a></figcaption>
+        </figure><p>After.</p><img src="./tail.JPG" alt="  Final &amp;   best. " width="50%" height="-8">
+        <h2>References</h2><li id="bib.1">First reference.</li></article>"""
+    calls = respond(monkeypatch, body)
+    sections = reader.fetch_text("2501.12948")
+    assert len(calls) == 1
+    assert sections[1].pop("figures") == [
+        dict(paragraph=1, path="2501.12948v1/performance.svg", alt="", width=476, height=282, caption=True),
+        dict(paragraph=1, path="2501.12948v1/figures/plot.png", alt="", caption=True),
+        dict(paragraph=3, path="2501.12948/tail.JPG", alt="Final & best."),
+    ]
+    assert sections == reader._parse(body)
+    assert sections[1]["paragraphs"] == ["Before.", "Figure 1: Accuracy x [1]", "After."]
+    assert sections[1]["formulas"] == [dict(paragraph=1, start=19, text="x")]
+    assert sections[1]["citations"] == [dict(paragraph=1, start=21, end=24, section=2, reference=0, last=0)]
+
+
+def test_only_visible_article_images_up_to_the_limit():
+    body = b"""<img src="outside.png"><article><img src="before-title.png"><h1 class="ltx_title_document">Title</h1>
+        <div class="ltx_authors"><img src="person.png"></div><img hidden src="hidden.png">
+        <img aria-hidden="true" src="eye.png"><object data="other.svg"></object>
+        <aside><img src="aside.png"></aside><svg><img src="nested.png"></svg>
+        <img src="first.png"><h2>Study</h2><p>Body</p>""" + b'<img src="last.svg">' * 120 + b"</article>"
+    sections = reader._parse(body, "2501.12948")
+    figures = sections[0].pop("figures")
+    assert sections == [dict(heading="Study", paragraphs=["Body"])]
+    assert len(figures) == 100
+    assert figures[0] == dict(paragraph=0, path="2501.12948/first.png", alt="")
+    assert all(f == dict(paragraph=1, path="2501.12948/last.svg", alt="") for f in figures[1:])
+
+
+@pytest.mark.parametrize("prefix", ["", "./", "2501.12948v1/", "/html/2501.12948v1/", "https://arxiv.org/html/2501.12948v1/"])
+def test_only_this_papers_figures(prefix):
+    assert reader.figure_path("2501.12948v1", prefix + "figures/chart_1-a.webp") == "2501.12948v1/figures/chart_1-a.webp"
+
+
+@pytest.mark.parametrize("src", [
+    "https://arxiv.org.example/html/2501.12948v1/logo.png", "http://arxiv.org/html/2501.12948v1/logo.png",
+    "https://arxiv.org/html/2501.12949v1/logo.png", "//arxiv.org/html/2501.12948v1/logo.png",
+    "/html/logo.png", "2501.12948v2/plot.png", "2501.12948/plot.png", "2501.12949v1/plot.png",
+    "plot.png?key=x.png", "plot.png#x.png", "folder/../plot.png", r"..\plot.png", "./%2e%2e/plot.png",
+    "data:image/png;base64,abc.png", "javascript:plot.png", "x\n.png", "secret.html", "png", "a" * 510 + ".png", None,
+])
+def test_arbitrary_image_sources_are_rejected(src):
+    assert reader.figure_path("2501.12948v1", src) is None
+
+
+def test_figure_download_is_bound_to_the_saved_paper(monkeypatch):
+    path = "2501.12948v1/plots/a.SVG"
+    calls = respond(monkeypatch, b"<svg/>", "image/svg+xml")
+    for invalid in (None, "a.svg", path.replace("v1", "v2"), "https://arxiv.org/html/" + path, path + "/../b.svg"):
+        with pytest.raises(Problem):
+            reader.fetch_figure("2501.12948v1", invalid)
+    assert not calls
+    assert reader.fetch_figure("2501.12948v1", path) == b"<svg/>"
+    ((request, _),) = calls
+    assert request.full_url == "https://arxiv.org/html/" + path
+    assert request.get_header("Accept") == "image/svg+xml" and request.get_header("Cookie") is None
+    monkeypatch.setattr(reader, "_MAX_FIGURE_BYTES", 3)
+    with pytest.raises(Problem, match="too large"):
+        reader.fetch_figure("2501.12948v1", path)
+
+
+@pytest.mark.parametrize("data, mime", [
+    (b"bad", "text/html"), (b"bad", "image/svg+xml"), (b"", "image/png"),
+    (urllib.error.HTTPError("https://arxiv.org", 302, "", {}, io.BytesIO()), "image/png"),
+])
+def test_missing_or_wrong_figure_is_not_returned(monkeypatch, data, mime):
+    calls = respond(monkeypatch, data, mime)
+    with pytest.raises(Problem):
+        reader.fetch_figure("2501.12948v1", "2501.12948v1/figure.png")
+    assert len(calls) == 1
 
 
 def test_math_offsets_follow_normalized_text_in_javascript_units():
@@ -101,7 +180,7 @@ def test_citations_follow_local_bibliography_after_normalization(monkeypatch):
     sections = reader.fetch_text("2402.03300v3")
     assert len(calls) == 1
     assert sections[0] == dict(
-        heading="Study", paragraphs=["😀 See Smith et al. (2024) and x [2]."],
+        heading="Study", paragraphs=["😀 See Smith et al. (2024) and x [2]."], figures=[],
         formulas=[dict(paragraph=0, start=31, text="x")],
         citations=[
             dict(paragraph=0, start=7, end=26, section=1, reference=0, last=0, arxiv="2401.01234v2"),

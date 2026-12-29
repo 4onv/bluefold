@@ -17,6 +17,7 @@ from .engine.files import digest, home, now
 # Unsaved search results are short-lived. A reference binds a selection to the exact abstract shown.
 _recent = OrderedDict()
 _guard = threading.Lock()
+_FIGURE_BUDGET = 64 * 1024 * 1024
 
 
 def _preview(paper):
@@ -64,6 +65,8 @@ def _store(*, writing=False):
                 db.execute("""CREATE TABLE IF NOT EXISTS papers (
                     id TEXT PRIMARY KEY, ref TEXT UNIQUE, metadata TEXT NOT NULL, saved TEXT NOT NULL,
                     notes TEXT DEFAULT '', finished INTEGER DEFAULT 0, revision INTEGER NOT NULL, body TEXT)""")
+                db.execute("""CREATE TABLE IF NOT EXISTS paper_figures (
+                    id TEXT NOT NULL, path TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY (id,path))""")
                 db.execute("CREATE TABLE IF NOT EXISTS places (id TEXT PRIMARY KEY, page INTEGER NOT NULL)")
                 db.execute("""CREATE TABLE IF NOT EXISTS reading_places (
                     kind TEXT NOT NULL, id TEXT NOT NULL, mode TEXT NOT NULL, position INTEGER NOT NULL,
@@ -183,23 +186,71 @@ def remove(id, revision):
         pdf(id).unlink(missing_ok=True)
         db.execute("DELETE FROM places WHERE id=?", (id,))
         db.execute("DELETE FROM reading_places WHERE kind='paper' AND id=?", (id,))
+        db.execute("DELETE FROM paper_figures WHERE id=?", (id,))
         db.execute("DELETE FROM papers WHERE id=?", (id,))
 
 
-def read_text(id, *, download=False):
+def read_text(id, *, download=False, figures=False):
+    if type(figures) is not bool:
+        raise Problem("Choose whether to check this copy for figures")
     with _store() as db:
         revision = _check(db, id)
         body = db.execute("SELECT body FROM papers WHERE id=?", (id,)).fetchone()[0]
         if body is not None:
-            return json.loads(body)
+            saved = json.loads(body)
+            if not figures or any("figures" in section for section in saved):
+                return saved
     if not download:
         raise Problem("Download the reading copy first", "not_ready")
     # Never hold the library lock across a network request.
     sections = paper_reader.fetch_text(id)
+    if body is not None:
+        # Older copies have no figure locations. Preserve the exact text, offsets,
+        # formula and citation markers used by notes, highlights and evidence.
+        if len(saved) != len(sections) or any(
+            old["heading"] != new["heading"] or old["paragraphs"] != new["paragraphs"]
+            for old, new in zip(saved, sections, strict=True)
+        ):
+            raise Problem("The text on arXiv has changed. Open the PDF to see the figures. Your saved text is unchanged.", "changed")
+        for old, new in zip(saved, sections, strict=True):
+            if "figures" in new:
+                old["figures"] = new["figures"]
+        sections = saved
     with _store(writing=True) as db:
         _check(db, id, revision)
-        db.execute("UPDATE papers SET body=?, revision=revision+1 WHERE id=?", (json.dumps(sections, ensure_ascii=False), id))
+        db.execute("UPDATE papers SET body=?, revision=revision+? WHERE id=?", (json.dumps(sections, ensure_ascii=False), int(body is None), id))
     return sections
+
+
+def _figure_path(db, id, section, index):
+    _check(db, id)
+    body = db.execute("SELECT body FROM papers WHERE id=?", (id,)).fetchone()[0]
+    try:
+        return json.loads(body)[section]["figures"][index]["path"]
+    except (IndexError, KeyError, TypeError) as exc:
+        raise Problem("This figure is not in the reading copy", "not_found") from exc
+
+
+def figure(id, section, index, *, download=False, retry=False):
+    """The window names a position in a saved paper. It never supplies a URL."""
+    with _store() as db:
+        path = _figure_path(db, id, section, index)
+        mime = paper_reader.figure_type(id, path)
+        if _has(db, "paper_figures") and not (download and retry):
+            row = db.execute("SELECT data FROM paper_figures WHERE id=? AND path=?", (id, path)).fetchone()
+            if row:
+                return row[0], mime
+    if not download:
+        raise Problem("This figure has not been downloaded", "not_ready")
+    data = paper_reader.fetch_figure(id, path)
+    with _store(writing=True) as db:
+        # The paper may have been removed or replaced while arXiv was responding.
+        if _figure_path(db, id, section, index) != path:
+            raise Problem("The reading copy has changed", "changed")
+        used = db.execute("SELECT sum(length(data)) FROM paper_figures WHERE id=? AND path!=?", (id, path)).fetchone()[0] or 0
+        if used + len(data) <= _FIGURE_BUDGET:
+            db.execute("INSERT OR REPLACE INTO paper_figures(id,path,data) VALUES(?,?,?)", (id, path, data))
+    return data, mime
 
 
 def keep(path, data):

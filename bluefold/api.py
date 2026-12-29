@@ -972,8 +972,8 @@ def remove_paper(id, revision):
 
 
 @call
-def download_paper(id):
-    return _papers.read_text(id, download=True)
+def download_paper(id, *, figures=False):
+    return _papers.read_text(id, download=True, figures=figures)
 
 
 @call

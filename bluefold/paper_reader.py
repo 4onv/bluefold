@@ -1,4 +1,4 @@
-"""Fetch one paper from arXiv: its PDF, or the plain text of its HTML version. Never load embedded resources or return markup."""
+"""Read an arXiv PDF or extract structured text. Download individual figures separately."""
 
 import re
 import time
@@ -13,6 +13,9 @@ from .paper_sources import normalize_id
 
 _MAX_BYTES = 8 * 1024 * 1024
 _MAX_PDF = 100 * 1024 * 1024
+_MAX_FIGURE_BYTES = 16 * 1024 * 1024
+_FIGURE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "svg": "image/svg+xml",
+                 "webp": "image/webp", "avif": "image/avif", "gif": "image/gif"}
 _MAX_TEXT = 500_000
 _MAX_DEPTH = 128
 _MAX_SECTIONS = 512
@@ -21,7 +24,10 @@ _MAX_FORMULAS = 2048
 _MAX_FORMULA_LENGTH = 2048
 _MAX_CITATIONS = 4096
 _MAX_REFERENCES = 2048
-_ARXIV_LINK = re.compile(r"https?://(?:www\.)?arxiv\.org/(?:abs|pdf|html)/([0-9]{4}\.[0-9]{4,5}(?:v[1-9][0-9]{0,3})?)(?:\.pdf)?", re.I)
+_MAX_FIGURES = 100
+_PAPER_ID = r"[0-9]{4}\.[0-9]{4,5}(?:v[1-9][0-9]{0,3})?"
+_ARXIV_LINK = re.compile(rf"https?://(?:www\.)?arxiv\.org/(?:abs|pdf|html)/({_PAPER_ID})(?:\.pdf)?", re.I)
+_FILE_PART = re.compile(r"[a-zA-Z0-9_+~(),-][a-zA-Z0-9_+~(),.-]*")
 _TOO_BIG = "This paper is too large for the text reader. Open the original PDF."
 _UNAVAILABLE = "No readable arXiv HTML was found for this paper. Open the original PDF."
 _NO_PDF = "arXiv has no PDF at this address. Check the paper on arXiv."
@@ -32,6 +38,29 @@ _IGNORE = set(
 )
 _HEADINGS = set("h1 h2 h3 h4 h5 h6".split())
 _BLOCKS = set("p li dt dd pre figcaption caption tr blockquote".split())
+
+
+def figure_path(paper, src) -> str | None:
+    """Allow only a local graphic under this paper's arXiv HTML directory."""
+    if not isinstance(paper, str) or not re.fullmatch(_PAPER_ID, paper) or not isinstance(src, str) or len(src) > 512:
+        return None
+    absolute = src.startswith(("/html/", "https://arxiv.org/html/"))
+    path = src.split("/html/", 1)[1] if absolute else src.removeprefix("./")
+    folder, _, file = path.partition("/")
+    if re.fullmatch(_PAPER_ID, folder):
+        # arXiv can serve a versioned page for the latest paper.
+        if paper not in (folder, folder.partition("v")[0]):
+            return None
+    elif absolute:
+        return None
+    else:
+        folder, file = paper, path
+    _, dot, suffix = file.rpartition(".")
+    if not dot or suffix.lower() not in _FIGURE_TYPES or len(folder) + 1 + len(file) > 512:
+        return None
+    if not all(_FILE_PART.fullmatch(part) for part in file.split("/")):
+        return None
+    return f"{folder}/{file}"
 
 
 def _normalize(parts, math_parts, citation_parts):
@@ -80,6 +109,7 @@ class _Article(HTMLParser):
         self.anchors = 0
         self.citations = []
         self.references = {}
+        self.figures = []
         self.sections = []
         self.characters = 0
         self.paragraphs = 0
@@ -88,6 +118,25 @@ class _Article(HTMLParser):
     @property
     def mode(self):
         return self.stack[-1][1] if self.stack else "outside"
+
+    def _figure(self, tag, attrs):
+        if self.mode not in {"article", "text"} or len(self.figures) >= _MAX_FIGURES:
+            return
+        if tag == "object" and (attrs.get("type") or "").lower() != "image/svg+xml":
+            return
+        path = figure_path(self.paper, attrs.get("src" if tag == "img" else "data"))
+        if not path:
+            return
+        alt = " ".join((attrs.get("alt") or attrs.get("aria-label") or "").split())[:300]
+        # Keep markers separate from the prose. Even an image before the first
+        # heading must not add a section or move existing passage references.
+        index = len(self.sections[-1]["paragraphs"]) if self.sections else 0
+        marker = dict(paragraph=index, path=path, alt="" if alt == "Refer to caption" else alt)
+        for name in ("width", "height"):
+            value = attrs.get(name) or ""
+            if re.fullmatch(r"[1-9][0-9]{0,3}", value):
+                marker[name] = int(value)
+        self.figures.append((max(0, len(self.sections) - 1), marker))
 
     def _flush(self):
         text, formulas, citations = _normalize(self.parts, self.math_parts, self.citation_parts)
@@ -111,6 +160,11 @@ class _Article(HTMLParser):
                 self.sections.append({"heading": "Article", "paragraphs": []})
             section = self.sections[-1]
             paragraph = len(section["paragraphs"])
+            if self.figures and any(entry[0] == "figcaption" for entry in self.stack):
+                for index, figure in reversed(self.figures):
+                    if index != len(self.sections) - 1 or figure["paragraph"] != paragraph:
+                        break
+                    figure["caption"] = True
             reference = self.stack[-1][3] if self.stack else None
             if reference is not None:
                 if reference.setdefault("section", len(self.sections) - 1) != len(self.sections) - 1:
@@ -135,6 +189,11 @@ class _Article(HTMLParser):
             ))
 
     def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = (attrs.get("class") or "").split()
+        hidden = "hidden" in attrs or attrs.get("aria-hidden") == "true" or "ltx_authors" in classes
+        if tag in {"img", "object"} and not hidden:
+            self._figure(tag, attrs)
         if tag in _VOID:
             if tag == "br":
                 self.handle_data(" ")
@@ -143,9 +202,7 @@ class _Article(HTMLParser):
             raise Problem(_TOO_BIG)
         mode = self.mode
         citation, reference = self.stack[-1][2:] if self.stack else (None, None)
-        attrs = dict(attrs)
-        classes = (attrs.get("class") or "").split()
-        if mode == "ignore" or tag in _IGNORE or "hidden" in attrs or attrs.get("aria-hidden") == "true" or "ltx_authors" in classes:
+        if mode == "ignore" or tag in _IGNORE or hidden:
             mode = "ignore"
         elif mode == "outside":
             if tag == "article" and not self.complete:
@@ -163,6 +220,7 @@ class _Article(HTMLParser):
             if tag == "h1" and "ltx_title_document" in classes:
                 # Converter warnings and stray numbers can precede the title.
                 self.sections.clear()
+                self.figures.clear()
                 self.references.clear()
                 self.citations.clear()
                 self.anchors = 0
@@ -222,6 +280,8 @@ def _parse(body: bytes | bytearray, paper=None) -> list[dict]:
     if not parser.complete or not prose:
         raise Problem(_UNAVAILABLE, "not_found")
     parser.resolve_citations()
+    for index, figure in parser.figures:
+        parser.sections[index].setdefault("figures", []).append(figure)
     return parser.sections
 
 
@@ -233,10 +293,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def _download(id, kind, mime, limit, seconds, missing, too_big):
     """One explicitly requested file of one paper, with no cookies or agent calls."""
     identifier = normalize_id(id)
-    if not re.fullmatch(r"[0-9]{4}\.[0-9]{4,5}(v[1-9][0-9]{0,3})?", identifier):
+    if not re.fullmatch(_PAPER_ID, identifier):
         raise Problem("The reader needs a numeric arXiv ID.")
+    return _receive(f"{kind}/{identifier}", mime, limit, seconds, missing, too_big)
+
+
+def _receive(path, mime, limit, seconds, missing, too_big):
     request = urllib.request.Request(
-        f"https://arxiv.org/{kind}/{identifier}",
+        f"https://arxiv.org/{path}",
         headers={"User-Agent": f"Bluefold/{__version__} (https://github.com/bluefold-ai/bluefold)", "Accept": mime},
     )
     deadline = time.monotonic() + seconds
@@ -261,8 +325,27 @@ def _download(id, kind, mime, limit, seconds, missing, too_big):
     return body
 
 
+def figure_type(id, path):
+    """Validate the stored path again before requesting it or serving a cached file."""
+    if not path or figure_path(id, path) != path:
+        raise Problem("Unknown paper figure", "not_found")
+    return _FIGURE_TYPES[path.rsplit(".", 1)[1].lower()]
+
+
+def fetch_figure(id, path):
+    mime = figure_type(id, path)
+    body = _receive(f"html/{path}", mime, _MAX_FIGURE_BYTES, 25, "Figure unavailable", "This figure is too large")
+    if not body:
+        raise Problem("Empty paper figure", "not_found")
+    return bytes(body)
+
+
 def fetch_text(id: str) -> list[dict]:
-    return _parse(_download(id, "html", "text/html", _MAX_BYTES, 25, _UNAVAILABLE, _TOO_BIG), normalize_id(id))
+    sections = _parse(_download(id, "html", "text/html", _MAX_BYTES, 25, _UNAVAILABLE, _TOO_BIG), normalize_id(id))
+    if not any("figures" in section for section in sections):
+        # Older copies omitted figures entirely and can be checked on request.
+        sections[0]["figures"] = []
+    return sections
 
 
 def fetch_pdf(id: str) -> bytes:

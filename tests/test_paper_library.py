@@ -55,6 +55,73 @@ def imported():
     return api.paper_library()[0]
 
 
+def test_add_figures_only_to_matching_legacy_text(place, monkeypatch):
+    imported()
+    monkeypatch.setattr(paper_reader, "fetch_text", lambda id: BODY)
+    api.download_paper(FIRST)
+    revision = api.paper_library()[0]["revision"]
+    api.update_paper(FIRST, revision, "Keep this note", True)
+    before = api.paper_library()
+    monkeypatch.setattr(paper_reader, "fetch_text", lambda id: [dict(BODY[0], paragraphs=["Revised."])])
+    assert api.download_paper(FIRST) == BODY
+    with pytest.raises(Problem, match="text on arXiv has changed"):
+        api.download_paper(FIRST, figures=True)
+    assert api.read_paper(FIRST) == BODY
+    upgraded = [dict(BODY[0], figures=[dict(paragraph=1, path=f"{FIRST}/a.png", alt="A")])]
+    monkeypatch.setattr(paper_reader, "fetch_text", lambda id: [dict(upgraded[0], formulas=[])])
+    assert api.download_paper(FIRST, figures=True) == upgraded
+    monkeypatch.setattr(paper_reader, "fetch_text", lambda id: pytest.fail("Checked text is already here"))
+    assert api.download_paper(FIRST, figures=True) == api.read_paper(FIRST) == upgraded
+    assert api.paper_library() == before
+
+
+def test_figure_cache_is_bounded_shared_and_removed_with_paper(place, monkeypatch):
+    imported()
+    figures = [dict(paragraph=1, path=f"{FIRST}/{name}.png", alt=name) for name in ("a", "b", "a")]
+    monkeypatch.setattr(paper_reader, "fetch_text", lambda id: [dict(BODY[0], figures=figures)])
+    api.download_paper(FIRST)
+    revision = api.paper_library()[0]["revision"]
+    calls = []
+
+    def fetch(id, path):
+        calls.append(path)
+        return f"img{len(calls)}".encode()
+
+    monkeypatch.setattr(paper_reader, "fetch_figure", fetch)
+    monkeypatch.setattr(papers, "_FIGURE_BUDGET", 4)
+    with pytest.raises(Problem):
+        papers.figure(FIRST, 0, 0)
+    assert calls == []
+    assert papers.figure(FIRST, 0, 0, download=True) == (b"img1", "image/png")
+    assert papers.figure(FIRST, 0, 2, download=True) == papers.figure(FIRST, 0, 0)
+    assert calls == [f"{FIRST}/a.png"]
+    assert papers.figure(FIRST, 0, 0, download=True, retry=True)[0] == b"img2"
+    assert papers.figure(FIRST, 0, 1, download=True)[0] == b"img3"
+    with pytest.raises(Problem):
+        papers.figure(FIRST, 0, 1)
+    assert papers.figure(FIRST, 0, 2)[0] == b"img2"
+    api.remove_paper(FIRST, revision)
+    with papers._store() as db:
+        assert not db.execute("SELECT 1 FROM paper_figures").fetchall()
+
+
+def test_removal_while_a_figure_is_downloading_cannot_restore_it(place, monkeypatch):
+    imported()
+    monkeypatch.setattr(paper_reader, "fetch_text", lambda id: [dict(BODY[0], figures=[dict(paragraph=0, path=f"{id}/a.png", alt="A")])])
+    api.download_paper(FIRST)
+
+    def download(id, path):
+        api.remove_paper(id, api.paper_library()[0]["revision"])
+        return b"late"
+
+    monkeypatch.setattr(paper_reader, "fetch_figure", download)
+    with pytest.raises(Problem):
+        papers.figure(FIRST, 0, 0, download=True)
+    assert api.paper_library() == []
+    with papers._store() as db:
+        assert not db.execute("SELECT 1 FROM paper_figures").fetchall()
+
+
 def test_search_save_reopen_and_remove(place, monkeypatch):
     found = api.search_papers("tool selection")
     refs = [p["ref"] for p in found]

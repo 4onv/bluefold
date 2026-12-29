@@ -38,13 +38,5 @@
 .post img { height: auto; border-radius: 4px; }
 .post img[tabindex="0"] { cursor: zoom-in; }
 .post img[tabindex="0"]:focus-visible { outline: 2px solid var(--action); outline-offset: 3px; }
-.post-image-view {
-  display: flex;
-  container-type: size;
-  overflow: auto;
-  overscroll-behavior: contain;
-  background: var(--muted);
-}
-.post-image-view canvas { flex: none; margin: auto; max-width: none; background: white; }
 /* Many diagrams are dark lines on nothing. */
 .dark .post img { background: #fff; }

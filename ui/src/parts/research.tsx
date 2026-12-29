@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useId, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
-import { ArrowLeft, ExternalLink, NotebookPen, Quote, Trash2, X } from "lucide-react"
+import { ArrowLeft, ExternalLink, Images, NotebookPen, Quote, Trash2, X } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -78,11 +78,31 @@ function StudyGuide({ guide }: { guide: Guide }) {
   </section>
 }
 
-function ReadingCopy({ id }: { id: string }) {
-  const { data, problem } = useCall<Section[]>("read_paper", { id })
+function ReadingCopy({ id, downloaded }: { id: string; downloaded?: Section[] }) {
+  const { data, problem } = useCall<Section[]>(downloaded ? null : "read_paper", { id })
+  const [updated, setUpdated] = useState<Section[]>()
+  const check = useAction()
+  const sections = updated ?? downloaded ?? data
   if (problem) return <ProblemNote problem={problem} />
-  if (!data) return <p role="status" className="text-xm text-muted-foreground">Opening text…</p>
-  return <Suspense fallback={<p role="status">Preparing the text…</p>}><PaperText sections={data} /></Suspense>
+  if (!sections) return <p role="status" className="text-xm text-muted-foreground">Opening text…</p>
+  const legacy = !sections.some(section => section.figures !== undefined)
+  return <>
+    {legacy && <div className="mb-6 grid gap-2 text-xm text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2">
+        <span>This copy was saved without figures.</span>
+        <Button variant="outline" size="sm" loading={check.going} disabled={check.going}
+          onClick={() => void check.run(async () => {
+            const copy = await call<Section[]>("download_paper", { id, figures: true })
+            setUpdated(copy)
+            if (!copy.some(section => section.figures?.length)) toast.info("No figures found in the arXiv text. Check the PDF.")
+          })}><Images />Load figures from arXiv</Button>
+      </div>
+      <ProblemNote problem={check.problem} />
+    </div>}
+    <Suspense fallback={<p role="status">Preparing the text…</p>}>
+      <PaperText id={id} sections={sections} downloadFigures={!!downloaded || !!updated} />
+    </Suspense>
+  </>
 }
 
 /** Only text deliberately copied into a draft becomes a note. */
@@ -197,12 +217,14 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
     return last !== "overview" && saved?.hasPdf ? "pdf" : "overview"
   })
   const [fetching, setFetching] = useState<"text" | "pdf">()
+  const [downloaded, setDownloaded] = useState<Section[]>()
   const place = useRef(anchor?.page ?? saved?.page ?? 1)
   const targetExcerpt = useRef(anchor)
   useLayoutEffect(() => {
     if (!anchor || targetExcerpt.current === anchor) return
     targetExcerpt.current = anchor
     if (anchor.page) place.current = anchor.page
+    setDownloaded(undefined)
     setMode(anchor.mode === "pdf" && saved?.hasPdf ? "pdf" : anchor.mode === "text" && saved?.hasText ? "text" : "overview")
     setEvidence(anchor)
   }, [anchor, saved?.hasPdf, saved?.hasText])
@@ -242,7 +264,7 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
     return () => clearEvidence(scroll)
   }, [evidence])
   const { leave, bin, fields, asking, quote, onNote } = useNotes({
-    kind: "paper", saved, work, refresh, contents: "The saved abstract, guide, notes and any downloaded text or PDF",
+    kind: "paper", saved, work, refresh, contents: "The saved abstract, guide, notes and any downloaded text, figures or PDF",
     leave: () => {
       progress.flush()
       if (pdf) void store.current().then(refresh)
@@ -303,8 +325,9 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
   function choose(next: ReadingPlace["mode"]) {
     if (work.going || next === mode) return
     work.clear()
-    const switchTo = () => {
+    const switchTo = (text?: Section[]) => {
       if (pdf) void store.current()
+      setDownloaded(text)
       setEvidence(undefined)
       setMode(next)
       setDetails(false)
@@ -315,9 +338,10 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
       setFetching(next)
       try {
         if (!saved) await save([shown])
-        await call(next === "text" ? "download_paper" : "download_pdf", { id: paper.id })
+        const text = next === "text" ? await call<Section[]>("download_paper", { id: paper.id }) : undefined
+        if (next === "pdf") await call("download_pdf", { id: paper.id })
         refresh()
-        switchTo()
+        switchTo(text)
       } finally { setFetching(undefined) }
     })
   }
@@ -361,9 +385,9 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
     </Suspense> : <ReadingPane evidence={evidence} title={paper.title} lead={<>{leaving}{modes}</>} actions={actions} progress={progress}
       byline={<><Citation paper={paper} />
         <h2 className="sr-only">Reading copy</h2>
-        <span className="text-xs">Text from arXiv · See the PDF for figures, tables and equations.</span>
+        <span className="text-xs">Text from arXiv · See the PDF for the original layout.</span>
       </>} aside={side}>
-      <ReadingCopy id={paper.id} />
+      <ReadingCopy key={paper.id} id={paper.id} downloaded={downloaded} />
     </ReadingPane>}
     {asking}
   </div>
