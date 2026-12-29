@@ -434,7 +434,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
         <SectionHeader title="Nothing saved" description="Save papers and posts from Inbox. All projects on this computer share your library." />
         <Button variant="link" onClick={() => setTab("discover")}>Find papers and posts</Button>
       </div>}
-      {activeList && reading.ready && <ResearchBrowser key={searching ? "results" : tab} groups={groups} disabled={action.going} library={library}
+      {activeList && reading.ready && <ResearchBrowser key={searching ? "results" : tab} project={project} groups={groups} disabled={action.going} library={library}
         item={searching ? resultId : item} select={id => searching ? setResultId(id) : reading.update({ item: id })}
         topics={about} forYou={showFeed && forYou} mine={source => "ref" in source ? mine(source) : mineToo(source)}
         open={open} clip={setClip} save={source => run("Saving…", () => "ref" in source ? save([source]) : savePost(source))}

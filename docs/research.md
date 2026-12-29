@@ -181,13 +181,15 @@ Use the arrows to move between paragraphs. The panel keeps up to 100 translation
 
 ## Ask about a passage
 
-Select text in a paper or post to open **Reading assistant** beside the source. In a PDF, select text on one page. If Notes is open, click **Ask agent** to switch panels. Drag the divider to resize the panel or double-click to reset it. In a narrow window the conversation appears below the text.
+Open **Ask agent** in a source preview or the full reader. You can start a conversation right away. To give the agent context, choose **Include abstract** for a paper or **Include summary** for a post, or select a passage. Review the quoted text before sending.
 
-To copy text without opening the panel, turn off **Open assistant on selection** in **Aa** or the assistant's **…** menu. You can still select text and click **Ask agent**. When you have a draft or a reply, **Keep current** preserves the conversation without taking you back to the earlier passage.
+Selecting text opens **Reading assistant** beside the source or below it in a narrow window. Your Notes draft stays intact. In **Bilingual reading**, selections stay in the translation panel until you choose **Ask agent**. You can quote text across PDF pages for chat. For a highlight, saved evidence or an experiment, select text on a single page.
 
-Write a question or use **Explain**, **Translate** or **Summarize** to start an editable draft. Choose an agent, then click the send arrow or press **⌘Enter** or **Ctrl+Enter**. **Show in source** takes you back to the highlighted passage. Press Escape to hide the panel and **Ask agent** to reopen it. Each view keeps its conversation while the reader stays open in the same project.
+Write a question or use **Explain**, **Translate** or **Summarize** on a passage to start an editable draft. Choose an agent and press **Enter** to send. **Shift+Enter** adds a line. You can also use the send arrow, **⌘Enter** or **Ctrl+Enter**. Press **Escape** to hide the panel and **Ask agent** to reopen it.
 
-Selecting text sends nothing to an agent. Sending a question shares the selected passage (up to 4,000 characters), your question and up to three recent exchanges about that passage with the same agent and model. Private notes and the rest of the article stay out of the request. Bluefold records usage without saving a transcript. Your provider may retain requests.
+**Remove passage** returns to direct chat and keeps your draft. When a new selection could change an existing conversation, choose **Use new selection** or **Keep current**. **Show in source** takes you back to the passage. Drag the divider to resize the panel or double-click to reset it. To copy text without opening the panel, turn off **Open assistant on selection** in **Aa** or the assistant's **…** menu.
+
+Selecting text sends nothing to an agent. Sending shares your question, any attached passage (up to 4,000 characters) and up to three recent exchanges from the same conversation, agent, model and account. Direct chat and passage questions keep separate histories. The rest of the document and private notes stay local. Bluefold records usage without saving a transcript. Your provider may retain requests.
 
 For a saved item, use the notebook icon beside the passage to add just the quote to your private draft. Beside a reply, **Add exchange to notes** includes the quote, question and answer with an agent label. Review your draft and click **Save notes** to keep it. Only the original passage can be added as evidence.
 

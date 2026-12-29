@@ -13,6 +13,13 @@
 .source-browser[data-empty="true"] .source-list { border-right: 0; margin-inline: auto; width: min(100%, 38rem); }
 .source-shortcuts kbd { border: 1px solid var(--border); border-radius: 4px; padding: 1px 4px; font-size: 11px; }
 .source-preview .source-back { display: none; }
+/* Keep the actions on one line when a selection adds the evidence button. */
+@container reader (width < 500px) {
+  .source-preview button:not([aria-pressed]) .reader-label { display: none; }
+}
+@container reader (width < 410px) {
+  .source-preview .reader-label { display: none; }
+}
 @container research (width >= 46rem) {
   .source-browser[data-focus="true"] { grid-template-columns: minmax(0,1fr); }
   .source-browser[data-focus="true"] .source-list,

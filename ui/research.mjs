@@ -24,7 +24,12 @@ const pdfAnswer = "This passage names the results but gives no measurements."
 const reviewer = join(place, "review.cjs")
 writeFileSync(reviewer, `const text = require("node:fs").readFileSync(0, "utf8")
 if (text.includes("PRIVATE")) process.exit(1)
-const input = JSON.parse(text.split("\\n").find(line => line.startsWith('{"topic"') || line.startsWith('{"quote"')))
+const input = JSON.parse(text.split("\\n").find(line => line.startsWith('{"topic"') || line.startsWith('{"quote"') || line.startsWith('{"history"')))
+if (input.history && !input.quote) {
+  if (Object.keys(input).sort().join() !== "history,question" || /Speculative decoding|Notes from our agent evaluation/.test(text)) process.exit(4)
+  console.log(JSON.stringify({ answer: input.history.length ? "Compare both versions on the same cases." : "A baseline is a reference result." }))
+  process.exit(0)
+}
 if (input.quote) {
   if (/Beside the paper|Try the same tasks|The judge|lab.example/.test(text)) process.exit(3)
   console.log(JSON.stringify({ answer: input.quote === "Reliability results." ? ${JSON.stringify(pdfAnswer)}
@@ -151,7 +156,7 @@ try {
   let address = await startServer()
   browser = await chromium.launch()
   page = await browser.newPage({ viewport: { width: 1250, height: 820 }, colorScheme: "light" })
-  const calls = [], errors = [], questions = []
+  const calls = [], errors = [], questions = [], chats = []
   const expectedFailures = new Set()
   page.setDefaultTimeout(live ? 38000 : 8000)
   page.on("pageerror", e => errors.push(e.message))
@@ -163,7 +168,11 @@ try {
     const url = new URL(route.request().url())
     if (url.origin !== new URL(address).origin) { errors.push("external request"); return route.abort() }
     calls.push(url.pathname)
-    if (url.pathname === "/api/ask_reading_passage") questions.push(route.request().postDataJSON())
+    if (url.pathname === "/api/ask_reading_passage") {
+      const body = route.request().postDataJSON()
+      if (body.quote === null) chats.push(body)
+      else questions.push(body)
+    }
     return route.continue()
   })
   const button = name => page.getByRole("button", { name, exact: true })
@@ -179,7 +188,7 @@ try {
     await assistant.waitFor({ state: "hidden" })
   }
   const readerShot = async name => {
-    const input = await composer.boundingBox()
+    const input = await assistant.locator(".assistant-compose").boundingBox()
     for (const toast of await page.locator("[data-sonner-toast]").all()) {
       const bounds = await toast.boundingBox()
       if (bounds && input) assert.ok(bounds.x + bounds.width <= input.x || bounds.y + bounds.height <= input.y, name + " toast covers composer")
@@ -273,10 +282,65 @@ try {
     await preview.getByRole("heading", { name: "Speculative decoding" }).waitFor()
     assert.equal(await field("Paper search").isVisible(), false)
     if (screens) await page.screenshot({ path: join(screens, "inbox-390.png") })
+    // A preview is a reading surface too. No selection or article download is required for chat.
+    const previewText = preview.locator("p.reading-copy")
+    await previewText.selectText()
+    await assistant.locator("blockquote").filter({ hasText: "Notes from our agent evaluation." }).waitFor()
+    await readerShot("preview-selection-390")
+    await button("Remove passage").click()
+    await closeAssistant()
+    await button("Ask agent").click()
+    const chat = assistant.getByRole("textbox", { name: "Ask a question" })
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Ask a question")
+    await chat.fill("What is a baseline?")
+    await chat.press("Shift+Enter")
+    assert.equal(await chat.inputValue(), "What is a baseline?\n")
+    await chat.evaluate(el => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true })))
+    assert.equal(chats.length, 0)
+    // Sending without a recipient should open a picker, not discard the question.
+    await chat.press("Enter")
+    const readingOptions = page.getByRole("dialog", { name: "Reading options" })
+    await readingOptions.waitFor()
+    await page.keyboard.press("Escape")
+    await readingOptions.waitFor({ state: "hidden" })
+    assert.equal(await chat.inputValue(), "What is a baseline?\n")
+    assert.equal(chats.length, 0)
+    await chooseReviewer("Reading")
+    await chat.press("Enter")
+    await assistant.getByText("A baseline is a reference result.").waitFor()
+    assert.equal(await assistant.getByRole("button", { name: "Save exchange with highlight" }).count(), 0)
+    await previewText.selectText()
+    await button("Use new selection").click()
+    await assistant.locator("blockquote").filter({ hasText: "Notes from our agent evaluation." }).waitFor()
+    assert.equal(await assistant.getByText("A baseline is a reference result.").count(), 0)
+    await button("Remove passage").click()
+    await chat.fill("How do I use one?")
+    await send.click()
+    await assistant.getByText("Compare both versions on the same cases.").waitFor()
+    const recipient = { agent: "reviewer", model: null, effort: null }
+    assert.deepEqual(chats, [
+      { ...recipient, quote: null, question: "What is a baseline?", history: [] },
+      { ...recipient, quote: null, question: "How do I use one?", history: [{ question: "What is a baseline?", answer: "A baseline is a reference result." }] },
+    ])
+    assert.equal(questions.length, 0)
+    assert.ok(!calls.includes("/api/read_post"))
+    await readerShot("reader-chat-390")
+    await chat.press("Escape")
+    await assistant.waitFor({ state: "hidden" })
     await button("List").click()
     await page.setViewportSize({ width: 1250, height: 820 })
     await page.keyboard.press("j")
     await preview.getByRole("heading", { name: "Faster serving benchmark" }).waitFor()
+    await button("Ask agent").click()
+    await chat.waitFor()
+    assert.equal(await assistant.locator("[data-exchange]").count(), 0, "A different source starts a fresh conversation")
+    await chat.fill("Explain the main result.")
+    await button("Include abstract").click()
+    await assistant.locator("blockquote").filter({ hasText: "evaluation and reliability" }).waitFor()
+    assert.equal(await composer.inputValue(), "Explain the main result.")
+    await button("Remove passage").click()
+    assert.equal(await chat.inputValue(), "Explain the main result.")
+    await closeAssistant()
     await button("Dismiss from inbox").click()
     await button("Dismissed · 1").click()
     assert.deepEqual(await listed(), ["Faster serving benchmark"])
@@ -316,6 +380,13 @@ try {
     assert.equal(await page.evaluate(() => window.active), undefined)
     assert.equal(await page.evaluate(() => document.getElementById("root").contains(document.querySelector("aside"))), true)
     assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "How we measure agents") // the keys scroll the post
+    await button("Ask agent").click()
+    await chat.waitFor()
+    await readerShot("post-direct-chat")
+    await button("Include summary").click()
+    await assistant.locator("blockquote").filter({ hasText: "Notes from our agent evaluation." }).waitFor()
+    await button("Remove passage").click()
+    await closeAssistant()
     await post.getByRole("heading", { name: "Social tasks shared by two agents" }).waitFor()
     assert.equal(await post.getByText("The judge does not know").count(), 1)
     assert.equal(await post.getByText("Scores rise in Figure").textContent(), "Scores rise in Figure 1 and stay in Table 2.")
@@ -375,6 +446,7 @@ try {
     await button("Add as evidence").waitFor()
     await page.waitForTimeout(280)
     assert.equal(await assistant.count(), 0)
+    assert.equal(await button("Ask agent").getAttribute("title"), "Ask about selection")
     await button("Ask agent").click()
     await assistant.locator("blockquote").filter({ hasText: "Every task" }).waitFor()
     await button("Assistant options").click()
@@ -419,7 +491,6 @@ try {
     const request = "Why keep the tasks fixed?"
     await composer.fill(request)
     assert.equal(questions.length, 0)
-    const recipient = { agent: "reviewer", model: null, effort: null }
     const firstRequest = { ...recipient, quote: passage, question: request, history: [] }
     const alert = assistant.getByRole("alert")
     const retry = alert.getByRole("button", { name: "Try again", exact: true })
@@ -679,6 +750,15 @@ try {
     assert.ok(await area.locator("p.reading-copy").first().evaluate(p => p.clientWidth > 740))
     await button("Contents").click()
     await page.getByRole("menuitem", { name: "Evaluation method" }).click()
+    // A long selection still offers an editable draft and a way to ask without sending text.
+    await area.locator("[data-reading-text]").selectText()
+    await assistant.getByRole("alert").filter({ hasText: "too long" }).waitFor()
+    await composer.fill("Keep this question")
+    assert.ok(await send.isDisabled())
+    await button("Ask without passage").click()
+    const direct = assistant.getByRole("textbox", { name: "Ask a question" })
+    assert.equal(await direct.inputValue(), "Keep this question")
+    await direct.fill("")
     const section = area.getByRole("heading", { name: "Evaluation method" })
     await page.waitForTimeout(180)
     const atHeading = () => section.evaluate(el => el.getBoundingClientRect().top)
@@ -859,9 +939,30 @@ try {
   await at(2)
   if (!live) {
     await fitted(2, true)
+    const pdfText = page.locator('.pdfViewer .page[data-page-number="2"] .textLayer span').first()
+    // Selecting with Notes open must not swallow the request or lose the notes.
+    await field("Private notes").fill("Unsaved draft")
+    const rect = await pdfText.boundingBox()
+    await page.mouse.move(rect.x + 1, rect.y + rect.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(rect.x + rect.width - 1, rect.y + rect.height / 2, { steps: 8 })
+    await page.mouse.up()
+    await assistant.getByText("Reliability results.").waitFor()
+    await button("Notes").click()
+    assert.equal(await field("Private notes").inputValue(), "Unsaved draft")
+    await field("Private notes").fill("Beside the paper")
     await button("Close notes").click()
     await fitted(2, true)
-    const pdfText = page.locator('.pdfViewer .page[data-page-number="2"] .textLayer span').first()
+    const nextPage = page.locator('.pdfViewer .page[data-page-number="3"] .textLayer span').first()
+    await nextPage.waitFor({ state: "attached" })
+    await page.evaluate(() => {
+      const line = n => document.querySelector(`.pdfViewer [data-page-number="${n}"] .textLayer span`).firstChild
+      getSelection().setBaseAndExtent(line(2), 12, line(3), 8)
+    })
+    await assistant.getByText("Pages 2–3").waitFor()
+    assert.match(await assistant.locator("blockquote").textContent(), /results\.\s+\[1\] Exam/)
+    assert.equal(await button("Save passage as evidence").count(), 0)
+    await readerShot("pdf-cross-page-chat")
     await pdfText.selectText()
     await assistant.getByText("Reliability results.").waitFor()
     await fitted(2, true)
@@ -1060,6 +1161,7 @@ try {
   }
   assert.deepEqual(errors, [])
   if (!live) assert.equal(questions.length, 3, "no other reader actions should send a question")
+  if (!live) assert.equal(chats.length, 2, "direct chat requires an explicit send")
   console.log("Research passed", live ? "(public indexes, stand-in agent)" : "(offline, including highlights, citation previews, bilingual reading, focus and split view)", "latest papers and posts, reading a post, what is close to the library, keywords, recommendations, save, PDF reading, notes, filters, dismissal, five types of evidence, local passage links, report handoff, restart, removal and responsive layouts")
 } catch (e) {
   if (page) console.error((await page.locator("body").innerText()).slice(0, 950))
