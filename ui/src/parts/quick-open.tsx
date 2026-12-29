@@ -55,6 +55,7 @@ function pages({ project, workspace, subject }: Context, windows: boolean) {
   add("Watch", Activity, "Post-training · Logs", "watch")
   add("Compare files", GitCompareArrows, "Evaluations", "compare")
   add("Inference", Gauge, "Compare versions", "inference")
+  add("Live monitor", Activity, "Inference · Engine and GPU metrics", "inference", "live")
   if (!windows) {
     add("Inference benchmark", Gauge, "Inference · Model servers", "benchmark")
     add("Optimize inference", SlidersHorizontal, "Inference · Benchmark", "benchmark", "optimize")

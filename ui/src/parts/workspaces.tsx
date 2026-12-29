@@ -80,7 +80,7 @@ export function WorkspaceNav({ workspace, page, detail, focus, runs }: Props) {
   return <SidebarNav aria-label="Workspace" className="-mx-2 gap-1 px-2 pt-0">
     <Switcher workspace={workspace} />
     <SidebarGroup>
-      <SidebarItem label="Home" href={at("home", workspace)} active={page === "home" || page === "inference"} icon={<House />} />
+      <SidebarItem label="Home" href={at("home", workspace)} active={page === "home" || page === "inference" && detail !== "live"} icon={<House />} />
       {workspace === "agent" && !windows && item("code", "Code", <CodeXml />)}
       {item("experiments", "Experiments", <FlaskConical />)}
       {workspace === "agent" && item("eval", "Monitor", <ChartNoAxesCombined />)}
@@ -105,6 +105,7 @@ export function WorkspaceNav({ workspace, page, detail, focus, runs }: Props) {
       {item("compare", "Compare", <GitCompareArrows />)}
     </SidebarGroup>}
     {workspace === "inference" && <SidebarGroup label="Inference">
+      <SidebarItem label="Live monitor" href={at("inference", "live")} icon={<Activity />} active={page === "inference" && detail === "live"} />
       {!windows && item("benchmark", "Benchmark", <Gauge />)}
       <SidebarItem label="Import results" href={at("baseline", "inference")} icon={<Upload />} active={page === "baseline"} />
       {item("compare", "Compare files", <GitCompareArrows />)}

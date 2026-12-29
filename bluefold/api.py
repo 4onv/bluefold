@@ -88,6 +88,13 @@ from .inference_experiments import (
     inference_versions,
     save_inference_comparison,
 )
+from .inference_live import (
+    inference_live_options,
+    inference_live_preview,
+    inference_live_sample,
+    start_inference_live,
+    stop_inference_live,
+)
 from .optimization import (
     harness_optimization_options,
     harness_optimization_preview,
@@ -170,6 +177,7 @@ from .workflows import run_workflow, workflow_preview, workflow_stability, workf
 
 __all__ = [
     "project_experiments", "organize_experiment", "inference_versions", "inference_preview", "inference_comparison", "save_inference_comparison",
+    "inference_live_options", "inference_live_preview", "start_inference_live", "inference_live_sample", "stop_inference_live",
     "benchmark_example", "benchmark_options", "benchmark_preview", "run_benchmark", "benchmark_result", "benchmark_case", "cancel_benchmark", "remove_benchmark", "recent_benchmarks", "review_optimization",
     "training_data_audit", "training_comparison", "training_comparison_case", "training_comparison_example", "record_training_review", "training_review",
     "training_log", "training_rollouts", "training_workflow", "review_training", "draft_training_trial",

@@ -4,6 +4,7 @@ You can keep Bluefold on a laptop and run inference or training on hardware you 
 
 | Goal | Where to start | What runs remotely |
 | --- | --- | --- |
+| [Monitor a running server](#monitor-a-running-server) | **Inference → Live monitor** | Read-only engine metrics and optional NVIDIA GPU queries |
 | [Find a serving configuration](#optimize-inference) | **Inference → Optimize inference** | Several concurrency levels, with optional NVIDIA sampling |
 | [Benchmark two models or settings](#run-an-inference-benchmark) | **Inference → Benchmark** | The same prompts on both endpoints |
 | Ask a research question, review a trace or compare prompts | **Agents → Remote GPU** | Chat completions on a model server |
@@ -27,6 +28,34 @@ Set limits for total duration, time to first token (TTFT) or average time per su
 If present, **Client queue** shows time waiting at the load generator before dispatch. **Server queue** and **Server TTFT** use [optional server arrays in the detailed result](https://github.com/vllm-project/vllm/blob/main/vllm/benchmarks/serve.py#L429-L441). Each column shows the number of readings and a P95 over that measured subset. Use the sort control to find requests with the longest waits.
 
 Sort by **TTFT** or **TPOT** to inspect the slowest requests by original number. Compare similar prompt and output lengths. Check [server metrics](https://docs.vllm.ai/en/latest/design/metrics/) for queueing, prefill, decoding and cache pressure before attributing a delay to one cause.
+
+## Monitor a running server
+
+Open **Inference → Live monitor**. No project or traffic generator is required.
+
+1. Select **This computer** and the local server port, a saved model server, or a saved SSH computer and its remote loopback port. Use the exact model label if the endpoint serves several models. A saved profile uses its model ID. For an SSH connection use a known host with non-interactive login and port forwarding enabled.
+2. Enable **GPU metrics** for device readings on the local or SSH computer. Select **GPU only** to skip engine requests. For an existing DCGM exporter on that host, enable **DCGM profiling** and check its HTTP port (default 9400). A manually forwarded address still reads GPUs on this computer. Select SSH to read GPUs on the remote machine.
+3. Choose **Review connection** and inspect the full set of possible reads. The default is unauthenticated. Enable the key option only if all listed engine paths may receive the bearer token. The exporter never receives that header. Bluefold preserves a saved deployment prefix, removes a final `/v1` for the metrics base and follows no redirects.
+4. Choose **Start monitoring**. Select a GPU, then use the sample arrows or point at the charts to examine the same time across panels. Samples start after the preceding read and the selected delay. An SSH sample uses temporary forwards. A slow connection increases the time between readings.
+5. **Stop monitoring** keeps the last 120 samples available until you start over or leave. Leaving the view also stops polling. Active reads can finish. Bluefold saves no history and sends no model prompts.
+
+### Interpret the measurements
+
+- **Engine** — Bluefold checks Prometheus series and available server metadata for [vLLM](https://docs.vllm.ai/en/latest/design/metrics/), [SGLang](https://docs.sglang.ai/references/production_metrics.html), [TGI](https://huggingface.co/docs/text-generation-inference/main/en/reference/metrics) and [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#metrics-get-server-metrics). SGLang may require `--enable-metrics` and llama.cpp may require `--metrics`. A generic OpenAI-compatible response alone cannot identify an engine. Point at one replica if several ranks or replicas share a scrape.
+- **Workload** — Running and waiting requests are instantaneous. Current batch size, configured sequence limit and mean tokens per scheduler step describe different quantities. Input and output totals come from counters. Rates use changes between samples. P95 values interpolate changes in cumulative histogram buckets. A first sample, counter reset, gap, or incomplete histogram can leave a dash. A short interval with few requests can give an unstable estimate.
+- **GPU** — [NVIDIA SMI](https://docs.nvidia.com/deploy/nvidia-smi/) reports device-wide utilization, memory, power, temperature, clocks and driver version where supported. These readings include unrelated workloads. They cannot establish which GPU handled a request or the CUDA runtime loaded by a worker.
+- **Profiling** — [DCGM profiling](https://docs.nvidia.com/datacenter/dcgm/latest/learn/modules/profiling.html) adds SM activity, occupancy, tensor activity and DRAM activity when the corresponding [exporter fields](https://docs.nvidia.com/datacenter/dcgm/latest/reference/dcgm-exporter-metrics.html) are enabled. Match by full GPU UUID. Missing, conflicting and MIG slice readings stay blank. GPU busy time is independent of achieved occupancy.
+
+### Inspect individual CUDA kernels
+
+Use **CUDA kernel profile** in the same view, even without a server. Export a previously captured [Nsight Compute](https://docs.nvidia.com/nsight-compute/NsightComputeCli/index.html) report or a [Nsight Systems](https://docs.nvidia.com/nsight-systems/AnalysisGuide/index.html) kernel summary on the GPU host.
+
+```sh
+ncu --import run.ncu-rep --page raw --csv --print-units base > kernels.csv
+nsys stats --report cuda_gpu_kern_sum --format csv --output . run.nsys-rep
+```
+
+Open one UTF-8 CSV (up to 16 MiB and 100,000 rows) in the browser. Compute shows individual launches and available occupancy and throughput counters. Systems groups launches by kernel and reports total time. The file stays in the view and remains separate from live readings. Bluefold does not launch a profiler or modify the serving process.
 
 ## Run an inference benchmark
 

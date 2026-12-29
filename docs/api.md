@@ -285,6 +285,16 @@ Call `organize_experiment(project, id, stamp, action)` with the returned identif
 3. `save_inference_comparison(project, before, after, stamp)` revalidates the preview stamp and saves version labels and aggregates. Saving an unchanged comparison again returns the same ID.
 4. `inference_comparison(project, id)` reads the saved snapshot. If a source revision changed, `stale` is true and live case links are withheld.
 
+### Live inference monitoring
+
+The [live monitor](remote-gpu.md#monitor-a-running-server) needs no project. Keep these calls in one Python process or one Bluefold window. The service never polls by itself.
+
+- `inference_live_options()` lists saved servers and SSH computers without contacting them.
+- `inference_live_preview(target, gpu=False, dcgmPort=None, gpuOnly=False, useKey=False)` returns the destination, possible GET paths, optional key variable name, GPU query and approval stamp. Use `{"localPort": 8000}`, `{"server": "gpu-…"}` or `{"computer": "lab", "port": 8000}`. Local and SSH targets accept an optional `model` filter. SSH can specify a `keyEnv` name.
+- `start_inference_live(target, stamp, gpu=False, dcgmPort=None, gpuOnly=False, useKey=False, approved=False)` requires the reviewed options, matching stamp and explicit approval. It returns an in-memory session ID. No connection is made yet.
+- `inference_live_sample(id)` checks the approved destination again and returns one snapshot. `at` is the poll start time in Unix milliseconds. `engine` includes detection evidence, settings, current metrics and notes. `host` holds NVIDIA devices and an optional warning. Disabled sources and unavailable readings are null. Wait for each call before polling again.
+- `stop_inference_live(id)` revokes the ID and discards any pending result. Sessions expire after 90 idle seconds. Start a new session to reset counter baselines.
+
 ### Paired inference benchmarks
 
 Use [an existing model server or an SSH computer](remote-gpu.md#run-an-inference-benchmark) on macOS, Linux or WSL 2. The client can compare two model IDs or two settings for one model. The serving process must already be running.

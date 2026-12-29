@@ -1,3 +1,4 @@
+import { LiveInference } from "./live-inference"
 import { matching, NoMatches, RecordSearch } from "@/parts/model-review"
 import { useState, type ReactNode } from "react"
 import { ArrowLeftRight, ArrowUpRight, ChevronRight, RefreshCw } from "lucide-react"
@@ -248,6 +249,9 @@ function Choose({ project }: { project: string | null }) {
     </>} />
     {project && prefs.showRecent && <RecentBenchmarks project={project} />}
     {(!project || !!data) && <section className="grid min-w-0 gap-3 border-y border-border py-4">
+      <SectionHeader title="What’s running on your server?"
+        description="Detect the inference engine, track latency and queue depth, and inspect GPU activity or a CUDA kernel profile."
+        actions={<Button variant="outline" size="sm" asChild><a href={at("inference", "live")}>Open live monitor<ChevronRight /></a></Button>} />
       <SectionHeader title="How many correct answers arrive on time?"
         description="Test a 250 ms deadline on eight simulated refunds. One model responds faster but gets a previously correct answer wrong."
         actions={<Button variant="outline" size="sm" asChild><a href={at("benchmark", "example")}>Explore example<ChevronRight /></a></Button>} />
@@ -301,6 +305,6 @@ function Saved({ project, id }: { project: string | null; id: string }) {
 
 export default function InferencePage({ project, id }: { project: string | null; id?: string }) {
   return <div className="@container/results mx-auto grid min-w-0 max-w-workspace grid-cols-1 gap-5 text-xm [overflow-wrap:anywhere]">
-    {id ? <Saved project={project} id={id} /> : <Choose project={project} />}
+    {id === "live" ? <LiveInference /> : id ? <Saved project={project} id={id} /> : <Choose project={project} />}
   </div>
 }

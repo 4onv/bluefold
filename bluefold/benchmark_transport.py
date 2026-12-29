@@ -52,7 +52,7 @@ def options():
     return profiles
 
 
-def describe(target):
+def describe(target, *, require_key=True):
     """Resolve an exact saved destination without probing it. Include identity in the approval."""
     if not isinstance(target, dict):
         raise Problem("Choose a model server or SSH computer.")
@@ -82,7 +82,8 @@ def describe(target):
                              for c in saved.get("cards", [])])
     else:
         raise Problem("Choose a saved server or a computer, port and model.")
-    _credential(result["keyEnv"])
+    if require_key:
+        _credential(result["keyEnv"])
     return result
 
 
