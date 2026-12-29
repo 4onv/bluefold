@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react"
-import { ChevronDown, Download, FolderOpen, FolderPlus, HardDrive, Search } from "lucide-react"
+import { ChevronDown, Download, FolderOpen, FolderPlus, HardDrive } from "lucide-react"
 import { call, ended, useAction, useCall, type Model, type ModelInfo, type Task } from "@/api"
 import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/ui/copy-button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { HubSearch } from "@/parts/hub-search"
 import { Input } from "@/components/ui/input"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { matchesQuery, NoResources, ResourceSearch } from "@/parts/resource-controls"
@@ -18,7 +19,8 @@ export function ModelsPage() {
   const [query, search] = useState("")
   const [sort, setSort] = useState("name")
   const pick = window.bluefoldChooseAgentFolder
-  const visible = models?.filter(m => matchesQuery(query, m.name, m.revision, m.folder, places[m.from]))
+  const fields = (m: Model) => [m.name, m.revision, m.folder, places[m.from]]
+  const visible = models?.filter(m => matchesQuery(query, fields(m)))
     .sort((a, b) => sort === "size" ? b.size - a.size : sort === "memory" ?
       Number(b.chatTemplate) - Number(a.chatTemplate) || a.trainingMemory - b.trainingMemory : a.name.localeCompare(b.name)) ?? []
   const [name, setName] = useState("")
@@ -38,7 +40,7 @@ export function ModelsPage() {
       <ProblemNote problem={problem ?? taskProblem} />
       {live.map(t => <TaskLine key={t.id} task={t} onCancel={again} className="rounded-(--radius-panel) border border-border p-panel" />)}
       {!!models?.length && <section aria-label="Local models" className="grid min-w-0 gap-2.5">
-        <ResourceSearch label="Find models by name, revision or folder" query={query} search={search}>
+        <ResourceSearch label="Find models by name, revision or folder" query={query} suggestions={() => visible.flatMap(fields)} search={search}>
           <div className="relative max-w-full">
             <select aria-label="Sort models" className="settings-select focus-ring" value={sort} onChange={e => setSort(e.target.value)}>
               <option value="name">Name A–Z</option>
@@ -72,9 +74,9 @@ export function ModelsPage() {
       </section>}
       <div className="grid min-w-0 divide-y divide-border border-t border-border">
         <section className="grid gap-x-6 gap-y-3 py-4 lg:grid-cols-2">
-          <SectionHeader title="Download a model" description="Look up a Hugging Face model. Bluefold verifies each file." />
-          <form className="grid min-w-0 gap-4" onSubmit={e => { e.preventDefault(); void look.run(async () => { setFound(null); setFound(await call<ModelInfo>("model_info", { name: name.trim() })) }) }}>
-            <Field><FieldLabel htmlFor="name" className="sr-only">Name</FieldLabel><div className="flex gap-2"><Input id="name" disabled={look.going} autoComplete="off" spellCheck={false} value={name} onChange={e => { setName(e.target.value); setFound(null); look.clear() }} placeholder="Qwen/Qwen3-0.6B" /><Button type="submit" variant="outline" className="h-field" loading={look.going && !found} disabled={!name.trim() || look.going}><Search aria-hidden="true" />Look it up</Button></div></Field>
+          <SectionHeader title="Download a model" description="Find a model by name or ID. Bluefold verifies each file." />
+          <div className="grid min-w-0 gap-3">
+            <HubSearch id="name" name={name} change={setName} action={look} found={setFound} />
             {found && (
               <div className="grid gap-3 text-sm">
                 <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1"><dt className="text-muted-foreground">Download</dt><dd className="tabular-nums">{ready ? "Available locally" : size(found.left)}</dd><dt className="text-muted-foreground">Memory to train</dt><dd className="tabular-nums">about {size(found.trainingMemory)}</dd><dt className="text-muted-foreground">Licence</dt><dd>{found.license ?? "not stated"}</dd></dl>
@@ -83,7 +85,7 @@ export function ModelsPage() {
               </div>
             )}
             <ProblemNote problem={look.problem ?? (failed ? { message: failed.reason, detail: failed.detail, link: failed.link } : null)} />
-          </form>
+          </div>
         </section>
         <section className="grid gap-x-6 gap-y-3 py-4 lg:grid-cols-2">
           <SectionHeader title="Use a folder" description="Use a local Hugging Face model with safetensors files in place." />

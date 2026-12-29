@@ -298,6 +298,92 @@ def fetch(url, start=0, page=None):
         raise Problem("The model server cannot be reached. Check the internet connection", "no_internet", detail=str(cause)) from None
 
 
+SEARCH_LIMIT = 32
+
+
+def _public_models(query, timeout):
+    params = urllib.parse.urlencode(dict(search=query, filter="safetensors", sort="downloads", direction=-1, limit=SEARCH_LIMIT, expand="library_name"))
+    request = urllib.request.Request(f"{endpoint()}/api/models?{params}", headers={"User-Agent": f"bluefold/{__version__}"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read(256_001)
+        if len(body) > 256_000 or not isinstance(rows := json.loads(body), list):
+            raise ValueError
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        raise Problem(f"Model search returned error {exc.code}. Try again later or enter the full model ID", "no_internet") from None
+    except (OSError, http.client.HTTPException):
+        raise Problem("Model search is unavailable. Check your connection or enter the full model ID", "no_internet") from None
+    except (ValueError, RecursionError):
+        raise Problem("Model search returned an unreadable response. Try again or enter the full model ID", "tool_failed") from None
+
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = row.get("id") or row.get("modelId")
+        if not isinstance(name, str) or not KNOWN.fullmatch(name) or ".." in name or "--" in name or name.endswith(".git"):
+            continue
+        if any(len(part) > 96 or part.startswith((".", "-")) or part.endswith((".", "-")) for part in name.split("/")):
+            continue
+        yield name, row.get("library_name") == "transformers"
+
+
+def _near_family(term, name):
+    """A single missing, extra, mistyped or transposed letter in a family name."""
+    family = re.split("[^a-z]", name.rsplit("/", 1)[-1].lower(), maxsplit=1)[0]
+    if abs(len(term) - len(family)) > 1 or len(family) < 3:
+        return False
+    for i, (a, b) in enumerate(zip(term, family, strict=False)):
+        if a != b:
+            if len(term) != len(family):
+                longer, shorter = sorted((term, family), key=len, reverse=True)
+                return longer[i + 1 :] == shorter[i:]
+            return term[i + 1 :] == family[i + 1 :] or term[i : i + 2][::-1] + term[i + 2 :] == family[i:]
+    return True
+
+
+def search(query):
+    """Public suggestions only. Keep the user's login and the exact revision lookup out of typeahead requests."""
+    query = query.strip() if isinstance(query, str) else ""
+    if len(query) > 200 or not re.fullmatch(r"[\w.-][\w. -]*(?:/[\w. -]*)?", query, re.ASCII) or ".." in query or query.startswith("./"):
+        return []
+
+    def compact(value):
+        return re.sub("[^a-z0-9]", "", value.lower())
+
+    if len(compact(query)) < 2:
+        return []
+    if os.environ.get("HF_HUB_OFFLINE", "").upper() in ("1", "ON", "YES", "TRUE"):
+        raise Problem("Model search is offline. Turn off HF_HUB_OFFLINE to search Hugging Face", "no_internet")
+
+    # Prefer the exact repository, then the model name and prefix, keeping download order for ties.
+    owner, _, model = query.lower().rpartition("/")
+    term = compact(model)
+    matches = {}
+
+    def rank(name, transformers):
+        base = compact(name.rsplit("/", 1)[-1])
+        return name.lower() != query.lower(), term != base, not base.startswith(term), not name.lower().startswith(term + "/"), not transformers, term not in base
+
+    for name, transformers in _public_models(query, timeout=5):
+        if not owner or name.lower().startswith(owner + "/"):
+            matches.setdefault(name.lower(), (rank(name, transformers), name))
+
+    # One shorter, anonymous lookup when the Hub missed a family. Never correct an explicit owner or model ID.
+    direct = [name for _, name in sorted(matches.values(), key=lambda match: match[0])[:8]]
+    if re.fullmatch("[a-z]{3,16}", query.lower()) and len(matches) < SEARCH_LIMIT and not any(
+        name == term or name.startswith(term + "/") or name.endswith("/" + term) for name in matches
+    ):
+        alternatives = {}
+        with contextlib.suppress(Problem):
+            for name, transformers in _public_models(term[:1] if len(term) <= 4 else term[:2], timeout=2):
+                if name.lower() not in matches and _near_family(term, name):
+                    alternatives.setdefault(name.lower(), (rank(name, transformers), name))
+        close = [name for _, name in sorted(alternatives.values(), key=lambda match: match[0])[:3]]
+        direct[3:3] = close
+    return direct[:8]
+
+
 def info(name, revision=None):
     """What a download would bring, before anything is downloaded."""
     if not KNOWN.fullmatch(name or ""):

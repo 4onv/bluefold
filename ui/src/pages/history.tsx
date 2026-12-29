@@ -24,10 +24,10 @@ export function History({ project, research, traces, decisionId }: { decisionId?
   const [remove, setRemove] = useState<Iteration>()
   const action = useAction()
   const [query, setQuery] = useWorkspaceField("decisions.query", "")
+  const fields = (r: Iteration) => [r.source.name, r.source.version, r.candidate.version, decisionLabels[r.decision],
+    r.proposal, r.target, r.note, r.paper?.title, r.reading?.excerpt.title, r.reading?.excerpt.quote]
   const matches = matching(query)
-  const visible = data?.filter(r => decisionId ? r.id === decisionId :
-    matches(r.source.name, r.source.version, r.candidate.version, decisionLabels[r.decision], r.proposal, r.target, r.note, r.paper?.title,
-      r.reading?.excerpt.title, r.reading?.excerpt.quote))
+  const visible = data?.filter(r => decisionId ? r.id === decisionId : matches(fields(r)))
   return <section aria-label="Decision history" className="grid min-w-0 gap-3 text-xm">
     <SectionHeader title="Decision history" description="A decision records your assessment. It leaves the running agent unchanged." />
     <ProblemNote problem={problem} />
@@ -40,7 +40,7 @@ export function History({ project, research, traces, decisionId }: { decisionId?
       <Button asChild variant="link" size="sm"><a href={cycleLink("repeat")}>All decisions</a></Button>
     </div>}
     {!decisionId && data && (data.length > 1 || query) && <RecordSearch label="Search decisions, versions and notes" query={query}
-      change={setQuery} total={data.length} found={visible?.length ?? 0} />}
+      suggestions={() => visible?.flatMap(fields) ?? []} change={setQuery} total={data.length} found={visible?.length ?? 0} />}
     {!decisionId && !!data?.length && !visible?.length && <NoMatches reset={() => setQuery("")} />}
     {visible?.map(row => {
       const { source, candidate, decision, metric, paper } = row
@@ -96,11 +96,13 @@ export function History({ project, research, traces, decisionId }: { decisionId?
 
 export function ModelHistory({ runs }: { runs: Run[] }) {
   const [query, setQuery] = useWorkspaceField("model-history.query", "")
+  const runFields = (r: Run) => [r.run, r.origin, r.method, r.state, r.model]
   const matches = matching(query)
-  const visible = runs.filter(r => matches(r.run, r.origin, r.method, r.state, r.model, r.userNote))
+  const visible = runs.filter(r => matches([...runFields(r), r.userNote]))
   return <section className="grid min-w-0 gap-3 text-xm">
     <SectionHeader title="Training history" description="Compare practice results on the same data split before choosing the next run." />
-    {(runs.length > 1 || query) && <RecordSearch label="Find a training run" query={query} change={setQuery} total={runs.length} found={visible.length} />}
+    {(runs.length > 1 || query) && <RecordSearch label="Find a training run" query={query} change={setQuery} total={runs.length}
+      suggestions={() => [...visible.flatMap(runFields), ...visible.map(r => r.userNote)]} found={visible.length} />}
     {runs.length > 0 && !visible.length && <NoMatches reset={() => setQuery("")} />}
     {visible.map(run => <a href={at("runs", run.run)} key={run.run} className="flex min-w-0 flex-wrap justify-between gap-2 border-t border-border py-3 focus-ring hover:underline">
       <span className="truncate">{run.run} · {run.method?.toUpperCase() ?? run.origin}</span>

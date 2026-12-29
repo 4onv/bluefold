@@ -7,7 +7,7 @@
 - `local_training_active()` returns true while a training run holds the local training lock in this Bluefold home, even if you switch projects.
 - Nothing is printed. Every call may be used from several threads and processes at once.
 - `project` is the path of a project folder. Installed tools and models are in `$BLUEFOLD_HOME`, or `~/.bluefold`.
-- In the engine, only `install`, `model_info` and `download` use the network.
+- The engine uses the network for `install`, `search_models`, `model_info` and `download`.
 - Training requires macOS or Linux (including a supported WSL 2 distribution). See [Windows mode](desktop.md#windows) for the native subset. The desktop app bundles Python so workers can use `sys.executable`.
 
 ## Errors
@@ -75,6 +75,7 @@ A model is `{name, revision, size, license, chatTemplate, maxTokens, parameters,
 | Call | Result |
 | --- | --- |
 | `models()` | The models on this computer |
+| `search_models(query)` | Up to eight public Hugging Face model IDs tagged with safetensors, ranked by name. Enter at least two letters or digits and at most 200 characters. This call uses no login. Set `HF_HUB_OFFLINE=1` to disable suggestions from the Hub. |
 | `add_model(folder, name=None)` | The model. The folder is used where it is, not copied. A folder without a known revision gets one made from its files, and is refused later if they were changed |
 | `model_info(name, revision=None)` | Before a download: `name, revision, parameters, trainingMemory, size, left, license, files, needsPermission, link, ready`. If the server does not say how many `parameters` there are, they are worked out from the size of the files, two bytes each. `left` is what still has to be downloaded |
 | `download(name, revision=None)` | Task, in bytes. Every file is checked against its published hash. Started again, it carries on. Result: the model |

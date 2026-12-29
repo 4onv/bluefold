@@ -120,7 +120,8 @@ Once you have the tools and models, you can train, monitor runs, compare results
 | You check for desktop updates or enable daily checks | GitHub and GitHub Pages | Requests for the full release, the patch index on supported desktops and the signed manifest for an available update. Selecting **Download** (or **Update** in earlier versions) requests the appropriate file. |
 | You install a tool | PyPI, and GitHub if a matching Python is missing | the names of the packages |
 | You [run a local app](connect.md) | Your package index and services the app uses | Missing tracing package names if downloads are enabled. Your app controls its own outbound requests. |
-| You download a model | Hugging Face, or the address in `HF_ENDPOINT` | the model's name, and the Hugging Face login of this computer if there is one |
+| You type in the Hugging Face model field in Models or New run | Hugging Face, or the address in `HF_ENDPOINT` | the search terms after a brief pause, without a login. Set `HF_HUB_OFFLINE=1` to disable these suggestions. The local models filter stays on this computer |
+| You look up a specific model or download it | Hugging Face, or the address in `HF_ENDPOINT` | the model's name, and the Hugging Face login of this computer if there is one |
 | You test or use a remote GPU profile | Your model endpoint, including through an SSH tunnel | A connection test or the prompt and inputs for the requested task. The paper recorder sends the questions and a worked example. |
 | You start an agent that runs in the cloud | its maker, through its own program | training summaries for plans or [post-training reviews](post-training.md#optional-agent-review), setup summaries, trace analyses, prompt tests with task inputs, or research questions and selected [public paper or blog summaries](research.md#deep-research) |
 | You search or look up a paper | arXiv, with Hugging Face Papers as a fallback | the search keywords or arXiv ID |

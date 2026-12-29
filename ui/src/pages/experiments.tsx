@@ -118,8 +118,9 @@ export default function ExperimentsPage({ project, scope, focus }: Props) {
   const query = search.trim().toLowerCase()
   const available = scoped.filter(t => t.archived === archived)
   const onlyPinned = !archived && pinned
+  const fields = (t: Experiment) => [t.title, t.subtitle, t.detail, t.metric, scopes[t.workspace], kinds[t.kind], statuses[t.status]]
   const filtered = available.filter(t => (!onlyPinned || t.pinned) && (status === "all" || t.status === status)
-    && (!query || [t.title, t.subtitle, t.detail, t.metric, scopes[t.workspace], kinds[t.kind], statuses[t.status]].join(" ").toLowerCase().includes(query)))
+    && (!query || fields(t).join(" ").toLowerCase().includes(query)))
   const showFilters = project && data && (!!available.length || !!query || status !== "all")
   // Respect a direct link or a running record that changed status while open.
   const outsideFilter = selected && !filtered.includes(selected)
@@ -183,9 +184,9 @@ export default function ExperimentsPage({ project, scope, focus }: Props) {
       <div className={cn("flex min-w-0 flex-wrap items-center gap-2", showFilters && "basis-full @3xl:basis-auto")}>
         {showFilters && <>
           <div className="relative min-w-0 flex-1 basis-26 @3xl:w-36 @3xl:flex-none @4xl:w-46">
-            <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search aria-hidden="true" className="pointer-events-none absolute z-10 left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input size="sm" type="search" value={search} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) move(0) }} className="pl-8 text-xm md:text-xm" aria-label="Search experiments" placeholder="Search"
-              onChange={e => { setSearch(e.target.value); filter() }} />
+              suggestions={() => filtered.flatMap(fields)} onChange={e => { setSearch(e.target.value); filter() }} />
           </div>
           <Select value={status} onValueChange={v => { setStatus(v); filter() }}>
             <SelectTrigger size="sm" aria-label="Experiment status" className="max-w-full text-xm font-normal"><SelectValue /></SelectTrigger>

@@ -139,7 +139,10 @@ try {
   const search = page.getByRole("searchbox", {name:"Search runs, models and notes"})
   await search.fill("no-such-run")
   await button("Clear filters").click()
-  await search.fill("run-0001")
+  // Prefer the matching run over the newer draft note that mentions it.
+  await search.fill("0001")
+  await search.press("Tab")
+  assert.equal(await search.inputValue(), "run-0001")
   await page.getByRole("combobox", {name:"Sort runs"}).click()
   await page.getByRole("option", {name:"Lowest loss"}).click()
   const list = page.locator("main table")

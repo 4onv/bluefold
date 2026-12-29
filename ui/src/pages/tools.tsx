@@ -29,8 +29,9 @@ export default function ToolsPage() {
   const [query, search] = useState("")
   const [installed, setInstalled] = useState(false)
   const active = tasks?.filter(t => !ended(t.state)) ?? []
+  const fields = (t: Tool) => [t.name, t.label, t.what, ...t.methods, t.version, t.hardware]
   const rows = tools?.filter(t => (kind === "all" || t.kind === kind) && (!installed || t.installed) &&
-    matchesQuery(query, t.name, t.label, t.what, t.methods.join(" "), t.version, t.hardware)) ?? []
+    matchesQuery(query, fields(t))) ?? []
   const hiddenInstall = active.some(job => !rows.some(t => t.id === job.about.tool))
   function reset() { setKind("all"); search(""); setInstalled(false) }
   const act = useAction()
@@ -77,7 +78,7 @@ export default function ToolsPage() {
     <div className="mx-auto grid min-w-0 max-w-workspace gap-5">
       <PageHeader title="Tools" description={windows ? "Use Compare for evaluation results and Watch for training logs. Some tools require Linux or macOS." : "Each installed tool has its own Python environment and pinned versions."} />
       <div className="grid min-w-0 gap-2">
-        <ResourceSearch label="Find tools or methods" query={query} search={q => {
+        <ResourceSearch label="Find tools or methods" query={query} suggestions={() => rows.flatMap(fields)} search={q => {
           if (!query && q) setKind("all")
           search(q)
         }}>

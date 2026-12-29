@@ -38,8 +38,9 @@ export function ComputersPage() {
   const [query, search] = useState("")
   const [status, filter] = useState("All")
   const ready = computers?.filter(c => !c.trouble).length ?? 0
+  const fields = (c: Computer) => [c.name, c.host, c.system, ...c.cards.map(x => x.name)]
   const rows = computers?.filter(c => (status === "All" || (status === "Ready") === !c.trouble) &&
-    matchesQuery(query, c.name, c.host, c.system, c.cards.map(x => x.name).join(" "))) ?? []
+    matchesQuery(query, fields(c))) ?? []
   function reset() { filter("All"); search("") }
   const [name, setName] = useState("")
   const [host, setHost] = useState("")
@@ -49,7 +50,7 @@ export function ComputersPage() {
       <PageHeader title="Computers" description={<>Train on a remote GPU over SSH. For inference, <a href={at("agents")} className="underline underline-offset-2 focus-ring">add a model server in Agents</a>.</>} />
       <ProblemNote problem={problem} />
       {!!computers?.length && <div className="grid min-w-0 gap-3">
-        <ResourceSearch label="Find computers by name, host or GPU" query={query} search={search}>
+        <ResourceSearch label="Find computers by name, host or GPU" query={query} suggestions={() => rows.flatMap(fields)} search={search}>
           <StatusFilter value={status} change={filter} label="Computer status"
             options={[["All", computers.length], ["Ready", ready], ["Not ready", computers.length - ready]]} />
         </ResourceSearch>

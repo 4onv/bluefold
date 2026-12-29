@@ -3,6 +3,7 @@ import { ArrowLeft, BookOpen, Check, History, Plus, Search, Trash2, X } from "lu
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { wordSuggestions } from "@/lib/completion"
 import { Textarea } from "@/components/ui/textarea"
 import { count, moment } from "@/lib/words"
 import { AgentFields, useTaskAgent } from "@/parts/agent-switcher"
@@ -10,7 +11,7 @@ import type { ExcerptInput } from "@/parts/excerpt"
 import { locationLabel, type Question } from "@/parts/research-questions"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
-import type { Saved } from "@/parts/research"
+import type { Saved, SavedPost } from "@/parts/research"
 
 type Hit = { ref: string | null; questionId: string | null; question: string | null; excerpt: ExcerptInput; excerptId?: string | null }
 type Results = { hits: Hit[]; sources: number; fullText: number; skippedPdfs: number; total: number; pdfs?: number }
@@ -21,7 +22,7 @@ type Answer = Omit<Review, "confirmation"> & {
   findings: { kind: "agreement" | "conflict" | "finding"; claim: string; evidence: { id: string; quote: string }[] }[]
 }
 type Props = {
-  papers: Saved[]; question?: Question; open: (excerpt: ExcerptInput) => void
+  papers: Saved[]; posts: SavedPost[]; question?: Question; open: (excerpt: ExcerptInput) => void
   save: (excerpt: ExcerptInput) => void; clear: () => void
 }
 const hint = "text-xs leading-5 text-muted-foreground"
@@ -77,7 +78,7 @@ function Findings({ answer, open }: { answer: Answer; open: Props["open"] }) {
   </article>
 }
 
-export default function Compare({ question, papers, open, save, clear }: Props) {
+export default function Compare({ question, papers, posts, open, save, clear }: Props) {
   const [query, setQuery] = useState("")
   const [topic, setTopic] = useState(question?.topic ?? "")
   const [results, setResults] = useState<Results>()
@@ -146,6 +147,10 @@ export default function Compare({ question, papers, open, save, clear }: Props) 
       <h2 className="reading-heading">Search full text</h2>
       <form className="flex min-w-0 gap-2" onSubmit={e => { e.preventDefault(); lookup() }}>
         <Input type="search" size="sm" aria-label="Search full text" placeholder="Words or a phrase" maxLength={500}
+          suggestions={() => [
+            ...[...excerpts, ...results?.hits ?? []].flatMap(({ excerpt }) => [excerpt.title, ...wordSuggestions(excerpt.quote, query)]),
+            ...[...papers, ...posts].flatMap(p => [p.title, ...wordSuggestions("ref" in p ? p.abstract : p.summary, query)]),
+          ]}
           value={query} disabled={search.going} onChange={e => setQuery(e.target.value)} />
         {scanning ? <Button size="sm" variant="outline" type="button" onClick={() => pending.current?.abort()}>Stop PDF search</Button>
           : <Button type="submit" size="sm" loading={search.going} disabled={!query.trim() || search.going}><Search />Search locally</Button>}

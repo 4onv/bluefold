@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { selectTrigger, selectTriggerSizes } from "@/components/ui/select-styles"
 import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
+import { completeOnTab } from "@/lib/completion"
 import { ago, effortNames, moment, until } from "@/lib/words"
 
 /** `model` is the id of a row in the list, or what the person typed. Null is what the agent uses by itself. */
@@ -103,7 +104,9 @@ export function ModelPicker({ id, label, agent, choices, asking, complete, value
     if (row.pick !== value.model) onChange({ model: row.pick, effort: levels.some(e => e.level === value.effort) ? value.effort : levels.some(e => e.model) ? row.model!.effort : null })
     setOpen(false)
   }
-  function key(event: KeyboardEvent) {
+  function key(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || !rows.length) return
+    if (event.key === "Tab") return completeOnTab(event, rows[now]?.model?.id)
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
     if (step) setAt((now + step + rows.length) % rows.length)
     else if (event.key === "Enter") take(rows[now])
@@ -137,6 +140,7 @@ export function ModelPicker({ id, label, agent, choices, asking, complete, value
                 onMouseMove={() => { if (i !== now) setAt(i) }} onMouseDown={e => e.preventDefault()} onClick={() => take(row)} className={menuRow}>
                 <span className={cn("shrink-0", !row.detail && "truncate")}>{row.name}</span>
                 {row.detail && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{row.detail}</span>}
+                {i === now && typed && row.model && text !== row.model.id && <kbd aria-hidden className="ml-auto rounded border px-1 text-xs">Tab</kbd>}
                 {row.pick === undefined ? <ChevronRight aria-hidden="true" className="ml-auto text-muted-foreground" /> : row.pick === value.model && <Check aria-hidden="true" className="ml-auto" />}
               </div>
             ))}

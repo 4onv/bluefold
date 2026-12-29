@@ -1,11 +1,12 @@
 import { usePreferences } from "@/parts/preferences"
 import { useEffect, useState, type ReactNode } from "react"
-import { ChevronDown, FileText, Search } from "lucide-react"
+import { ChevronDown, FileText } from "lucide-react"
 import { call, ended, exportsJobs, Problem, useAction, useCall, useTask, type Computer, type Files, type Model, type ModelInfo, type Part, type Run, type Setting, type Split, type Tool } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { HubSearch } from "@/parts/hub-search"
 import { Input } from "@/components/ui/input"
 import { PageHeader } from "@/components/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
@@ -227,14 +228,12 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
           {base !== "other" && model && <FieldDescription>Training needs about {size((model as Model).trainingMemory)} of memory.</FieldDescription>}
         </Field>}
         {(base === "other" || !usual && models) && (
-          <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void looking.run(async () => { setBase("other"); setFound(null); setFound(await call<ModelInfo>("model_info", { name: name.trim() })) }) }}>
-            <Field>
-              <FieldLabel htmlFor="hub">Name on Hugging Face</FieldLabel>
-              <div className="flex gap-2"><Input id="hub" disabled={looking.going} autoComplete="off" spellCheck={false} value={name} onChange={e => { setName(e.target.value); setFound(null) }} placeholder="Qwen/Qwen3-0.6B" /><Button type="submit" variant="outline" className="h-field" loading={looking.going} disabled={!name.trim()}><Search aria-hidden="true" />Look it up</Button></div>
-              {found && <FieldDescription>{size(found.size)} to download, about {size(found.trainingMemory)} of memory to train. License · {found.license ?? "not stated"}.{found.needsPermission && " Request access before training."} <a href={found.link} target="_blank" rel="noreferrer" className="underline underline-offset-2">Model page</a></FieldDescription>}
-            </Field>
+          <div className="grid min-w-0 gap-2">
+            <HubSearch id="hub" label="Name on Hugging Face" name={name} action={looking} found={setFound}
+              change={value => { setBase("other"); setName(value) }} />
+            {found && <FieldDescription>{size(found.size)} to download, about {size(found.trainingMemory)} of memory to train. License · {found.license ?? "not stated"}.{found.needsPermission && " Request access before training."} <a href={found.link} target="_blank" rel="noreferrer" className="underline underline-offset-2">Model page</a></FieldDescription>}
             <ProblemNote problem={looking.problem} />
-          </form>
+          </div>
         )}
         <details>
           <summary className="w-fit cursor-pointer text-xm">System prompt <span className="text-muted-foreground">· {system.trim() ? "Custom" : "Optional"}</span></summary>

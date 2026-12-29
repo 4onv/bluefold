@@ -127,8 +127,9 @@ export function CodeExplorer({ files, selected, toggle, active, open, truncated,
   return <section aria-label="Source files" className="flex min-h-0 min-w-0 flex-1 flex-col text-xm">
     <div className="flex min-w-0 items-center gap-1 px-2.5 pt-2.5">
       <div className="relative min-w-0 flex-1">
-        <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Search aria-hidden="true" className="pointer-events-none absolute z-10 top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input type="search" size="sm" aria-label="Find a file" placeholder="Find a file" autoComplete="off" spellCheck={false}
+          suggestions={() => rows.filter(row => !row.size).map(row => row.path)}
           className="pl-8" disabled={disabled} value={filter} onChange={e => search(e.target.value)} onKeyDown={e => {
             if (e.key === "ArrowDown" && rows.length) { e.preventDefault(); focus(0) }
             if (e.key === "Escape" && filter) { e.preventDefault(); e.stopPropagation(); search("") }

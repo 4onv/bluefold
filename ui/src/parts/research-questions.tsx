@@ -128,6 +128,7 @@ function LinkDialog({ rows, link, close }: { rows: Report[]; link: (id: string) 
         <DialogDescription>Choose a saved report to see its experiments in the current project.</DialogDescription>
       </DialogHeader>
       {rows.length > 4 && <Input size="sm" type="search" aria-label="Filter reports" placeholder="Filter by question or agent"
+        suggestions={() => rows.flatMap(row => [row.topic, row.agent])}
         autoComplete="off" value={filter} onChange={e => setFilter(e.target.value)} />}
       <ul className="min-w-0 divide-y divide-border">
         {matching.map(row => <li key={row.id} className="flex min-w-0 items-center gap-3 py-2">
@@ -296,6 +297,7 @@ export function QuestionWorkspace(props: Workspace) {
             {questions.map(row => <option key={row.id} value={row.id}>{row.topic}</option>)}
           </select>
           {questions.length > 1 && <Input size="sm" type="search" aria-label="Filter questions" placeholder="Find a question" value={search}
+            suggestions={() => questions.map(q => q.topic)}
             className="hidden @[44rem]:block" onChange={event => setSearch(event.target.value)}
             onKeyDown={event => {
               if (event.key === "Escape") setSearch("")

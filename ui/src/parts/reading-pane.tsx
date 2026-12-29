@@ -3,6 +3,7 @@ import { ArrowUp, ChevronDown, ChevronUp, List, Search, Undo2, X } from "lucide-
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { wordSuggestions } from "@/lib/completion"
 import { activePane } from "@/parts/reading-desk"
 import { readerMarks, clearEvidence, revealEvidence, type ExcerptInput } from "@/parts/excerpt"
 import { ReadingOptions, type useReadingPlace } from "@/parts/reading-tools"
@@ -43,7 +44,8 @@ function Find({ body, remember, close }: { body: RefObject<HTMLDivElement | null
   const input = useRef<HTMLInputElement>(null)
   const jumped = useRef(false)
   useEffect(() => { if (activePane(input.current)) input.current?.focus() }, [])
-  useEffect(() => {
+  // Keep the match list and its Tab completion in sync even when Tab follows the last keystroke immediately.
+  useLayoutEffect(() => {
     const matches: Range[] = []
     const needle = term.trim()
     // Search text nodes only. Article markup, footnotes and copy/paste stay intact.
@@ -88,6 +90,11 @@ function Find({ body, remember, close }: { body: RefObject<HTMLDivElement | null
   const move = (by: number) => { if (hits.length) setIndex(i => (i + by + hits.length) % hits.length) }
   return <div className="flex flex-wrap items-center justify-end gap-1 border-b border-border px-3 py-1 text-xs" role="search">
     <Input size="sm" type="text" className="min-w-16 flex-1 sm:max-w-64" ref={input} value={term} aria-label="Find in text"
+      suggestions={() => {
+        // Reuse matched text nodes to avoid a second walk of the article on each keystroke.
+        const lines = new Set(hits.map(hit => hit.startContainer.nodeValue))
+        return wordSuggestions([...lines].join("\n"), term)
+      }}
       autoComplete="off" spellCheck={false} placeholder="Find in text" onChange={e => setTerm(e.target.value)}
       onKeyDown={e => {
         if (e.key === "Escape") { e.preventDefault(); close() }

@@ -120,6 +120,10 @@ The [Research library](research.md) and [reading positions](research.md#read-a-p
 
 Press `⌘K` on macOS or `Ctrl+K` on Windows and Linux. Type a page name, case ID, experiment title, run name or research question. Choose a category to browse without typing. Use ↑ and ↓ to select a result, Enter to open it and Esc to close. Searching stays on your computer. Opening a result never starts a job.
 
+When a search field offers a suggestion, press Tab to fill it and keep editing. If there is a list, use ↑ and ↓ to choose a suggestion first. Tab moves focus as usual when there is nothing to complete. Shift+Tab always moves back.
+
+In **Models → Download a model** and **New run → Base model**, type a family name such as `Qwen` or a few terms such as `qwen 3 0.6b`. Bluefold searches public safetensors models on Hugging Face as you type. Press Tab to fill a model ID or select a result to check its size and license. You can also paste an exact ID such as `Qwen/Qwen3-0.6B` and choose **Look it up**. Downloading is a separate action.
+
 Use the toolbar arrows to go back and forward. Bluefold remembers the Monitor sort order and your Runs filters when you return. Switching projects clears the navigation history and those filters.
 
 In **Monitor**, choose **Preview trace** on a row to see the task, expected answer and recorded output. In **Regression**, choose **Compare answers** to view both versions together. Use ← and → to step through the filtered cases.
@@ -212,6 +216,7 @@ Changing the mode keeps the selected color theme.
 | Desktop action | macOS | Windows and Linux |
 | --- | --- | --- |
 | Quick open | `⌘K` | `Ctrl+K` |
+| Fill a search suggestion | `Tab` | `Tab` |
 | Open Settings | `⌘,` | `Ctrl+,` |
 | Search within Settings | `⌘F` | `Ctrl+F` |
 | Open the agent monitor | `⌘1` | `Ctrl+1` |

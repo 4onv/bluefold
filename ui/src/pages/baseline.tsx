@@ -103,14 +103,15 @@ function ResultsPreview({ rows }: { rows: Answer[] }) {
   const [start, setStart] = useState(0)
   const [open, setOpen] = useState("")
   const [flagged, setFlagged] = useState(false)
+  const fields = (r: Answer) => [r.id, r.prompt, r.expected, r.response]
   const matches = matching(query)
   const issue = (r: Answer) => !r.response.trim() || r.capped || r.verdict === "fail" || r.verdict === "unknown"
-  const visible = rows.filter(r => (!flagged || issue(r)) && matches(r.id, r.prompt, r.expected, r.response))
+  const visible = rows.filter(r => (!flagged || issue(r)) && matches(fields(r)))
   const size = 5
   function reset() { setOpen(""); setStart(0) }
   return <section aria-label="Local preview" className="grid min-w-0 gap-2">
     <RecordSearch label="Search IDs, inputs and answers" query={query} change={q => { setQuery(q); reset() }}
-      found={visible.length} total={rows.length}>
+      suggestions={() => visible.flatMap(fields)} found={visible.length} total={rows.length}>
       {rows.some(issue) && <Button type="button" size="sm" variant="ghost" aria-pressed={flagged}
         title="Missing, truncated, failed or unverified responses" onClick={() => { setFlagged(!flagged); reset() }}>Needs review</Button>}
       <PageButtons start={start} size={size} total={visible.length} change={offset => { setStart(offset); setOpen("") }} />

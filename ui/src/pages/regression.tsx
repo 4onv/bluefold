@@ -161,7 +161,8 @@ function Comparison({ project, rows }: { project: string; rows: Pair[] }) {
     <section className="grid min-w-0 gap-3">
       <SectionHeader title="Cases" actions={<>
         {visible.length > 0 && <Button variant="ghost" size="sm" onClick={() => setInspect(visible[0].name)}><Columns2 />Compare answers</Button>}
-        <Input size="sm" type="search" aria-label="Find a case" placeholder="Find a case" className="w-40 max-w-full" value={query} onChange={e => { setQuery(e.target.value); setLimit(50) }} />
+        <Input size="sm" type="search" aria-label="Find a case" placeholder="Find a case" className="w-40 max-w-full"
+          suggestions={() => visible.map(r => r.name)} value={query} onChange={e => { setQuery(e.target.value); setLimit(50) }} />
         <Select value={filter} onValueChange={value => { setFilter(value); setLimit(50) }}>
           <SelectTrigger size="sm" aria-label="Filter changes"><SelectValue /></SelectTrigger>
           <SelectContent>

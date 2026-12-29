@@ -3,22 +3,25 @@ import { Search, Trash2, X } from "lucide-react"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import type { Suggestions } from "@/lib/completion"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 
 // Filter the local list only. No model lookup, program launch or remote probe.
-export function matchesQuery(query: string, ...parts: (string | undefined | null)[]) {
+export function matchesQuery(query: string, parts: (string | undefined | null)[]) {
+  if (!query.trim()) return true
   const text = parts.join(" ").toLowerCase()
   return query.trim().toLowerCase().split(/\s+/).every(word => text.includes(word))
 }
 
-export function ResourceSearch({ label, query, search, children }: {
+export function ResourceSearch({ label, query, suggestions, search, children }: {
   label: string; query: string; search: (query: string) => void; children?: ReactNode
+  suggestions: Suggestions
 }) {
   const input = useRef<HTMLInputElement>(null)
   return <div className="flex min-w-0 flex-wrap items-center gap-2">
     <div className="relative min-w-0 flex-1 basis-44">
-      <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-      <Input ref={input} size="sm" aria-label={label} placeholder={label} value={query} className="px-8 text-xm md:text-xm"
+      <Search aria-hidden="true" className="pointer-events-none absolute z-10 top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+      <Input ref={input} size="sm" aria-label={label} placeholder={label} suggestions={suggestions} value={query} className="px-8 text-xm md:text-xm"
         autoComplete="off" spellCheck={false} onChange={e => search(e.target.value)}
         onKeyDown={e => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); search("") } }} />
       {query && <Button aria-label={"Clear " + label.toLowerCase()} variant="ghost" size="icon-xs"

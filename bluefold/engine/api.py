@@ -23,7 +23,7 @@ from .project import Project
 __all__ = [
     "Problem", "add_model", "answer", "answers", "ask", "cancel", "check_files", "close_model", "compare", "comparisons", "count_tokens", "create_run", "download",
     "import_answers", "import_job", "import_run", "install", "metrics", "model_info", "models", "practice_text", "read_results", "release", "remove", "run",
-    "runs", "set_test", "set_time_limit", "settings", "start", "stop", "task", "tasks", "tools", "version",
+    "runs", "search_models", "set_test", "set_time_limit", "settings", "start", "stop", "task", "tasks", "tools", "version",
 ]
 
 FIELDS = (
@@ -113,6 +113,11 @@ def models():
 def add_model(folder, name=None):
     require_training()
     return _models.add(folder, name)
+
+
+@call
+def search_models(query: str) -> list[str]:
+    return _models.search(query)
 
 
 @call
