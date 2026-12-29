@@ -353,7 +353,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   </div>
   return <>
   {opened && ("ref" in opened ? <Reader key={opened.ref} project={project} paper={opened} saved={byId.get(opened.id)} refresh={changed} save={save} back={back} onClip={setClip} anchor={anchor} />
-    : <PostReader key={opened.id} post={opened} saved={mineToo(opened)} refresh={changed} save={savePost} back={back} onClip={setClip} anchor={anchor} />)}
+    : <PostReader project={project} key={opened.id} post={opened} saved={mineToo(opened)} refresh={changed} save={savePost} back={back} onClip={setClip} anchor={anchor} />)}
   {linkingCase && project && intent?.caseId && <CaseQuestion key={project + intent.caseId} project={project} source={intent.caseId}
     questions={questions.data ?? []} initial={intent.question} close={() => setLinkingCase(false)}
     done={id => { setCaseVersion(value => value + 1); setLinkingCase(false); questions.reload(); showQuestion(id) }} />}

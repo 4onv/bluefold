@@ -102,9 +102,10 @@ function Appearance() {
     <Choice name="fontSize" label="Text size" options={[12, 13, 14, 15, 16].map(size => [size, size + " px" + (size === 13 ? " (default)" : "")])} />
     <Choice name="readingFont" label="Reading font" description="Papers, blog posts and research reports" options={[["app", "Interface font"], ["serif", "Serif"]]} />
     <Choice name="readingSize" label="Reading size" options={[15, 17, 19, 21, 23].map(size => [size, size + " px" + (size === 17 ? " (default)" : "")])} />
+    <Choice name="readingWidth" label="Reading width" options={[["compact", "Compact"], ["wide", "Wide (default)"], ["full", "Full"]]} />
     <Choice name="codeFont" label="Code font" description={<code className="font-mono">run_018 · 1,024 tokens</code>} options={[["system", "System mono"], ["menlo", "Menlo"], ["consolas", "Consolas"], ["courier", "Courier New"]]} />
     <Toggle name="reduceMotion" label="Reduce motion" />
-    <Reset keys={["theme", "colorTheme", "font", "fontSize", "readingFont", "readingSize", "codeFont", "reduceMotion"]} />
+    <Reset keys={["theme", "colorTheme", "font", "fontSize", "readingFont", "readingSize", "readingWidth", "codeFont", "reduceMotion"]} />
   </>
 }
 
@@ -182,7 +183,7 @@ type Section = typeof sections[number][0]
 // Search the control names without mounting provider settings or checking for updates.
 function settingsIndex(windows: boolean): Record<Section, string[]> {
   return {
-    Appearance: ["Mode", "Color theme", "Interface font", "Text size", "Reading font", "Reading size", "Code font", "Reduce motion"],
+    Appearance: ["Mode", "Color theme", "Interface font", "Text size", "Reading font", "Reading size", "Reading width", "Code font", "Reduce motion"],
     General: ["Open on launch", "Home workspace", ...windows ? [] : ["Default Home mode"], "Research starts in", "Compact sidebar", "Manage workspace"],
     Agents: windows ? ["WSL 2"] : ["Default agent", "Model", "Reasoning effort", "Manage agents"],
     Workflows: ["Live trace refresh", "Training log refresh", "Training method", ...windows ? [] : ["Workflow attempts"]],

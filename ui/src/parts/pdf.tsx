@@ -153,7 +153,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
       pinch = 1
     }, { passive: false, signal: over.signal })
     addEventListener("keydown", event => {
-      if (!ready || event.defaultPrevented || event.isComposing || event.altKey || document.querySelector('[role="dialog"],[role="menu"]')) return
+      if (!ready || event.defaultPrevented || event.isComposing || event.altKey || event.target instanceof HTMLTextAreaElement || document.querySelector('[role="dialog"],[role="menu"]')) return
       const command = mac ? event.metaKey : event.ctrlKey
       const reading = container.contains(document.activeElement)
       if (command && !event.shiftKey && event.key.toLowerCase() === "f") {
@@ -243,7 +243,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
       </div>
       <div className="flex items-center gap-1">{actions}</div>
     </div>
-    <div className="relative flex min-h-0 flex-1">
+    <div className="reading-layout relative flex min-h-0 flex-1">
       <div className="relative min-w-0 flex-1 bg-muted">
         <div ref={box} tabIndex={0} role="region" aria-label={title} className="peer absolute inset-0 overflow-auto overscroll-contain outline-hidden [overflow-anchor:none]">
           <div ref={sheets} className="pdfViewer" />

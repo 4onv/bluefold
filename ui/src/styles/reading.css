@@ -1,4 +1,9 @@
-:root { --reading-font: var(--font-body); }
+:root {
+  --reading-font: var(--font-body);
+  --reading-measure: calc(47 * var(--reading-size, 17px));
+}
+:root[data-reading-width="compact"] { --reading-measure: calc(35.5 * var(--reading-size, 17px)); }
+:root[data-reading-width="full"] { --reading-measure: 1120px; }
 :root[data-reading-font="serif"] { --reading-font: Charter, "Bitstream Charter", Georgia, Cambria, ui-serif, serif; }
 .reading-copy, .reading-copy.post {
   font: 400 var(--reading-size, 17px)/1.7 var(--reading-font);
@@ -25,9 +30,12 @@
   text-wrap: balance;
 }
 .reading-column {
-  width: min(100%, calc(35.5 * var(--reading-size, 17px) + 3rem));
+  /* Side panels can leave the reader much narrower than the window. */
+  --reading-gutter: clamp(1rem, 3%, 2rem);
+  width: min(100%, calc(var(--reading-measure) + 2 * var(--reading-gutter)));
+  min-width: 0;
   margin-inline: auto;
-  padding: clamp(1.5rem, 3.7vw, 3.25rem) clamp(1rem, 3vw, 1.5rem) 5rem;
+  padding: clamp(1.5rem, 3.5%, 3rem) var(--reading-gutter) 5rem;
   overflow-wrap: anywhere;
 }
 .reading-scroll { overscroll-behavior: contain; overflow-anchor: none; }
@@ -35,7 +43,10 @@
 .reading-scroll ::highlight(bluefold-results) { background: #fce480; color: #222; }
 .reading-scroll ::highlight(bluefold-current) { background: #ffad4a; color: #171717; }
 .reading-scroll :is(h1,h2,h3,h4,h5,h6):focus-visible { outline-offset: 4px; }
-.reading-copy ::selection, .reading-copy::selection { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
+.reading-copy ::selection, .reading-copy::selection {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--action) 24%, var(--background));
+}
 .reading-math { display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: middle; }
 .reading-math math { font-size: 1.06em; }
 .reading-surface aside .reading-heading { font-size: 1rem; }

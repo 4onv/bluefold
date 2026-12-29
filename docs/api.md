@@ -237,6 +237,7 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 | `fontSize` | Integer from 12 to 16 |
 | `readingSize` | 15, 17, 19, 21 or 23 pixels |
 | `readingFont` | `app` or `serif` |
+| `readingWidth` | `compact`, `wide` (default) or `full` |
 | `codeFont` | `system`, `menlo`, `consolas`, `courier` |
 | `reduceMotion`, `sidebarCollapsed`, `showRecent`, `rememberLogs` | Boolean |
 | `startPage` | `home`, `eval`, `runs`, `research`, `experiments` |
@@ -543,6 +544,7 @@ These calls work offline in the project's Eval database, including on native Win
 [Research in the client](research.md) uses the following calls. The library is per Bluefold home, shared across projects. The API never reads a user-supplied URL to resolve a paper.
 
 - `paper_query(topic, agent, model=None, effort=None)` asks the selected agent for editable keywords. It sends no query to a paper index.
+- `ask_reading_passage(quote, question, agent, model=None, effort=None, history=None)` sends one selection (up to 4,000 characters), a question (up to 1,500 characters) and up to three previous `{question, answer}` exchanges about that selection. Call only when the reader chooses to send. Returns `{answer}` with up to 4,000 characters of plain text. Bluefold adds no article metadata, nearby text, notes or project content. It records usage without saving the conversation. The provider’s own data policy applies. Requires macOS, Linux or WSL 2.
 - `search_papers(query)` searches recent machine learning submissions with up to 180 characters of public keywords. It returns up to 12 papers ordered by submission date. arXiv is the primary source. Hugging Face Papers may supply metadata during an outage, with different coverage.
 - `lookup_paper(identifier)` looks up one modern numeric arXiv ID or an arxiv.org abstract, HTML or PDF URL. The returned ID can include a version. A specific version must match exactly.
 - `recommend_papers(topic, refs, agent, model=None, effort=None)` sends a topic of up to 500 characters and the selected titles, identifiers, dates and abstracts to the chosen agent. Returns up to four papers in suggested order with a `guide` containing agent and model identifiers, generation time, relevance, experiment, limitation and an excerpt checked against the abstract. It may return no matches. Both agent calls require macOS, Linux or WSL 2.
@@ -576,7 +578,7 @@ These records stay on this computer and are shared across projects. The calls be
 - `link_research_report(id, report_id, linked=True)` links a saved report or detaches it with `linked=False`. Returns the full question. Deleting the report removes the link.
 - `remove_research_question(id)` deletes the question, its excerpts and its links. The reports, experiments and library stay intact.
 
-The service checks the source against local records and matches abstract and summary quotations after normalizing whitespace. Passages selected in offline text, PDFs and blog pages are reader annotations. Excerpts survive library removal and are never included in agent requests.
+The service checks the source against local records and matches abstract and summary quotations after normalizing whitespace. Passages selected in offline text, PDFs and blog pages are reader annotations. Excerpts survive library removal. Saving an excerpt does not send it to an agent.
 
 ### Search and compare
 

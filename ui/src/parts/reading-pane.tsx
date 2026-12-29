@@ -165,7 +165,7 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
   }, [progress.position, evidence])
 
   return <>
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5">
+    <div className="reading-toolbar flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5">
       <div className="flex min-w-0 flex-auto items-center gap-1">{lead}</div>
       <div className="flex max-w-full flex-wrap items-center gap-1">
         {!!parts.length && <DropdownMenu>
@@ -185,7 +185,7 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
       </div>
     </div>
     {finding && <Find body={body} close={() => { setFinding(false); box.current?.focus({ preventScroll: true }) }} />}
-    <div className="relative flex min-h-0 flex-1">
+    <div className="reading-layout relative flex min-h-0 flex-1">
       <div ref={box} role="region" aria-label={title} tabIndex={0} className="reading-scroll min-w-0 flex-1 overflow-y-auto outline-hidden focus-visible:inset-ring focus-visible:inset-ring-ring/40">
         <article className="reading-column">
           <header className="mb-7 grid gap-3">

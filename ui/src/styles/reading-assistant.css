@@ -1,0 +1,110 @@
+/* Measure the available reader, excluding the workspace sidebar. */
+.reading-surface { container: reader / inline-size; }
+.reading-assistant {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 336px;
+  max-width: min(48%, 680px);
+  min-height: 0;
+  border-inline-start: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 64%, var(--background));
+  overflow-wrap: anywhere;
+}
+.assistant-divider {
+  position: absolute;
+  inset-block: 0;
+  left: -4px;
+  z-index: 2;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.assistant-divider:is(:hover, :focus-visible, :active) {
+  background: linear-gradient(to right, transparent 3px, var(--action) 3px 5px, transparent 5px);
+}
+.assistant-log {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  padding: 12px 16px 20px;
+  font-size: max(14px, var(--text-body));
+  line-height: 1.6;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.assistant-quote {
+  border-inline-start: 2px solid var(--action);
+  padding-inline-start: 12px;
+  white-space: pre-wrap;
+}
+.assistant-quote[data-expanded="false"] {
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.assistant-footer { padding: 10px 14px 14px; }
+.assistant-compose {
+  border: 1px solid var(--outline-border);
+  border-radius: 12px;
+  background: var(--background);
+  box-shadow: var(--shadow-sm);
+}
+.assistant-compose:focus-within { border-color: var(--input-focus); }
+.assistant-compose textarea {
+  min-height: 66px;
+  max-height: min(26dvh, 180px);
+  resize: none;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  font-size: max(14px, var(--text-body));
+  line-height: 1.55;
+}
+.reading-surface ::highlight(reader-passage) { background: color-mix(in srgb, var(--action) 18%, transparent); }
+.reading-surface .textLayer ::highlight(reader-passage) { background: rgb(76 146 241 / .32); color: transparent; }
+/* Keep transient save confirmations off the question and send button. */
+body[data-reading-assistant] [data-sonner-toaster][data-x-position="right"][data-y-position="bottom"] {
+  right: auto;
+  left: var(--offset-left, 24px);
+}
+@media (max-width: 1100px) {
+  body[data-reading-assistant] [data-sonner-toaster][data-x-position="right"][data-y-position="bottom"] {
+    left: var(--mobile-offset-left, 16px);
+    bottom: min(49dvh, 300px);
+  }
+}
+@container reader (width < 1020px) {
+  .reading-toolbar .reader-label, .pdf-toolbar > :last-child .reader-label { display: none; }
+  .reading-toolbar button:has(.reader-label), .pdf-toolbar > :last-child button { padding-inline: 6px; }
+}
+@container reader (width < 820px) {
+  .reading-layout:has(.reading-assistant) { flex-direction: column; }
+  .reading-layout:has(.reading-assistant) > :first-child { min-height: 0; }
+  .reading-assistant {
+    width: 100% !important;
+    min-width: 0;
+    max-width: none;
+    height: min(58%, 460px);
+    border-inline-start: none;
+    border-top: 1px solid var(--border);
+  }
+  .assistant-divider { display: none; }
+  .assistant-log { padding: 6px 12px 12px; }
+  .assistant-quote[data-expanded="false"] { -webkit-line-clamp: 3; }
+  .assistant-footer { padding: 6px 10px 8px; }
+  .assistant-compose textarea { min-height: 46px; max-height: 12dvh; }
+}
+@container reader (width < 565px) {
+  .reading-toolbar { padding-inline: 8px; }
+  .reading-toolbar > :last-child { gap: 1px; }
+  .reading-toolbar > :first-child { flex-basis: 100%; }
+  .reading-toolbar > :last-child > :is(button,a) { padding-inline: 5px; }
+}
+@media (max-height: 590px) {
+  .reading-assistant { overflow-y: auto; }
+  .assistant-log { min-height: 110px; }
+  .assistant-compose textarea { min-height: 40px; max-height: 68px; }
+}

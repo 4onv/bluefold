@@ -1,0 +1,340 @@
+import "@/styles/reading-assistant.css"
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react"
+import { AlignLeft, ArrowUp, Bot, ChevronDown, Highlighter, Languages, LocateFixed, MessageSquareText, RotateCcw, TextQuote, X } from "lucide-react"
+import { Problem } from "@/api"
+import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/ui/copy-button"
+import { Textarea } from "@/components/ui/textarea"
+import { AgentFields, useTaskAgent } from "@/parts/agent-switcher"
+import { captureExcerpt, locateExcerpt, type EvidenceProps, type ExcerptInput } from "@/parts/excerpt"
+import type { Paper, Post } from "@/parts/research"
+import { ProblemNote } from "@/parts/state"
+import { useWorkspaceField } from "@/parts/workspace-memory"
+import { useNativeWindows } from "@/platform"
+
+type Source = Pick<EvidenceProps, "onClip"> & {
+  source: Paper | Post
+  mode: ExcerptInput["mode"]
+  container: RefObject<HTMLElement | null>
+  project: string | null
+}
+type Turn = { question: string; answer: string; by: string; recipient: string }
+type Tab = "notes" | "agent" | null
+type Thread = { excerpt?: ExcerptInput; draft: string; turns: Turn[]; asking?: string; problem?: Problem }
+const empty: Thread = { draft: "", turns: [] }
+
+// The reader owns each view's conversation, including answers that arrive
+// while looking at a different format of the same paper.
+export function useReadingAssistant(options: Source, initialNotes = false) {
+  const windows = useNativeWindows()
+  const [tab, select] = useState<Tab>(initialNotes ? "notes" : null)
+  const { project, mode } = options
+  const task = useTaskAgent(project ?? undefined)
+  const [sessions, setSessions] = useState<{ project: string | null; threads: Partial<Record<Source["mode"], Thread>> }>({ project, threads: {} })
+  if (sessions.project !== project) setSessions({ project, threads: {} })
+  const thread = sessions.threads[mode] ?? empty
+  function update(changes: Partial<Thread>) {
+    setSessions(current => {
+      const previous = current.threads[mode] ?? empty
+      // A late answer must still belong to this exact selection.
+      if (current.project !== project || previous.excerpt !== thread.excerpt) return current
+      return { project, threads: { ...current.threads, [mode]: { ...previous, ...changes } } }
+    })
+  }
+  const visible = tab === "agent"
+  return {
+    details: tab === "notes",
+    setDetails: (value: boolean) => select(value ? "notes" : null),
+    trigger: !windows && <Button size="sm" variant="ghost" aria-label="Ask agent" title="Ask agent about a passage"
+      aria-pressed={visible} onMouseDown={e => e.preventDefault()} onClick={() => select(visible ? null : "agent")}>
+      <MessageSquareText /><span className="reader-label">Ask agent</span>
+    </Button>,
+    assistant: !windows && <Assistant key={JSON.stringify([project, mode])}
+      {...options} tab={tab} select={select} thread={thread} update={update} task={task} />,
+  }
+}
+
+const limit = 4000
+const same = (a: ExcerptInput, b: ExcerptInput) => a.quote === b.quote && a.page === b.page && a.offset === b.offset
+
+// Wait until a drag finishes. Changing the available width mid-drag would move
+// the words beneath the pointer. Keyboard and touch selections settle on a timer.
+function useSelection({ container, source, mode }: Source, open: boolean, accept: (input: ExcerptInput) => void) {
+  const capture = useEffectEvent(() => {
+    if (document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"]')) return
+    const excerpt = captureExcerpt(container.current, source, mode)
+    if (excerpt) accept(excerpt)
+  })
+  // A toolbar click can happen before the delayed selection, or while Notes is open.
+  useEffect(() => { if (open) capture() }, [open])
+  useEffect(() => {
+    let down = false, changed = false
+    let timer: ReturnType<typeof setTimeout>
+    function start() {
+      clearTimeout(timer)
+      down = true
+      changed = false
+    }
+    function schedule() {
+      clearTimeout(timer)
+      changed = true
+      if (!down && !document.getSelection()?.isCollapsed) timer = setTimeout(capture, 160)
+    }
+    function finish() {
+      down = false
+      if (changed) schedule()
+    }
+    const events = new AbortController()
+    const signal = events.signal
+    document.addEventListener("selectionchange", schedule, { signal })
+    document.addEventListener("pointerdown", start, { capture: true, signal })
+    window.addEventListener("pointerup", finish, { capture: true, signal })
+    window.addEventListener("pointercancel", finish, { signal })
+    window.addEventListener("blur", finish, { signal })
+    return () => { clearTimeout(timer); events.abort() }
+  }, [])
+}
+
+function sourceRoot(view: HTMLElement, excerpt: ExcerptInput) {
+  if (excerpt.mode === "pdf") return view.querySelector(`.pdfViewer [data-page-number="${excerpt.page}"] .textLayer`)
+  if (excerpt.mode === "text") return view.querySelector("[data-reading-text]")
+  if (excerpt.mode === "post") return view.querySelector(".post")
+  return view
+}
+
+function mark(view: HTMLElement | null, excerpt: ExcerptInput, action: "open" | "jump" | "redraw" = "open") {
+  if (!view) return
+  const root = sourceRoot(view, excerpt)
+  const range = root && locateExcerpt(root, excerpt)
+  if (!root || !range) {
+    // PDF.js keeps placeholders for distant pages. Scrolling to one rebuilds its text layer.
+    if (action === "jump" && excerpt.page) {
+      view.querySelector(`.pdfViewer [data-page-number="${excerpt.page}"]`)?.scrollIntoView({ block: "start" })
+    }
+    return
+  }
+  if (CSS.highlights) CSS.highlights.set("reader-passage", new Highlight(range))
+  if (action === "redraw") return
+  const scroll = root.closest<HTMLElement>(".reading-scroll, [data-reader-overview], [role=region]")
+  if (!scroll) return
+  const visible = () => {
+    const rect = range.getBoundingClientRect()
+    const top = rect.top - scroll.getBoundingClientRect().top
+    return top >= 0 && top + Math.min(rect.height, 80) <= scroll.clientHeight
+  }
+  const reveal = () => {
+    const top = range.getBoundingClientRect().top - scroll.getBoundingClientRect().top
+    scroll.scrollTop += top - scroll.clientHeight * .26
+  }
+  if ((action === "jump" && !excerpt.page) || !visible()) reveal()
+  if (action !== "open" || excerpt.page) return
+  // Follow the selected lines through reflow only while the reader is still there.
+  let follow = true
+  const moved = () => { follow = visible() }
+  const resized = new ResizeObserver(() => {
+    if (follow && !visible()) reveal()
+  })
+  resized.observe(scroll)
+  scroll.addEventListener("scroll", moved, { passive: true })
+  return () => {
+    resized.disconnect()
+    scroll.removeEventListener("scroll", moved)
+  }
+}
+
+function Assistant(props: Source & {
+  tab: Tab; select: (tab: Tab) => void; task: ReturnType<typeof useTaskAgent>
+  thread: Thread; update: (changes: Partial<Thread>) => void
+}) {
+  const { tab, select, container, onClip, task, thread, update } = props
+  const { excerpt, draft, turns, asking, problem } = thread
+  const [pending, setPending] = useState<ExcerptInput>()
+  const [engaged, setEngaged] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [clipped, setClipped] = useState(false)
+  const [width, setWidth] = useWorkspaceField("reading.assistantWidth", 32)
+  const quote = useRef<HTMLQuoteElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const log = useRef<HTMLDivElement>(null)
+  const open = tab === "agent"
+  const busy = !!asking
+  function replace(next?: ExcerptInput) {
+    update({ excerpt: next, turns: [], problem: undefined })
+    setPending(undefined)
+    setEngaged(false)
+    setExpanded(false)
+  }
+  useSelection(props, open, next => {
+    if (tab === "notes") return
+    select("agent")
+    if (excerpt && same(excerpt, next)) setPending(undefined)
+    else if (busy || draft.trim() || turns.length) setPending(next)
+    else replace(next)
+  })
+
+  useLayoutEffect(() => {
+    const block = quote.current
+    if (!block || expanded) return
+    const check = () => setClipped(block.scrollHeight > block.clientHeight + 1)
+    check()
+    const resize = new ResizeObserver(check)
+    resize.observe(block)
+    return () => resize.disconnect()
+  }, [open, excerpt, expanded])
+  useLayoutEffect(() => {
+    if (!open) return
+    document.body.setAttribute("data-reading-assistant", "")
+    return () => document.body.removeAttribute("data-reading-assistant")
+  }, [open])
+  useLayoutEffect(() => {
+    if (!open || !excerpt || pending) return
+    // ReadingPane first restores the paragraph after reflow. Only adjust if
+    // the selected lines would otherwise disappear below the fold.
+    let stop: (() => void) | undefined
+    let frame = requestAnimationFrame(() => { stop = mark(container.current, excerpt) })
+    const page = excerpt.page && container.current?.querySelector(`.pdfViewer [data-page-number="${excerpt.page}"]`)
+    const redraw = new MutationObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => mark(container.current, excerpt, "redraw"))
+    })
+    if (page) redraw.observe(page, { childList: true, subtree: true })
+    return () => {
+      stop?.()
+      cancelAnimationFrame(frame)
+      redraw.disconnect()
+      CSS.highlights?.delete("reader-passage")
+    }
+  }, [open, excerpt, pending, container])
+  useLayoutEffect(() => {
+    const box = log.current
+    if (!box) return
+    const latest = box.querySelector<HTMLElement>("[data-exchange]:last-child")
+    box.scrollTop = latest ? latest.offsetTop - 12 : 0
+  }, [turns, busy, open])
+  useEffect(() => {
+    if (!open) return
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing ||
+        document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]') ||
+        event.target instanceof HTMLInputElement) return
+      select(null)
+    }
+    window.addEventListener("keydown", escape)
+    return () => window.removeEventListener("keydown", escape)
+  }, [open, select])
+  if (!open) return null
+
+  const tooLong = !!excerpt && excerpt.quote.length > limit
+  const recipient = task.active && JSON.stringify([task.active.agent, task.active.model])
+  // A new provider must not silently receive another provider's conversation.
+  const history: Pick<Turn, "question" | "answer">[] = []
+  for (const turn of turns.slice(-3).reverse()) {
+    if (turn.recipient !== recipient) break
+    history.unshift({ question: turn.question, answer: turn.answer })
+  }
+  const question = draft.trim()
+  const canSend = !!excerpt && !tooLong && !busy && !pending && !!recipient && !!question
+  async function send() {
+    if (!canSend || !recipient || !excerpt) return
+    const by = [task.title, task.names.model].filter(Boolean).join(" · ")
+    update({ asking: by, problem: undefined })
+    try {
+      const result = await task.ask<{ answer: string }>("ask_reading_passage", { quote: excerpt.quote, question, history })
+      update({ asking: undefined, turns: [...turns, { question, answer: result.answer, by, recipient }], draft: "" })
+    } catch (error) {
+      update({ asking: undefined, problem: error instanceof Problem ? error : new Problem(String(error), "tool_failed", null, null) })
+    }
+  }
+  function suggest(text: string) {
+    update({ draft: text })
+    setEngaged(true)
+    input.current?.focus({ preventScroll: true })
+  }
+  const language = navigator.language.split("-")[0]
+  const chinese = language === "zh"
+  const target = language === "en" ? "Simplified Chinese" : new Intl.DisplayNames(["en"], { type: "language" }).of(language)
+  const prompts = [
+    { label: "Explain", icon: TextQuote, text: chinese ? "用通俗的语言解释这段话，并举一个具体例子。" : "Explain this passage in plain language with a concrete example." },
+    { label: "Translate", icon: Languages, text: chinese ? "将这段话翻译成中文，保留关键术语的英文原文。" : `Translate this passage into ${target}. Keep technical terms in the original alongside the translation.` },
+    { label: "Summarize", icon: AlignLeft, text: chinese ? "概括这段话的核心观点和支持它的证据。" : "Summarize the main claim and the evidence for it." },
+  ]
+  const resize = (n: number) => setWidth(Math.max(25, Math.min(48, Math.round(n))))
+  return <aside aria-label="Reading assistant" className="reading-assistant" style={{ width: width + "%" }}>
+    <div className="assistant-divider focus-ring-inset" role="separator" aria-label="Assistant width"
+      aria-orientation="vertical" aria-valuemin={25} aria-valuemax={48} aria-valuenow={width} tabIndex={0}
+      title="Resize assistant · Double-click to reset" onDoubleClick={() => resize(32)}
+      onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId) }}
+      onPointerMove={e => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+        const box = e.currentTarget.parentElement!.parentElement!.getBoundingClientRect()
+        resize(100 * (box.right - e.clientX) / box.width)
+      }}
+      onKeyDown={e => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+        e.preventDefault()
+        resize(width + (e.key === "ArrowLeft" ? 2 : -2))
+      }} />
+    <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
+      <MessageSquareText aria-hidden className="size-4 text-muted-foreground" />
+      <h2 className="mr-auto text-sm font-semibold">Reading assistant</h2>
+      {!!turns.length && <Button variant="ghost" size="icon-sm" title="Clear conversation" aria-label="Clear conversation"
+        disabled={busy} onClick={() => replace(excerpt)}><RotateCcw /></Button>}
+      <Button variant="ghost" size="icon-sm" aria-label="Close assistant" title="Close assistant (Esc)" onClick={() => select(null)}><X /></Button>
+    </header>
+    {pending && <div role="status" className="flex flex-wrap items-center gap-1 border-b bg-muted/60 px-3 py-1 text-xs">
+      <span className="mr-auto min-w-0 basis-32 truncate">“{pending.quote}”</span>
+      <Button variant="outline" size="xs" disabled={busy} onClick={() => replace(pending)}>Use new selection</Button>
+      <Button variant="ghost" size="xs" onClick={() => setPending(undefined)}>Keep current</Button>
+    </div>}
+    {!excerpt ? <p className="px-4 py-5 text-sm leading-6 text-muted-foreground">Select a passage in the {props.mode === "pdf" ? "PDF on a single page" : "article"} to ask a question.</p> : <>
+      <div className="assistant-log" ref={log} aria-live="polite">
+        <div className="mb-2 flex items-center gap-1 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate">{excerpt.page ? "Page " + excerpt.page : excerpt.section || "Selected passage"}</span>
+          <Button variant="ghost" size="icon-xs" aria-label="Show in source" title="Show in source"
+            onClick={() => mark(container.current, excerpt, "jump")}><LocateFixed /></Button>
+          {onClip && !tooLong && <Button variant="ghost" size="icon-xs" aria-label="Save passage as evidence" title="Save passage as evidence"
+            onClick={() => onClip(excerpt)}><Highlighter /></Button>}
+          {(clipped || expanded) && <Button variant="ghost" size="icon-xs" aria-label={expanded ? "Collapse quote" : "Expand quote"} aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}><ChevronDown className={expanded ? "rotate-180" : ""} /></Button>}
+        </div>
+        <blockquote ref={quote} className="assistant-quote" dir="auto" data-expanded={expanded}>{excerpt.quote}</blockquote>
+        {tooLong ? <p role="alert" className="mt-3 text-xm text-warning">Select up to 4,000 characters to ask about this passage.</p> :
+          !turns.length && !busy && (!question || prompts.some(p => p.text === draft)) && <div className="mt-4 flex flex-wrap gap-1.5">
+            {prompts.map(({ label, icon: Icon, text }) => <Button type="button" key={label} variant="outline" size="sm" className="gap-1 px-1.5"
+              disabled={!!pending} onClick={() => suggest(text)}><Icon />{label}</Button>)}
+          </div>}
+        {turns.map(({ question, answer, by }, i) => <section key={i} data-exchange className="mt-5 grid gap-2">
+          <p dir="auto" className="max-w-[92%] justify-self-end rounded-xl rounded-br-sm bg-(--selection-tint) px-3 py-2 whitespace-pre-wrap">{question}</p>
+          <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Bot className="size-4 shrink-0" /><span className="mr-auto truncate">{by}</span>
+            <CopyButton label="Copy answer" size="icon-xs" value={answer} />
+          </div>
+          <p className="whitespace-pre-wrap" dir="auto">{answer}</p>
+        </section>)}
+        {busy && <p role="status" className="mt-4 text-xm text-muted-foreground">Asking {asking}…</p>}
+        <ProblemNote problem={problem ?? null} className="mt-4" />
+      </div>
+      {!tooLong && <div className="assistant-footer">
+        <div className="assistant-compose">
+          <Textarea ref={input} aria-label="Ask about this passage" dir="auto" placeholder={turns.length ? "Ask a follow-up…" : "Ask about this passage…"}
+            maxLength={1500} value={draft} readOnly={busy} onChange={e => update({ draft: e.target.value })}
+            onFocus={() => setEngaged(true)} onKeyDown={e => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing && !e.repeat) {
+                e.preventDefault()
+                send()
+              }
+            }} />
+          <div className="flex min-w-0 items-center justify-between gap-2 px-1.5 pb-1.5">
+            <AgentFields task={task} label="Reading" disabled={busy} defer={!engaged} />
+            <Button aria-label="Send question" title="Send question (⌘/Ctrl + Enter)" size="icon-sm" className="rounded-full"
+              disabled={!canSend} loading={busy} onClick={send}><ArrowUp /></Button>
+          </div>
+        </div>
+        <p className="mt-2 text-xs leading-4 text-muted-foreground">
+          {history.length ? `Sends this passage, your question and ${history.length} prior ${history.length === 1 ? "exchange" : "exchanges"}.` : "Sends only this passage and your question."}
+          {task.active?.local ? " Local model." : " Usage charges may apply."}
+        </p>
+      </div>}
+    </>}
+  </aside>
+}

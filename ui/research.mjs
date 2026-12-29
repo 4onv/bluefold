@@ -14,10 +14,20 @@ const screens = process.argv[2] === "--live" ? null : process.argv[2]
 if (screens) mkdirSync(screens, { recursive: true })
 const home = join(place, ".bluefold")
 mkdirSync(home)
+const passage = "Agents are measured on the same tasks before and after a change."
+const explanation = "Keeping the tasks fixed makes the two runs comparable. Look at which individual answers changed, even when the total score improves."
+const followUp = "A regression is a task that passed before the change and now fails."
+const pdfAnswer = "This passage names the results but gives no measurements."
 const reviewer = join(place, "review.cjs")
 writeFileSync(reviewer, `const text = require("node:fs").readFileSync(0, "utf8")
 if (text.includes("PRIVATE")) process.exit(1)
-const input = JSON.parse(text.split("\\n").find(line => line.startsWith('{"topic"')))
+const input = JSON.parse(text.split("\\n").find(line => line.startsWith('{"topic"') || line.startsWith('{"quote"')))
+if (input.quote) {
+  if (/Beside the paper|Try the same tasks|The judge|lab.example/.test(text)) process.exit(3)
+  console.log(JSON.stringify({ answer: input.quote === "Reliability results." ? ${JSON.stringify(pdfAnswer)}
+    : input.history.length ? ${JSON.stringify(followUp)} : ${JSON.stringify(explanation)} }))
+  process.exit(0)
+}
 const recommendations = input.papers?.slice(0, 2).map(p => ({
   id:p.id, why:"Example reading suggestion for a reliability study.", experiment:"Measure success before and after a tool change on the same tasks.",
   limitation:"Verify the evaluation split.", evidence:p.abstract.slice(0, 100).trim()
@@ -124,7 +134,7 @@ try {
   let address = await startServer()
   browser = await chromium.launch()
   page = await browser.newPage({ viewport: { width: 1250, height: 820 }, colorScheme: "light" })
-  const calls = [], errors = []
+  const calls = [], errors = [], questions = []
   page.setDefaultTimeout(live ? 38000 : 8000)
   page.on("pageerror", e => errors.push(e.message))
   page.on("response", response => { if (response.status() >= 400) errors.push(new URL(response.url()).pathname) })
@@ -132,6 +142,7 @@ try {
     const url = new URL(route.request().url())
     if (url.origin !== new URL(address).origin) { errors.push("external request"); return route.abort() }
     calls.push(url.pathname)
+    if (url.pathname === "/api/ask_reading_passage") questions.push(route.request().postDataJSON())
     return route.continue()
   })
   const button = name => page.getByRole("button", { name, exact: true })
@@ -139,6 +150,26 @@ try {
   const see = name => page.getByText(name, { exact: true }).first().waitFor()
   const tab = name => page.getByRole("tab", { name }).click()
   const field = name => page.getByLabel(name, { exact: true })
+  const assistant = page.getByRole("complementary", { name: "Reading assistant" })
+  const composer = assistant.getByRole("textbox", { name: "Ask about this passage" })
+  const send = assistant.getByRole("button", { name: "Send question" })
+  const closeAssistant = async () => {
+    await button("Close assistant").click()
+    await assistant.waitFor({ state: "hidden" })
+  }
+  const readerShot = async name => {
+    const input = await composer.boundingBox()
+    for (const toast of await page.locator("[data-sonner-toast]").all()) {
+      const bounds = await toast.boundingBox()
+      if (bounds && input) assert.ok(bounds.x + bounds.width <= input.x || bounds.y + bounds.height <= input.y, name + " toast covers composer")
+    }
+    if (screens) {
+      await page.waitForFunction(() => !document.querySelector("[data-sonner-toast]"))
+      await page.screenshot({ path: join(screens, name + ".png"), animations: "disabled" })
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name)
+    assert.ok(await assistant.evaluate(el => el.clientWidth >= el.scrollWidth && el.getBoundingClientRect().bottom <= innerHeight + 1), name)
+  }
   const chooseReviewer = async label => {
     await button(label + " agent").click()
     const options = page.getByRole("dialog", { name: label + " options" })
@@ -161,9 +192,12 @@ try {
         await page.locator(".pdfViewer .textLayer span").first().selectText()
         const quote = button("Add to notes")
         await quote.waitFor()
+        await assistant.waitFor()
+        await readerShot("pdf-assistant-390")
         const modes = await page.getByRole("group", { name: "Paper view" }).boundingBox()
         assert.ok(modes.x + modes.width <= (await quote.boundingBox()).x, "PDF toolbar overlap at 390px")
         if (screens) await page.screenshot({ path: join(screens, "pdf-selected-390.png") })
+        await closeAssistant()
         await page.evaluate(() => document.getSelection().removeAllRanges())
       }
       if (screens && width === 390 && name === "pdf-notes") await page.screenshot({ path: join(screens, "pdf-notes-390.png") })
@@ -270,6 +304,109 @@ try {
     for (const [name, href] of [["the other post", "https://lab.example/other"], ["the paper", "https://paper.example/a"], ["Open the chart “Score by step” at the original site", "https://lab.example/3"], ["Open the embedded media at the original site", "https://video.example/1"]]) assert.deepEqual(await leads(post.getByText(name, { exact: true })), [href, "_blank", "noreferrer"])
     assert.equal(await post.locator('a:not([href^="https://"]):not([href^="#"])').count(), 0)
     assert.equal(await post.getByText("the note", { exact: true }).getAttribute("href"), "#note")
+    // Width changes affect the prose itself, including posts styled by the typography plugin.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const measure = () => post.evaluate(el => el.clientWidth)
+    const wide = await measure()
+    assert.ok(wide > 740, "default reading measure should be wider than the old 604px")
+    await button("Reading appearance").click()
+    const widths = page.getByRole("radiogroup", { name: "Text width" })
+    const chooseWidth = async name => {
+      await widths.getByRole("radio", { name, exact: true }).click()
+      await page.waitForSelector('html[data-reading-width="' + name.toLowerCase() + '"]')
+      return measure()
+    }
+    assert.ok(await widths.getByRole("radio", { name: "Wide" }).isChecked())
+    assert.ok(await chooseWidth("Compact") < wide - 100)
+    assert.ok(await chooseWidth("Full") > wide + 100)
+    assert.equal(await chooseWidth("Wide"), wide)
+    await page.keyboard.press("Escape")
+    await widths.waitFor({ state: "hidden" })
+    if (screens) await page.screenshot({ path: join(screens, "post-wide.png"), animations: "disabled" })
+
+    // Drag the first sentence. Merely reading or copying a passage must not invoke a provider.
+    const selection = await post.locator("p").first().evaluate((p, text) => {
+      const range = new Range()
+      const start = p.firstChild.textContent.indexOf(text)
+      range.setStart(p.firstChild, start)
+      range.setEnd(p.firstChild, start + text.length)
+      const rect = range.getBoundingClientRect()
+      return { x: rect.x + 1, y: rect.y + rect.height / 2, end: rect.right }
+    }, passage)
+    const startCalls = calls.length
+    await page.mouse.move(selection.x, selection.y)
+    await page.mouse.down()
+    await page.mouse.move(selection.end, selection.y, { steps: 9 })
+    assert.equal(await assistant.isVisible(), false)
+    await page.mouse.up()
+    await assistant.getByText(passage).waitFor()
+    assert.equal(await composer.evaluate(input => document.activeElement === input), false)
+    assert.ok(!calls.slice(startCalls).some(path => /agents|agent_choices|ask_reading_passage/.test(path)))
+    const articleBox = await post.boundingBox()
+    assert.ok(articleBox.x + articleBox.width <= (await assistant.boundingBox()).x + 1)
+    await readerShot("post-assistant")
+    const divider = assistant.getByRole("separator", { name: "Assistant width" })
+    await divider.press("ArrowLeft")
+    assert.equal(await divider.getAttribute("aria-valuenow"), "34")
+    await divider.press("ArrowRight")
+    assert.equal(await divider.getAttribute("aria-valuenow"), "32")
+    await assistant.getByRole("button", { name: "Explain", exact: true }).click()
+    assert.ok((await composer.inputValue()).trim())
+    assert.equal(questions.length, 0)
+    await chooseReviewer("Reading")
+    const request = "Why keep the tasks fixed?"
+    await composer.fill(request)
+    assert.equal(questions.length, 0)
+    await send.click()
+    await assistant.getByText(explanation).waitFor()
+    const recipient = { agent: "reviewer", model: null, effort: null }
+    assert.deepEqual(questions, [{ ...recipient, quote: passage, question: request, history: [] }])
+    const next = "What counts as a regression?"
+    await composer.fill(next)
+    await composer.press("ControlOrMeta+Enter")
+    await assistant.getByText(followUp).waitFor()
+    assert.deepEqual(questions[1], { ...recipient, quote: passage, question: next,
+      history: [{ question: request, answer: explanation }] })
+    await page.waitForFunction(text => [...(CSS.highlights.get("reader-passage") ?? [])][0]?.toString() === text, passage)
+    await page.emulateMedia({ colorScheme: "dark" })
+    await page.waitForSelector("html.dark")
+    await readerShot("post-assistant-dark")
+    await page.emulateMedia({ colorScheme: "light" })
+    await page.waitForSelector("html:not(.dark)")
+    await closeAssistant()
+    await button("Ask agent").press("Enter")
+    await assistant.getByText(followUp).waitFor()
+    await post.locator("li").filter({ hasText: "Every task" }).selectText()
+    await button("Keep current").click()
+    await assistant.getByText(followUp).waitFor()
+
+    // A fresh selection cannot redirect a draft or share a previous exchange about another passage.
+    const draft = "How would you test that?"
+    await composer.fill(draft)
+    await post.locator("li").filter({ hasText: "The judge" }).selectText()
+    await button("Use new selection").waitFor()
+    assert.equal(await composer.inputValue(), draft)
+    assert.ok(await send.isDisabled())
+    await button("Use new selection").click()
+    await assistant.locator("blockquote").filter({ hasText: "The judge" }).waitFor()
+    assert.equal(await composer.inputValue(), draft)
+    assert.equal(await assistant.getByText(followUp).count(), 0)
+    assert.equal(await assistant.getByRole("button", { name: "Translate", exact: true }).count(), 0)
+    await composer.fill("")
+    await assistant.getByRole("button", { name: "Translate", exact: true }).click()
+    assert.ok((await composer.inputValue()).trim())
+    assert.equal(questions.length, 2)
+    await page.setViewportSize({ width: 390, height: 820 })
+    await page.waitForFunction(() => {
+      const [range] = CSS.highlights.get("reader-passage") ?? []
+      const view = document.querySelector(".reading-scroll").getBoundingClientRect()
+      const quote = range?.getBoundingClientRect()
+      return quote && quote.top >= view.top && quote.bottom <= view.bottom
+    })
+    await readerShot("post-assistant-390")
+    await composer.press("Escape")
+    await assistant.waitFor({ state: "hidden" })
+    await page.setViewportSize({ width: 1250, height: 820 })
     const before = page.url()
     await post.locator("sup a").first().click()
     await page.waitForFunction(() => { const { top, bottom } = document.getElementById("user-content-note").getBoundingClientRect(); return top > 0 && bottom < innerHeight })
@@ -398,6 +535,7 @@ try {
     await button("Read text").click()
     const area = page.locator(".reading-scroll")
     await area.locator("math msup").waitFor({ state: "attached" })
+    assert.ok(await area.locator("p.reading-copy").first().evaluate(p => p.clientWidth > 740))
     await button("Contents").click()
     await page.getByRole("menuitem", { name: "Evaluation method" }).click()
     const section = area.getByRole("heading", { name: "Evaluation method" })
@@ -431,12 +569,22 @@ try {
       selection.removeAllRanges()
       selection.addRange(range)
     })
+    await assistant.getByText("Check the paired observations").waitFor()
+    assert.doesNotMatch(await assistant.innerText(), /What counts as a regression/)
+    assert.equal(await composer.inputValue(), "")
+    await readerShot("reading-assistant")
     await button("Add to notes").click()
+    await assistant.waitFor({ state: "hidden" })
     assert.match(await field("Private notes").inputValue(), /Check the paired observations/)
     await button("Close notes").click()
+    await button("Ask agent").click()
+    await composer.fill("Does this control for task difficulty?")
     await button("Overview").click()
     await button("Read offline text").click()
     await area.locator("math").waitFor()
+    await button("Ask agent").click()
+    assert.equal(await composer.inputValue(), "Does this control for task difficulty?")
+    await closeAssistant()
     await page.waitForFunction(() => document.querySelector(".reading-scroll").scrollTop > 1000)
     await shot("reading")
     // The same paragraph appears in more than one section. Save this occurrence only.
@@ -532,7 +680,26 @@ try {
   await at(2)
   if (!live) {
     await fitted(2, true)
-    await capture(page.locator('.pdfViewer .page[data-page-number="2"] .textLayer span').first())
+    await button("Close notes").click()
+    await fitted(2, true)
+    const pdfText = page.locator('.pdfViewer .page[data-page-number="2"] .textLayer span').first()
+    await pdfText.selectText()
+    await assistant.getByText("Reliability results.").waitFor()
+    await fitted(2, true)
+    await readerShot("pdf-assistant")
+    await assistant.getByRole("button", { name: "Summarize", exact: true }).click()
+    const summary = await composer.inputValue()
+    assert.ok(summary.trim())
+    assert.equal(questions.length, 2)
+    await chooseReviewer("Reading")
+    await send.click()
+    await assistant.getByText(pdfAnswer).waitFor()
+    assert.deepEqual(questions[2], { agent: "reviewer", model: null, effort: null,
+      quote: "Reliability results.", question: summary.trim(), history: [] })
+    assert.doesNotMatch(JSON.stringify(questions), /Beside the paper|Try the same tasks|PRIVATE|lab.example/)
+    await closeAssistant()
+    await fitted(2, true)
+    await capture(pdfText)
     await button("Zoom options").click()
     assert.equal(await page.getByRole("menuitemradio", { name: "Fit page", exact: true }).isChecked(), true)
     await page.keyboard.press("Escape")
@@ -682,6 +849,7 @@ try {
     await shot("results")
   }
   assert.deepEqual(errors, [])
+  if (!live) assert.equal(questions.length, 3, "no other reader actions should send a question")
   console.log("Research passed", live ? "(public indexes, stand-in agent)" : "(offline)", "latest papers and posts, reading a post, what is close to the library, keywords, recommendations, save, PDF reading, notes, filters, dismissal, five types of evidence, local passage links, report handoff, restart, removal and responsive layouts")
 } catch (e) {
   if (page) console.error((await page.locator("body").innerText()).slice(0, 950))

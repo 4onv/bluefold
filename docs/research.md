@@ -129,7 +129,7 @@ Select a result or saved paper and choose **Open reader**. The top bar keeps **O
 - **Text** gives you a single column with adjustable type. Open **Contents** to jump to a section. The footer shows your section, scroll progress and estimated reading time remaining. Bluefold typesets supported formulas in new copies and keeps unrecognized expressions as plain text. Some papers have no arXiv HTML version. Use PDF for those papers and to verify equations, figures and tables.
 - **PDF** shows the original pages. Jump by page number or use **Contents** when the file includes an outline. Follow an internal citation and choose **Back to page** to return. Open **Zoom options** to fit the width, fit a page or use actual size. Click the percentage to reset. Trackpad pinch also works.
 
-Use **Aa** to change the reading font and size in text, abstracts, posts and research reports without changing the interface. These controls are also available in **Settings → Appearance**. Use **⌘F** or **Ctrl+F** to search an open text or PDF. Enter advances to the next match, Shift+Enter goes back and Escape closes search.
+Use **Aa** to change the reading font and size in text, abstracts, posts and research reports without changing the interface. For paper text, abstracts and posts, choose **Compact**, **Wide** (default) or **Full** to adjust the column width. Bluefold remembers your choice in **Settings → Appearance**. Use **⌘F** or **Ctrl+F** to search an open text or PDF. Enter advances to the next match, Shift+Enter goes back and Escape closes search.
 
 Select a passage in a saved item and click **Add to notes**. The excerpt joins your private draft. Edit it in **Notes**, optionally choose **Mark as read**, then click **Save notes**. Bluefold remembers the last view, approximate text position and PDF page separately. Scrolling to the end leaves the read flag unchanged.
 
@@ -145,6 +145,14 @@ Select a post and choose **Open reader** to read it in the window. Bluefold down
 - A post that you read but did not save is deleted at the first refresh after a day.
 
 [Defuddle](https://github.com/kepano/defuddle) finds the article in the page, [DOMPurify](https://github.com/cure53/DOMPurify) removes everything active from it and [Temml](https://temml.org) sets the formulas.
+
+## Ask about a passage
+
+Select text in a paper or post to open **Reading assistant** beside the source. In a PDF, select text on one page. If Notes is open, click **Ask agent** to switch panels. Drag the divider to resize the panel or double-click to reset it. In a narrow window the conversation appears below the text.
+
+Write a question or use **Explain**, **Translate** or **Summarize** to start an editable draft. Choose an agent, then click the send arrow or press **⌘Enter** or **Ctrl+Enter**. **Show in source** takes you back to the highlighted passage. Press Escape to hide the panel and **Ask agent** to reopen it. Each view keeps its conversation while the reader stays open in the same project.
+
+Selecting text sends nothing to an agent. Sending a question shares the selected passage (up to 4,000 characters), your question and up to three recent exchanges about that passage with the same agent and model. Private notes and the rest of the article stay out of the request. Bluefold records usage without saving a transcript. Your provider may retain requests.
 
 ## Data and accounts
 

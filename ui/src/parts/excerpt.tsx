@@ -24,7 +24,7 @@ const elementAt = (node: Node) => node instanceof Element ? node : node.parentEl
 const clean = (text: string) => text.trim().replace(/\s+/g, " ")
 
 /** Restrict evidence to the original source. Notes, agent guides and reader controls stay out. */
-function capture(container: HTMLElement | null, source: Paper | Post, mode: ExcerptInput["mode"]) {
+export function captureExcerpt(container: HTMLElement | null, source: Paper | Post, mode: ExcerptInput["mode"]) {
   const selection = document.getSelection()
   if (!container || !selection || selection.isCollapsed || selection.rangeCount !== 1) return
   const range = selection.getRangeAt(0)
@@ -62,7 +62,7 @@ function capture(container: HTMLElement | null, source: Paper | Post, mode: Exce
 export function useExcerpt(container: Container, source: Paper | Post, mode: ExcerptInput["mode"]): ExcerptInput | undefined {
   const [excerpt, setExcerpt] = useState<ExcerptInput>()
   useEffect(() => {
-    const update = () => setExcerpt(capture(container.current, source, mode))
+    const update = () => setExcerpt(captureExcerpt(container.current, source, mode))
     document.addEventListener("selectionchange", update)
     return () => document.removeEventListener("selectionchange", update)
   }, [container, source, mode])
@@ -84,7 +84,7 @@ export function EvidenceButton({ container, source, mode, onClip }: {
 
 /** Selection.toString() inserts whitespace between blocks and PDF spans. Locate the same words
  * across text nodes without rewriting the source HTML. Never guess among duplicate matches. */
-function locate(root: Element, anchor: ExcerptInput) {
+export function locateExcerpt(root: Element, anchor: ExcerptInput) {
   const text = root.textContent ?? ""
   const compact = (s: string) => s.replace(/\s/g, "")
   const needle = compact(anchor.quote)
@@ -114,7 +114,7 @@ function locate(root: Element, anchor: ExcerptInput) {
 export const clearEvidence = () => { CSS.highlights?.delete("bluefold-evidence") }
 
 export function revealEvidence(root: Element | null, scroll: HTMLElement, anchor: ExcerptInput) {
-  const range = root && locate(root, anchor)
+  const range = root && locateExcerpt(root, anchor)
   if (!range) {
     toast.warning("Could not locate this passage in the current copy. Your saved excerpt is unchanged.")
     return

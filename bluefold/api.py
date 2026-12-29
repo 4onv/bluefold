@@ -181,7 +181,7 @@ __all__ = [
     "research_plan", "research_sources", "research_brief", "research_reports", "research_report", "remove_research_report",
     "review_research_finding", "research_source", "save_research_draft", "research_drafts", "research_draft", "remove_research_draft",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
-    "download_pdf", "keep_place", "keep_reading_place", "reading_list", "refresh_reading_list",
+    "download_pdf", "keep_place", "keep_reading_place", "ask_reading_passage", "reading_list", "refresh_reading_list",
     "read_post", "save_post", "saved_posts", "update_post", "remove_post",
     "import_agent_run", "agent_efficiency", "case_contrast", "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "research_experiments", "record_iteration", "iterations", "delete_iteration",
     "automatic_diagnosis", "diagnosis_groups", "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",
@@ -848,6 +848,12 @@ def trace_training_data(project, method, ids):
 
 
 # Research
+
+
+@call
+def ask_reading_passage(quote, question, agent, model=None, effort=None, history=None):
+    """Ask about one selected passage without reading the library or saving the conversation."""
+    return _paper_agent.passage(quote, question, agent, model, effort, history)
 
 
 @call

@@ -271,17 +271,20 @@ const fieldRow = "grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x
 const hint = "text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere]"
 
 /** This control only appears at an explicit request surface. Opening the app does not start a program. */
-export function AgentFields({ task, label, disabled }: { task: TaskAgent; label: string; disabled: boolean }) {
+export function AgentFields({ task, label, disabled, defer = false }: { task: TaskAgent; label: string; disabled: boolean; defer?: boolean }) {
   const { agents, discover, choose, selected, preference, ready, busy, looking, stale, error, title, reading, read, choice, names } = task
-  const program = selected?.kind === "program" ? selected.id : null
-  useEffect(() => { discover() }, [discover])
+  // Opening a selection automatically must not start a CLI or probe model servers.
+  const [opened, setOpened] = useState(false)
+  const enabled = !defer || opened
+  const program = enabled && selected?.kind === "program" ? selected.id : null
+  useEffect(() => { if (enabled) discover() }, [discover, enabled])
   useEffect(() => { if (program) void read(program, "old") }, [program, read])
   const model = modelOf(choice, reading.data?.models ?? [])
   const limit = closest(reading.data, preference?.model ?? null, useNow())
   const display = stale ? "Unavailable" : preference ? title : looking ? "Checking agents…" : "Choose agent"
   const detail = [names.model ?? reading.data?.usual, names.effort].filter(Boolean).join(" · ")
   const description = [title, detail, stale ? "Unavailable" : limit && `${limit.name} · ${Math.round(limit.used)}% used`].filter(Boolean).join(" · ")
-  return <Popover.Root>
+  return <Popover.Root onOpenChange={open => { if (open) setOpened(true) }}>
     <Popover.Trigger asChild>
       <Button type="button" size="sm" variant="ghost" disabled={disabled} aria-label={label + " agent"} aria-description={description}
         title={description} className="group w-fit max-w-full min-w-0 gap-1.5 px-1.5 font-normal data-[state=open]:bg-control-hover">

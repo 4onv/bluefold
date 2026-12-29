@@ -50,7 +50,7 @@ def test_color_theme_is_independent_of_light_and_dark_mode(settings, palette):
     None, [], "dark", {1: True}, {"agent": None}, {"token": "private"}, {"automatic": True},
     {"theme": "blue"}, {"font": "private"}, {"fontSize": "14"}, {"fontSize": 14.0},
     {"colorTheme": "dark"}, {"colorTheme": False}, {"readingSize": 33}, {"readingFont": "private"},
-    {"reduceMotion": 1}, {"rememberLogs": "false"}, {"workflowAttempts": True},
+    {"readingWidth": "private"}, {"readingWidth": 800}, {"reduceMotion": 1}, {"rememberLogs": "false"}, {"workflowAttempts": True},
     {"workflowAttempts": 6}, {"startPage": []}, {"codeFont": {}}, {"logRefresh": 1}, {"liveRefresh": 0},
 ])
 def test_reject_whole_patch_without_echoing_input(settings, bad):
@@ -73,9 +73,13 @@ def test_damaged_preferences_recover_and_filter_unknown_fields(settings):
     assert json.loads(settings.read_text()) == {"logRefresh": 10, "font": "system"}
 
 
-def test_reading_preferences_are_independent_of_interface_type(settings):
+@pytest.mark.parametrize("width", ["compact", "wide", "full"])
+def test_reading_preferences_are_independent_of_interface_type(settings, width):
     api.set_client_preferences({"fontSize": 12, "font": "mono"})
     api.set_client_preferences({"readingSize": 19, "readingFont": "serif"})
+    api.set_client_preferences({"readingWidth": width})
+    assert api.client_preferences()["readingWidth"] == width
+    api.set_client_preferences({"readingWidth": None})
     assert api.client_preferences() == {"fontSize": 12, "font": "mono", "readingSize": 19, "readingFont": "serif"}
 
 

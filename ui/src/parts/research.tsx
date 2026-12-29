@@ -7,6 +7,7 @@ import { AgentFields, useTaskAgent } from "@/parts/agent-switcher"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { clearEvidence, EvidenceButton, revealEvidence, type EvidenceProps } from "@/parts/excerpt"
+import { useReadingAssistant } from "@/parts/reading-assistant"
 import { ReadingPane } from "@/parts/reading-pane"
 import { queueReadingWrite, ReadingOptions, useReadingPlace, type ReadingPlace } from "@/parts/reading-tools"
 import { ProblemNote } from "@/parts/state"
@@ -184,7 +185,6 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
     if (last === "text" && saved?.hasText) return "text"
     return last !== "overview" && saved?.hasPdf ? "pdf" : "overview"
   })
-  const [details, setDetails] = useState(!!paper.guide && paper.ref !== saved?.ref) // a new guide is worth a look
   const [fetching, setFetching] = useState<"text" | "pdf">()
   const place = useRef(anchor?.page ?? saved?.page ?? 1)
   const guideTask = useTaskAgent(project ?? undefined)
@@ -197,6 +197,10 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
   const target = encodeURIComponent(paper.id)
   const id = saved?.id
   const pdf = mode === "pdf"
+  const { details, setDetails, trigger, assistant } = useReadingAssistant({
+    project, source: paper, container: mode === "overview" ? abstract : reader,
+    mode: mode === "overview" ? "abstract" : mode, onClip,
+  }, mode !== "overview" && !!paper.guide && paper.ref !== saved?.ref)
   const progress = useReadingPlace("paper", id, saved?.readingPlace, mode, refresh, !!anchor)
 
   // Remember the page a moment after it stops changing, and at once when the paper is closed.
@@ -311,7 +315,7 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
     <ProblemNote problem={work.problem} />
     {work.going && <p role="status" className="text-xm text-muted-foreground">{fetching ? "Downloading " + (fetching === "text" ? "text" : "PDF") + " from arXiv…" : "Working…"}</p>}
   </>
-  const side = details && <aside aria-label="Notes and abstract" className={panel}>
+  const side = <>{assistant}{details && <aside aria-label="Notes and abstract" className={panel}>
     <div className="flex items-center justify-between"><h2 className="font-medium">Notes and abstract</h2>
       <Button size="icon-sm" variant="ghost" aria-label="Close notes" onClick={() => setDetails(false)}><X /></Button>
     </div>
@@ -320,8 +324,9 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
     {top}
     <div className="-ml-2.5 flex flex-wrap items-center gap-1">{links}</div>
     {about}
-  </aside>
+  </aside>}</>
   const actions = <>
+    {trigger}
     {quote(() => setDetails(true))}
     <EvidenceButton container={reader} source={paper} mode={pdf ? "pdf" : "text"} onClip={onClip} />
     <Button variant="ghost" size="sm" aria-label="Notes" title="Notes" aria-pressed={details} onClick={() => setDetails(!details)}><NotebookPen /><span className="reader-label">Notes</span></Button>
@@ -345,35 +350,40 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
   return <div data-pane="full" className={pane}>
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5">
       <div className="flex items-center gap-1">{leaving}{modes}</div>
-      <div className="flex flex-wrap items-center gap-1"><ReadingOptions />{links}</div>
+      <div className="flex flex-wrap items-center gap-1"><ReadingOptions />{trigger}{links}</div>
     </div>
-    <div ref={overview} className="min-h-0 overflow-y-auto">
-      <article className="reading-column grid gap-6">
-        {top}
-        {status}
-        {evidence && evidence.mode !== "abstract" && <p role="status" className="text-xm text-muted-foreground">
-          This {evidence.mode === "pdf" ? "PDF" : "text"} is no longer on this computer. The saved excerpt is still in your study.
-        </p>}
-        {about}
-        {(!saved?.hasText || !saved?.hasPdf) && <p className="text-xs leading-5 text-muted-foreground">
-          {saved ? "Text and PDF download from arXiv on first use." : "Choosing Text or PDF saves this paper and downloads that format from arXiv."} Downloaded copies open offline.
-        </p>}
-        {fields()}
-      </article>
+    <div className="reading-layout relative flex min-h-0 flex-1">
+      <div ref={overview} data-reader-overview className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <article className="reading-column grid gap-6">
+          {top}
+          {status}
+          {evidence && evidence.mode !== "abstract" && <p role="status" className="text-xm text-muted-foreground">
+            This {evidence.mode === "pdf" ? "PDF" : "text"} is no longer on this computer. The saved excerpt is still in your study.
+          </p>}
+          {about}
+          {(!saved?.hasText || !saved?.hasPdf) && <p className="text-xs leading-5 text-muted-foreground">
+            {saved ? "Text and PDF download from arXiv on first use." : "Choosing Text or PDF saves this paper and downloads that format from arXiv."} Downloaded copies open offline.
+          </p>}
+          {fields()}
+        </article>
+      </div>
+      {assistant}
     </div>
     {asking}
   </div>
 }
 
 /** A blog post in the window. The page is downloaded once, and a saved post stays on this computer. */
-export function PostReader({ post, saved, back, refresh, save, anchor, onClip }: EvidenceProps & {
-  post: Post; saved?: SavedPost; back: () => void; refresh: () => void; save: (post: Post) => Promise<void>
+export function PostReader({ project, post, saved, back, refresh, save, anchor, onClip }: EvidenceProps & {
+  project: string | null; post: Post; saved?: SavedPost; back: () => void; refresh: () => void; save: (post: Post) => Promise<void>
 }) {
   const reader = useRef<HTMLDivElement>(null)
   const summary = useRef<HTMLParagraphElement>(null)
   const [showSummary, setShowSummary] = useState(anchor?.mode === "summary")
   const [page, setPage] = useState<string>()
-  const [details, setDetails] = useState(false)
+  const { details, setDetails, trigger, assistant } = useReadingAssistant({
+    project, source: post, container: showSummary ? summary : reader, mode: showSummary ? "summary" : "post", onClip,
+  })
   const loading = useAction()
   const work = useAction()
   // A short feed summary must not replace the full article's scroll position.
@@ -399,6 +409,7 @@ export function PostReader({ post, saved, back, refresh, save, anchor, onClip }:
       </>}
       actions={<>
         <Button variant="ghost" size="sm" asChild><a href={post.url} target="_blank" rel="noreferrer">Original<ExternalLink /></a></Button>
+        {trigger}
         {quote(() => setDetails(true))}
         <EvidenceButton container={showSummary ? summary : reader} source={post} mode={showSummary ? "summary" : "post"} onClip={onClip} />
         {saved ? <Button variant="ghost" size="sm" aria-label="Notes" title="Notes" aria-pressed={details} onClick={() => setDetails(!details)}><NotebookPen /><span className="reader-label">Notes</span></Button>
@@ -410,13 +421,13 @@ export function PostReader({ post, saved, back, refresh, save, anchor, onClip }:
         <ProblemNote problem={loading.problem}><button type="button" className="rounded-sm underline underline-offset-2 focus-ring" onClick={() => load()}>{cached ? "Download from site" : "Try again"}</button></ProblemNote>
         {loading.going && <p role="status" className="text-xm text-muted-foreground">Opening the post…</p>}
       </>}
-      aside={saved && details && <aside aria-label="Notes" className={panel}>
+      aside={<>{assistant}{saved && details && <aside aria-label="Notes" className={panel}>
         <div className="flex items-start justify-between gap-2"><h2 className="text-base leading-6 font-semibold">{post.title}</h2>
           {bin}<Button size="icon-sm" variant="ghost" aria-label="Close notes" onClick={() => setDetails(false)}><X /></Button>
         </div>
         <ProblemNote problem={work.problem} />
         {fields()}
-      </aside>}>
+      </aside>}</>}>
       {showSummary && <>
         <p ref={summary} data-reading-text="" className="reading-copy">{post.summary}</p>
         <Button size="sm" className="mt-5" variant="outline" onClick={() => setShowSummary(false)}>Read full post</Button>

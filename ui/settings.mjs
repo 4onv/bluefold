@@ -154,6 +154,8 @@ try {
   await field("Interface font").selectOption("inter")
   await field("Code font").selectOption("courier")
   await field("Text size").selectOption("16")
+  assert.equal(await field("Reading width").inputValue(), "wide")
+  await field("Reading width").selectOption("compact")
   await toggle("Reduce motion").click()
   await checkWidth("dark")
   assert.equal(await page.locator("html").getAttribute("data-font"), "inter")
@@ -181,13 +183,13 @@ try {
   await tab("Updates").click()
   await panel.getByText(/Bluefold → Check for Updates/).waitFor()
   const stored = await saved()
-  assert.deepEqual(stored, {theme:"dark", colorTheme:"vscode", font:"inter", codeFont:"courier", fontSize:16, reduceMotion:true,
+  assert.deepEqual(stored, {theme:"dark", colorTheme:"vscode", font:"inter", codeFont:"courier", fontSize:16, readingWidth:"compact", reduceMotion:true,
     startPage:"research", researchTab:"library", homeMode:"agent", sidebarCollapsed:true,
     liveRefresh:5, logRefresh:10, workflowAttempts:3, trainingMethod:"dpo", rememberLogs:false, showRecent:false})
   await dismiss()
   await page.evaluate(() => localStorage.clear())
   await page.reload()
-  await page.waitForSelector("html.dark[data-color-theme=vscode][data-reduce-motion]")
+  await page.waitForSelector("html.dark[data-color-theme=vscode][data-reduce-motion][data-reading-width=compact]")
   await page.waitForSelector("aside[data-collapsed]")
   await page.getByRole("tab", { name: /Library/, selected: true }).waitFor()
   await page.goto(new URL("/#/home", address).href)
@@ -218,7 +220,7 @@ try {
   }
   await tab("Appearance").click()
   await button("Restore defaults").click()
-  await page.waitForSelector("html:not(.dark)[data-color-theme=bluefold][data-font=system][data-font-size='13']")
+  await page.waitForSelector("html:not(.dark)[data-color-theme=bluefold][data-font=system][data-font-size='13'][data-reading-width=wide]")
   assert.equal((await saved()).colorTheme, "bluefold")
   assert.equal((await saved()).workflowAttempts, 3)
   await dismiss()

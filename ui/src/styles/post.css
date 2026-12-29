@@ -16,12 +16,17 @@
   --tw-prose-pre-bg: var(--muted);
   --tw-prose-th-borders: var(--border);
   --tw-prose-td-borders: var(--border);
-  max-width: none;
   overflow-wrap: anywhere;
 }
+/* Use the reader's measure, including for extracted articles with the prose plugin. */
+.post.prose { max-width: none; }
+.post.prose p { margin-block: 1em; }
+.post.prose :is(figure, img, video) { max-width: 100%; }
+.post.prose figure { margin-inline: 0; }
 .post :is(h1, h2, h3, h4) { font-weight: 600; line-height: 1.35; text-wrap: balance; }
 .post h1 { font-size: 1.5em; margin: 2em 0 .8em; }
-.post > :first-child, .post > :first-child > :first-child { margin-top: 0; }
+.post.prose > :first-child, .post.prose > :first-child > :first-child { margin-top: 0; }
+.post.prose > :last-child { margin-bottom: 0; }
 .post a { font-weight: inherit; text-underline-offset: 2px; text-decoration-color: var(--muted-foreground); }
 .post :is(table, pre, math[display="block"]) { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
 .post table { display: block; width: max-content; font-variant-numeric: tabular-nums; overflow-wrap: normal; }
