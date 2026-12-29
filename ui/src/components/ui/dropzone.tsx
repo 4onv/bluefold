@@ -7,8 +7,8 @@ import { Button } from "./button.js"
 type DropzoneProps = Omit<ComponentProps<"div">, "onDrop"> & {
   /** Receives the files that match `accept`, from the picker or a drop. */
   onFiles: (files: File[]) => void
-  /** Receives files that were turned away because of their type, or because only one is allowed. */
-  onReject?: (files: File[]) => void
+  /** Receives refused files. Return false to reject the entire drop. */
+  onReject?: (files: File[]) => void | false
   /** Same format as the `accept` attribute, for example `audio/*,.csv`. */
   accept?: string
   multiple?: boolean
@@ -49,8 +49,8 @@ function Dropzone({
     const allowed = files.filter(file => matches(file, accept))
     const taken = multiple ? allowed : allowed.slice(0, 1)
     const refused = files.filter(file => !taken.includes(file))
+    if (refused.length && onReject?.(refused) === false) return
     if (taken.length) onFiles(taken)
-    if (refused.length) onReject?.(refused)
   }
 
   function endDrag() {

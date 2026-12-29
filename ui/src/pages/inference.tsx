@@ -105,8 +105,9 @@ function Findings({ data }: { data: Result }) {
   const [shown, show] = useState(8)
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState("all")
+  const fields = (r: Result["rows"][number]) => [r.name, outcomes[r.change], r.reason && issues[r.reason][0]]
   const matches = matching(query)
-  const visible = data.rows.filter(r => (filter === "all" || filter === r.change) && matches(r.name, outcomes[r.change], r.reason && issues[r.reason][0]))
+  const visible = data.rows.filter(r => (filter === "all" || filter === r.change) && matches(fields(r)))
   return <>
     {data.status === "attention" && <section className="grid gap-1">
       <SectionHeader title="Before you decide" />
@@ -116,7 +117,7 @@ function Findings({ data }: { data: Result }) {
     {!!data.rows.length && <section className="grid min-w-0 gap-2">
       <SectionHeader title="Cases to inspect" />
       {data.rows.length > 1 && <RecordSearch label="Find a case" query={query} change={v => { setQuery(v); show(8) }}
-        total={data.rows.length} found={visible.length}>
+        total={data.rows.length} suggestions={() => visible.flatMap(fields)} found={visible.length}>
         <Select value={filter} onValueChange={value => { setFilter(value); show(8) }}>
           <SelectTrigger size="sm" className="max-w-full" aria-label="Case change"><SelectValue /></SelectTrigger>
           <SelectContent>

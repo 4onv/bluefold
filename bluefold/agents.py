@@ -96,7 +96,7 @@ def _claude_status(path):
     except (OSError, ValueError):
         return None, None
     # A timeout can still leave a full JSON object on stdout. Require both signals.
-    if not isinstance(found, dict):
+    if not isinstance(found, dict) or found.get("error") or found.get("errors"):
         return None, None
     if code == 1 and found.get("loggedIn") is False:
         return False, None
@@ -111,21 +111,28 @@ _CLAUDE_CHECKS = {}
 _CLAUDE_LOCK = threading.Lock()
 
 
-def claude_account(path):
-    """Share only an in-flight check between discovery and usage. Never cache the user's login."""
+def claude_account(path, *, fresh=False):
+    """Share in-flight checks only. A post-login check supersedes any older probe."""
     env = environment()
     key = (path, env.get("HOME"), env.get("CLAUDE_CONFIG_DIR"))
     with _CLAUDE_LOCK:
-        pending = _CLAUDE_CHECKS.get(key)
+        pending = None if fresh else _CLAUDE_CHECKS.get(key)
         if pending is None:
             _CLAUDE_CHECKS[key] = check = Future()
     if pending is not None:
         return pending.result()
     try:
         result = _claude_status(path)
-        if result[0] is False:
-            # One missed Keychain read must not erase a working account's model list.
-            result = _claude_status(path)
+        if result[0] is not True:
+            # Retry a missed Keychain read or inconclusive CLI response. Only
+            # two definite negatives can clear a plan or trigger a switch.
+            time.sleep(0.15)
+            retry = _claude_status(path)
+            if retry[0] is True or result[0] is False:
+                result = retry
+        with _CLAUDE_LOCK:
+            if _CLAUDE_CHECKS.get(key) is not check:
+                result = None, None
         check.set_result(result)
         return result
     except BaseException as exc:
@@ -133,7 +140,8 @@ def claude_account(path):
         raise
     finally:
         with _CLAUDE_LOCK:
-            del _CLAUDE_CHECKS[key]
+            if _CLAUDE_CHECKS.get(key) is check:
+                del _CLAUDE_CHECKS[key]
 
 
 def codex_account(path):
@@ -620,10 +628,25 @@ def show_server(id, a):
 
 def look(id):
     """What is on this computer, without asking the agent anything."""
+    pinned = _PROFILE.get()
     with account_scope(id) as profile:
         result = _look(id)
         if profile:
+            # Discovery may choose a replacement. A job checking the profile
+            # it was approved to use must never see another login's status.
+            if id == "claude" and not pinned and result["signedIn"] is False:
+                from . import choices
+
+                checks = {}
+                replacement = choices.rotate(profile, signed_out=True, checks=checks)
+                if replacement:
+                    result.update(switchedFrom=profile.name, signedIn=True, account=checks[replacement.id][1], customConfig=bool(replacement.directory))
+                    profile = replacement
             state = agent_accounts.listing(id)
+            if id == "claude" and not pinned and state["active"] != profile.id:
+                # Another window or a manual selection won the race.
+                with account_scope(id, profile=agent_accounts.current(id)):
+                    return look(id)
             result["profile"] = dict(id=profile.id, name=profile.name, count=len(state["accounts"]),
                                      autoSwitch=state["autoSwitch"], signIn=profile.sign_in)
             result["signIn"] = profile.sign_in
@@ -674,6 +697,7 @@ def accounts(state, refresh=False):
     id = state["agent"]
     provider = known(id)
     path = shutil.which(provider["program"]) if refresh else None
+    profile = agent_accounts.current(id) if path and id == "claude" and state["autoSwitch"] else None
 
     def summary(item):
         signed, plan = None, None
@@ -684,10 +708,23 @@ def accounts(state, refresh=False):
                     from . import choices
 
                     choices.forget(id)
-        return dict(item, signedIn=signed, account=plan)
+        return item["id"], (signed, plan)
 
     with ThreadPoolExecutor(3) as pool:
-        return {**state, "accounts": list(pool.map(summary, state["accounts"]))}
+        checks = dict(pool.map(summary, state["accounts"]))
+    if profile and profile.id == state["active"] and checks[profile.id][0] is False:
+        from . import choices
+
+        replacement = choices.rotate(profile, signed_out=True, checks=checks)
+        # Account settings can change while CLI processes are running.
+        state = agent_accounts.listing(id)
+        if replacement and state["active"] == replacement.id:
+            state["switchedFrom"] = profile.name
+    rows = []
+    for item in state["accounts"]:
+        signed, plan = checks.get(item["id"], (None, None))
+        rows.append(dict(item, signedIn=signed, account=plan))
+    return {**state, "accounts": rows}
 
 
 def listing():
@@ -761,6 +798,11 @@ def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds
         try:
             return _ask(id, prompt, schema, model, keep_out, check, seconds, effort, role, use, request_id)
         except Problem as error:
+            if id == "claude" and error.code == "agent_signed_out":
+                from . import choices
+
+                choices.switch_after_sign_out(profile)
+                raise Problem("Claude Code is not signed in. Open Agents and choose Sign in.", "agent_signed_out", link=error.link) from None
             if profile and error.code == "agent_limit":
                 from . import choices
 

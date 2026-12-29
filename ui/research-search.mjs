@@ -106,6 +106,13 @@ try {
     await role("tab", "Search & compare").click()
     await local.waitFor()
   }
+  const complete = async (name, prefix, expected) => {
+    const field = page.locator("input").and(page.getByLabel(name, { exact: true }))
+    await field.fill(prefix)
+    await field.press("Tab")
+    assert.equal(await field.inputValue(), expected)
+    assert.ok(await field.evaluate(el => el === document.activeElement))
+  }
   const lookup = async text => {
     await page.getByLabel("Search full text", { exact: true }).fill(text)
     const lookup = page.waitForResponse("**/api/search_research")
@@ -118,6 +125,8 @@ try {
     [...(CSS.highlights.get("bluefold-evidence") ?? [])][0]?.toString().includes(text), text)
   await page.goto(address)
   await start()
+  await complete("Search full text", "Recover", titles[1])
+  assert.ok(!calls.includes("/api/search_research"), "Tab fills a local suggestion without submitting")
   await lookup("vaultOnly")
   await local.getByText("0 of 0 matches", { exact: true }).waitFor()
   await lookup("Checkpoint")
@@ -126,6 +135,9 @@ try {
   await button("Open passage").click()
   await marked("Checkpoint recovery")
   assert.equal(await page.getByLabel("Page", { exact: true }).inputValue(), "2")
+  await button("Find in this paper").click()
+  await complete("Find in this paper", "Checkp", "Checkpoint")
+  await button("Close search").click()
   await button("Back").click()
   await button("Add as evidence").click()
   await page.getByRole("dialog").getByLabel("Research question").fill("Do checkpoints help?")
@@ -168,6 +180,9 @@ try {
   await shot("answer")
   await button("P2 · " + titles[1]).click()
   await marked(quotes[1])
+  await button("Find in text").click()
+  await complete("Find in text", "median lat", "median latency")
+  await button("Close search").click()
   await button("Back").click()
   await answer.waitFor()
   await page.reload()

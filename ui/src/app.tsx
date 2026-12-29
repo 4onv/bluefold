@@ -29,6 +29,7 @@ import { ComputersPage } from "@/pages/computers"
 import { ModelsPage } from "@/pages/models"
 import { RunsPage } from "@/pages/runs"
 import { StartPage } from "@/pages/start"
+import type { DatasetDraft } from "@/parts/training-setup"
 import { WindowsStart } from "@/pages/windows"
 import { NativeWindows, type Platform, useNativeWindows } from "@/platform"
 import { AgentProvider } from "@/parts/agent-switcher"
@@ -199,6 +200,8 @@ export function App() {
   const [editors, setEditors] = useState<{ project: string | null; workspace: Workspace; intent: CodeIntent; session: number }[]>([])
   const [visitedResearch, setVisitedResearch] = useState(false)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
+  const [dataset, setDataset] = useState<DatasetDraft>()
+  const [firstRunProject, setFirstRunProject] = useState<string>()
   const [pending, setPending] = useState<{ folder: string; id?: string; from: string } | null>(null)
   const requested = route[0] === "usage" ? "home" : route[0] ?? startPage
   const page = windows && ![...evalPages, "cycle", "home", "experiments", "inference", "benchmark", "research", "runs", "watch", "compare", "training-compare", "training-review", "tools", "prepare"].includes(requested) ? "runs" : requested
@@ -229,10 +232,15 @@ export function App() {
   }
   const cycleFocus = page === "cycle" ? detail === "repeat" ? undefined : route[2] : page === "eval" ? detail : page === "regression" && detail?.startsWith("case-") ? detail.slice(5) : page === "runs" && detail ? "run:" + detail : undefined
   const fromEval = detail === "eval" && handoff?.project === project ? handoff : undefined
+  const fromFiles = page === "new" && !detail && dataset?.project === project ? dataset : undefined
   const { data: runs, reload: reloadRuns } = useCall<Run[]>(project ? "runs" : null, { project }, rows => rows?.some(r => !over(r.state) && r.state !== "ready") ? 1500 : 5000)
 
   useEffect(() => { if (page === "research") setVisitedResearch(true) }, [page])
   useEffect(() => { if (!fromEval) setHandoff(null) }, [fromEval])
+  // A split contains example text. Discard it when leaving the run or switching projects.
+  useEffect(() => { if (page !== "new" || detail || project && !fromFiles) setDataset(undefined) }, [page, detail, project, fromFiles])
+  // Keep the form mounted while we fetch the first (empty) run list for a project it created.
+  useEffect(() => { if (runs) setFirstRunProject(undefined) }, [runs])
   useEffect(() => {
     if (!pending) return
     if (page !== pending.from) setPending(null)
@@ -321,12 +329,14 @@ export function App() {
                   : page === "agents" ? <AgentsPage />
                   : page === "computers" ? <ComputersPage />
                   : page === "watch" ? <WatchPage project={project} path={detail} rollouts={detail === "inspect" && route[2] === "rollouts"} example={detail === "example" && route[2] === "sft"} />
-                  : (page === "new" || windows && page === "prepare") && shared ? <NewRunPage key={project + (fromEval?.name ?? "")} {...shared} fromEval={fromEval} onChange={reloadRuns} />
+                  : (page === "new" || windows && page === "prepare") && shared ? <NewRunPage key={project + (fromEval?.name ?? "")} {...shared} fromEval={fromEval} fromFiles={fromFiles} onChange={reloadRuns} />
                   : page === "compare" ? shared ? <ComparePage key={project} project={shared.project} training={workspace === "training" && runs?.some(r => r.state === "finished" && r.origin === "made here")} /> : <CompareStart onProject={setDialog} />
                   : page === "improve" ? <ImprovePage key={project} project={project} runs={runs ?? []} open={detail === "from" ? undefined : detail} from={detail === "from" ? route[2] : undefined} onChange={reloadRuns} />
-                  : !shared || page === "runs" && !detail && runs?.length === 0 ? windows
+                  : !shared || page === "runs" && !detail && (runs?.length === 0 || project === firstRunProject && !runs) ? windows
                     ? <WindowsStart ready={!!shared} page={page} onProject={setDialog} />
-                    : <StartPage project={project} onChange={() => { reload(); reloadRuns() }} />
+                    : <StartPage project={project} onChange={reloadRuns}
+                      onCreated={folder => { setFirstRunProject(folder); go("runs"); reload() }}
+                      onFiles={draft => { setDataset(draft); go("new") }} />
                   : !runs ? null
                   : detail ? <RunPage key={project + detail} {...shared} name={detail} onChange={reloadRuns} />
                   : <RunsPage {...shared} />}

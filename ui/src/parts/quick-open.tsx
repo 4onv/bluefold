@@ -6,6 +6,7 @@ import {
   MessageSquare, Package, Plug, Radio, Route, Rows3, Search, Server, SlidersHorizontal, Upload, Activity, X, type LucideIcon,
 } from "lucide-react"
 import { useCall, type Run } from "@/api"
+import { completeOnTab } from "@/lib/completion"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { stages, cycleLink } from "@/parts/cycle"
@@ -138,7 +139,8 @@ function Finder({ context, recent, open }: { context: Context; recent: Entry[]; 
         placeholder="Search pages, cases, experiments…" value={query} onChange={e => { setHighlight(""); setQuery(e.target.value) }}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing || !active) return
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          if (e.key === "Tab") completeOnTab(e, active.title)
+          else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault()
             setHighlight(items[(index + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].href)
           } else if (e.key === "Enter") { e.preventDefault(); open(active.href) }
@@ -167,7 +169,7 @@ function Finder({ context, recent, open }: { context: Context; recent: Entry[]; 
     {!active && <p role="status" className="px-4 py-8 text-center text-xm text-muted-foreground">{loading ? "Searching…" :
       !project && ["Cases", "Runs", "Experiments"].includes(group) ? "Open a project to search these records." : "No matches. Try fewer words."}</p>}
     <div className="flex items-center justify-between gap-2 border-t bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
-      <span>{failed ? "Some local results are unavailable." : "↑ ↓ Navigate · Enter to open"}</span>
+      <span>{failed ? "Some local results are unavailable." : "↑ ↓ Navigate · Tab to fill · Enter to open"}</span>
       <span className="flex items-center gap-1"><Check className="size-3.5" />Local search</span>
     </div>
   </>

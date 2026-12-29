@@ -144,8 +144,12 @@ Tabs, unsaved drafts and conversations stay in the current window. Save notes or
 Select a result or saved paper and choose **Open reader**. The top bar keeps **Overview**, **Text** and **PDF** within reach. The first time you choose Text or PDF, Bluefold saves the paper and requests that format from arXiv. Once downloaded, both copies work offline. Switching views preserves draft notes.
 
 - **Overview** shows the abstract first. Expand long author lists, review an optional agent guide or write private notes.
-- **Text** gives you a single column with adjustable type. Open **Contents** to jump to a section. The footer shows your section, scroll progress and estimated reading time remaining. Bluefold typesets supported formulas in new copies and keeps unrecognized expressions as plain text. Some papers have no arXiv HTML version. Use PDF for those papers and to verify equations, figures and tables.
+- **Text** gives you a single column with adjustable type. Open **Contents** to jump to a section. The footer shows your section, scroll progress and estimated reading time remaining. Bluefold typesets supported formulas and keeps unrecognized expressions as plain text. Click a figure to enlarge it, then choose **Zoom in** or **Fit image**. Use **PDF** if arXiv has no HTML version or a diagram is missing.
 - **PDF** shows the original pages. Jump by page number or use **Contents** when the file includes an outline. Follow an internal citation and choose **Back to page** to return. Open **Zoom options** to fit the width, fit a page or use actual size. Click the percentage to reset. Trackpad pinch also works.
+
+On an older text copy, choose **Load figures from arXiv** below the title. Bluefold checks that the article still matches your saved text before adding figures. Your notes, highlights and passages stay in place.
+
+When you first download the text or add figures, Bluefold loads images as you scroll. Reopening a saved paper uses local copies. Choose **Load figure from arXiv** for a missing image or **Retry** after a failed download.
 
 Use **Aa** to change the reading font, size and line spacing without changing the interface. For paper text, abstracts and posts, choose **Compact**, **Wide** (default) or **Full** to adjust the column width. Bluefold remembers these choices in **Settings → Appearance**.
 
@@ -181,20 +185,24 @@ Use the arrows to move between paragraphs. The panel keeps up to 100 translation
 
 ## Ask about a passage
 
-Select text in a paper or post to open **Reading assistant** beside the source. In a PDF, select text on one page. If Notes is open, click **Ask agent** to switch panels. Drag the divider to resize the panel or double-click to reset it. In a narrow window the conversation appears below the text.
+Open **Ask agent** in a source preview or the full reader. You can start a conversation right away. To give the agent context, choose **Include abstract** for a paper or **Include summary** for a post, or select a passage. Review the quoted text before sending.
 
-To copy text without opening the panel, turn off **Open assistant on selection** in **Aa** or the assistant's **…** menu. You can still select text and click **Ask agent**. When you have a draft or a reply, **Keep current** preserves the conversation without taking you back to the earlier passage.
+Selecting text opens **Reading assistant** beside the source or below it in a narrow window. Your Notes draft stays intact. In **Bilingual reading**, selections stay in the translation panel until you choose **Ask agent**. You can quote text across PDF pages for chat. For a highlight, saved evidence or an experiment, select text on a single page.
 
-Write a question or use **Explain**, **Translate** or **Summarize** to start an editable draft. Choose an agent, then click the send arrow or press **⌘Enter** or **Ctrl+Enter**. **Show in source** takes you back to the highlighted passage. Press Escape to hide the panel and **Ask agent** to reopen it. Each view keeps its conversation while the reader stays open in the same project.
+Write a question or use **Explain**, **Translate** or **Summarize** on a passage to start an editable draft. Choose an agent and press **Enter** to send. **Shift+Enter** adds a line. You can also use the send arrow, **⌘Enter** or **Ctrl+Enter**. Press **Escape** to hide the panel and **Ask agent** to reopen it.
 
-Selecting text sends nothing to an agent. Sending a question shares the selected passage (up to 4,000 characters), your question and up to three recent exchanges about that passage with the same agent and model. Private notes and the rest of the article stay out of the request. Bluefold records usage without saving a transcript. Your provider may retain requests.
+**Show in source** returns to the quoted words and briefly highlights them. For a selection spanning several PDF pages, the reader jumps to the first selected line and marks the rest as you read on. Your conversation and draft stay open.
+
+**Remove passage** returns to direct chat and keeps your draft. When a new selection could change an existing conversation, choose **Use new selection** or **Keep current**. Drag the divider to resize the panel or double-click to reset it. To copy text without opening the panel, turn off **Open assistant on selection** in **Aa** or the assistant's **…** menu.
+
+Selecting text sends nothing to an agent. Sending shares your question, any attached passage (up to 4,000 characters) and up to three recent exchanges from the same conversation, agent, model and account. Direct chat and passage questions keep separate histories. The rest of the document and private notes stay local. Bluefold records usage without saving a transcript. Your provider may retain requests.
 
 For a saved item, use the notebook icon beside the passage to add just the quote to your private draft. Beside a reply, **Add exchange to notes** includes the quote, question and answer with an agent label. Review your draft and click **Save notes** to keep it. Only the original passage can be added as evidence.
 
 ## Data and accounts
 
 - Opening Research or Library contacts nobody. **Load latest** and **Refresh** read the public feed of each blog and the daily list of Hugging Face Papers. These requests contain the version of Bluefold and nothing you typed. For Anthropic, which has no feed of its own, Bluefold reads the feeds that [rss-feeds](https://github.com/Olshansk/rss-feeds) publishes on GitHub.
-- Downloading **Text** or **PDF** sends the arXiv ID to arXiv. Links inside a paper open in your browser. Bluefold never runs scripts from a PDF.
+- Downloading **Text** or **PDF** sends the arXiv ID to arXiv. The text reader requests figures only from the paper’s directory on arXiv. It keeps up to 64 MiB of images per paper in the local library. Removing the paper clears its images. Links inside a paper open in your browser. Bluefold never runs scripts from a PDF.
 - Opening a post asks its blog for the page, and the servers named in the page for its pictures. They see your IP address and the version of Bluefold, and no cookies. Scripts, forms and embedded frames in the page are removed before it is shown.
 - In Inbox, search keywords or the requested ID go to the public index. **Search & compare** runs locally until you explicitly submit an agent question. Preview and edit agent-suggested terms because those terms may reflect your private research question.
 - Choosing an agent uses the existing [agent setup](../README.md). Discovery can contact configured providers. The selected program handles sign-in and may use a paid plan. To rank papers Bluefold supplies the question or search topic, public titles, IDs, dates and abstracts. Private reading notes, article bodies, run data and trace contents stay out of the prompt. Only use programs you trust.

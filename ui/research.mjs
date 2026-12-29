@@ -24,7 +24,12 @@ const pdfAnswer = "This passage names the results but gives no measurements."
 const reviewer = join(place, "review.cjs")
 writeFileSync(reviewer, `const text = require("node:fs").readFileSync(0, "utf8")
 if (text.includes("PRIVATE")) process.exit(1)
-const input = JSON.parse(text.split("\\n").find(line => line.startsWith('{"topic"') || line.startsWith('{"quote"')))
+const input = JSON.parse(text.split("\\n").find(line => line.startsWith('{"topic"') || line.startsWith('{"quote"') || line.startsWith('{"history"')))
+if (input.history && !input.quote) {
+  if (Object.keys(input).sort().join() !== "history,question" || /Speculative decoding|Notes from our agent evaluation/.test(text)) process.exit(4)
+  console.log(JSON.stringify({ answer: input.history.length ? "Compare both versions on the same cases." : "A baseline is a reference result." }))
+  process.exit(0)
+}
 if (input.quote) {
   if (/Beside the paper|Try the same tasks|The judge|lab.example/.test(text)) process.exit(3)
   console.log(JSON.stringify({ answer: input.quote === "Reliability results." ? ${JSON.stringify(pdfAnswer)}
@@ -46,7 +51,8 @@ if (input.sources) {
 writeFileSync(join(home, "agents.json"), JSON.stringify({ reviewer: { name: "Test reviewer", command: [process.execPath, reviewer] } }))
 const fixture = `
 import base64
-from bluefold import blogs, paper_sources, paper_reader
+from bluefold import blogs, paper_sources, paper_reader, papers
+from bluefold.engine import Problem
 def row(id,title):
     return dict(id=id,title=title,abstract="A paper about evaluation and reliability in agent systems.",published="2025-05-10",authors=["Test author"],source="arXiv",url="",pdf="")
 def post(n, topic, title):
@@ -95,14 +101,26 @@ def picture(url):
     if url != "https://lab.example/chart.png": raise TimeoutError
     return base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), ".png"
 blogs.page, blogs.picture = once, picture
+tried = set()
+def figure(id, path):
+    if path == id + "/scores.svg":
+        return b'<svg xmlns="http://www.w3.org/2000/svg" width="700" height="180"><rect width="700" height="180" fill="white"/><script>window.active=1</script><path d="M50 140 L205 75 L310 100 L675 20" stroke="#376bc6" stroke-width="5" fill="none"/></svg>'
+    if path == id + "/older.png" and path in tried:
+        return picture("https://lab.example/chart.png")[0]
+    tried.add(path)
+    raise Problem("Not available")
+paper_reader.fetch_figure = figure
 def article(id):
     if id != "2402.03300v3":
+        if any(row["id"] == id and row["hasText"] for row in papers.library()):
+            return paper_reader._parse(b'<article><h2>Introduction</h2><p>Example article body.</p><img src="older.png" alt="Old chart" width="48" height="48"></article>', id)
         return [dict(heading="Introduction",paragraphs=["Example article body."])]
     paragraph = "<p>We measure success on the same tasks to see which problems were fixed and which answers regressed.</p>"
-    return paper_reader._parse(('<article><h2>Introduction</h2><p>As reported by <cite><a href="#bib.bib1">[1]</a></cite>.</p>' + paragraph * 25 +
+    return paper_reader._parse(('<article><h2>Introduction</h2><p>As reported by <cite><a href="#bib.bib1">[1]</a></cite>.</p>' +
+        '<figure><object type="image/svg+xml" data="' + id + '/scores.svg" width="700" height="180"></object><figcaption>Figure 1. Scores over time.</figcaption></figure>' + paragraph * 25 +
         '<h2>Evaluation method</h2><p>Check the paired observations and consider <math alttext="x^2">x</math>.</p>' +
         paragraph * 30 + "<h2>Limitations</h2><p>Check the paired observations.</p>" +
-        '<h2>References</h2><ul><li id="bib.bib1" class="ltx_bibitem">[1] Agent performance. <a href="https://arxiv.org/abs/2505.00001">arXiv</a></li></ul></article>').encode())
+        '<h2>References</h2><ul><li id="bib.bib1" class="ltx_bibitem">[1] Agent performance. <a href="https://arxiv.org/abs/2505.00001">arXiv</a></li></ul></article>').encode(), id)
 paper_reader.fetch_text = article
 paper_reader.fetch_pdf = lambda id: pdf()
 `
@@ -151,7 +169,7 @@ try {
   let address = await startServer()
   browser = await chromium.launch()
   page = await browser.newPage({ viewport: { width: 1250, height: 820 }, colorScheme: "light" })
-  const calls = [], errors = [], questions = []
+  const calls = [], errors = [], questions = [], chats = []
   const expectedFailures = new Set()
   page.setDefaultTimeout(live ? 38000 : 8000)
   page.on("pageerror", e => errors.push(e.message))
@@ -163,7 +181,11 @@ try {
     const url = new URL(route.request().url())
     if (url.origin !== new URL(address).origin) { errors.push("external request"); return route.abort() }
     calls.push(url.pathname)
-    if (url.pathname === "/api/ask_reading_passage") questions.push(route.request().postDataJSON())
+    if (url.pathname === "/api/ask_reading_passage") {
+      const body = route.request().postDataJSON()
+      if (body.quote === null) chats.push(body)
+      else questions.push(body)
+    }
     return route.continue()
   })
   const button = name => page.getByRole("button", { name, exact: true })
@@ -179,7 +201,7 @@ try {
     await assistant.waitFor({ state: "hidden" })
   }
   const readerShot = async name => {
-    const input = await composer.boundingBox()
+    const input = await assistant.locator(".assistant-compose").boundingBox()
     for (const toast of await page.locator("[data-sonner-toast]").all()) {
       const bounds = await toast.boundingBox()
       if (bounds && input) assert.ok(bounds.x + bounds.width <= input.x || bounds.y + bounds.height <= input.y, name + " toast covers composer")
@@ -273,10 +295,68 @@ try {
     await preview.getByRole("heading", { name: "Speculative decoding" }).waitFor()
     assert.equal(await field("Paper search").isVisible(), false)
     if (screens) await page.screenshot({ path: join(screens, "inbox-390.png") })
+    // A preview is a reading surface too. No selection or article download is required for chat.
+    const previewText = preview.locator("p.reading-copy")
+    await previewText.selectText()
+    await assistant.locator("blockquote").filter({ hasText: "Notes from our agent evaluation." }).waitFor()
+    await readerShot("preview-selection-390")
+    await button("Show in source").click()
+    await page.waitForFunction(() => document.querySelector("[data-reader-overview][data-show-passage]") && CSS.highlights.get("reader-passage")?.size === 1)
+    await button("Remove passage").click()
+    await page.waitForFunction(() => !document.querySelector("[data-show-passage]"))
+    await closeAssistant()
+    await button("Ask agent").click()
+    const chat = assistant.getByRole("textbox", { name: "Ask a question" })
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Ask a question")
+    await chat.fill("What is a baseline?")
+    await chat.press("Shift+Enter")
+    assert.equal(await chat.inputValue(), "What is a baseline?\n")
+    await chat.evaluate(el => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true })))
+    assert.equal(chats.length, 0)
+    // Sending without a recipient should open a picker, not discard the question.
+    await chat.press("Enter")
+    const readingOptions = page.getByRole("dialog", { name: "Reading options" })
+    await readingOptions.waitFor()
+    await page.keyboard.press("Escape")
+    await readingOptions.waitFor({ state: "hidden" })
+    assert.equal(await chat.inputValue(), "What is a baseline?\n")
+    assert.equal(chats.length, 0)
+    await chooseReviewer("Reading")
+    await chat.press("Enter")
+    await assistant.getByText("A baseline is a reference result.").waitFor()
+    assert.equal(await assistant.getByRole("button", { name: "Save exchange with highlight" }).count(), 0)
+    await previewText.selectText()
+    await button("Use new selection").click()
+    await assistant.locator("blockquote").filter({ hasText: "Notes from our agent evaluation." }).waitFor()
+    assert.equal(await assistant.getByText("A baseline is a reference result.").count(), 0)
+    await button("Remove passage").click()
+    await chat.fill("How do I use one?")
+    await send.click()
+    await assistant.getByText("Compare both versions on the same cases.").waitFor()
+    const recipient = { agent: "reviewer", model: null, effort: null }
+    assert.deepEqual(chats, [
+      { ...recipient, quote: null, question: "What is a baseline?", history: [] },
+      { ...recipient, quote: null, question: "How do I use one?", history: [{ question: "What is a baseline?", answer: "A baseline is a reference result." }] },
+    ])
+    assert.equal(questions.length, 0)
+    assert.ok(!calls.includes("/api/read_post"))
+    await readerShot("reader-chat-390")
+    await chat.press("Escape")
+    await assistant.waitFor({ state: "hidden" })
     await button("List").click()
     await page.setViewportSize({ width: 1250, height: 820 })
     await page.keyboard.press("j")
     await preview.getByRole("heading", { name: "Faster serving benchmark" }).waitFor()
+    await button("Ask agent").click()
+    await chat.waitFor()
+    assert.equal(await assistant.locator("[data-exchange]").count(), 0, "A different source starts a fresh conversation")
+    await chat.fill("Explain the main result.")
+    await button("Include abstract").click()
+    await assistant.locator("blockquote").filter({ hasText: "evaluation and reliability" }).waitFor()
+    assert.equal(await composer.inputValue(), "Explain the main result.")
+    await button("Remove passage").click()
+    assert.equal(await chat.inputValue(), "Explain the main result.")
+    await closeAssistant()
     await button("Dismiss from inbox").click()
     await button("Dismissed · 1").click()
     assert.deepEqual(await listed(), ["Faster serving benchmark"])
@@ -316,6 +396,13 @@ try {
     assert.equal(await page.evaluate(() => window.active), undefined)
     assert.equal(await page.evaluate(() => document.getElementById("root").contains(document.querySelector("aside"))), true)
     assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "How we measure agents") // the keys scroll the post
+    await button("Ask agent").click()
+    await chat.waitFor()
+    await readerShot("post-direct-chat")
+    await button("Include summary").click()
+    await assistant.locator("blockquote").filter({ hasText: "Notes from our agent evaluation." }).waitFor()
+    await button("Remove passage").click()
+    await closeAssistant()
     await post.getByRole("heading", { name: "Social tasks shared by two agents" }).waitFor()
     assert.equal(await post.getByText("The judge does not know").count(), 1)
     assert.equal(await post.getByText("Scores rise in Figure").textContent(), "Scores rise in Figure 1 and stay in Table 2.")
@@ -375,6 +462,7 @@ try {
     await button("Add as evidence").waitFor()
     await page.waitForTimeout(280)
     assert.equal(await assistant.count(), 0)
+    assert.equal(await button("Ask agent").getAttribute("title"), "Ask about selection")
     await button("Ask agent").click()
     await assistant.locator("blockquote").filter({ hasText: "Every task" }).waitFor()
     await button("Assistant options").click()
@@ -419,7 +507,6 @@ try {
     const request = "Why keep the tasks fixed?"
     await composer.fill(request)
     assert.equal(questions.length, 0)
-    const recipient = { agent: "reviewer", model: null, effort: null }
     const firstRequest = { ...recipient, quote: passage, question: request, history: [] }
     const alert = assistant.getByRole("alert")
     const retry = alert.getByRole("button", { name: "Try again", exact: true })
@@ -669,6 +756,22 @@ try {
     await button("Read text").click()
     const area = page.locator(".reading-scroll")
     await area.locator("math msup").waitFor({ state: "attached" })
+    const chart = area.locator("figure img")
+    await chart.evaluate(image => image.decode())
+    assert.ok(await chart.evaluate(image => image.naturalWidth === 700 &&
+      image.getAttribute("src") === "/paper-figures/2402.03300v3/0/0?download=1" &&
+      image.closest("figure").nextElementSibling.textContent === "Figure 1. Scores over time."))
+    assert.equal(await area.locator("object").count(), 0)
+    assert.equal(await page.evaluate(() => window.active), undefined)
+    await shot("paper-figure")
+    await button("Enlarge Figure 1. Scores over time.").press("Enter")
+    const large = page.getByRole("dialog", { name: "Figure 1. Scores over time." })
+    const width = await large.locator("canvas").evaluate(canvas => canvas.clientWidth)
+    await button("Zoom in").click()
+    assert.ok(await large.locator("canvas").evaluate(canvas => canvas.clientWidth) > width)
+    await button("Close image").click()
+    await large.waitFor({ state: "hidden" })
+    assert.equal(calls.filter(path => path.startsWith("/paper-figures/")).length, 1)
     const preview = page.getByRole("dialog", { name: "Citation preview" })
     await area.locator("[data-paper-citation]").first().hover()
     await preview.getByText(/In your library/).waitFor()
@@ -679,6 +782,15 @@ try {
     assert.ok(await area.locator("p.reading-copy").first().evaluate(p => p.clientWidth > 740))
     await button("Contents").click()
     await page.getByRole("menuitem", { name: "Evaluation method" }).click()
+    // A long selection still offers an editable draft and a way to ask without sending text.
+    await area.locator("[data-reading-text]").selectText()
+    await assistant.getByRole("alert").filter({ hasText: "too long" }).waitFor()
+    await composer.fill("Keep this question")
+    assert.ok(await send.isDisabled())
+    await button("Ask without passage").click()
+    const direct = assistant.getByRole("textbox", { name: "Ask a question" })
+    assert.equal(await direct.inputValue(), "Keep this question")
+    await direct.fill("")
     const section = area.getByRole("heading", { name: "Evaluation method" })
     await page.waitForTimeout(180)
     const atHeading = () => section.evaluate(el => el.getBoundingClientRect().top)
@@ -732,7 +844,16 @@ try {
     await button("Overview").click()
     await button("Read offline text").click()
     await area.locator("math").waitFor()
+    assert.equal(await chart.getAttribute("src"), "/paper-figures/2402.03300v3/0/0")
     await button("Ask agent").click()
+    await area.evaluate(el => { el.scrollTop = 0 })
+    await button("Show in source").click()
+    await page.waitForFunction(() => {
+      const [range] = CSS.highlights.get("reader-passage") ?? []
+      const scroll = document.querySelector(".reading-scroll")
+      return scroll.scrollTop > 1000 && range?.startContainer.parentElement.closest("section").querySelector("h2").textContent === "Evaluation method" &&
+        range.getBoundingClientRect().top >= scroll.getBoundingClientRect().top && range.getBoundingClientRect().bottom <= scroll.getBoundingClientRect().bottom
+    })
     assert.equal(await composer.inputValue(), "Does this control for task difficulty?")
     await closeAssistant()
     await page.waitForFunction(() => document.querySelector(".reading-scroll").scrollTop > 1000)
@@ -859,13 +980,61 @@ try {
   await at(2)
   if (!live) {
     await fitted(2, true)
+    // Each PDF.js page is itself a region, but only the outer viewer scrolls.
+    // Verify the quoted words return to the viewport, not just the page number.
+    const returnToQuote = async () => {
+      await field("Page").fill("1")
+      await page.keyboard.press("Enter")
+      await fitted(1, true)
+      await button("Show in source").click()
+      await page.waitForFunction(() => {
+        const [range] = CSS.highlights.get("reader-passage") ?? []
+        const box = document.querySelector(".pdfViewer").parentElement.getBoundingClientRect()
+        const r = range?.getBoundingClientRect()
+        return range?.startContainer.parentElement.closest(".page")?.dataset.pageNumber === "2" &&
+          r.height > 0 && r.top >= box.top && r.bottom <= box.bottom && r.left >= box.left && r.right <= box.right
+      })
+      await at(2)
+    }
+    const pdfText = page.locator('.pdfViewer .page[data-page-number="2"] .textLayer span').first()
+    // Selecting with Notes open must not swallow the request or lose the notes.
+    await field("Private notes").fill("Unsaved draft")
+    const rect = await pdfText.boundingBox()
+    await page.mouse.move(rect.x + 1, rect.y + rect.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(rect.x + rect.width - 1, rect.y + rect.height / 2, { steps: 8 })
+    await page.mouse.up()
+    await assistant.getByText("Reliability results.").waitFor()
+    await button("Notes").click()
+    assert.equal(await field("Private notes").inputValue(), "Unsaved draft")
+    await field("Private notes").fill("Beside the paper")
     await button("Close notes").click()
     await fitted(2, true)
-    const pdfText = page.locator('.pdfViewer .page[data-page-number="2"] .textLayer span').first()
+    const nextPage = page.locator('.pdfViewer .page[data-page-number="3"] .textLayer span').first()
+    await nextPage.waitFor({ state: "attached" })
+    await page.evaluate(() => {
+      const line = n => document.querySelector(`.pdfViewer [data-page-number="${n}"] .textLayer span`).firstChild
+      getSelection().setBaseAndExtent(line(2), 12, line(3), 8)
+    })
+    await assistant.getByText("Pages 2–3").waitFor()
+    assert.match(await assistant.locator("blockquote").textContent(), /results\.\s+\[1\] Exam/)
+    assert.equal(await button("Save passage as evidence").count(), 0)
+    await readerShot("pdf-cross-page-chat")
+    await returnToQuote()
+    assert.deepEqual(await page.evaluate(() => [...CSS.highlights.get("reader-passage")].map(range => range.toString())), ["results.", "[1] Exam"])
     await pdfText.selectText()
     await assistant.getByText("Reliability results.").waitFor()
     await fitted(2, true)
     await readerShot("pdf-assistant")
+    await composer.fill("Keep this draft")
+    await go("Monitor")
+    await assistant.waitFor({ state: "hidden" })
+    await go("Research")
+    await assistant.waitFor()
+    await fitted(2, true)
+    await returnToQuote()
+    assert.equal(await composer.inputValue(), "Keep this draft")
+    await composer.fill("")
     await assistant.getByRole("button", { name: "Summarize", exact: true }).click()
     const summary = await composer.inputValue()
     assert.ok(summary.trim())
@@ -882,6 +1051,13 @@ try {
     await field("Private annotation").fill("Recheck the measurement on this page.")
     await button("Save highlight").click()
     await page.waitForFunction(() => CSS.highlights.get("reader-highlights")?.size)
+    await field("Page").fill("1")
+    await page.keyboard.press("Enter")
+    await fitted(1, true)
+    await button("Highlights").click()
+    await button("Show highlight").click()
+    await at(2)
+    await fitted(2, true)
     assert.deepEqual(questions[2], { agent: "reviewer", model: null, effort: null,
       quote: "Reliability results.", question: summary.trim(), history: [] })
     assert.doesNotMatch(JSON.stringify(questions), /Beside the paper|Try the same tasks|PRIVATE|lab.example/)
@@ -1006,6 +1182,18 @@ try {
   await page.getByRole("heading", { name: "Reading copy" }).waitFor()
   await page.waitForTimeout(200)
   await shot("article")
+  if (!live) {
+    const body = page.locator("[data-reading-text]")
+    const original = await body.textContent()
+    await button("Load figures from arXiv").click()
+    await button("Retry").waitFor()
+    assert.match(errors.pop(), /^\/paper-figures\//)
+    assert.equal(await body.textContent(), original)
+    await button("Retry").click()
+    await body.locator("figure img").evaluate(el => el.decode())
+    assert.equal(await body.textContent(), original)
+    assert.equal(await button("Load figures from arXiv").count(), 0)
+  }
   await button("Back").click()
   // The page is remembered across a restart, and nothing is downloaded twice.
   await page.getByText(/PDF, page 2/).waitFor()
@@ -1017,6 +1205,13 @@ try {
   if (!live) {
     await page.waitForFunction(() => [...(CSS.highlights.get("reader-highlights") ?? [])].some(r => r.toString() === "Reliability results."))
     await button("Read offline text").click()
+    await page.waitForFunction(() => document.querySelector(".reading-scroll")?.scrollTop > 1000)
+    const cached = page.locator("[data-reading-text] figure img")
+    assert.equal(await cached.getAttribute("src"), "/paper-figures/2402.03300v3/0/0")
+    await cached.scrollIntoViewIfNeeded()
+    await cached.evaluate(el => el.decode())
+    await button("Contents").click()
+    await page.getByRole("menuitem", { name: "Evaluation method" }).click()
     await page.waitForFunction(() => document.querySelector(".reading-scroll")?.scrollTop > 1000)
     await checkReaderTabs(page, screens, older)
     await button("Read PDF").click()
@@ -1060,6 +1255,7 @@ try {
   }
   assert.deepEqual(errors, [])
   if (!live) assert.equal(questions.length, 3, "no other reader actions should send a question")
+  if (!live) assert.equal(chats.length, 2, "direct chat requires an explicit send")
   console.log("Research passed", live ? "(public indexes, stand-in agent)" : "(offline, including highlights, citation previews, bilingual reading, focus and split view)", "latest papers and posts, reading a post, what is close to the library, keywords, recommendations, save, PDF reading, notes, filters, dismissal, five types of evidence, local passage links, report handoff, restart, removal and responsive layouts")
 } catch (e) {
   if (page) console.error((await page.locator("body").innerText()).slice(0, 950))

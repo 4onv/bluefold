@@ -5,6 +5,7 @@ import { useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { completeOnTab } from "@/lib/completion"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Switch } from "@/components/ui/switch"
 import { useMediaQuery } from "@/lib/use-media-query"
@@ -255,7 +256,8 @@ function SettingsPanel({ close, query, search }: { close: () => void; query: str
             value={query} onChange={e => { search(e.target.value); setCursor(0) }}
             onKeyDown={event => {
               if (event.nativeEvent.isComposing || !results.length) return
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              if (event.key === "Tab") completeOnTab(event, results[active].label)
+              else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault()
                 setCursor((active + (event.key === "ArrowDown" ? 1 : -1) + results.length) % results.length)
               } else if (event.key === "Enter") { event.preventDefault(); open(results[active]) }
@@ -273,7 +275,8 @@ function SettingsPanel({ close, query, search }: { close: () => void; query: str
           {results.map(({ name, label }, i) => <button key={name + label} role="option" id={id + i} aria-selected={i === active} tabIndex={-1}
             onMouseMove={() => setCursor(i)} onClick={() => open({ name, label })}
             className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xm aria-selected:bg-muted">
-            {label}<span className="text-xs text-muted-foreground">{name}</span>
+            {label}<span className="text-xs text-muted-foreground">{name}
+              {i === active && query !== label && <kbd aria-hidden className="ml-2 rounded border px-1">Tab</kbd>}</span>
           </button>)}
         </div>
         {!results.length && <p role="status" className="p-2 text-xm text-muted-foreground">No matching settings</p>}

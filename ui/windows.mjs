@@ -95,6 +95,8 @@ try {
   await page.getByRole("dialog").waitFor({state:"hidden"})
   const method = page.getByRole("radiogroup", { name: "Training method", exact: true })
   await method.getByRole("radio", { name: "Auto-detect", checked: true }).waitFor()
+  await method.getByRole("radio", { name: "DPO", exact: true }).click()
+  await method.getByRole("radio", { name: "DPO", checked: true }).waitFor()
   await method.getByRole("radio", { name: "SFT", exact: true }).click()
   await page.getByLabel("File with examples", { exact: true }).setInputFiles(join(root, "bluefold/engine/samples/train.jsonl"))
   await button("Copy training path").waitFor()

@@ -7,7 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { count } from "@/lib/words"
 import { cn } from "@/lib/utils"
 import { ProblemNote } from "@/parts/state"
-import { changeKinds, elapsed, sourceName, StatusBadge, taskOutcome, tokens, type Trace, type TraceSummary } from "@/parts/trace"
+import { changeKinds, elapsed, sourceName, StatusBadge, taskOutcome, traceSearchFields, tokens, type Trace, type TraceSummary } from "@/parts/trace"
 import { at, go } from "@/route"
 
 type RecordRef = TraceSummary & { checked?: TraceSummary["outcome"] }
@@ -94,7 +94,7 @@ export function CaseQueue({ rows, current, stage }: { rows: TraceSummary[]; curr
   const [filter, setFilter] = useState("all")
   const index = rows.findIndex(t => t.id === current)
   const matches = rows.filter(t => (filter === "all" || (filter === "plan" ? t.changeKind : taskOutcome(t) === filter))
-    && [t.name, t.version, sourceName[t.source]].join(" ").toLowerCase().includes(query.trim().toLowerCase()))
+    && traceSearchFields(t).join(" ").toLowerCase().includes(query.trim().toLowerCase()))
   const [limit, setLimit] = useState(50)
   const [open, setOpen] = useState(false)
   const choose = (id: string) => { setOpen(false); go("cycle", stage, id) }
@@ -106,7 +106,7 @@ export function CaseQueue({ rows, current, stage }: { rows: TraceSummary[]; curr
       <SheetContent className="gap-3 overflow-hidden px-4">
         <SheetHeader><SheetTitle>Working cases</SheetTitle><SheetDescription className="text-xs">Stay in this stage as you change cases.</SheetDescription></SheetHeader>
         <Input autoFocus size="sm" type="search" placeholder="Case, version or source" aria-label="Search working cases"
-          value={query} onChange={e => { setQuery(e.target.value); setLimit(50) }}
+          suggestions={() => matches.flatMap(traceSearchFields)} value={query} onChange={e => { setQuery(e.target.value); setLimit(50) }}
           onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && matches.length) choose(matches[0].id) }} />
         <div className="flex flex-wrap gap-1">
           {Object.entries({ all: "All", fail: "Failed", unknown: "Unverified", plan: "Planned" }).map(([key, name]) =>

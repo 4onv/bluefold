@@ -35,8 +35,9 @@ export default function ImprovePage({ project, runs, open, from, onChange }: { p
   if (open) return current ? <SessionView project={project} session={current} runs={runs} onChange={() => { reload(); onChange() }} /> : <ProblemNote problem={{ message: "This improvement is not in this project", detail: null, link: null }} />
   const going = live(sessions)
   const earlier = sessions.filter(s => s !== going)
+  const fields = (s: Session) => [s.agentName, s.goal, s.startingRun, s.model, s.best, s.reason, s.sentence]
   const matches = matching(query)
-  const visible = earlier.filter(s => matches(s.agentName, s.goal, s.startingRun, s.model, s.best, s.reason, s.sentence))
+  const visible = earlier.filter(s => matches(fields(s)))
   return (
     <div className="grid gap-6">
       <PageHeader title="Plan runs" description="Compare settings on practice questions before testing the best run." />
@@ -49,7 +50,8 @@ export default function ImprovePage({ project, runs, open, from, onChange }: { p
       {!!earlier.length && (
         <section className="grid gap-3">
           <SectionHeader title="Earlier" />
-          {(earlier.length > 1 || query) && <RecordSearch label="Search plans by run, agent or goal" query={query} change={setQuery} total={earlier.length} found={visible.length} />}
+          {(earlier.length > 1 || query) && <RecordSearch label="Search plans by run, agent or goal" query={query} change={setQuery} total={earlier.length}
+            suggestions={() => visible.flatMap(fields)} found={visible.length} />}
           {!visible.length && <NoMatches reset={() => setQuery("")} />}
           <ul className="divide-y divide-border border-y border-border">
             {visible.map(s => (

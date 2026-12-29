@@ -238,6 +238,27 @@ def test_concurrent_claude_login_checks_share_only_the_pending_result(monkeypatc
     assert agents.claude_account("claude")[0] is True and len(calls) == 2
 
 
+def test_claude_browser_authorization_supersedes_an_older_status_check(monkeypatch):
+    started, finished = threading.Event(), threading.Event()
+
+    def probe(_):
+        if threading.current_thread() is threading.main_thread():
+            return True, "Claude Max plan"
+        started.set()
+        assert finished.wait(5)
+        return False, None
+
+    monkeypatch.setattr(agents, "_claude_status", probe)
+    with ThreadPoolExecutor(1) as pool:
+        old = pool.submit(agents.claude_account, "claude")
+        assert started.wait(5)
+        try:
+            assert agents.claude_account("claude", fresh=True) == (True, "Claude Max plan")
+        finally:
+            finished.set()
+        assert old.result() == (None, None)
+
+
 def test_an_agent_that_says_nothing(programs_, monkeypatch):  # noqa: F811
     monkeypatch.setattr(choices, "SECONDS", 0.5)
     (programs_ / "mood").write_text("silent")

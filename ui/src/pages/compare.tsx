@@ -91,9 +91,10 @@ export function ComparePage({ project, training = false }: { project: string; tr
   const a = old?.results[i], b = fresh?.results[j]
   const unsure = a && b && a.higherIsBetter === null && b.higherIsBetter === null && a.kind === "score"
   const shown = earlier?.find(c => c.id === open)
+  const fields = (c: Comparison) => [file(c.old.file), file(c.new.file), c.new.metric, c.old.metric,
+    c.old.task, c.new.task, c.old.model, c.new.model, words[c.verdict]]
   const matches = matching(query)
-  const visible = earlier?.filter(c => matches(file(c.old.file), file(c.new.file), c.new.metric, c.old.metric,
-    c.old.task, c.new.task, c.old.model, c.new.model, words[c.verdict])).reverse() ?? []
+  const visible = earlier?.filter(c => matches(fields(c))).reverse() ?? []
 
   function found(r: Results | null) {
     setFresh(r)
@@ -135,7 +136,7 @@ export function ComparePage({ project, training = false }: { project: string; tr
         <section className="grid gap-3">
           <SectionHeader title="Previous comparisons" />
           {(earlier!.length > 1 || query) && <RecordSearch label="Search files, models and metrics" query={query} change={setQuery}
-            found={visible.length} total={earlier!.length} />}
+            suggestions={() => visible.flatMap(fields)} found={visible.length} total={earlier!.length} />}
           {!visible.length && <NoMatches reset={() => setQuery("")} />}
           <ul className="divide-y divide-border border-y border-border">
             {visible.map(c => (

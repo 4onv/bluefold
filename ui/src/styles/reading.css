@@ -16,6 +16,11 @@
 .reading-copy.post :is(h1,h2,h3,h4,h5,h6) { font-family: var(--font-body); }
 .reading-copy.post :is(pre,code) { font-family: var(--font-code); text-wrap: initial; }
 .reading-copy.post pre { white-space: pre; }
+.reading-copy[data-caption] {
+  margin-top: -.5rem;
+  font-size: calc(.9 * var(--reading-size, 17px));
+  color: var(--muted-foreground);
+}
 .reading-title {
   font-size: clamp(calc(1.35 * var(--reading-size, 17px)), 1rem + 1vw, calc(1.65 * var(--reading-size, 17px)));
   line-height: 1.25;
@@ -55,3 +60,11 @@
 .reading-surface aside .reading-copy { font-size: min(16px, var(--reading-size, 17px)); }
 .reading-surface ::highlight(bluefold-evidence) { background: #fde4a5; color: #232324; }
 .reading-surface .textLayer ::highlight(bluefold-evidence) { background: rgb(255 190 0 / .4); color: transparent; }
+.reading-image-view {
+  display: flex;
+  container-type: size;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--muted);
+}
+.reading-image-view canvas { flex: none; margin: auto; max-width: none; background: white; }

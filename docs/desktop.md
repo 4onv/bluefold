@@ -51,7 +51,7 @@ Start a new project for your own data. [Choose a local session](eval.md#connect-
 
 Once you have results for the same case, [record your decision](eval.md#record-a-decision) and open **Repeat** to plan the next change.
 
-Training packages, model weights, and third-party agents are separate. **Train on the sample** installs a training tool and downloads a 272 MB base model. The tool can take considerably more space than the model. For offline training, [prepare a kit](../README.md#without-internet) on a compatible machine.
+Training packages, model weights, and third-party agents are separate. In an empty project, open **Post-training → Runs → Sample dataset** to check local requirements. **Start training** installs the training tool and downloads a 272 MB base model if needed. The tool can take considerably more space than the model. For offline training, [prepare a kit](../README.md#without-internet) on a compatible machine.
 
 ## Updating Bluefold
 
@@ -122,6 +122,10 @@ The [Research library](research.md) and [reading positions](research.md#read-a-p
 
 Press `⌘K` on macOS or `Ctrl+K` on Windows and Linux. Type a page name, case ID, experiment title, run name or research question. Choose a category to browse without typing. Use ↑ and ↓ to select a result, Enter to open it and Esc to close. Searching stays on your computer. Opening a result never starts a job.
 
+When a search field offers a suggestion, press Tab to fill it and keep editing. If there is a list, use ↑ and ↓ to choose a suggestion first. Tab moves focus as usual when there is nothing to complete. Shift+Tab always moves back.
+
+In **Models → Download a model** and **New run → Base model**, type a family name such as `Qwen` or a few terms such as `qwen 3 0.6b`. Bluefold searches public safetensors models on Hugging Face as you type. Press Tab to fill a model ID or select a result to check its size and license. You can also paste an exact ID such as `Qwen/Qwen3-0.6B` and choose **Look it up**. Downloading is a separate action.
+
 Use the toolbar arrows to go back and forward. Bluefold remembers the Monitor sort order and your Runs filters when you return. Switching projects clears the navigation history and those filters.
 
 In **Monitor**, choose **Preview trace** on a row to see the task, expected answer and recorded output. In **Regression**, choose **Compare answers** to view both versions together. Use ← and → to step through the filtered cases.
@@ -170,12 +174,12 @@ Choose **Agent → Evidence → Regression**. Select the baseline and candidate,
 
 ### Switch agents
 
-1. Sign in through your agent’s own program. On Windows, [restart with WSL 2](#train-with-wsl-2) first.
+1. On Windows, [restart with WSL 2](#train-with-wsl-2) first. For Claude Code, choose **Agents → Claude Code → Sign in** and approve access in your browser. Bluefold verifies the sign-in automatically. For other agents, sign in through the agent’s own program.
 2. In **Settings → Agents**, choose a default program or model server, model and reasoning effort. A program can also accept a typed model ID. Choose **No agent** to clear the saved choice.
 3. Open a task such as **Agent review**. Select the assistant beside **Send for review**. You can change the model and reasoning effort here without changing the default for other tasks.
 4. Use **Set as default** to save the current choice for new tasks. Running jobs keep their original settings. Review the message and the recipient before sending.
 
-If an agent is missing, choose **Manage agents** to check setup. After signing in, choose **Refresh agents**. If your saved agent is unavailable, choose another explicitly.
+If an agent is missing, choose **Manage agents** to check setup. If Claude Code signs out while selected, open the task’s agent menu and choose **Sign in to Claude Code**. Your draft stays in place. You can also [add a backup account](reference.md#switch-accounts) and enable automatic switching for new requests.
 
 For example, ask Codex to review a trace, then switch to Claude Code to study a paper. **Post-training → Plan runs** starts with **Fixed plan**. Choose **Use agent** if you want the selected agent to propose settings. See [agent setup](../README.md#your-agent-your-own-sign-in).
 
@@ -216,6 +220,7 @@ Changing the mode keeps the selected color theme.
 | Desktop action | macOS | Windows and Linux |
 | --- | --- | --- |
 | Quick open | `⌘K` | `Ctrl+K` |
+| Fill a search suggestion | `Tab` | `Tab` |
 | Open Settings | `⌘,` | `Ctrl+,` |
 | Search within Settings | `⌘F` | `Ctrl+F` |
 | Open the agent monitor | `⌘1` | `Ctrl+1` |
@@ -268,7 +273,7 @@ The desktop app can start its bundled Linux backend in your **default x86-64 WSL
 
 1. In PowerShell, run `wsl --list --verbose`. Check that the default distribution, marked with an asterisk, uses version 2. Run `wsl --exec uname -m` and check for `x86_64`.
 2. Choose **Bluefold → Restart with WSL 2**. On first use, Bluefold copies the bundled Linux runtime into your Linux home directory. The window title shows **(WSL 2)** once connected.
-3. Create a project in the Linux environment. Choose **Train on the sample** for a first run. GPU training requires a compatible GPU and drivers available to the distribution.
+3. Create a project in the Linux environment. Choose **Post-training → Runs → Sample dataset**, review the requirements and click **Start training**. GPU training requires a compatible GPU and drivers available to the distribution.
 4. Choose **Bluefold → Restart in Windows** to return to native mode.
 
 Windows and Linux use separate home directories, project lists, agent preferences and research libraries by default. Use paths that the active backend can read. For example, if Windows drive C is mounted at `/mnt/c`, the Linux path for `C:\Training\scores.csv` is `/mnt/c/Training/scores.csv`. Switching modes leaves your original project in place.

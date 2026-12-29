@@ -12,6 +12,7 @@ import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { wordSuggestions } from "@/lib/completion"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -24,7 +25,7 @@ import { ChangePlan } from "@/parts/change-plan"
 import type { Trace } from "@/parts/trace"
 import { at, go, useRoute } from "@/route"
 import type { StudyRequest } from "@/parts/deep-research"
-import type { StudySource } from "@/parts/research-report"
+import type { SearchLog, StudySource } from "@/parts/research-report"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
 
@@ -129,6 +130,17 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const visible = [...saved, ...posts].sort((a, b) => b.savedAt.localeCompare(a.savedAt))
     .filter(p => collection === "all" || (collection === "notes" ? !!p.notes.trim() : "hasPage" in p ? p.hasPage : p.hasText || p.hasPdf))
     .filter(p => (!unread || !p.read) && (!topic || p.topics.includes(topic)) && [p.title, p.source, ...("ref" in p ? [...p.authors, p.abstract] : [p.summary]), p.id, p.notes].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))
+
+  // Match only metadata already on this device. Never propose private notes,
+  // case data, or questions for a search that could go to a public index.
+  function searchTerms(scope: SearchLog["scope"]) {
+    if (scope === "library") return [...saved, ...posts].flatMap(p => [p.title, p.id, p.source])
+    return [
+      ...results ? [searched] : [],
+      ...topics.map(t => t.name), ...examples.flatMap(([title, id]) => [title, id]),
+      ...[...results ?? [], ...saved, ...feed].flatMap(p => "ref" in p ? [p.title, p.id, ...p.authors] : [p.title, p.source]),
+    ]
+  }
 
   // The reader survives navigation. An earlier handoff must not seed the next project's agent request.
   useLayoutEffect(() => {
@@ -315,6 +327,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
       <form className="grid min-w-0 gap-1.5" onSubmit={e => { e.preventDefault(); if (text && !action.going && (!enabled || agent)) search() }}>
         <div className="flex flex-wrap justify-between gap-2">
           <Input ref={searchField} type="search" size="sm" className="min-w-40 flex-1 max-sm:basis-full" autoComplete="off" aria-label="Paper search" aria-describedby="paper-search-help" maxLength={180}
+            suggestions={() => searchTerms("public")}
             placeholder="Keywords, arXiv ID or link" value={query} disabled={action.going} onChange={e => setQuery(e.target.value)} />
           {!windows && <div className="flex min-w-0 max-w-full items-center gap-1">
             {enabled && <AgentFields label="Research" task={task} disabled={action.going} />}
@@ -413,7 +426,10 @@ export default function ResearchPage({ project, intent }: { project: string | nu
           : <ChangePlan project={project} trace={trace.data} close={() => setProposal(undefined)} reload={() => go("eval", trace.data!.id)}
               suggestion={{ kind: "prompt", note: proposal.guide?.experiment ?? "", target: "", metric: "correctness", paper: { id: proposal.id, title: proposal.title } }} />)}
         {!library ? searchForm : hasLibrary && <div className="flex flex-wrap items-center gap-3">
-          <Input size="sm" type="search" aria-label="Search library" className="min-w-40 flex-1" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Search titles, authors, summaries and notes" />
+          <Input size="sm" type="search" aria-label="Search library" className="min-w-40 flex-1" value={filter} onChange={e => setFilter(e.target.value)}
+            suggestions={() => visible.flatMap(p => [p.title, p.id, p.source, ..."ref" in p ? p.authors : [],
+              ...wordSuggestions("ref" in p ? p.abstract : p.summary, filter), ...wordSuggestions(p.notes, filter)])}
+            placeholder="Search titles, authors, summaries and notes" />
           <SegmentedControl aria-label="Library collection" value={collection} onValueChange={setCollection}>
             <SegmentedControlItem value="all">All</SegmentedControlItem>
             <SegmentedControlItem value="notes">With notes</SegmentedControlItem>
@@ -450,7 +466,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
         <SectionHeader title="Nothing saved" description="Save papers and posts from Inbox. All projects on this computer share your library." />
         <Button variant="link" onClick={() => setTab("discover")}>Find papers and posts</Button>
       </div>}
-      {activeList && reading.ready && <ResearchBrowser key={searching ? "results" : tab} groups={groups} disabled={action.going} library={library}
+      {activeList && reading.ready && <ResearchBrowser key={searching ? "results" : tab} project={project} groups={groups} disabled={action.going} library={library}
         item={searching ? resultId : item} select={id => searching ? setResultId(id) : reading.update({ item: id })}
         topics={about} forYou={showFeed && forYou} mine={source => "ref" in source ? mine(source) : mineToo(source)}
         open={open} clip={setClip} save={source => run("Saving…", () => "ref" in source ? save([source]) : savePost(source))}
@@ -509,7 +525,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
     {comparing && <TabsContent value="compare" forceMount className="mx-auto w-full min-w-0 max-w-6xl p-4 data-[state=inactive]:hidden sm:p-6">
       <Activity mode={tab === "compare" ? "visible" : "hidden"}>
         <Suspense fallback={<p role="status">Opening search…</p>}>
-          <Compare key={comparison?.id ?? "all"} papers={saved} question={comparison} save={setClip} open={openSource} clear={() => setComparison(undefined)} />
+          <Compare key={comparison?.id ?? "all"} papers={saved} posts={posts} question={comparison} save={setClip} open={openSource} clear={() => setComparison(undefined)} />
         </Suspense>
       </Activity>
     </TabsContent>}
@@ -528,7 +544,7 @@ export default function ResearchPage({ project, intent }: { project: string | nu
       <Activity mode={tab === "deep" ? "visible" : "hidden"}>
         <Suspense fallback={<p role="status" className="text-xm text-muted-foreground">Opening research…</p>}>
           <DeepResearch key={JSON.stringify([project, intent?.caseId, intent?.question, intent?.keywords])} project={project} caseId={intent?.caseId}
-            request={request} consumed={() => setRequest(undefined)} questionsChanged={questions.reload} showQuestion={showQuestion}
+            searchTerms={searchTerms} request={request} consumed={() => setRequest(undefined)} questionsChanged={questions.reload} showQuestion={showQuestion}
             openPaper={paper => { height.current = window.scrollY; setOpened(paper) }}
             question={intent?.linkCase ? "" : intent?.question ?? ""} keywords={intent?.keywords ?? ""} papers={saved} refresh={changed} />
         </Suspense>

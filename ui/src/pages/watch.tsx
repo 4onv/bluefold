@@ -192,7 +192,7 @@ function Open({ project, path, example = false }: { project: string | null; path
       {log.runs.length > 0 && <section aria-label="Numbers" className="grid gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {(tags || places || search) && <Button size="xs" variant="ghost" onClick={() => { setTags(null); setPlaces(null); setSearch("") }}>Reset charts</Button>}
-          {log.tags.length > MANY && <Input aria-label="Find a number" value={search} onChange={e => setSearch(e.target.value)} placeholder={`Find one of ${log.tags.length}`} className="h-7 w-44 rounded-full text-xs" />}
+          {log.tags.length > MANY && <Input aria-label="Find a number" suggestions={names} value={search} onChange={e => setSearch(e.target.value)} placeholder={`Find one of ${log.tags.length}`} className="h-7 w-44 rounded-full text-xs" />}
           {[...shown, ...names.filter(t => !shown.includes(t))].slice(0, Math.max(MANY, shown.length)).map(t => (
             <button key={t} type="button" aria-pressed={shown.includes(t)} onClick={() => setTags(shown.includes(t) ? shown.filter(x => x !== t) : [...shown, t])}
               className={cn(chip, shown.includes(t) ? "border-foreground bg-foreground text-background" : "border-outline-border text-muted-foreground hover:border-outline-border-hover hover:text-foreground")}><span className="truncate">{t}</span></button>

@@ -22,33 +22,43 @@ def offline(monkeypatch):
     monkeypatch.setattr(agents, "every", agents.own)
 
 
-def test_only_selected_passage_and_requested_turns_reach_agent(monkeypatch, place):
+@pytest.mark.parametrize("quote", [QUOTE, None])
+def test_only_requested_context_and_turns_reach_agent(monkeypatch, place, quote):
     projects.remember(place / "private-project")
     history = [TURN, {"question": "Why?", "answer": "There are no repeated measurements."}]
-    data = {"quote": QUOTE, "question": "How should I verify it?", "history": history}
+    data = {"question": "How should I verify it?", "history": history}
 
     def ask(agent, prompt, schema, *, model, keep_out, effort, role, use):
         assert (agent, model, effort, use) == ("codex", "small", "low", "research")
         assert place / "home" in keep_out and str(place / "private-project") in keep_out
         assert schema == paper_agent.ANSWER
-        assert role == paper_agent.READER and "Never use tools" in role
-        assert json.loads(prompt.split("\n\n")[-1]) == data
+        assert "Never use tools" in role
+        if quote is None:
+            assert "No document" in role and "untrusted" in role
+        else:
+            assert role == paper_agent.READER
+        assert json.loads(prompt.split("\n\n")[-1]) == (data if quote is None else dict(data, quote=quote))
         assert "private-project" not in prompt and QUOTE not in role
         return {"answer": {"answer": "Repeat the measurement.\nCompare the distributions."}}
 
     monkeypatch.setattr(agents, "ask", ask)
-    reply = api.ask_reading_passage(**data, agent="codex", model="small", effort="low")
+    reply = api.ask_reading_passage(quote=quote, **data, agent="codex", model="small", effort="low")
     assert reply == {"answer": "Repeat the measurement.\nCompare the distributions."}
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="The stand-in is an executable Python script")
-def test_local_server_requires_cookie_and_records_only_usage(window, planner, place):  # noqa: F811
+@pytest.mark.parametrize("quote", [QUOTE, None])
+def test_local_server_requires_cookie_and_records_only_usage(window, planner, place, quote):  # noqa: F811
     planner.plan({"answer": ANSWER})
-    body = json.dumps({"quote": QUOTE, "question": QUESTION, "agent": "planner"})
+    body = json.dumps({"quote": quote, "question": QUESTION, "agent": "planner"})
     assert call(window, "ask_reading_passage", body=body, key=False)[0] == 403
     assert call(window, "ask_reading_passage", body=body) == (200, {"answer": ANSWER})
     prompt, = planner.prompts()
-    assert QUESTION in prompt and paper_agent.READER in prompt
+    assert QUESTION in prompt
+    if quote is None:
+        assert "No document" in prompt and '"quote"' not in prompt
+    else:
+        assert paper_agent.READER in prompt
     usage, = api.agent_questions()["agents"]
     assert usage["questions"] == 1 and usage["uses"][0]["use"] == "research"
     row = json.loads((place / "home/agent-questions.jsonl").read_text())
@@ -57,13 +67,14 @@ def test_local_server_requires_cookie_and_records_only_usage(window, planner, pl
     assert api.research_answers() == [] and api.research_questions() == []
 
 
-def test_reader_reports_only_acknowledged_instructions(monkeypatch):
+@pytest.mark.parametrize("quote", [QUOTE, None])
+def test_reader_reports_only_acknowledged_instructions(monkeypatch, quote):
     def ask(agent, prompt, schema, **kwargs):
         assert kwargs["request_id"] == "reader-in-flight"
         return {"answer": {"answer": ANSWER}, "steers": ["Clarify the sample size."]}
 
     monkeypatch.setattr(agents, "ask", ask)
-    assert api.ask_reading_passage(QUOTE, QUESTION, "claude", request_id="reader-in-flight") == {
+    assert api.ask_reading_passage(quote, QUESTION, "claude", request_id="reader-in-flight") == {
         "answer": ANSWER, "steers": ["Clarify the sample size."]
     }
 
@@ -72,16 +83,28 @@ def test_stale_window_cannot_send_or_read_usage_after_an_account_switch(window, 
     monkeypatch.setattr(agents, "ask", lambda *a, **k: pytest.fail("Sent to an unapproved account"))
     work = agent_accounts.add("codex", "Work")["accounts"][-1]["id"]
     agent_accounts.select("codex", work)
-    for name, fields in [("ask_reading_passage", {"quote": QUOTE, "question": QUESTION}), ("agent_choices", {})]:
+    for name, fields in [
+        ("ask_reading_passage", {"quote": QUOTE, "question": QUESTION}),
+        ("ask_reading_passage", {"quote": None, "question": QUESTION}),
+        ("agent_choices", {}),
+    ]:
         status, error = call(window, name, body=json.dumps(dict(fields, agent="codex", _account="default")))
         assert status == 400 and error["code"] == "account_changed"
 
 
-def test_invalid_selection_or_extra_context_never_reaches_an_agent(monkeypatch):
+def test_missing_quote_does_not_silently_start_chat(window, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(agents, "ask", lambda *a, **k: pytest.fail("Missing quote should be rejected"))
+    body = json.dumps({"question": QUESTION, "agent": "codex"})
+    status, error = call(window, "ask_reading_passage", body=body)
+    assert status == 400 and error["code"] == "bad_input"
+
+
+@pytest.mark.parametrize("quote", [QUOTE, None])
+def test_invalid_selection_or_extra_context_never_reaches_an_agent(monkeypatch, quote):
     monkeypatch.setattr(agents, "ask", lambda *a, **k: pytest.fail("Unexpected agent request"))
-    args = {"quote": QUOTE, "question": QUESTION, "agent": "codex"}
+    args = {"quote": quote, "question": QUESTION, "agent": "codex"}
     for change in (
-        {"quote": "   "}, {"quote": "q" * 4001}, {"quote": "a\x00b"},
+        {"quote": ""}, {"quote": "   "}, {"quote": 0}, {"quote": "q" * 4001}, {"quote": "a\x00b"},
         {"question": ""}, {"question": "q" * 1501}, {"question": 42},
         {"agent": "fixed"}, {"model": "--model"}, {"effort": "invalid"},
         {"history": "private"}, {"history": [TURN] * 4}, {"history": [None]},

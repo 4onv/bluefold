@@ -30,9 +30,10 @@ export default function AgentsPage() {
     setOpen={open => expand(previous => ({ ...previous, [a.id]: open }))} />
   const all = agents?.filter(a => a.kind !== "plan") ?? []
   const ready = all.filter(readyAgent).length
+  const fields = (a: Agent) => [a.name, a.name.toLowerCase().includes(a.id.toLowerCase()) ? null : a.id, a.maker, a.account, a.address, a.offline ? "local" : "",
+    ...(a.models ?? []), ...(readings[a.id]?.data?.models.flatMap(m => [m.name, m.id]) ?? [])]
   const matches = all.filter(a => (status === "All" || (status === "Available") === readyAgent(a)) &&
-    matchesQuery(query, a.id, a.name, a.maker, a.account, a.address, a.offline ? "local" : "", a.models?.join(" "),
-      readings[a.id]?.data?.models.map(m => m.name + " " + m.id).join(" ")))
+    matchesQuery(query, fields(a)))
   const providers = matches.filter(a => !a.managed)
   const saved = providers.find(a => a.id === preference?.agent)
   const servers = matches.filter(a => a.managed)
@@ -49,7 +50,7 @@ export default function AgentsPage() {
       } />
       <ProblemNote problem={problem} />
       {!agents && !problem && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />Checking agents and models…</p>}
-      {all.length > 0 && <ResourceSearch label="Find agents, servers or models" query={query} search={search}>
+      {all.length > 0 && <ResourceSearch label="Find agents, servers or models" query={query} suggestions={() => matches.flatMap(fields)} search={search}>
         <StatusFilter label="Agent availability" value={status} change={filter}
           options={[["All", all.length], ["Available", ready], ["Needs setup", all.length - ready]]} />
       </ResourceSearch>}
@@ -65,7 +66,7 @@ export default function AgentsPage() {
         <ul className="min-w-0 divide-y divide-border border-y border-border">{available.map(row)}</ul>
       </section>}
       {setup.length > 0 && <section className="grid min-w-0 gap-2">
-        <SectionHeader title="Needs setup" description={!available.length && !saved && !remoteDefault ? "Sign in to an agent or start a model server, then refresh agents." : undefined} />
+        <SectionHeader title="Needs setup" description={!available.length && !saved && !remoteDefault ? "Sign in to an agent or start a model server to get started." : undefined} />
         <ul className="min-w-0 divide-y divide-border border-y border-border">{setup.map(row)}</ul>
       </section>}
       {!remoteDefault && remote}

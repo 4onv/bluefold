@@ -74,7 +74,7 @@ With your own results, [compare P95 latency, tokens, and cost per pass](eval.md#
 
 **Try one change.** [Open your own logs](post-training.md#open-your-own-run) to inspect the recipe and replay the metrics. For eligible local Bluefold runs, choose **Plan a trial** or edit a suggestion in **Review trial**. Create a draft with one changed setting. Start training separately and compare both runs on the same practice questions. For external runs, copy the experiment plan to your trainer.
 
-On Apple silicon, Linux, or [WSL 2](desktop.md#train-with-wsl-2), start an empty project. Open **Post-training**, then choose **Runs → Train on the sample**. Bluefold installs a training tool and downloads a small model (272 MB) to sort fictional messages to a shop. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
+On Apple silicon, Linux, or [WSL 2](desktop.md#train-with-wsl-2), start an empty project. Open **Post-training → Runs → Sample dataset** to review the model and training tool. Choose **Start training** to sort fictional customer messages. Bluefold installs the tool and downloads a small model (272 MB) if needed. On an M4 Pro, MLX-LM and the model took about 0.8 GB in total and training took about 40 seconds.
 
 **Can the model handle unfamiliar wording?** [Mask the product names](https://bluefold-ai.github.io/bluefold/labs/template-overlap/?row=2) in the sample or [audit the split locally](../examples/template-overlap/). All 17 sentence patterns in the test set appear among the 20 training patterns. In one trial, the model classified all 40 test messages correctly but only 13 of 20 reworded messages.
 

@@ -41,7 +41,9 @@ try {
     ],
     agent_choices:null,
   }
-  const effects = []
+  const effects = [], searches = [], previews = []
+  const models = ["Qwen/Qwen3-0.6B", "Qwen/Qwen3-4B", "Qwen/Qwen3-8B"]
+  let finishSlow
   await page.route("**/*", route => {
     const url = new URL(route.request().url())
     if (url.origin !== new URL(address).origin) {
@@ -50,7 +52,19 @@ try {
     }
     const name = url.pathname.slice(5)
     if (Object.hasOwn(api, name)) return route.fulfill({json:api[name]})
-    if (["forget_computer", "test_agent", "model_info", "add_model", "download", "install", "remove"].includes(name)) {
+    if (name === "search_models") {
+      const { query } = route.request().postDataJSON()
+      searches.push(query)
+      if (query === "slow") return new Promise(resolve => { finishSlow = () => resolve(route.fulfill({json:["old/stale"]})) })
+      if (query === "offline") return route.fulfill({ status:400, json:{ error:"Model search is offline.", code:"no_internet" } })
+      return route.fulfill({json:query.toLowerCase().startsWith("qwen") ? models : []})
+    }
+    if (name === "model_info") {
+      const { name:id } = route.request().postDataJSON()
+      previews.push(id)
+      return route.fulfill({json:{ ...model(id, 1300000000), left:1300000000, license:"Apache 2.0", ready:false }})
+    }
+    if (["forget_computer", "test_agent", "add_model", "download", "install", "remove"].includes(name)) {
       effects.push(name)
       if (name === "forget_computer") api.computers.pop()
       return route.fulfill({json:{}})
@@ -86,13 +100,65 @@ try {
   await visit("Models")
   await page.getByLabel("Sort models").selectOption("size")
   assert.match(await page.locator("main summary").first().innerText(), /beta/)
-  await input(/Find models/).fill("alpha")
+  const local = input(/Find models/)
+  await local.fill("al")
+  await local.press("Escape")
+  assert.equal(await local.inputValue(), "")
+  await local.fill("alp")
+  await local.press("Shift+Tab")
+  assert.equal(await local.inputValue(), "alp")
+  await local.focus()
+  await local.evaluate(el => {
+    el.dispatchEvent(new KeyboardEvent("keydown", { key:"Tab", isComposing:true, bubbles:true, cancelable:true }))
+  })
+  assert.equal(await local.inputValue(), "alp")
+  await local.press("Tab")
+  assert.equal(await local.inputValue(), "alpha")
+  assert.ok(await local.evaluate(el => el === document.activeElement))
+  await local.press("Tab")
+  assert.ok(!await local.evaluate(el => el === document.activeElement))
   await button("Copy folder for alpha").waitFor()
   assert.equal(await button("Copy folder for beta").count(),0)
   await input(/Find models/).press("Escape")
   await button("Choose model folder").click()
   await page.waitForFunction(() => document.querySelector("main #folder")?.value === "/models/third")
   await fits("models")
+  assert.deepEqual(searches, [])
+  const hub = page.getByRole("combobox", { name:"Hugging Face model" })
+  const options = page.getByRole("listbox", { name:"Matching models" })
+  const pending = page.waitForRequest("**/api/search_models")
+  await hub.fill("slow")
+  await pending
+  await hub.fill("Qwen")
+  await button("Search").click()
+  await options.getByRole("option", { name:models[0] }).waitFor()
+  const stale = page.waitForResponse("**/api/search_models")
+  finishSlow()
+  await stale
+  await hub.press("ArrowDown")
+  await fits("hub-search")
+  await hub.press("Tab")
+  assert.equal(await hub.inputValue(), models[1])
+  assert.ok(await hub.evaluate(el => el === document.activeElement))
+  assert.equal(await options.count(), 0)
+  assert.deepEqual(searches, ["slow", "Qwen"])
+  assert.deepEqual(previews, [])
+  await hub.press("Enter")
+  await button("Download").waitFor()
+  await hub.fill("Qwen 3")
+  await options.getByRole("option", { name:models[2] }).click()
+  await button("Download").waitFor()
+  await hub.fill("missing")
+  await page.getByText(/No matching models/).waitFor()
+  assert.equal(await button("Download").count(), 0)
+  await hub.press("Tab")
+  assert.ok(!await hub.evaluate(el => el === document.activeElement))
+  await hub.fill("offline")
+  await page.getByText(/Model search is offline/).waitFor()
+  await hub.fill("private/custom")
+  await hub.press("Enter")
+  await button("Download").waitFor()
+  assert.deepEqual(previews, [models[1], models[2], "private/custom"])
   await visit("Computers")
   await radio("Not ready").click()
   await button("Forget west").click()

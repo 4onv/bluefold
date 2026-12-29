@@ -28,6 +28,7 @@ export type StudyRequest = { reportId: string } | QuestionRequest | { source: St
 type Props = {
   request?: StudyRequest; consumed: () => void; questionsChanged: () => void; showQuestion: (id: string) => void
   project: string | null; caseId?: string; question: string; keywords: string
+  searchTerms: (scope: SearchLog["scope"]) => string[]
   papers: Paper[]; refresh: () => void; openPaper: (paper: Paper) => void
 }
 const blank = { question: "", query: "" }
@@ -184,6 +185,11 @@ export default function DeepResearch(props: Props) {
   const local = scope === "library"
   const question = topic.trim()
   const available = limit - trail.length
+  const suggestions = (scope: SearchLog["scope"]) => [
+    ...trail.filter(entry => entry.scope === scope).map(entry => entry.query),
+    ...sources.flatMap(s => s.kind === "paper" ? [s.title, s.id] : [s.title]),
+    ...props.searchTerms(scope),
+  ]
   const change = (index: number, query: string) => setSteps(steps.map((step, i) => i === index ? { ...step, query } : step))
   const start = (message: string, fn: () => Promise<void>) => {
     setStatus(message)
@@ -456,6 +462,7 @@ export default function DeepResearch(props: Props) {
         {question && <label htmlFor={"search-" + i}>{question}</label>}
         <div className="flex items-center gap-1">
           <Input className="min-w-0 flex-1" id={"search-" + i} size="sm" aria-label={"Search terms " + (i + 1)} value={query} maxLength={180} autoComplete="off" disabled={busy}
+            suggestions={() => suggestions(scope)}
             placeholder={local ? "Keywords or leave blank for recent saves" : "Keywords or arXiv ID"} onChange={e => change(i, e.target.value)} />
           {steps.length > 1 && <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={"Remove search " + (i + 1)} onClick={() => setSteps(steps.filter((_, j) => j !== i))}><X /></Button>}
         </div>
@@ -470,13 +477,14 @@ export default function DeepResearch(props: Props) {
       {!!trail.length && !sources.length && !busy && !failures.length && <p>No matches. Try fewer terms or change the search scope.</p>}
     </section>
     {(!!trail.length || !!sources.length) && <StudySources key={trail.length + "/" + sources.length + "/" + sources[0]?.ref}
-      sources={sources} selected={selected} select={select} trail={trail} limit={limit}
+      suggestions={suggestions} sources={sources} selected={selected} select={select} trail={trail} limit={limit}
       busy={busy} retry={search} read={read} question={question} review={windows ? undefined : () => {
         setReview(true); action.clear(); window.scrollTo(0, 0)
       }} />}
     {!!history.data?.length && <section className="grid min-w-0 gap-2 border-t border-border pt-4">
       <SectionHeader title="Saved reports" description={<span className={hint}>Available offline across projects</span>} />
       {(history.data.length > 4 || filter) && <Input type="search" size="sm" value={filter} aria-label="Filter saved reports"
+        suggestions={() => history.data?.flatMap(item => [item.topic, item.agent]) ?? []}
         onChange={e => setFilter(e.target.value)} placeholder="Filter by question or agent" />}
       {!reports?.length && <p className={hint}>No reports match this filter.</p>}
       <ul className="divide-y divide-border">

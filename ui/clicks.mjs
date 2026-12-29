@@ -51,12 +51,14 @@ page.setDefaultTimeout(20_000)
 const menu = name => page.getByRole("navigation").getByRole("link", { name, exact: false }).first()
 let failed = false
 try {
-  await step("First page", async () => { await page.goto(address); await button("Switch workspace").click(); await page.getByRole("menuitemradio", { name: "Post-training", exact: true }).click(); await menu("Runs").click(); await page.getByText("Try the sample").waitFor() })
+  const sample = page.getByRole("radio", { name: "Sample dataset" })
+  await step("First page", async () => { await page.goto(address); await button("Switch workspace").click(); await page.getByRole("menuitemradio", { name: "Post-training", exact: true }).click(); await menu("Runs").click(); await sample.waitFor() })
   await step("New project", async () => {
     await button("first").click(); await page.getByRole("menuitem", { name: "New project" }).click()
     await page.getByLabel("Name").fill("Shop mail"); await button("Create").click(); await button("Shop mail").waitFor()
   })
-  await step("Train on the sample", async () => { await button("Train on the sample").click(); await page.waitForURL(/runs\/run-0001/, long); await page.getByRole("heading", { name: "run-0001" }).waitFor() })
+  await step("Review the sample", async () => { await sample.click(); await button("Start training").waitFor() })
+  await step("Train on the sample", async () => { await button("Start training").click(); await page.waitForURL(/runs\/run-0001/, long); await page.getByRole("heading", { name: "run-0001" }).waitFor() })
   await step("Finished", () => button("Ask the practice questions").waitFor(long))
   await step("Practice answers", async () => { await button("Ask the practice questions").click(); const right = page.getByRole("radio", { name: /^Right \d+/ }); await right.waitFor(long); return right.innerText() })
   await step("Improve", async () => { await page.getByRole("link", { name: "Plan better runs" }).click(); await page.getByLabel("Minutes at most").fill("47"); await button("Plan and train").click(); await page.waitForURL(/improve\/improve-/) })

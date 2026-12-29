@@ -127,9 +127,10 @@ function Answers({ project, run, busy, onChange }: { project: string; run: Run; 
   const [inspect, setInspect] = useState("")
   const details = useRef<HTMLDivElement>(null)
   useEffect(() => { if (inspect) details.current?.scrollIntoView({ block: "nearest" }) }, [inspect])
+  const fields = (a: Answer) => [a.id, asText(a.question), a.right, a.response, old.get(a.id)?.response]
   const matches = matching(query)
   const subset = after?.filter(a => only === "all" || a.matches === (only === "right")) ?? []
-  const rows = subset.filter(a => matches(a.id, asText(a.question), a.right, a.response, old.get(a.id)?.response))
+  const rows = subset.filter(a => matches(fields(a)))
   const selected = rows.find(a => a.id === inspect)
   const ask = (base: boolean) => act.run(async () => { await call("answer", { project, run: run.run, part: "practice", base }); onChange() })
 
@@ -150,7 +151,7 @@ function Answers({ project, run, busy, onChange }: { project: string; run: Run; 
             <SegmentedControlItem value="all">All {after.length}</SegmentedControlItem>
           </SegmentedControl>
           {!!subset.length && <RecordSearch label="Search questions and answers" query={query} change={value => { setQuery(value); setAll(false) }}
-            total={subset.length} found={rows.length} />}
+            total={subset.length} suggestions={() => rows.flatMap(fields)} found={rows.length} />}
           {selected && <div ref={details} className="grid min-w-0 gap-2 border-l-2 border-(--action) pl-3 text-xm [overflow-wrap:anywhere]">
             <div className="flex justify-between gap-2"><span className="font-medium">{selected.id}</span>
               <Button size="icon-xs" variant="ghost" aria-label="Close answer" onClick={() => setInspect("")}><X /></Button>

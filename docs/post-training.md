@@ -105,7 +105,9 @@ The log and the rollout file are independent inputs. Confirm that you select the
 
 ## Check data before training
 
-In a project, open **Post-training → New run**. On native Windows, choose **Prepare data**. Under **Data source**, choose where the examples already live.
+For your first run, open **Post-training → Runs → Dataset files**. Choose **SFT** for one target answer per prompt or **DPO** for a preferred and a rejected answer. Drop a dataset with at least eight distinct prompts, choose a file or enter a local path. Bluefold prepares the splits and opens **New run** for review.
+
+If you already have runs, open **Post-training → New run** directly. On native Windows, choose **Prepare data**. Under **Data source**, choose where the examples already live.
 
 - **File path** reads a file on the machine running Bluefold, including mounted storage. **Local file** accepts a file from your browser.
 - **Dataset folder** reads [split files or numbered shards](training-sources.md) together. **Previous run** reuses the saved splits for a comparable experiment.

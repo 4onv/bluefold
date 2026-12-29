@@ -8,7 +8,7 @@ from http.client import HTTPConnection
 
 import pytest
 
-from bluefold import api, reading, server
+from bluefold import api, paper_reader, papers, reading, server
 from bluefold.engine import Problem
 
 
@@ -80,6 +80,29 @@ def test_the_pdf_of_a_paper_is_for_this_window_only(window, place):
         assert code == 404 and "secret" not in text
     (window_file := server.WEB / "assets/worker-1.mjs").write_text("1")
     assert ask(window, "GET", "/assets/" + window_file.name)[2]["Content-Type"].startswith("text/javascript")
+
+
+def test_only_a_saved_figure_is_available_to_this_window(window, monkeypatch):
+    id = "2601.00001v1"
+    api.save_papers([papers._preview(dict(id=id, abstract="Study", title="Paper"))["ref"]])
+    path = f"/paper-figures/{id}/0/0"
+    url = path + "?download=1"
+    downloads = []
+    monkeypatch.setattr(paper_reader, "fetch_figure", lambda id, name: downloads.append(name) or b"<svg/>")
+    assert ask(window, "GET", url)[0] == 404
+    monkeypatch.setattr(paper_reader, "fetch_text", lambda id: paper_reader._parse(b'<article><p>Study</p><img src="chart.svg"></article>', id))
+    api.download_paper(id)
+    assert ask(window, "GET", url, key=False)[0] == 403
+    assert ask(window, "GET", url, Sec_Fetch_Site="cross-site")[0] == 403
+    assert ask(window, "HEAD", url)[0] == 404
+    for address in (path, path + "?url=https://example.com", url.replace("/0/0", "/0/1"), url.replace("/0/0", "/0/-1"), url.replace(id, "2601.00002")):
+        assert ask(window, "GET", address)[0] == 404
+    assert not downloads
+    code, data, headers = ask(window, "GET", url)
+    assert (code, data, headers["Content-Type"]) == (200, "<svg/>", "image/svg+xml")
+    assert "sandbox" in headers["Content-Security-Policy"] and "default-src 'none'" in headers["Content-Security-Policy"]
+    assert ask(window, "GET", path)[:2] == (200, data)
+    assert downloads == [f"{id}/chart.svg"]
 
 
 def test_a_picture_of_a_post_is_for_this_window_only(window, place, monkeypatch):

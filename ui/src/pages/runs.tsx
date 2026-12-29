@@ -32,10 +32,11 @@ export function RunsPage({ project, runs }: { project: Project["folder"]; runs: 
   const [filter, setFilter] = useWorkspaceField("runs.filter", "all")
   const [sort, setSort] = useWorkspaceField("runs.sort", "newest")
   const planner = (r: Run) => sessions?.find(s => r.tag?.startsWith(s.id))?.agentName ?? "you"
+  const runFields = (r: Run) => [r.run, r.tool, r.model, r.method, r.computer, planner(r)]
   const matches = matching(query)
   const visible = runs.filter(r => (filter === "all" || (filter === "active" ? going(r.state) :
     filter === "issues" ? ["failed", "stopped"].includes(r.state) : r.state === filter)) &&
-    matches(r.run, r.tool, r.model, r.method, r.userNote, r.computer, planner(r))).reverse()
+    matches([...runFields(r), r.userNote])).reverse()
   if (sort === "loss") visible.sort((a, b) => (a.practiceLossAfter ?? Infinity) - (b.practiceLossAfter ?? Infinity))
   if (sort === "score") {
     const accuracy = (r: Run) => r.answers?.practice?.rows && r.answers.practice.matches != null ? r.answers.practice.matches / r.answers.practice.rows : -1
@@ -47,7 +48,8 @@ export function RunsPage({ project, runs }: { project: Project["folder"]; runs: 
         {runs.some(r => r.origin === "made here" && r.state === "finished") && <Button variant="outline" asChild><a href={at("training-compare")}><GitCompareArrows />Compare runs</a></Button>}
         {windows ? <Button asChild><a href={at("watch")}><Activity aria-hidden="true" />Watch logs</a></Button> : <Button asChild><a href={at("new")}><Plus aria-hidden="true" />New run</a></Button>}
       </>} />
-      <RecordSearch label="Search runs, models and notes" query={query} change={setQuery} found={visible.length} total={runs.length}>
+      <RecordSearch label="Search runs, models and notes" query={query} change={setQuery}
+        suggestions={() => [...visible.flatMap(runFields), ...visible.map(r => r.userNote)]} found={visible.length} total={runs.length}>
         <Select value={filter} onValueChange={setFilter}>
           <SelectTrigger size="sm" aria-label="Run status"><SelectValue /></SelectTrigger>
           <SelectContent>

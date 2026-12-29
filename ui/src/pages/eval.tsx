@@ -15,7 +15,7 @@ import { RegressionPage } from "@/pages/regression"
 import { TracePage } from "@/pages/trace"
 import { ExamplesPage, type Handoff } from "@/pages/examples"
 import { ProblemNote } from "@/parts/state"
-import { changeKinds, elapsed, Overview, sourceName, StatusBadge, taskOutcome, type Snapshot, type TraceSummary } from "@/parts/trace"
+import { changeKinds, elapsed, Overview, sourceName, StatusBadge, taskOutcome, traceSearchFields, type Snapshot, type TraceSummary } from "@/parts/trace"
 import { useWorkspaceField } from "@/parts/workspace-memory"
 import { CaseReview } from "@/parts/case-review"
 import { AgentMap } from "@/parts/agent-map"
@@ -138,7 +138,7 @@ function Monitor({ project, sample, filters, update }: {
   const versions = [...new Set(traces.map(t => t.version))]
   const visible = traces.filter(t => (filter === "all" || filter === taskOutcome(t) || filter === "tools" && t.toolErrors ||
     filter === "runtime" && t.status === "error" || filter === "planned" && t.changeKind) &&
-    (!source || t.source === source) && (!version || t.version === version) && [t.name, t.version, sourceName[t.source]].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
+    (!source || t.source === source) && (!version || t.version === version) && traceSearchFields(t).join(" ").toLowerCase().includes(search.trim().toLowerCase()))
   const ordered = sort === "recent" ? visible : [...visible]
   if (sort === "duration") ordered.sort((a, b) => (b.durationMs ?? -1) - (a.durationMs ?? -1))
   if (sort === "cost") ordered.sort((a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1))
@@ -180,7 +180,8 @@ function Monitor({ project, sample, filters, update }: {
         <SelectTrigger aria-label="Trace source" size="sm" className="max-w-44"><SelectValue /></SelectTrigger>
         <SelectContent><SelectItem value=" ">All sources</SelectItem>{sources.map(v => <SelectItem key={v} value={v}>{sourceName[v]}</SelectItem>)}</SelectContent>
       </Select>}
-      <Input type="search" size="sm" className="w-46 max-w-full" aria-label="Search traces" placeholder="Search traces" value={search} onChange={e => change({ search: e.target.value })} />
+      <Input type="search" size="sm" className="w-46 max-w-full" aria-label="Search traces" placeholder="Search traces"
+        suggestions={() => ordered.flatMap(traceSearchFields)} value={search} onChange={e => change({ search: e.target.value })} />
       {(versions.length > 1 || version) && <Select value={version || " "} onValueChange={v => change({ version: v.trim() })}>
         <SelectTrigger aria-label="Trace version" size="sm" className="max-w-40"><SelectValue /></SelectTrigger>
         <SelectContent><SelectItem value=" ">All versions</SelectItem>{versions.map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent>

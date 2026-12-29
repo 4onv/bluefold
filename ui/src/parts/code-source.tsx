@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Search, WrapText, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/ui/copy-button"
 import { Input } from "@/components/ui/input"
+import { wordSuggestions } from "@/lib/completion"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
 
@@ -117,6 +118,7 @@ function Source({ path, content }: Props) {
     <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1 text-xs text-muted-foreground">
       {finding ? <>
         <Input ref={input} size="sm" aria-label="Find in file" placeholder="Find in file" className="flex-1 text-xm md:text-xm"
+          suggestions={() => wordSuggestions(content, term)}
           spellCheck={false} autoComplete="off" value={term} onChange={e => { setTerm(e.target.value); setIndex(0) }}
           onKeyDown={e => {
             if (e.nativeEvent.isComposing) return

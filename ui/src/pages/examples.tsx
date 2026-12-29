@@ -19,12 +19,13 @@ export function ExamplesPage({ project, traces, handoff }: { project: string | n
   const [method, setMethod] = useState("sft")
   const [selected, setSelected] = useState<string[]>([])
   const [query, setQuery] = useWorkspaceField("examples.query", "")
+  const fields = (t: TraceSummary) => [t.name, t.version, t.outcome, t.source]
   const matches = matching(query)
   const candidates = traces.filter(t => t.use === "train")
   const eligible = candidates.filter(t => method === "sft" || t.outcome === "fail")
   const checked = new Set(selected)
   const chosen = eligible.filter(t => checked.has(t.id))
-  const visible = candidates.filter(t => matches(t.name, t.version, t.outcome, t.source))
+  const visible = candidates.filter(t => matches(fields(t)))
   const subset = visible.filter(t => method === "sft" || t.outcome === "fail")
   const selectedHere = subset.filter(t => checked.has(t.id)).length
   return <div className="grid min-w-0 gap-6">
@@ -42,7 +43,8 @@ export function ExamplesPage({ project, traces, handoff }: { project: string | n
         <p className="text-xm text-muted-foreground">{method === "sft" ? "Learn the expected answers." : "Prefer the expected answer over a different observed answer. Confirm the preference before selecting a case."}</p>
       </div>
       <div className="grid min-w-0 gap-2">
-        <RecordSearch label="Search cases and versions" query={query} change={setQuery} found={visible.length} total={candidates.length}>
+        <RecordSearch label="Search cases and versions" query={query} change={setQuery}
+          suggestions={() => visible.flatMap(fields)} found={visible.length} total={candidates.length}>
           {!!chosen.length && <Button variant="ghost" size="sm" onClick={() => setSelected([])}>Clear selection</Button>}
         </RecordSearch>
       <div className="max-h-[52dvh] divide-y divide-border overflow-y-auto border-y border-border text-sm">

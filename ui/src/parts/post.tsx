@@ -1,8 +1,6 @@
 import "@/styles/post.css"
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react"
-import { Maximize, X, ZoomIn } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Picture } from "@/parts/picture-viewer"
 import Defuddle from "defuddle"
 import DOMPurify from "dompurify"
 import temml from "temml"
@@ -88,43 +86,6 @@ function article(html: string, id: string, url: string, offline: boolean) {
     else if (!/^data:image\//i.test(src)) picture.remove()
   }
   return DOMPurify.sanitize(body.innerHTML, RULES)
-}
-
-/** Use the decoded picture without moving its place in the text or requesting its URL again. */
-function PictureCanvas({ image, zoom }: { image: HTMLImageElement; zoom: boolean }) {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const { naturalWidth: w, naturalHeight: h } = image
-  const ratio = w / h
-  // Bound the second bitmap even for very large screenshots.
-  const scale = Math.min(1, 8192 / Math.max(w, h), Math.sqrt(16_000_000 / (w * h)))
-  useLayoutEffect(() => {
-    const surface = canvas.current!
-    surface.getContext("2d")?.drawImage(image, 0, 0, surface.width, surface.height)
-  }, [image])
-  useLayoutEffect(() => {
-    const viewport = canvas.current!.parentElement!
-    viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2
-    viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2
-  }, [zoom])
-  return <canvas ref={canvas} width={Math.max(1, Math.round(w * scale))} height={Math.max(1, Math.round(h * scale))}
-    role="img" aria-label={image.alt || "Image"} style={{ width: `calc(min(100cqw, ${ratio * 100}cqh) * ${zoom ? 2 : 1})` }} />
-}
-
-function Picture({ image, close }: { image: HTMLImageElement; close: () => void }) {
-  const [zoom, setZoom] = useState(false)
-  return <Dialog open onOpenChange={open => { if (!open) close() }}>
-    <DialogContent showCloseButton={false} aria-describedby={undefined}
-      className="h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-none">
-      <div className="flex min-w-0 items-center gap-2 border-b px-3 py-2">
-        <DialogTitle className="mr-auto truncate text-sm">{image.alt || "Image"}</DialogTitle>
-        <Button variant="ghost" size="sm" onClick={() => setZoom(!zoom)}>{zoom ? <><Maximize />Fit image</> : <><ZoomIn />Zoom in</>}</Button>
-        <DialogClose asChild><Button variant="ghost" size="icon-sm" aria-label="Close image"><X /></Button></DialogClose>
-      </div>
-      <div tabIndex={0} className="post-image-view focus-ring-inset">
-        <PictureCanvas image={image} zoom={zoom} />
-      </div>
-    </DialogContent>
-  </Dialog>
 }
 
 /** A blog post as an article in the style of the window. */

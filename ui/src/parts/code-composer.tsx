@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type RefObject } from "react"
 import { ArrowUp, FileCode2, MessageSquareText, Paperclip, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { plainTab } from "@/lib/completion"
 import { count } from "@/lib/words"
 import { useAgentChoice } from "@/parts/agent-switcher"
 
@@ -94,7 +95,7 @@ export function CodeComposer({ files, selected, toggle, view, instruction, chang
           if (matches.length && ["ArrowDown", "ArrowUp"].includes(e.key)) {
             e.preventDefault()
             setIndex((index + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length)
-          } else if (matches[index] && (e.key === "Enter" || e.key === "Tab")) {
+          } else if (matches[index] && (e.key === "Enter" || plainTab(e))) {
             e.preventDefault()
             complete(matches[index])
           } else if (["Escape", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) setMention(undefined)

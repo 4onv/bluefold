@@ -12,6 +12,7 @@ import { activePane } from "@/parts/reading-desk"
 import { PdfCitationPreview } from "@/parts/citation-preview"
 import { clearEvidence, revealEvidence, type ExcerptInput } from "@/parts/excerpt"
 import { Input } from "@/components/ui/input"
+import { wordSuggestions } from "@/lib/completion"
 
 GlobalWorkerOptions.workerSrc = workerFile
 const mac = navigator.userAgent.includes("Macintosh")
@@ -282,7 +283,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
     </div>
     <div className="reading-layout relative flex min-h-0 flex-1">
       <div className="relative min-w-0 flex-1 bg-muted">
-        <div ref={box} tabIndex={0} role="region" aria-label={title} className="peer absolute inset-0 overflow-auto overscroll-contain outline-hidden [overflow-anchor:none]">
+        <div ref={box} data-pdf-scroll="" tabIndex={0} role="region" aria-label={title} className="peer absolute inset-0 overflow-auto overscroll-contain outline-hidden [overflow-anchor:none]">
           <div ref={sheets} className="pdfViewer" />
           {open && <PdfCitationPreview sheets={sheets} viewer={open.viewer} />}
         </div>
@@ -296,6 +297,11 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
             if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); find(query, "again", true) }
           }}>
           <Input ref={words} size="sm" className="h-control-sm w-52 min-w-0" autoComplete="off" spellCheck={false} aria-label="Find in this paper" placeholder="Find in this paper" value={query}
+            suggestions={() => {
+              // Use PDF.js's rendered text only, without fetching or decoding more pages.
+              const spans = sheets.current?.querySelectorAll('.textLayer span[role="presentation"]')
+              return wordSuggestions(Array.from(spans ?? [], span => span.textContent).join(" "), query)
+            }}
             onChange={event => { setQuery(event.target.value); find(event.target.value, "") }} />
           <span role="status" className="min-w-16 px-1 text-center text-xs text-muted-foreground tabular-nums">{!query ? "" : found.total ? `${found.current} of ${found.total}` : "No match"}</span>
           {tool("Previous match", <ChevronUp />, () => find(query, "again", true))}

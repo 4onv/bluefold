@@ -23,7 +23,7 @@ import { RemoteJobs } from "@/parts/remote-jobs"
 import { ZoteroReader } from "@/parts/zotero-reader"
 import { PrometheusRange } from "@/parts/prometheus-range"
 import { ServingResults } from "@/parts/serving-results"
-import { Detection, EnvironmentCheck, markers, ToolActions, type Inventory, type ToolSupport } from "@/parts/tool-integrations"
+import { Detection, EnvironmentCheck, markers, ToolActions, type Integration, type Inventory, type ToolSupport } from "@/parts/tool-integrations"
 import type { Workspace } from "@/parts/workspaces"
 import { size } from "@/lib/words"
 import { matchesQuery, NoResources, ResourceSearch } from "@/parts/resource-controls"
@@ -110,14 +110,18 @@ function Catalog({ workspace, project }: Context) {
   const [query, search] = useState("")
   const [installed, setInstalled] = useState(false)
   const active = tasks?.filter(t => !ended(t.state)) ?? []
-  function matches(t: { kind: string; name: string; id: string; what: string }, ...extra: (string | null)[]) {
+  function fields(t: Tool | Integration) {
     const check = support?.checks[t.id]
-    return (kind === "all" || t.kind === kind) && (!detected || markers(check, inventory).length > 0) &&
-      matchesQuery(query, t.name, t.what, t.id, check?.commands.join(" "), check?.packages.join(" "), ...extra)
+    const details = "methods" in t ? [t.label, ...t.methods, t.version, t.hardware] : []
+    return [t.name, ...details, t.what, t.id, ...(check?.commands ?? []), ...(check?.packages ?? [])]
   }
-  const rows = tools?.filter(t => (!installed || t.installed) && matches(t, t.label, t.methods.join(" "), t.version, t.hardware)) ?? []
+  function matches(t: Tool | Integration) {
+    return (kind === "all" || t.kind === kind) && (!detected || markers(support?.checks[t.id], inventory).length > 0) &&
+      matchesQuery(query, fields(t))
+  }
+  const rows = tools?.filter(t => (!installed || t.installed) && matches(t)) ?? []
   const extra = support?.extra ?? []
-  const integrations = installed ? [] : extra.filter(t => matches(t))
+  const integrations = installed ? [] : extra.filter(matches)
   const total = rows.length + integrations.length
   const hiddenInstall = active.some(job => !rows.some(t => t.id === job.about.tool))
   function reset() { setKind("all"); search(""); setInstalled(false); setDetected(false) }
@@ -169,7 +173,7 @@ function Catalog({ workspace, project }: Context) {
     <>
       {support && <EnvironmentCheck inventory={inventory} change={result => { setInventory(result); setDetected(false) }} />}
       <div className="grid min-w-0 gap-2">
-        <ResourceSearch label="Find tools or methods" query={query} search={q => {
+        <ResourceSearch label="Find tools or methods" query={query} suggestions={() => [...rows, ...integrations].flatMap(fields)} search={q => {
           if (!query && q) setKind("all")
           search(q)
         }}>

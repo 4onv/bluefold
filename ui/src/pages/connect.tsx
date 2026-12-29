@@ -118,7 +118,7 @@ function Sessions({ project, provider, data, onSaved, action }: Props & {
       <section className="grid min-w-0 content-start gap-2 @2xl:border-r @2xl:border-border @2xl:pr-4">
         <h2 className="text-xs font-medium text-muted-foreground">Source projects · {groups.length}</h2>
         {groups.length > 1 && <Input type="search" size="sm" aria-label="Search source projects" placeholder="Find a project"
-          disabled={saving} value={search} onChange={e => setSearch(e.target.value)} />}
+          suggestions={() => matches.map(g => g.label)} disabled={saving} value={search} onChange={e => setSearch(e.target.value)} />}
         <div className="grid max-h-32 min-w-0 gap-0.5 overflow-auto @2xl:max-h-64">
           {!matches.length && <p className="text-xs text-muted-foreground">No matching projects</p>}
           {matches.map(g => <button key={g.key} type="button" onClick={() => selectProject(g.key)} aria-pressed={group === g.key}
