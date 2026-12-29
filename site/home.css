@@ -147,7 +147,7 @@ nav .nav-download:hover,.primary:hover{color:#111;background:#dedfe2}
   .nav nav a:has(#star){display:none}
   .nav nav a,.actions .platforms,.lab-controls .segment button{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
   .lab-controls .segment button{min-width:44px}
-  .actions .platforms{margin:-2px 0 -6px}
+  .actions .platforms{margin:0 0 -8px}
   nav .nav-download{margin-left:0;position:relative;background:none;isolation:isolate}
   nav .nav-download:hover{background:none}
   .nav-download::before{content:"";position:absolute;inset:5px 0;z-index:-1;background:var(--ink);border-radius:8px}
@@ -209,4 +209,5 @@ nav .nav-download:hover,.primary:hover{color:#111;background:#dedfe2}
   .actions .outline{flex:0 0 auto}
   .controls button{min-width:46px;padding-inline:8px}
   nav{gap:10px}
+  .nav nav a[href$="desktop.md"]{display:none}
 }

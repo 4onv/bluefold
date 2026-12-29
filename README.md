@@ -13,8 +13,8 @@
 <p align="center">An open-source agent to fine-tune models, optimize inference, and build better agents.</p>
 
 <h3 align="center">
-  <a href="https://bluefold-ai.github.io/bluefold/#download">Download Bluefold</a>
-  &nbsp;·&nbsp; <a href="https://bluefold-ai.github.io/bluefold/#example">Try the demo →</a>
+  <a href="https://bluefold-ai.github.io/bluefold/#download">Download</a>
+  &nbsp;·&nbsp; <a href="https://bluefold-ai.github.io/bluefold/#example">Try the demo&nbsp;→</a>
 </h3>
 
 [![Compare two versions of a simulated refund agent. The score rises from six to seven out of eight, but RF-012 regresses.](docs/pictures/compare-versions.png)](https://bluefold-ai.github.io/bluefold/#example)
