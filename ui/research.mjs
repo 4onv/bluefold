@@ -6,6 +6,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
+import { checkAnnotations } from "./annotations-check.mjs"
+import { checkBilingual } from "./bilingual-check.mjs"
+import { checkReaderTabs } from "./reader-tabs-check.mjs"
 
 const place = realpathSync(mkdtempSync(join(tmpdir(), "bluefold-research-")))
 const root = fileURLToPath(new URL("../", import.meta.url))
@@ -96,9 +99,10 @@ def article(id):
     if id != "2402.03300v3":
         return [dict(heading="Introduction",paragraphs=["Example article body."])]
     paragraph = "<p>We measure success on the same tasks to see which problems were fixed and which answers regressed.</p>"
-    return paper_reader._parse(("<article><h2>Introduction</h2>" + paragraph * 25 +
+    return paper_reader._parse(('<article><h2>Introduction</h2><p>As reported by <cite><a href="#bib.bib1">[1]</a></cite>.</p>' + paragraph * 25 +
         '<h2>Evaluation method</h2><p>Check the paired observations and consider <math alttext="x^2">x</math>.</p>' +
-        paragraph * 30 + "<h2>Limitations</h2><p>Check the paired observations.</p></article>").encode())
+        paragraph * 30 + "<h2>Limitations</h2><p>Check the paired observations.</p>" +
+        '<h2>References</h2><ul><li id="bib.bib1" class="ltx_bibitem">[1] Agent performance. <a href="https://arxiv.org/abs/2505.00001">arXiv</a></li></ul></article>').encode())
 paper_reader.fetch_text = article
 paper_reader.fetch_pdf = lambda id: pdf()
 `
@@ -412,6 +416,8 @@ try {
     await page.emulateMedia({ colorScheme: "dark" })
     await page.waitForSelector("html.dark")
     await readerShot("post-assistant-dark")
+    await checkAnnotations(page, screens)
+    await checkBilingual(page, screens)
     await page.emulateMedia({ colorScheme: "light" })
     await page.waitForSelector("html:not(.dark)")
     await closeAssistant()
@@ -588,6 +594,13 @@ try {
     await button("Read text").click()
     const area = page.locator(".reading-scroll")
     await area.locator("math msup").waitFor({ state: "attached" })
+    const preview = page.getByRole("dialog", { name: "Citation preview" })
+    await area.locator("[data-paper-citation]").first().hover()
+    await preview.getByText(/In your library/).waitFor()
+    await preview.getByText(/A paper about evaluation/).waitFor()
+    if (screens) await page.screenshot({ path: join(screens, "citation-text.png") })
+    await page.keyboard.press("Escape")
+    await preview.waitFor({ state: "hidden" })
     assert.ok(await area.locator("p.reading-copy").first().evaluate(p => p.clientWidth > 740))
     await button("Contents").click()
     await page.getByRole("menuitem", { name: "Evaluation method" }).click()
@@ -679,6 +692,11 @@ try {
   if (!live) {
     await see("of 3")
     // A citation leads to its reference, and one button leads back.
+    await page.locator(".annotationLayer a").hover()
+    const preview = page.getByRole("dialog", { name: "Citation preview" })
+    await preview.getByText(/Example reference/).waitFor()
+    if (screens) await page.screenshot({ path: join(screens, "citation-pdf.png") })
+    await page.keyboard.press("Escape")
     await page.locator(".annotationLayer a").click()
     await at(3)
     await page.waitForFunction(() => {
@@ -761,6 +779,10 @@ try {
     await chooseReviewer("Reading")
     await send.click()
     await assistant.getByText(pdfAnswer).waitFor()
+    await button("Highlight passage").click()
+    await field("Private annotation").fill("Recheck the measurement on this page.")
+    await button("Save highlight").click()
+    await page.waitForFunction(() => CSS.highlights.get("reader-highlights")?.size)
     assert.deepEqual(questions[2], { agent: "reviewer", model: null, effort: null,
       quote: "Reliability results.", question: summary.trim(), history: [] })
     assert.doesNotMatch(JSON.stringify(questions), /Beside the paper|Try the same tasks|PRIVATE|lab.example/)
@@ -817,6 +839,10 @@ try {
     await button("Back").click()
     await reopen("PDF · Page 2", "Reliability results")
     await at(2)
+    await page.waitForFunction(() => [...(CSS.highlights.get("reader-highlights") ?? [])].some(r => r.toString() === "Reliability results."))
+    await button("Highlights").click()
+    await see("Recheck the measurement on this page.")
+    await button("Show highlight").click()
     releaseText()
     await savedPdf
     await button("Back").click()
@@ -890,8 +916,10 @@ try {
   await at(2)
   assert.equal(calls.filter(path => path === "/api/download_pdf").length, 1)
   if (!live) {
+    await page.waitForFunction(() => [...(CSS.highlights.get("reader-highlights") ?? [])].some(r => r.toString() === "Reliability results."))
     await button("Read offline text").click()
     await page.waitForFunction(() => document.querySelector(".reading-scroll")?.scrollTop > 1000)
+    await checkReaderTabs(page, screens, older)
     await button("Read PDF").click()
     await drawn()
     await at(2)
@@ -933,7 +961,7 @@ try {
   }
   assert.deepEqual(errors, [])
   if (!live) assert.equal(questions.length, 3, "no other reader actions should send a question")
-  console.log("Research passed", live ? "(public indexes, stand-in agent)" : "(offline)", "latest papers and posts, reading a post, what is close to the library, keywords, recommendations, save, PDF reading, notes, filters, dismissal, five types of evidence, local passage links, report handoff, restart, removal and responsive layouts")
+  console.log("Research passed", live ? "(public indexes, stand-in agent)" : "(offline, including highlights, citation previews, bilingual reading, focus and split view)", "latest papers and posts, reading a post, what is close to the library, keywords, recommendations, save, PDF reading, notes, filters, dismissal, five types of evidence, local passage links, report handoff, restart, removal and responsive layouts")
 } catch (e) {
   if (page) console.error((await page.locator("body").innerText()).slice(0, 950))
   throw e

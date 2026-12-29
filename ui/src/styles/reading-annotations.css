@@ -1,0 +1,7 @@
+.reading-surface ::highlight(reader-highlights) {
+  background: color-mix(in srgb, #f7b02d 32%, transparent);
+}
+.reading-surface .textLayer ::highlight(reader-highlights) {
+  background: rgb(255 193 32 / 45%);
+  color: transparent;
+}

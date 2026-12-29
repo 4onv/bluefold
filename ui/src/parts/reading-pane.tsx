@@ -3,7 +3,8 @@ import { ArrowUp, ChevronDown, ChevronUp, List, Search, Undo2, X } from "lucide-
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { clearEvidence, revealEvidence, type ExcerptInput } from "@/parts/excerpt"
+import { activePane } from "@/parts/reading-desk"
+import { readerMarks, clearEvidence, revealEvidence, type ExcerptInput } from "@/parts/excerpt"
 import { ReadingOptions, type useReadingPlace } from "@/parts/reading-tools"
 
 type Progress = ReturnType<typeof useReadingPlace>
@@ -41,7 +42,7 @@ function Find({ body, remember, close }: { body: RefObject<HTMLDivElement | null
   const [index, setIndex] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const jumped = useRef(false)
-  useEffect(() => { input.current?.focus() }, [])
+  useEffect(() => { if (activePane(input.current)) input.current?.focus() }, [])
   useEffect(() => {
     const matches: Range[] = []
     const needle = term.trim()
@@ -61,8 +62,8 @@ function Find({ body, remember, close }: { body: RefObject<HTMLDivElement | null
     }
     setHits(matches)
     setIndex(0)
-    if (CSS.highlights) CSS.highlights.set("bluefold-results", new Highlight(...matches))
-    return () => { CSS.highlights?.delete("bluefold-results") }
+    readerMarks("bluefold-results", body, matches)
+    return () => { readerMarks("bluefold-results", body) }
   }, [term, body])
   useEffect(() => {
     const match = hits[index]
@@ -76,20 +77,20 @@ function Find({ body, remember, close }: { body: RefObject<HTMLDivElement | null
     }
     const delta = match.getBoundingClientRect().top - box.getBoundingClientRect().top
     box.scrollTop += delta - box.clientHeight * .35
-    if (CSS.highlights) CSS.highlights.set("bluefold-current", new Highlight(match))
+    if (CSS.highlights) readerMarks("bluefold-current", body, [match])
     else {
       const selection = window.getSelection()
       selection?.removeAllRanges()
       selection?.addRange(match)
     }
-    return () => { CSS.highlights?.delete("bluefold-current") }
+    return () => { readerMarks("bluefold-current", body) }
   }, [hits, index, body, remember])
   const move = (by: number) => { if (hits.length) setIndex(i => (i + by + hits.length) % hits.length) }
   return <div className="flex flex-wrap items-center justify-end gap-1 border-b border-border px-3 py-1 text-xs" role="search">
     <Input size="sm" type="text" className="min-w-16 flex-1 sm:max-w-64" ref={input} value={term} aria-label="Find in text"
       autoComplete="off" spellCheck={false} placeholder="Find in text" onChange={e => setTerm(e.target.value)}
       onKeyDown={e => {
-        if (e.key === "Escape") close()
+        if (e.key === "Escape") { e.preventDefault(); close() }
         if (e.key === "Enter") move(e.shiftKey ? -1 : 1)
       }} />
     <span role="status" className="min-w-14 text-center text-muted-foreground tabular-nums">{term.trim() ? hits.length ? (index + 1) + " of " + hits.length + (hits.length === 1000 ? "+" : "") : "No match" : ""}</span>
@@ -113,6 +114,7 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
   const [trail, setTrail] = useState<Passage[]>([])
   const blocks = useRef<HTMLElement[]>([])
   const anchor = useRef<Passage>({ fraction: progress.position.current, offset: 0 })
+  const revealed = useRef<ExcerptInput>(undefined)
   const remember = useCallback(() => {
     const place = position(box.current!, blocks.current)
     setTrail(old => [...old.slice(-19), place])
@@ -132,10 +134,10 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
   useLayoutEffect(() => {
     const container = box.current!
     const content = body.current!
-    container.focus({ preventScroll: true })
+    if (activePane(container)) container.focus({ preventScroll: true })
     let headings: Part[] = []
     let ready = false
-    anchor.current = { fraction: progress.position.current, offset: 0 }
+    if (!anchor.current.block?.isConnected) anchor.current = { fraction: progress.position.current, offset: 0 }
     let frame = 0
     function update() {
       anchor.current = position(container, blocks.current)
@@ -163,10 +165,11 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
       setParts(headings)
       setMinutes(Math.max(1, Math.round((content.textContent ?? "").split(/\s+/).length / 230)))
       ready = true
-      if (evidence) {
-        revealEvidence(content.querySelector(".post, [data-reading-text]"), container, evidence)
-        update() // Pin this passage before an image or font changes the page length.
-      } else restore()
+      const jump = !!evidence && evidence !== revealed.current
+      if (evidence) revealEvidence(content.querySelector(".post, [data-reading-text]"), container, evidence, jump)
+      revealed.current = evidence
+      if (jump) update() // Pin this passage before an image or font changes the page length.
+      else restore()
     }
     const resized = new ResizeObserver(restore)
     resized.observe(content)
@@ -177,7 +180,7 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
     scan()
     container.addEventListener("scroll", scroll, { passive: true })
     const onKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "f" ||
+      if (!activePane(container) || !(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "f" ||
         document.querySelector('[role="dialog"]') || event.target instanceof HTMLTextAreaElement) return
       event.preventDefault()
       setFinding(true)
@@ -185,7 +188,7 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
     }
     window.addEventListener("keydown", onKey)
     return () => {
-      if (evidence) clearEvidence()
+      if (evidence) clearEvidence(container)
       observer.disconnect()
       resized.disconnect()
       container.removeEventListener("scroll", scroll)

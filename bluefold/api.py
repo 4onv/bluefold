@@ -90,6 +90,11 @@ from .optimization_agent import draft_harness, harness_draft_preview
 from .preferences import client_preferences, set_client_preferences
 from .project_experiments import organize_experiment, project_experiments
 from .prompt_draft import draft_preview, draft_prompt
+from .reading_annotations import (
+    reading_annotations,
+    remove_reading_annotation,
+    save_reading_annotation,
+)
 from .reading_view import dismiss_reading_item, keep_reading_view, reading_view
 from .refund_demo import try_refund_fix
 from .replay import replay_case, replay_options
@@ -182,6 +187,7 @@ __all__ = [
     "review_research_finding", "research_source", "save_research_draft", "research_drafts", "research_draft", "remove_research_draft",
     "paper_query", "search_papers", "lookup_paper", "recommend_papers", "save_papers", "paper_library", "update_paper", "remove_paper", "download_paper", "read_paper",
     "download_pdf", "keep_place", "keep_reading_place", "ask_reading_passage", "reading_list", "refresh_reading_list",
+    "reading_annotations", "save_reading_annotation", "remove_reading_annotation",
     "read_post", "save_post", "saved_posts", "update_post", "remove_post",
     "import_agent_run", "agent_efficiency", "case_contrast", "decision_report", "agent_scorecard", "trace_reliability", "plan_trace_change", "research_experiments", "record_iteration", "iterations", "delete_iteration",
     "automatic_diagnosis", "diagnosis_groups", "diagnosis_preview", "diagnose_traces", "prompt_preview", "run_prompt_trial",

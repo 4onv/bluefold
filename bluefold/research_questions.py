@@ -79,7 +79,8 @@ def _sources(db, excerpt):
         yield from (post for post in reading._posts() if post["id"] == source)
 
 
-def _capture(db, id, excerpt):
+def check_passage(db, excerpt):
+    """Check the selected source against this home's current copy without making a request."""
     _validate(excerpt)
     # Abstract and summary text can be matched here. Rendered PDF, text and HTML
     # passages are the reader's annotations, not verified quotations for synthesis.
@@ -95,6 +96,10 @@ def _capture(db, id, excerpt):
         break
     else:
         raise Problem("This source changed or is no longer available. Reopen it before saving a passage.", "changed")
+
+
+def _capture(db, id, excerpt):
+    check_passage(db, excerpt)
     changed = db.execute("INSERT OR IGNORE INTO research_excerpts VALUES(?,?,?,?)",
                          (id, digest(excerpt)[:32], _now(), json.dumps(excerpt)))
     if changed.rowcount:

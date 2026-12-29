@@ -121,6 +121,14 @@ Start with a question you can check on the [simulated refund agent](https://blue
 
 For a follow-up, try to disprove the result. What happens when the first lookup fails but the retry returns a valid receipt? [Propose an experiment](https://github.com/bluefold-ai/bluefold/issues/new?template=experiment.yml) with an invented input, a baseline and a check that someone else can run.
 
+## Keep several sources open
+
+Choose **Focus mode** above the reader to hide the workspace navigation. Use **Exit focus mode** to bring it back. Escape closes an open panel or search first.
+
+Choose **+** to browse the Inbox or Library while keeping your place. Open another source, then use the tabs to switch. **Split view** puts the current source beside another open tab. With just one tab, choose a second source from the list. Click inside either pane to search it. If the reader is narrower than 840 pixels, Bluefold shows one pane until there is room for both. Focus mode can make room on smaller screens.
+
+Tabs, unsaved drafts and conversations stay in the current window. Save notes or highlights before closing it.
+
 ## Read a paper
 
 Select a result or saved paper and choose **Open reader**. The top bar keeps **Overview**, **Text** and **PDF** within reach. The first time you choose Text or PDF, Bluefold saves the paper and requests that format from arXiv. Once downloaded, both copies work offline. Switching views preserves draft notes.
@@ -130,6 +138,8 @@ Select a result or saved paper and choose **Open reader**. The top bar keeps **O
 - **PDF** shows the original pages. Jump by page number or use **Contents** when the file includes an outline. Follow an internal citation and choose **Back to page** to return. Open **Zoom options** to fit the width, fit a page or use actual size. Click the percentage to reset. Trackpad pinch also works.
 
 Use **Aa** to change the reading font, size and line spacing without changing the interface. For paper text, abstracts and posts, choose **Compact**, **Wide** (default) or **Full** to adjust the column width. Bluefold remembers these choices in **Settings → Appearance**.
+
+Hover over a linked citation or focus it with the keyboard to preview the reference. Bluefold checks your library for the abstract and related titles. **Look up abstract** sends the cited ID to arXiv when an ID is available. Older text copies need an unambiguous numbered reference. PDF previews need an internal link to a readable bibliography entry. Clicking a PDF link still jumps to the target.
 
 Use **⌘F** or **Ctrl+F** to search an open text or PDF. Enter advances to the next match, Shift+Enter goes back and Escape closes search. In a paper's text or a blog post, **Back to passage** retraces jumps through headings, internal links and searches. A search counts as one jump even if you visit several matches. In a PDF use **Back to page** after following a citation, choosing an outline entry or typing a page number. Each view remembers up to 20 jumps while open.
 
@@ -148,6 +158,16 @@ Select a post and choose **Open reader** to read it in the window. Bluefold down
 - A post that you read but did not save is deleted at the first refresh after a day.
 
 [Defuddle](https://github.com/kepano/defuddle) finds the article in the page, [DOMPurify](https://github.com/cure53/DOMPurify) removes everything active from it and [Temml](https://temml.org) sets the formulas.
+
+## Highlight and translate
+
+Select up to 4,000 characters. Choose **Highlights → Highlight selection** or **Highlight passage** in the assistant. Add an optional private annotation and choose **Save highlight**. To keep a particular question and answer, choose **Save exchange with highlight** beside the reply. You can attach up to 20 exchanges individually.
+
+Open **Highlights** in the same source and view to jump back, edit the annotation or delete the highlight. The quote remains available there even if Bluefold cannot match it to the current text. An abstract, a reading copy and a PDF each have their own highlights. Removing a source from Library leaves saved highlights and evidence on this computer. Delete unwanted highlights separately before removing the source.
+
+Choose **Bilingual reading** to compare a paragraph or selection with its translation. In PDFs, select text on one page. Pick **中文** or **English**, choose an agent and review the passage. Only **Translate passage** or **Translate again** sends it with translation instructions. The request excludes notes and conversation history. The provider may charge for usage.
+
+Use the arrows to move between paragraphs. The panel keeps up to 100 translations while the view stays open. Bluefold substitutes markers for supported inline formulas and code in a paragraph, then restores the originals in the translation. If the markers change, retry with a different agent. Check terminology, numbers and PDF text against the original.
 
 ## Ask about a passage
 
@@ -168,4 +188,4 @@ For a saved item, use the notebook icon beside the passage to add just the quote
 - Opening a post asks its blog for the page, and the servers named in the page for its pictures. They see your IP address and the version of Bluefold, and no cookies. Scripts, forms and embedded frames in the page are removed before it is shown.
 - In Inbox, search keywords or the requested ID go to the public index. **Search & compare** runs locally until you explicitly submit an agent question. Preview and edit agent-suggested terms because those terms may reflect your private research question.
 - Choosing an agent uses the existing [agent setup](../README.md). Discovery can contact configured providers. The selected program handles sign-in and may use a paid plan. To rank papers Bluefold supplies the question or search topic, public titles, IDs, dates and abstracts. Private reading notes, article bodies, run data and trace contents stay out of the prompt. Only use programs you trust.
-- The library, research questions, comparison answers and saved reports live in `$BLUEFOLD_HOME/research.sqlite3`, normally `~/.bluefold/research.sqlite3`, and are shared across projects for that data folder. PDFs are in `papers/`, pages of posts are in `posts/` and the last list of papers and posts is in `reading-list.json` in the same folder. All of it is local and unencrypted. Unsaved search results expire with the service or when evicted. The [Python API](api.md#research) uses the same library.
+- The library, highlights, research questions, comparison answers and saved reports live in `$BLUEFOLD_HOME/research.sqlite3`, normally `~/.bluefold/research.sqlite3`, and are shared across projects for that data folder. PDFs are in `papers/`, pages of posts are in `posts/` and the last list of papers and posts is in `reading-list.json` in the same folder. All of it is local and unencrypted. Unsaved search results expire with the service or when evicted. The [Python API](api.md#research) uses the same library.

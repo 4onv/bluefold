@@ -1,13 +1,16 @@
 import "@/styles/reading-assistant.css"
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react"
-import { AlignLeft, ArrowUp, Bot, ChevronDown, Ellipsis, Highlighter, Languages, LocateFixed, MessageSquareText, NotebookPen, RotateCcw, TextQuote, X } from "lucide-react"
+import { AlignLeft, ArrowUp, BookPlus, Bot, ChevronDown, Ellipsis, Highlighter, Languages, LocateFixed, MessageSquareText, NotebookPen, RotateCcw, TextQuote, X } from "lucide-react"
 import { Problem } from "@/api"
 import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/ui/copy-button"
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Textarea } from "@/components/ui/textarea"
 import { AgentFields, useTaskAgent } from "@/parts/agent-switcher"
-import { captureExcerpt, locateExcerpt, type EvidenceProps, type ExcerptInput } from "@/parts/excerpt"
+import { activePane } from "@/parts/reading-desk"
+import { BilingualButton, BilingualPanel } from "@/parts/bilingual"
+import { useReadingAnnotations } from "@/parts/reading-annotations"
+import { captureExcerpt, locateExcerpt, readerMarks, sourceRoot, type EvidenceProps, type ExcerptInput } from "@/parts/excerpt"
 import { usePreferences } from "@/parts/preferences"
 import type { Paper, Post } from "@/parts/research"
 import { ProblemNote } from "@/parts/state"
@@ -22,9 +25,10 @@ type Source = Pick<EvidenceProps, "onClip"> & {
   onNote?: (text: string) => boolean
 }
 type Turn = { question: string; answer: string; by: string; recipient: string }
-type Tab = "notes" | "agent" | null
+type Tab = "notes" | "agent" | "bilingual" | null
 type Thread = { excerpt?: ExcerptInput; draft: string; turns: Turn[]; asking?: string; problem?: Problem }
 const empty: Thread = { draft: "", turns: [] }
+let visiblePanels = 0
 
 // The reader owns each view's conversation, including answers that arrive
 // while looking at a different format of the same paper.
@@ -44,16 +48,35 @@ export function useReadingAssistant(options: Source, initialNotes = false) {
       return { project, threads: { ...current.threads, [mode]: { ...previous, ...changes } } }
     })
   }
+  const annotations = useReadingAnnotations(options)
   const visible = tab === "agent"
+  // Place save notifications away from the composer or translation action.
+  // Either side of a split reader can keep its panel open independently.
+  const panelOpen = !windows && (visible || tab === "bilingual")
+  useLayoutEffect(() => {
+    if (!panelOpen) return
+    visiblePanels++
+    document.body.setAttribute("data-reading-assistant", "")
+    return () => {
+      if (--visiblePanels === 0) document.body.removeAttribute("data-reading-assistant")
+    }
+  }, [panelOpen])
   return {
     details: tab === "notes",
     setDetails: (value: boolean) => select(value ? "notes" : null),
-    trigger: !windows && <Button size="sm" variant="ghost" aria-label="Ask agent" title="Ask agent about a passage"
+    trigger: <>{annotations.trigger}{!windows && <>
+      <BilingualButton open={tab === "bilingual"} toggle={() => select(tab === "bilingual" ? null : "bilingual")} />
+      <Button size="sm" variant="ghost" aria-label="Ask agent" title="Ask agent about a passage"
       aria-pressed={visible} onMouseDown={e => e.preventDefault()} onClick={() => select(visible ? null : "agent")}>
       <MessageSquareText /><span className="reader-label">Ask agent</span>
-    </Button>,
-    assistant: !windows && <Assistant key={JSON.stringify([project, mode])}
-      {...options} tab={tab} select={select} thread={thread} update={update} task={task} />,
+      </Button>
+    </>}</>,
+    assistant: !windows && <>
+      <BilingualPanel key={JSON.stringify([project, mode, "translation"])} {...options} task={task}
+        open={tab === "bilingual"} close={() => select(null)} excerpt={thread.excerpt} />
+      <Assistant key={JSON.stringify([project, mode])} {...options} onHighlight={annotations.onHighlight}
+        tab={tab} select={select} thread={thread} update={update} task={task} />
+    </>,
   }
 }
 
@@ -98,13 +121,6 @@ function useSelection({ container, source, mode }: Source, open: boolean, accept
   }, [])
 }
 
-function sourceRoot(view: HTMLElement, excerpt: ExcerptInput) {
-  if (excerpt.mode === "pdf") return view.querySelector(`.pdfViewer [data-page-number="${excerpt.page}"] .textLayer`)
-  if (excerpt.mode === "text") return view.querySelector("[data-reading-text]")
-  if (excerpt.mode === "post") return view.querySelector(".post")
-  return view
-}
-
 function mark(view: HTMLElement | null, excerpt: ExcerptInput, action: "open" | "restore" | "jump" | "redraw") {
   if (!view) return
   const root = sourceRoot(view, excerpt)
@@ -116,7 +132,7 @@ function mark(view: HTMLElement | null, excerpt: ExcerptInput, action: "open" | 
     }
     return
   }
-  if (CSS.highlights) CSS.highlights.set("reader-passage", new Highlight(range))
+  readerMarks("reader-passage", view, [range])
   if (action === "redraw") return
   const scroll = root.closest<HTMLElement>(".reading-scroll, [data-reader-overview], [role=region]")
   if (!scroll) return
@@ -148,6 +164,7 @@ function mark(view: HTMLElement | null, excerpt: ExcerptInput, action: "open" | 
 function Assistant(props: Source & {
   tab: Tab; select: (tab: Tab) => void; task: ReturnType<typeof useTaskAgent>
   thread: Thread; update: (changes: Partial<Thread>) => void
+  onHighlight: (excerpt: ExcerptInput, turn?: Turn) => void
 }) {
   const { tab, select, container, onClip, onNote, task, thread, update } = props
   const { prefs: { openReadingAssistant }, update: setPreferences } = usePreferences()
@@ -171,7 +188,7 @@ function Assistant(props: Source & {
     setExpanded(false)
   }
   useSelection(props, open, next => {
-    if (tab === "notes" || (!open && !openReadingAssistant)) return
+    if (tab === "notes" || tab === "bilingual" || (!open && !openReadingAssistant)) return
     select("agent")
     if (excerpt && same(excerpt, next)) setPending(undefined)
     else if (busy || draft.trim() || turns.length) setPending(next)
@@ -188,12 +205,8 @@ function Assistant(props: Source & {
     return () => resize.disconnect()
   }, [open, excerpt, expanded])
   useLayoutEffect(() => {
-    if (!open) return
-    document.body.setAttribute("data-reading-assistant", "")
-    return () => document.body.removeAttribute("data-reading-assistant")
-  }, [open])
-  useLayoutEffect(() => {
-    if (!open || !excerpt || pending) return
+    const view = container.current
+    if (!open || !excerpt || pending || !view) return
     // ReadingPane first restores the paragraph after reflow. Only adjust if
     // the selected lines would otherwise disappear below the fold.
     let stop: (() => void) | undefined
@@ -213,7 +226,7 @@ function Assistant(props: Source & {
       stop?.()
       cancelAnimationFrame(frame)
       redraw.disconnect()
-      CSS.highlights?.delete("reader-passage")
+      readerMarks("reader-passage", view)
     }
   }, [open, excerpt, pending, container])
   useLayoutEffect(() => {
@@ -225,14 +238,14 @@ function Assistant(props: Source & {
   useEffect(() => {
     if (!open) return
     function escape(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing ||
+      if (event.key !== "Escape" || !activePane(container.current) || event.defaultPrevented || event.isComposing ||
         document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]') ||
         event.target instanceof HTMLInputElement) return
       select(null)
     }
     window.addEventListener("keydown", escape)
     return () => window.removeEventListener("keydown", escape)
-  }, [open, select])
+  }, [open, select, container])
   if (!open) return null
 
   const tooLong = !!excerpt && excerpt.quote.length > limit
@@ -323,8 +336,10 @@ function Assistant(props: Source & {
           <span className="min-w-0 flex-1 truncate">{location || "Selected passage"}</span>
           <Button variant="ghost" size="icon-xs" aria-label="Show in source" title="Show in source"
             onClick={() => mark(container.current, excerpt, "jump")}><LocateFixed /></Button>
+          {!tooLong && <Button variant="ghost" size="icon-xs" aria-label="Highlight passage" title="Highlight passage"
+            onClick={() => props.onHighlight(excerpt)}><Highlighter /></Button>}
           {onClip && !tooLong && <Button variant="ghost" size="icon-xs" aria-label="Save passage as evidence" title="Save passage as evidence"
-            onClick={() => onClip(excerpt)}><Highlighter /></Button>}
+            onClick={() => onClip(excerpt)}><BookPlus /></Button>}
           {onNote && <Button variant="ghost" size="icon-xs" aria-label="Add passage to notes" title="Add passage to notes"
             onClick={() => addNote()}><NotebookPen /></Button>}
           {(clipped || expanded) && <Button variant="ghost" size="icon-xs" aria-label={expanded ? "Collapse quote" : "Expand quote"} aria-expanded={expanded}
@@ -340,6 +355,8 @@ function Assistant(props: Source & {
           <p dir="auto" className="max-w-[92%] justify-self-end rounded-xl rounded-br-sm bg-(--selection-tint) px-3 py-2 whitespace-pre-wrap">{question}</p>
           <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
             <Bot className="size-4 shrink-0" /><span className="mr-auto truncate">{by}</span>
+            <Button variant="ghost" size="icon-xs" aria-label="Save exchange with highlight" title="Save this exchange with a highlight"
+              onClick={() => props.onHighlight(excerpt, turns[i])}><Highlighter /></Button>
             {onNote && <Button variant="ghost" size="icon-xs" aria-label="Add exchange to notes" title="Add passage, question and answer to notes"
               onClick={() => addNote(turns[i])}><NotebookPen /></Button>}
             <CopyButton label="Copy answer" size="icon-xs" value={answer} />

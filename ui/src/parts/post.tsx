@@ -130,6 +130,7 @@ function Picture({ image, close }: { image: HTMLImageElement; close: () => void 
 /** A blog post as an article in the style of the window. */
 export default function Post({ html, id, url, failed, offline = false }: { html: string; id: string; url: string; failed: React.ReactNode; offline?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
+  const installed = useRef<string | null>(null)
   const [picture, setPicture] = useState<HTMLImageElement>()
   const text = useMemo(() => {
     try {
@@ -142,7 +143,7 @@ export default function Post({ html, id, url, failed, offline = false }: { html:
   useLayoutEffect(() => {
     const parts = box.current
     if (!parts || !text) return
-    const ready = ({ target }: Event) => {
+    const ready = ({ target }: Pick<Event, "target">) => {
       if (!(target instanceof HTMLImageElement) || target.closest("a[href], summary") || !target.naturalWidth || !target.naturalHeight) return
       if (!target.closest("figure") && Math.max(target.naturalWidth, target.naturalHeight) < 48) return
       target.tabIndex = 0
@@ -150,14 +151,23 @@ export default function Post({ html, id, url, failed, offline = false }: { html:
       target.setAttribute("aria-haspopup", "dialog")
       target.setAttribute("aria-label", "Enlarge " + (target.alt || "image"))
     }
-    const lost = ({ target }: Event) => {
+    const lost = ({ target }: Pick<Event, "target">) => {
       if (!(target instanceof HTMLImageElement)) return
       if (target.src.endsWith("&again")) target.replaceWith(Object.assign(document.createElement("em"), { textContent: `[Picture not loaded${target.alt && ": " + target.alt}]` }))
       else target.src += "&again"
     }
     parts.addEventListener("error", lost, true)
     parts.addEventListener("load", ready, true)
-    parts.innerHTML = text
+    if (installed.current !== text || !parts.hasChildNodes()) {
+      installed.current = text
+      parts.innerHTML = text
+    } else {
+      // A hidden tab keeps its DOM. Catch image events that fired while its
+      // listeners were detached without re-requesting every picture.
+      for (const target of parts.querySelectorAll("img")) {
+        if (target.complete && target.hasAttribute("src")) (target.naturalWidth ? ready : lost)({ target })
+      }
+    }
     return () => {
       parts.removeEventListener("load", ready, true)
       parts.removeEventListener("error", lost, true)
@@ -175,7 +185,7 @@ export default function Post({ html, id, url, failed, offline = false }: { html:
     const href = (event.target as Element).closest("a")?.getAttribute("href")
     if (!href?.startsWith("#")) return enlarge(event.target)
     event.preventDefault()
-    document.getElementById(FOREIGN + href.slice(1))?.scrollIntoView({ block: "center" })
+    box.current?.querySelector("#" + CSS.escape(FOREIGN + href.slice(1)))?.scrollIntoView({ block: "center" })
   }
   return text ? <>
     <div ref={box} className="post prose reading-copy" onClick={follow} onKeyDown={event => {

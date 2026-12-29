@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { lazy, memo, Suspense, useId, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowLeft, ExternalLink, NotebookPen, Quote, Trash2, X } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
@@ -7,6 +7,7 @@ import { AgentFields, useTaskAgent } from "@/parts/agent-switcher"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { clearEvidence, EvidenceButton, revealEvidence, type EvidenceProps } from "@/parts/excerpt"
+import { useTabClose, type TabClose } from "@/parts/reading-desk"
 import { useReadingAssistant } from "@/parts/reading-assistant"
 import { ReadingPane } from "@/parts/reading-pane"
 import { queueReadingWrite, ReadingOptions, useReadingPlace, type ReadingPlace } from "@/parts/reading-tools"
@@ -86,21 +87,22 @@ function ReadingCopy({ id }: { id: string }) {
 
 /** Only text deliberately copied into a draft becomes a note. */
 function QuoteButton({ insert }: { insert: (text: string) => void }) {
+  const trigger = useRef<HTMLSpanElement>(null)
   const [quote, setQuote] = useState("")
   useEffect(() => {
     function selection() {
       const range = document.getSelection()
       const node = range?.anchorNode?.parentElement?.closest(".reading-column,.pdfViewer")
-      setQuote(node && range?.focusNode && node.contains(range.focusNode) ? range.toString().trim() : "")
+      setQuote(node && trigger.current?.closest(".reading-surface")?.contains(node) && range?.focusNode && node.contains(range.focusNode) ? range.toString().trim() : "")
     }
     document.addEventListener("selectionchange", selection)
     return () => document.removeEventListener("selectionchange", selection)
   }, [])
-  if (!quote) return null
-  return <Button size="sm" variant="ghost" aria-label="Add to notes" title="Add to notes" onMouseDown={e => e.preventDefault()} onClick={() => {
+  if (!quote) return <span hidden ref={trigger} />
+  return <span className="contents" ref={trigger}><Button size="sm" variant="ghost" aria-label="Add to notes" title="Add to notes" onMouseDown={e => e.preventDefault()} onClick={() => {
     insert(quote)
     document.getSelection()?.removeAllRanges()
-  }}><Quote /><span className="reader-label">Add to notes</span></Button>
+  }}><Quote /><span className="reader-label">Add to notes</span></Button></span>
 }
 
 /** The notes on a saved paper or post, and the question before something is lost. */
@@ -111,6 +113,7 @@ function useNotes({ kind, saved, work, refresh, leave, dropped, contents }: {
   const [read, setRead] = useState(saved?.read ?? false)
   const [confirm, setConfirm] = useState<"leave" | "delete" | null>(null)
   const changed = !!saved && (saved.notes !== notes || saved.read !== read)
+  const notesId = useId()
   const editor = useRef<HTMLTextAreaElement>(null)
   function append(text: string) {
     const next = (notes ? notes + "\n\n" : "") + text + "\n"
@@ -134,10 +137,10 @@ function useNotes({ kind, saved, work, refresh, leave, dropped, contents }: {
     bin: saved && <Button size="icon-sm" variant="ghost" disabled={work.going} aria-label="Remove from library" title="Remove from library" onClick={() => setConfirm("delete")}><Trash2 /></Button>,
     fields: (more?: ReactNode) => saved && <section className="grid gap-2 border-t border-border pt-4">
       <div className="flex items-center justify-between text-xm">
-        <label htmlFor="reading-notes" className="font-medium">Private notes</label>
+        <label htmlFor={notesId} className="font-medium">Private notes</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={read} onChange={e => setRead(e.target.checked)} />Mark as read</label>
       </div>
-      <Textarea ref={editor} id="reading-notes" className="min-h-28 text-sm leading-6" maxLength={20000} value={notes} onChange={e => setNotes(e.target.value)} placeholder="What would you test in your project?" />
+      <Textarea ref={editor} id={notesId} className="min-h-28 text-sm leading-6" maxLength={20000} value={notes} onChange={e => setNotes(e.target.value)} placeholder="What would you test in your project?" />
       <div className="flex flex-wrap items-center justify-between gap-2">
         {more ?? <span />}
         <Button size="sm" disabled={!changed || work.going} onClick={() => void work.run(async () => {
@@ -151,7 +154,7 @@ function useNotes({ kind, saved, work, refresh, leave, dropped, contents }: {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{confirm === "delete" ? `Remove this ${kind}?` : "Discard unsaved notes?"}</DialogTitle>
-          <DialogDescription>{confirm === "delete" ? `${contents} will be removed from this computer.` : "Your last saved notes and reading status will remain in the library."}</DialogDescription>
+          <DialogDescription>{confirm === "delete" ? `${contents} will be removed from this computer. Saved highlights and evidence will remain.` : "Your last saved notes and reading status will remain in the library."}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button size="sm" variant="outline" onClick={() => setConfirm(null)}>Cancel</Button>
@@ -174,7 +177,8 @@ function useNotes({ kind, saved, work, refresh, leave, dropped, contents }: {
 const panel = "grid w-80 shrink-0 content-start gap-5 overflow-y-auto border-l border-border bg-background p-4 [overflow-wrap:anywhere] max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:max-w-full max-lg:shadow-dialog"
 const pane = "reading-surface flex h-[calc(100dvh-var(--bar-height))] min-w-0 flex-col"
 
-export function Reader({ project, paper, saved, back, refresh, save, anchor, onClip }: EvidenceProps & {
+export function Reader({ project, paper, saved, back, refresh, save, anchor, onClip, tabClose }: EvidenceProps & {
+  tabClose?: TabClose
   project: string | null; paper: Paper; saved?: Saved; back: () => void; refresh: () => void; save: (papers: Paper[]) => Promise<void>
 }) {
   const windows = useNativeWindows()
@@ -194,6 +198,14 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
   })
   const [fetching, setFetching] = useState<"text" | "pdf">()
   const place = useRef(anchor?.page ?? saved?.page ?? 1)
+  const targetExcerpt = useRef(anchor)
+  useLayoutEffect(() => {
+    if (!anchor || targetExcerpt.current === anchor) return
+    targetExcerpt.current = anchor
+    if (anchor.page) place.current = anchor.page
+    setMode(anchor.mode === "pdf" && saved?.hasPdf ? "pdf" : anchor.mode === "text" && saved?.hasText ? "text" : "overview")
+    setEvidence(anchor)
+  }, [anchor, saved?.hasPdf, saved?.hasText])
   const guideTask = useTaskAgent(project ?? undefined)
   const [generated, setGenerated] = useState<Paper>()
   const [choosing, setChoosing] = useState(false)
@@ -225,8 +237,9 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
   }
   useLayoutEffect(() => {
     if (evidence?.mode !== "abstract" || !overview.current) return
-    revealEvidence(abstract.current, overview.current, evidence)
-    return clearEvidence
+    const scroll = overview.current
+    revealEvidence(abstract.current, scroll, evidence)
+    return () => clearEvidence(scroll)
   }, [evidence])
   const { leave, bin, fields, asking, quote, onNote } = useNotes({
     kind: "paper", saved, work, refresh, contents: "The saved abstract, guide, notes and any downloaded text or PDF",
@@ -241,6 +254,7 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
       back()
     },
   })
+  useTabClose(tabClose, leave, work.going)
   const { details, setDetails, trigger, assistant } = useReadingAssistant({
     project, source: paper, container: mode === "overview" ? abstract : reader,
     mode: mode === "overview" ? "abstract" : mode, onClip, onNote,
@@ -381,12 +395,19 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
 }
 
 /** A blog post in the window. The page is downloaded once, and a saved post stays on this computer. */
-export function PostReader({ project, post, saved, back, refresh, save, anchor, onClip }: EvidenceProps & {
+export function PostReader({ project, post, saved, back, refresh, save, anchor, onClip, tabClose }: EvidenceProps & {
+  tabClose?: TabClose
   project: string | null; post: Post; saved?: SavedPost; back: () => void; refresh: () => void; save: (post: Post) => Promise<void>
 }) {
   const reader = useRef<HTMLDivElement>(null)
   const summary = useRef<HTMLParagraphElement>(null)
   const [showSummary, setShowSummary] = useState(anchor?.mode === "summary")
+  const targetExcerpt = useRef(anchor)
+  useLayoutEffect(() => {
+    if (targetExcerpt.current === anchor) return
+    targetExcerpt.current = anchor
+    setShowSummary(anchor?.mode === "summary")
+  }, [anchor])
   const [page, setPage] = useState<string>()
   const loading = useAction()
   const work = useAction()
@@ -404,6 +425,7 @@ export function PostReader({ project, post, saved, back, refresh, save, anchor, 
     kind: "post", saved, work, refresh, contents: "Your notes and the saved page with its pictures",
     leave: () => { progress.flush(); back() }, dropped: () => { progress.drop(); back() },
   })
+  useTabClose(tabClose, leave, work.going)
   const { details, setDetails, trigger, assistant } = useReadingAssistant({
     project, source: post, container: showSummary ? summary : reader, mode: showSummary ? "summary" : "post", onClip, onNote,
   })
@@ -411,8 +433,8 @@ export function PostReader({ project, post, saved, back, refresh, save, anchor, 
     <ReadingPane key={showSummary ? "summary" : "post"} title={post.title} progress={progress}
       evidence={showSummary || cached ? anchor : undefined}
       lead={<>
-        <Button variant="ghost" size="sm" disabled={work.going} onClick={leave}><ArrowLeft /><span className="reader-label">Back</span></Button>
-        <span className="w-0 min-w-0 flex-1 truncate text-xm font-medium" title={post.title}>{post.title}</span>
+        <Button aria-label="Back" variant="ghost" size="sm" disabled={work.going} onClick={leave}><ArrowLeft /><span className="reader-label">Back</span></Button>
+        <span className="w-0 min-w-0 flex-1 truncate text-xm text-muted-foreground" title={post.title}>{post.source}</span>
       </>}
       actions={<>
         <Button variant="ghost" size="sm" asChild><a href={post.url} target="_blank" rel="noreferrer">Original<ExternalLink /></a></Button>
@@ -439,7 +461,7 @@ export function PostReader({ project, post, saved, back, refresh, save, anchor, 
         <p ref={summary} data-reading-text="" className="reading-copy">{post.summary}</p>
         <Button size="sm" className="mt-5" variant="outline" onClick={() => setShowSummary(false)}>Read full post</Button>
       </>}
-      {page && <Suspense><Article offline={cached} html={page} id={post.id} url={post.url} failed={<p className="text-sm">Bluefold found no article in this page. Use Original to read it in the browser.</p>} /></Suspense>}
+      {!showSummary && page && <Suspense><Article offline={cached} html={page} id={post.id} url={post.url} failed={<p className="text-sm">Bluefold found no article in this page. Use Original to read it in the browser.</p>} /></Suspense>}
     </ReadingPane>
     {asking}
   </div>

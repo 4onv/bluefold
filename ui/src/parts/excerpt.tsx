@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from "react"
-import { Highlighter } from "lucide-react"
+import { BookPlus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/components/ui/toast"
 import type { Paper, Post } from "@/parts/research"
@@ -79,7 +79,15 @@ export function EvidenceButton({ container, source, mode, onClip }: {
       if (excerpt.quote.length > 4000) return toast.error("Select a shorter passage of up to 4,000 characters.")
       onClip(excerpt)
       document.getSelection()?.removeAllRanges()
-    }}><Highlighter /><span className="reader-label">Add as evidence</span></Button>
+    }}><BookPlus /><span className="reader-label">Add as evidence</span></Button>
+}
+
+/** Resolve a passage inside this reader only, including a recycled PDF.js page. */
+export function sourceRoot(view: HTMLElement, excerpt: ExcerptInput) {
+  if (excerpt.mode === "pdf") return view.querySelector(`.pdfViewer [data-page-number="${excerpt.page}"] .textLayer`)
+  if (excerpt.mode === "text") return view.querySelector("[data-reading-text]")
+  if (excerpt.mode === "post") return view.querySelector(".post")
+  return view
 }
 
 /** Selection.toString() inserts whitespace between blocks and PDF spans. Locate the same words
@@ -111,18 +119,36 @@ export function locateExcerpt(root: Element, anchor: ExcerptInput) {
   }
 }
 
-export const clearEvidence = () => { CSS.highlights?.delete("bluefold-evidence") }
+// Highlight names are global to the window. Replace only this pane's ranges.
+const marks = new Map<string, Map<object, Range[]>>()
+export function readerMarks(name: string, pane: object, ranges: Range[] = []) {
+  if (!CSS.highlights) return
+  const groups = marks.get(name) ?? new Map<object, Range[]>()
+  if (ranges.length) groups.set(pane, ranges)
+  else groups.delete(pane)
+  if (!groups.size) {
+    marks.delete(name)
+    CSS.highlights.delete(name)
+  } else {
+    marks.set(name, groups)
+    CSS.highlights.set(name, new Highlight(...Array.from(groups.values()).flat()))
+  }
+}
 
-export function revealEvidence(root: Element | null, scroll: HTMLElement, anchor: ExcerptInput) {
+export const clearEvidence = (scroll: HTMLElement) => readerMarks("bluefold-evidence", scroll)
+
+export function revealEvidence(root: Element | null, scroll: HTMLElement, anchor: ExcerptInput, jump = true) {
   const range = root && locateExcerpt(root, anchor)
   if (!range) {
-    toast.warning("Could not locate this passage in the current copy. Your saved excerpt is unchanged.")
+    if (jump) toast.warning("Could not locate this passage in the current copy. Your saved excerpt is unchanged.")
     return
   }
-  const top = range.getBoundingClientRect().top - scroll.getBoundingClientRect().top
-  scroll.scrollTop += top - scroll.clientHeight * .3
-  if (CSS.highlights) CSS.highlights.set("bluefold-evidence", new Highlight(range))
-  else {
+  if (jump) {
+    const top = range.getBoundingClientRect().top - scroll.getBoundingClientRect().top
+    scroll.scrollTop += top - scroll.clientHeight * .3
+  }
+  if (CSS.highlights) readerMarks("bluefold-evidence", scroll, [range])
+  else if (jump) {
     const selection = document.getSelection()
     selection?.removeAllRanges()
     selection?.addRange(range)

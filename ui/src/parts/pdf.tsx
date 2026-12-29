@@ -8,6 +8,8 @@ import { EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer } fr
 import workerFile from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { activePane } from "@/parts/reading-desk"
+import { PdfCitationPreview } from "@/parts/citation-preview"
 import { clearEvidence, revealEvidence, type ExcerptInput } from "@/parts/excerpt"
 import { Input } from "@/components/ui/input"
 
@@ -39,6 +41,8 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
   const words = useRef<HTMLInputElement>(null)
   // Where reading goes on when this part of the window is hidden and shown again.
   const last = useRef<{ page: number; zoom: string; spot?: Spot }>({ page: start, zoom: "auto" })
+  const destination = useRef(evidence)
+  const revealed = useRef<ExcerptInput>(undefined)
   const tell = useRef(onPage)
   tell.current = onPage
   const [open, setOpen] = useState<{ viewer: PDFViewer; links: PDFLinkService; bus: EventBus; pages: number }>()
@@ -62,6 +66,11 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
 
   useEffect(() => {
     const container = box.current!
+    if (evidence?.page && destination.current !== evidence) {
+      last.current = { page: evidence.page, zoom: last.current.zoom }
+      setPage(evidence.page)
+    }
+    destination.current = evidence
     const over = new AbortController()
     const bus = new EventBus()
     const links = new PDFLinkService({ eventBus: bus, externalLinkTarget: LinkTarget.BLANK, externalLinkRel: "noreferrer", ignoreDestinationZoom: true })
@@ -105,7 +114,8 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
       if (located || over.signal.aborted || pageNumber !== evidence.page) return
       located = true
       const layer = sheets.current!.querySelector(`[data-page-number="${pageNumber}"] .textLayer`)
-      revealEvidence(layer, container, evidence)
+      revealEvidence(layer, container, evidence, revealed.current !== evidence)
+      revealed.current = evidence
     })
     bus.on("pagesinit", () => {
       const { page, zoom, spot } = last.current
@@ -115,7 +125,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
       if (spot && zoom !== "page-fit") links.goToXY(spot.pageNumber, spot.left, spot.top)
       else viewer.currentPageNumber = Math.min(page, viewer.pagesCount)
       setOpen({ viewer, links, bus, pages: viewer.pagesCount })
-      container.focus({ preventScroll: true })
+      if (activePane(container)) container.focus({ preventScroll: true })
     })
     bus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
       last.current.page = pageNumber
@@ -160,7 +170,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
       pinch = 1
     }, { passive: false, signal: over.signal })
     addEventListener("keydown", event => {
-      if (!ready || event.defaultPrevented || event.isComposing || event.altKey || event.target instanceof HTMLTextAreaElement || document.querySelector('[role="dialog"],[role="menu"]')) return
+      if (!ready || !activePane(container) || event.defaultPrevented || event.isComposing || event.altKey || event.target instanceof HTMLTextAreaElement || document.querySelector('[role="dialog"],[role="menu"]')) return
       const command = mac ? event.metaKey : event.ctrlKey
       const reading = container.contains(document.activeElement)
       if (command && !event.shiftKey && event.key.toLowerCase() === "f") {
@@ -180,7 +190,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
     }, { signal: over.signal })
     return () => {
       ready = false
-      if (evidence) clearEvidence()
+      if (evidence) clearEvidence(container)
       cancelAnimationFrame(frame)
       fit.disconnect()
       viewer.setDocument(null)
@@ -254,6 +264,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
       <div className="relative min-w-0 flex-1 bg-muted">
         <div ref={box} tabIndex={0} role="region" aria-label={title} className="peer absolute inset-0 overflow-auto overscroll-contain outline-hidden [overflow-anchor:none]">
           <div ref={sheets} className="pdfViewer" />
+          {open && <PdfCitationPreview sheets={sheets} viewer={open.viewer} />}
         </div>
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 inset-ring-ring/50 peer-focus-visible:inset-ring" />
         {!open && <p role="status" className="absolute inset-x-0 top-8 px-5 text-center text-xm text-muted-foreground">
