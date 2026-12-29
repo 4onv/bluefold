@@ -238,6 +238,8 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 | `readingSize` | 15, 17, 19, 21 or 23 pixels |
 | `readingFont` | `app` or `serif` |
 | `readingWidth` | `compact`, `wide` (default) or `full` |
+| `readingSpacing` | `tight`, `normal` (default) or `relaxed` |
+| `openReadingAssistant` | Boolean, defaults to `true`. Open the assistant when text is selected in the reader. |
 | `codeFont` | `system`, `menlo`, `consolas`, `courier` |
 | `reduceMotion`, `sidebarCollapsed`, `showRecent`, `rememberLogs` | Boolean |
 | `startPage` | `home`, `eval`, `runs`, `research`, `experiments` |

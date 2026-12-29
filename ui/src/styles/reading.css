@@ -4,9 +4,11 @@
 }
 :root[data-reading-width="compact"] { --reading-measure: calc(35.5 * var(--reading-size, 17px)); }
 :root[data-reading-width="full"] { --reading-measure: 1120px; }
+:root[data-reading-spacing="tight"] { --reading-line-height: 1.5; }
+:root[data-reading-spacing="relaxed"] { --reading-line-height: 1.9; }
 :root[data-reading-font="serif"] { --reading-font: Charter, "Bitstream Charter", Georgia, Cambria, ui-serif, serif; }
 .reading-copy, .reading-copy.post {
-  font: 400 var(--reading-size, 17px)/1.7 var(--reading-font);
+  font: 400 var(--reading-size, 17px)/var(--reading-line-height, 1.7) var(--reading-font);
   color: var(--foreground);
   overflow-wrap: anywhere;
   text-wrap: pretty;

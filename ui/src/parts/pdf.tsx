@@ -48,7 +48,8 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
   const [typed, setTyped] = useState<string>()
   const [percent, setPercent] = useState(100)
   const [mode, setMode] = useState("auto")
-  const [before, setBefore] = useState<Spot>()
+  const [trail, setTrail] = useState<Spot[]>([])
+  const before = trail.at(-1)
   const [finding, setFinding] = useState(false)
   const [query, setQuery] = useState("")
   const [found, setFound] = useState({ current: 0, total: 0 })
@@ -72,8 +73,15 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
     // The desktop window opens secure addresses only, and older papers still say http.
     const address = links.addLinkAttributes.bind(links)
     links.addLinkAttributes = (link, url, ...more) => address(link, desktop ? url.replace(/^http:/i, "https:") : url, ...more)
-    // Called before a citation or a section is opened, which is the only history this window needs.
-    links.setHistory({ pushCurrentPosition: () => setBefore(last.current.spot), push() {}, pushPage() {} })
+    // PDF.js calls this before navigating to a citation, outline entry or page.
+    // Returning with goToXY bypasses the history hook.
+    links.setHistory({
+      pushCurrentPosition() {
+        const spot = last.current.spot
+        if (spot) setTrail(old => [...old.slice(-19), spot])
+      },
+      push() {}, pushPage() {},
+    })
     bus.on("updateviewarea", ({ location }: { location: Spot }) => { last.current.spot = location })
     let ready = false
     let frame = 0
@@ -112,7 +120,6 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
     bus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
       last.current.page = pageNumber
       setPage(pageNumber)
-      setBefore(old => old?.pageNumber === pageNumber ? undefined : old)
       tell.current(pageNumber)
       cancelAnimationFrame(frame)
       // Auto follows the window, not each page. Re-scaling a landscape page
@@ -211,8 +218,8 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
           event.preventDefault()
           const wanted = Number(typed)
           if (open && Number.isInteger(wanted) && wanted >= 1) {
-            setBefore(undefined)
-            open.viewer.currentPageNumber = Math.min(wanted, open.pages)
+            const destination = Math.min(wanted, open.pages)
+            if (destination !== page) open.links.goToPage(destination)
           }
           setTyped(undefined)
           box.current?.focus({ preventScroll: true })
@@ -265,7 +272,11 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
           {tool("Close search", <X />, close)}
         </form>}
         {before && <Button type="button" size="sm" variant="outline" className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 shadow-dialog"
-          onClick={() => { open?.links.goToXY(before.pageNumber, before.left, before.top); setBefore(undefined) }}><Undo2 />Back to page {before.pageNumber}</Button>}
+          disabled={!open} onClick={() => {
+            setTrail(trail.slice(0, -1))
+            open?.links.goToXY(before.pageNumber, before.left, before.top)
+            box.current?.focus({ preventScroll: true })
+          }}><Undo2 />Back to page {before.pageNumber}</Button>}
       </div>
       {children}
     </div>

@@ -12,6 +12,8 @@ _CHOICES = {
     "readingSize": (15, 17, 19, 21, 23),
     "readingFont": ("app", "serif"),
     "readingWidth": ("compact", "wide", "full"),
+    "readingSpacing": ("tight", "normal", "relaxed"),
+    "openReadingAssistant": (True, False),
     "fontSize": (12, 13, 14, 15, 16),
     "codeFont": ("system", "menlo", "consolas", "courier"),
     "reduceMotion": (True, False),

@@ -1,5 +1,8 @@
 import "@/styles/post.css"
-import { useLayoutEffect, useMemo, useRef, type MouseEvent } from "react"
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react"
+import { Maximize, X, ZoomIn } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import Defuddle from "defuddle"
 import DOMPurify from "dompurify"
 import temml from "temml"
@@ -60,7 +63,9 @@ function article(html: string, id: string, url: string, offline: boolean) {
     const chart = part.localName === "svg", name = part.getAttribute("aria-label") ?? part.getAttribute("title"), src = part.getAttribute("src") ?? ""
     if (chart && (part.parentElement!.closest("svg") || part.querySelectorAll("path, rect, circle, line, text").length < 6)) { part.remove(); continue }
     const label = body.ownerDocument.createElement("a")
-    label.textContent = `Open ${chart ? "the chart" : "the embedded media"}${name ? ` “${name}”` : ""} at the original site`
+    const kind = chart ? "Chart" : part.localName === "video" ? "Video" : part.localName === "audio" ? "Audio" : "Media"
+    label.textContent = name?.trim() ? `${kind} · ${name.trim()}` : `Open ${kind.toLowerCase()}`
+    label.title = "Open at original site"
     part.replaceWith(link(label, /^https?:/i.test(src) ? src : url))
   }
   for (const part of body.querySelectorAll("annotation, annotation-xml")) part.remove()
@@ -85,9 +90,47 @@ function article(html: string, id: string, url: string, offline: boolean) {
   return DOMPurify.sanitize(body.innerHTML, RULES)
 }
 
+/** Use the decoded picture without moving its place in the text or requesting its URL again. */
+function PictureCanvas({ image, zoom }: { image: HTMLImageElement; zoom: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const { naturalWidth: w, naturalHeight: h } = image
+  const ratio = w / h
+  // Bound the second bitmap even for very large screenshots.
+  const scale = Math.min(1, 8192 / Math.max(w, h), Math.sqrt(16_000_000 / (w * h)))
+  useLayoutEffect(() => {
+    const surface = canvas.current!
+    surface.getContext("2d")?.drawImage(image, 0, 0, surface.width, surface.height)
+  }, [image])
+  useLayoutEffect(() => {
+    const viewport = canvas.current!.parentElement!
+    viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2
+    viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2
+  }, [zoom])
+  return <canvas ref={canvas} width={Math.max(1, Math.round(w * scale))} height={Math.max(1, Math.round(h * scale))}
+    role="img" aria-label={image.alt || "Image"} style={{ width: `calc(min(100cqw, ${ratio * 100}cqh) * ${zoom ? 2 : 1})` }} />
+}
+
+function Picture({ image, close }: { image: HTMLImageElement; close: () => void }) {
+  const [zoom, setZoom] = useState(false)
+  return <Dialog open onOpenChange={open => { if (!open) close() }}>
+    <DialogContent showCloseButton={false} aria-describedby={undefined}
+      className="h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-none">
+      <div className="flex min-w-0 items-center gap-2 border-b px-3 py-2">
+        <DialogTitle className="mr-auto truncate text-sm">{image.alt || "Image"}</DialogTitle>
+        <Button variant="ghost" size="sm" onClick={() => setZoom(!zoom)}>{zoom ? <><Maximize />Fit image</> : <><ZoomIn />Zoom in</>}</Button>
+        <DialogClose asChild><Button variant="ghost" size="icon-sm" aria-label="Close image"><X /></Button></DialogClose>
+      </div>
+      <div tabIndex={0} className="post-image-view focus-ring-inset">
+        <PictureCanvas image={image} zoom={zoom} />
+      </div>
+    </DialogContent>
+  </Dialog>
+}
+
 /** A blog post as an article in the style of the window. */
 export default function Post({ html, id, url, failed, offline = false }: { html: string; id: string; url: string; failed: React.ReactNode; offline?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
+  const [picture, setPicture] = useState<HTMLImageElement>()
   const text = useMemo(() => {
     try {
       const found = article(html, id, url, offline)
@@ -99,22 +142,48 @@ export default function Post({ html, id, url, failed, offline = false }: { html:
   useLayoutEffect(() => {
     const parts = box.current
     if (!parts || !text) return
+    const ready = ({ target }: Event) => {
+      if (!(target instanceof HTMLImageElement) || target.closest("a[href], summary") || !target.naturalWidth || !target.naturalHeight) return
+      if (!target.closest("figure") && Math.max(target.naturalWidth, target.naturalHeight) < 48) return
+      target.tabIndex = 0
+      target.setAttribute("role", "button")
+      target.setAttribute("aria-haspopup", "dialog")
+      target.setAttribute("aria-label", "Enlarge " + (target.alt || "image"))
+    }
     const lost = ({ target }: Event) => {
       if (!(target instanceof HTMLImageElement)) return
       if (target.src.endsWith("&again")) target.replaceWith(Object.assign(document.createElement("em"), { textContent: `[Picture not loaded${target.alt && ": " + target.alt}]` }))
       else target.src += "&again"
     }
     parts.addEventListener("error", lost, true)
+    parts.addEventListener("load", ready, true)
     parts.innerHTML = text
-    return () => parts.removeEventListener("error", lost, true)
+    return () => {
+      parts.removeEventListener("load", ready, true)
+      parts.removeEventListener("error", lost, true)
+    }
   }, [text])
+
+  function enlarge(target: EventTarget) {
+    if (!(target instanceof HTMLImageElement) || target.tabIndex !== 0 || !document.getSelection()?.isCollapsed) return
+    target.focus({ preventScroll: true })
+    setPicture(target)
+  }
 
   // The address of the window belongs to its own pages, so a link to a footnote only scrolls.
   function follow(event: MouseEvent) {
     const href = (event.target as Element).closest("a")?.getAttribute("href")
-    if (!href?.startsWith("#")) return
+    if (!href?.startsWith("#")) return enlarge(event.target)
     event.preventDefault()
     document.getElementById(FOREIGN + href.slice(1))?.scrollIntoView({ block: "center" })
   }
-  return text ? <div ref={box} className="post prose reading-copy" onClick={follow} /> : failed
+  return text ? <>
+    <div ref={box} className="post prose reading-copy" onClick={follow} onKeyDown={event => {
+      if (!(event.target instanceof HTMLImageElement) || event.target.tabIndex !== 0 ||
+        (event.key !== "Enter" && event.key !== " ")) return
+      event.preventDefault()
+      enlarge(event.target)
+    }} />
+    {picture && <Picture image={picture} close={() => setPicture(undefined)} />}
+  </> : failed
 }

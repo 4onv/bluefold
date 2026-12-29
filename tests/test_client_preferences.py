@@ -51,6 +51,7 @@ def test_color_theme_is_independent_of_light_and_dark_mode(settings, palette):
     {"theme": "blue"}, {"font": "private"}, {"fontSize": "14"}, {"fontSize": 14.0},
     {"colorTheme": "dark"}, {"colorTheme": False}, {"readingSize": 33}, {"readingFont": "private"},
     {"readingWidth": "private"}, {"readingWidth": 800}, {"reduceMotion": 1}, {"rememberLogs": "false"}, {"workflowAttempts": True},
+    {"readingSpacing": "large"}, {"readingSpacing": 1.7}, {"openReadingAssistant": "false"}, {"openReadingAssistant": 0},
     {"workflowAttempts": 6}, {"startPage": []}, {"codeFont": {}}, {"logRefresh": 1}, {"liveRefresh": 0},
 ])
 def test_reject_whole_patch_without_echoing_input(settings, bad):
@@ -81,6 +82,14 @@ def test_reading_preferences_are_independent_of_interface_type(settings, width):
     assert api.client_preferences()["readingWidth"] == width
     api.set_client_preferences({"readingWidth": None})
     assert api.client_preferences() == {"fontSize": 12, "font": "mono", "readingSize": 19, "readingFont": "serif"}
+
+
+@pytest.mark.parametrize("spacing", ["tight", "normal", "relaxed"])
+def test_reader_spacing_and_auto_open_reset_independently(settings, spacing):
+    api.set_client_preferences({"readingSpacing": spacing, "openReadingAssistant": False})
+    assert api.client_preferences() == {"readingSpacing": spacing, "openReadingAssistant": False}
+    assert api.set_client_preferences({"readingSpacing": None}) == {"openReadingAssistant": False}
+    assert api.set_client_preferences({"openReadingAssistant": None}) == {}
 
 
 def test_deep_research_can_be_the_first_tab(settings):

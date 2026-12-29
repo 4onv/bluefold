@@ -129,7 +129,9 @@ Select a result or saved paper and choose **Open reader**. The top bar keeps **O
 - **Text** gives you a single column with adjustable type. Open **Contents** to jump to a section. The footer shows your section, scroll progress and estimated reading time remaining. Bluefold typesets supported formulas in new copies and keeps unrecognized expressions as plain text. Some papers have no arXiv HTML version. Use PDF for those papers and to verify equations, figures and tables.
 - **PDF** shows the original pages. Jump by page number or use **Contents** when the file includes an outline. Follow an internal citation and choose **Back to page** to return. Open **Zoom options** to fit the width, fit a page or use actual size. Click the percentage to reset. Trackpad pinch also works.
 
-Use **Aa** to change the reading font and size in text, abstracts, posts and research reports without changing the interface. For paper text, abstracts and posts, choose **Compact**, **Wide** (default) or **Full** to adjust the column width. Bluefold remembers your choice in **Settings → Appearance**. Use **⌘F** or **Ctrl+F** to search an open text or PDF. Enter advances to the next match, Shift+Enter goes back and Escape closes search.
+Use **Aa** to change the reading font, size and line spacing without changing the interface. For paper text, abstracts and posts, choose **Compact**, **Wide** (default) or **Full** to adjust the column width. Bluefold remembers these choices in **Settings → Appearance**.
+
+Use **⌘F** or **Ctrl+F** to search an open text or PDF. Enter advances to the next match, Shift+Enter goes back and Escape closes search. In a paper's text or a blog post, **Back to passage** retraces jumps through headings, internal links and searches. A search counts as one jump even if you visit several matches. In a PDF use **Back to page** after following a citation, choosing an outline entry or typing a page number. Each view remembers up to 20 jumps while open.
 
 Select a passage in a saved item and click **Add to notes**. The excerpt joins your private draft. Edit it in **Notes**, optionally choose **Mark as read**, then click **Save notes**. Bluefold remembers the last view, approximate text position and PDF page separately. Scrolling to the end leaves the read flag unchanged.
 
@@ -141,6 +143,7 @@ Select a post and choose **Open reader** to read it in the window. Bluefold down
 
 - Jump between headings with **Contents**. After following an internal reference, choose **Back to passage** to continue reading. Saved posts remember your approximate scroll position.
 - **Original** opens the post in your browser. Use it for paid posts, where a blog only sends the free part. A video, an interactive page or a chart that only the blog itself can draw leaves a link in its place.
+- Click a standalone image or focus it and press Enter to enlarge it. Use **Zoom in** to inspect details, **Fit image** to see the whole figure and Escape to return. The viewer uses the downloaded image and shows a still frame for animations. Linked images keep their original links.
 - A post you save from the list is available offline once you have opened it. The library then shows **Offline page**.
 - A post that you read but did not save is deleted at the first refresh after a day.
 
@@ -150,9 +153,13 @@ Select a post and choose **Open reader** to read it in the window. Bluefold down
 
 Select text in a paper or post to open **Reading assistant** beside the source. In a PDF, select text on one page. If Notes is open, click **Ask agent** to switch panels. Drag the divider to resize the panel or double-click to reset it. In a narrow window the conversation appears below the text.
 
+To copy text without opening the panel, turn off **Open assistant on selection** in **Aa** or the assistant's **…** menu. You can still select text and click **Ask agent**. When you have a draft or a reply, **Keep current** preserves the conversation without taking you back to the earlier passage.
+
 Write a question or use **Explain**, **Translate** or **Summarize** to start an editable draft. Choose an agent, then click the send arrow or press **⌘Enter** or **Ctrl+Enter**. **Show in source** takes you back to the highlighted passage. Press Escape to hide the panel and **Ask agent** to reopen it. Each view keeps its conversation while the reader stays open in the same project.
 
 Selecting text sends nothing to an agent. Sending a question shares the selected passage (up to 4,000 characters), your question and up to three recent exchanges about that passage with the same agent and model. Private notes and the rest of the article stay out of the request. Bluefold records usage without saving a transcript. Your provider may retain requests.
+
+For a saved item, use the notebook icon beside the passage to add just the quote to your private draft. Beside a reply, **Add exchange to notes** includes the quote, question and answer with an agent label. Review your draft and click **Save notes** to keep it. Only the original passage can be added as evidence.
 
 ## Data and accounts
 

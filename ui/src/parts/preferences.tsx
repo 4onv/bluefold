@@ -14,6 +14,8 @@ export type Preferences = {
   readingSize: number
   readingFont: "app" | "serif"
   readingWidth: "compact" | "wide" | "full"
+  readingSpacing: "tight" | "normal" | "relaxed"
+  openReadingAssistant: boolean
   codeFont: "system" | "menlo" | "consolas" | "courier"
   reduceMotion: boolean
   sidebarCollapsed: boolean
@@ -31,7 +33,7 @@ export type Preferences = {
 
 export const defaults: Preferences = {
   theme: "system", colorTheme: "bluefold", font: "system", fontSize: 13, readingSize: 17, readingFont: "app", readingWidth: "wide",
-  codeFont: "system", reduceMotion: false,
+  readingSpacing: "normal", openReadingAssistant: true, codeFont: "system", reduceMotion: false,
   sidebarCollapsed: false, startPage: "home", workspace: "agent", homeMode: "manual", researchTab: "discover",
   showRecent: true, rememberLogs: true, liveRefresh: 2, logRefresh: 5, workflowAttempts: 1, trainingMethod: "sft",
 }
@@ -64,7 +66,7 @@ function legacy(saved: Changes) {
   return found
 }
 
-function useAppearance({ theme, colorTheme, font, fontSize, readingSize, readingFont, readingWidth, codeFont, reduceMotion }: Preferences) {
+function useAppearance({ theme, colorTheme, font, fontSize, readingSize, readingFont, readingWidth, readingSpacing, codeFont, reduceMotion }: Preferences) {
   useLayoutEffect(() => {
     const root = document.documentElement
     const system = matchMedia("(prefers-color-scheme: dark)")
@@ -76,11 +78,12 @@ function useAppearance({ theme, colorTheme, font, fontSize, readingSize, reading
     root.dataset.codeFont = codeFont
     root.dataset.readingFont = readingFont
     root.dataset.readingWidth = readingWidth
+    root.dataset.readingSpacing = readingSpacing
     root.style.setProperty("--reading-size", readingSize + "px")
     root.dataset.fontSize = String(fontSize)
     root.toggleAttribute("data-reduce-motion", reduceMotion)
     return () => system.removeEventListener("change", apply)
-  }, [theme, colorTheme, font, fontSize, readingSize, readingFont, readingWidth, codeFont, reduceMotion])
+  }, [theme, colorTheme, font, fontSize, readingSize, readingFont, readingWidth, readingSpacing, codeFont, reduceMotion])
 }
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {

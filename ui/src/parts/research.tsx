@@ -111,17 +111,24 @@ function useNotes({ kind, saved, work, refresh, leave, dropped, contents }: {
   const [read, setRead] = useState(saved?.read ?? false)
   const [confirm, setConfirm] = useState<"leave" | "delete" | null>(null)
   const changed = !!saved && (saved.notes !== notes || saved.read !== read)
+  const editor = useRef<HTMLTextAreaElement>(null)
+  function append(text: string) {
+    const next = (notes ? notes + "\n\n" : "") + text + "\n"
+    if (next.length > 20000) {
+      toast.error("This would exceed the 20,000 character limit. Your notes are unchanged.")
+      return false
+    }
+    setNotes(next)
+    requestAnimationFrame(() => {
+      editor.current?.focus()
+      editor.current?.setSelectionRange(next.length, next.length)
+    })
+    return true
+  }
   return {
+    onNote: saved ? append : undefined,
     quote: (show: () => void) => saved && <QuoteButton insert={text => {
-      const next = (notes ? notes + "\n\n" : "") + "“" + text + "”\n"
-      if (next.length > 20000) return toast.error("Select a shorter passage. Notes can hold up to 20,000 characters.")
-      setNotes(next)
-      show()
-      requestAnimationFrame(() => {
-        const input = document.querySelector<HTMLTextAreaElement>("#reading-notes")
-        input?.focus()
-        input?.setSelectionRange(next.length, next.length)
-      })
+      if (append("“" + text + "”")) show()
     }} />,
     leave: () => changed ? setConfirm("leave") : leave(),
     bin: saved && <Button size="icon-sm" variant="ghost" disabled={work.going} aria-label="Remove from library" title="Remove from library" onClick={() => setConfirm("delete")}><Trash2 /></Button>,
@@ -130,7 +137,7 @@ function useNotes({ kind, saved, work, refresh, leave, dropped, contents }: {
         <label htmlFor="reading-notes" className="font-medium">Private notes</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={read} onChange={e => setRead(e.target.checked)} />Mark as read</label>
       </div>
-      <Textarea id="reading-notes" className="min-h-28 text-sm leading-6" maxLength={20000} value={notes} onChange={e => setNotes(e.target.value)} placeholder="What would you test in your project?" />
+      <Textarea ref={editor} id="reading-notes" className="min-h-28 text-sm leading-6" maxLength={20000} value={notes} onChange={e => setNotes(e.target.value)} placeholder="What would you test in your project?" />
       <div className="flex flex-wrap items-center justify-between gap-2">
         {more ?? <span />}
         <Button size="sm" disabled={!changed || work.going} onClick={() => void work.run(async () => {
@@ -197,10 +204,6 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
   const target = encodeURIComponent(paper.id)
   const id = saved?.id
   const pdf = mode === "pdf"
-  const { details, setDetails, trigger, assistant } = useReadingAssistant({
-    project, source: paper, container: mode === "overview" ? abstract : reader,
-    mode: mode === "overview" ? "abstract" : mode, onClip,
-  }, mode !== "overview" && !!paper.guide && paper.ref !== saved?.ref)
   const progress = useReadingPlace("paper", id, saved?.readingPlace, mode, refresh, !!anchor)
 
   // Remember the page a moment after it stops changing, and at once when the paper is closed.
@@ -225,7 +228,7 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
     revealEvidence(abstract.current, overview.current, evidence)
     return clearEvidence
   }, [evidence])
-  const { leave, bin, fields, asking, quote } = useNotes({
+  const { leave, bin, fields, asking, quote, onNote } = useNotes({
     kind: "paper", saved, work, refresh, contents: "The saved abstract, guide, notes and any downloaded text or PDF",
     leave: () => {
       progress.flush()
@@ -238,6 +241,10 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
       back()
     },
   })
+  const { details, setDetails, trigger, assistant } = useReadingAssistant({
+    project, source: paper, container: mode === "overview" ? abstract : reader,
+    mode: mode === "overview" ? "abstract" : mode, onClip, onNote,
+  }, mode !== "overview" && !!paper.guide && paper.ref !== saved?.ref)
   const leaving = <Button aria-label="Back" variant="ghost" size="sm" disabled={work.going && !fetching} onClick={leave}><ArrowLeft /><span className="reader-label">Back</span></Button>
   const links = <>
     <Button variant="ghost" size="sm" asChild><a href={"https://arxiv.org/abs/" + target} rel="noreferrer" target="_blank">arXiv<ExternalLink /></a></Button>
@@ -350,7 +357,7 @@ export function Reader({ project, paper, saved, back, refresh, save, anchor, onC
   return <div data-pane="full" className={pane}>
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5">
       <div className="flex items-center gap-1">{leaving}{modes}</div>
-      <div className="flex flex-wrap items-center gap-1"><ReadingOptions />{trigger}{links}</div>
+      <div className="flex flex-wrap items-center gap-1"><ReadingOptions assistant />{trigger}{links}</div>
     </div>
     <div className="reading-layout relative flex min-h-0 flex-1">
       <div ref={overview} data-reader-overview className="min-h-0 min-w-0 flex-1 overflow-y-auto">
@@ -381,9 +388,6 @@ export function PostReader({ project, post, saved, back, refresh, save, anchor, 
   const summary = useRef<HTMLParagraphElement>(null)
   const [showSummary, setShowSummary] = useState(anchor?.mode === "summary")
   const [page, setPage] = useState<string>()
-  const { details, setDetails, trigger, assistant } = useReadingAssistant({
-    project, source: post, container: showSummary ? summary : reader, mode: showSummary ? "summary" : "post", onClip,
-  })
   const loading = useAction()
   const work = useAction()
   // A short feed summary must not replace the full article's scroll position.
@@ -396,9 +400,12 @@ export function PostReader({ project, post, saved, back, refresh, save, anchor, 
     setPage(result.html)
   })
   useEffect(() => { if (!showSummary && !page) load(cached) }, [showSummary])
-  const { leave, bin, fields, asking, quote } = useNotes({
+  const { leave, bin, fields, asking, quote, onNote } = useNotes({
     kind: "post", saved, work, refresh, contents: "Your notes and the saved page with its pictures",
     leave: () => { progress.flush(); back() }, dropped: () => { progress.drop(); back() },
+  })
+  const { details, setDetails, trigger, assistant } = useReadingAssistant({
+    project, source: post, container: showSummary ? summary : reader, mode: showSummary ? "summary" : "post", onClip, onNote,
   })
   return <div ref={reader} data-pane="full" className={pane}>
     <ReadingPane key={showSummary ? "summary" : "post"} title={post.title} progress={progress}

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { ArrowUp, ChevronDown, ChevronUp, List, Search, Undo2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -8,12 +8,39 @@ import { ReadingOptions, type useReadingPlace } from "@/parts/reading-tools"
 
 type Progress = ReturnType<typeof useReadingPlace>
 type Part = { title: string; element: HTMLElement }
+type Passage = { fraction: number; block?: HTMLElement; offset: number }
 
-function Find({ body, close }: { body: RefObject<HTMLDivElement | null>; close: () => void }) {
+function indexAt(container: HTMLElement, elements: HTMLElement[], line: number) {
+  const y = container.getBoundingClientRect().top + line
+  let low = 0, high = elements.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if (elements[mid].getBoundingClientRect().top <= y) low = mid + 1
+    else high = mid
+  }
+  return low - 1
+}
+
+// Both reflow and explicit returns should keep the paragraph at the same height.
+function position(container: HTMLElement, blocks: HTMLElement[]): Passage {
+  const distance = container.scrollHeight - container.clientHeight
+  const fraction = distance ? Math.max(0, Math.min(10000, Math.round(10000 * container.scrollTop / distance))) : 0
+  const block = fraction > 0 && fraction < 10000 ? blocks[indexAt(container, blocks, 44)] : undefined
+  const offset = block ? block.getBoundingClientRect().top - container.getBoundingClientRect().top : 0
+  return { fraction, block, offset }
+}
+
+function restorePosition(container: HTMLElement, { block, offset, fraction }: Passage) {
+  if (block && container.contains(block)) container.scrollTop += block.getBoundingClientRect().top - container.getBoundingClientRect().top - offset
+  else container.scrollTop = (container.scrollHeight - container.clientHeight) * fraction / 10000
+}
+
+function Find({ body, remember, close }: { body: RefObject<HTMLDivElement | null>; remember: () => void; close: () => void }) {
   const [term, setTerm] = useState("")
   const [hits, setHits] = useState<Range[]>([])
   const [index, setIndex] = useState(0)
   const input = useRef<HTMLInputElement>(null)
+  const jumped = useRef(false)
   useEffect(() => { input.current?.focus() }, [])
   useEffect(() => {
     const matches: Range[] = []
@@ -42,6 +69,11 @@ function Find({ body, close }: { body: RefObject<HTMLDivElement | null>; close: 
     if (!match) return
     const box = body.current?.closest(".reading-scroll")
     if (!box) return
+    // Treat typing, revising the query and cycling matches as a single detour.
+    if (!jumped.current) {
+      remember()
+      jumped.current = true
+    }
     const delta = match.getBoundingClientRect().top - box.getBoundingClientRect().top
     box.scrollTop += delta - box.clientHeight * .35
     if (CSS.highlights) CSS.highlights.set("bluefold-current", new Highlight(match))
@@ -51,7 +83,7 @@ function Find({ body, close }: { body: RefObject<HTMLDivElement | null>; close: 
       selection?.addRange(match)
     }
     return () => { CSS.highlights?.delete("bluefold-current") }
-  }, [hits, index, body])
+  }, [hits, index, body, remember])
   const move = (by: number) => { if (hits.length) setIndex(i => (i + by + hits.length) % hits.length) }
   return <div className="flex flex-wrap items-center justify-end gap-1 border-b border-border px-3 py-1 text-xs" role="search">
     <Input size="sm" type="text" className="min-w-16 flex-1 sm:max-w-64" ref={input} value={term} aria-label="Find in text"
@@ -78,7 +110,22 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
   const [percent, setPercent] = useState(0)
   const [minutes, setMinutes] = useState(0)
   const [finding, setFinding] = useState(false)
-  const [before, setBefore] = useState<number>()
+  const [trail, setTrail] = useState<Passage[]>([])
+  const blocks = useRef<HTMLElement[]>([])
+  const anchor = useRef<Passage>({ fraction: progress.position.current, offset: 0 })
+  const remember = useCallback(() => {
+    const place = position(box.current!, blocks.current)
+    setTrail(old => [...old.slice(-19), place])
+  }, [])
+  function back() {
+    const last = trail.at(-1)
+    if (!last || !box.current) return
+    setTrail(trail.slice(0, -1))
+    setFinding(false)
+    anchor.current = last
+    restorePosition(box.current, last)
+    box.current.focus({ preventScroll: true })
+  }
   const movement = useRef(progress.moved)
   movement.current = progress.moved
 
@@ -87,29 +134,14 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
     const content = body.current!
     container.focus({ preventScroll: true })
     let headings: Part[] = []
-    let blocks: HTMLElement[] = []
-    let anchor: { block: HTMLElement; offset: number } | undefined
-    const top = (el: HTMLElement) => el.getBoundingClientRect().top - container.getBoundingClientRect().top
-    function indexAt(elements: HTMLElement[], line: number) {
-      let low = 0, high = elements.length
-      while (low < high) {
-        const mid = (low + high) >> 1
-        if (top(elements[mid]) <= line) low = mid + 1
-        else high = mid
-      }
-      return low - 1
-    }
     let ready = false
-    let fraction = progress.position.current
+    anchor.current = { fraction: progress.position.current, offset: 0 }
     let frame = 0
-    const length = () => Math.max(0, container.scrollHeight - container.clientHeight)
     function update() {
-      const distance = length()
-      fraction = distance ? Math.max(0, Math.min(10000, Math.round(10000 * container.scrollTop / distance))) : 0
+      anchor.current = position(container, blocks.current)
+      const { fraction } = anchor.current
       setPercent(Math.round(fraction / 100))
-      setCurrent(indexAt(headings.map(h => h.element), 60))
-      const block = blocks[indexAt(blocks, 44)]
-      anchor = block && fraction > 0 && fraction < 10000 ? { block, offset: top(block) } : undefined
+      setCurrent(indexAt(container, headings.map(h => h.element), 60))
       movement.current(fraction)
     }
     function scroll() {
@@ -120,16 +152,14 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
     // Size changes include loading images, opening notes, and changing the font.
     function restore() {
       if (!ready || !container.clientHeight) return
-      // Keep the same paragraph at the top, even if the new font changes page length.
-      if (anchor && anchor.block.isConnected) container.scrollTop += top(anchor.block) - anchor.offset
-      else container.scrollTop = length() * fraction / 10000
+      restorePosition(container, anchor.current)
       scroll()
     }
     function scan() {
       if (!content.querySelector(".post, [data-reading-text]")) return
       headings = Array.from(content.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6"))
         .map(element => ({ title: element.textContent?.trim() ?? "", element })).filter(item => item.title)
-      blocks = Array.from(content.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,p,pre,figure"))
+      blocks.current = Array.from(content.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,p,li,pre,figure"))
       setParts(headings)
       setMinutes(Math.max(1, Math.round((content.textContent ?? "").split(/\s+/).length / 230)))
       ready = true
@@ -173,18 +203,21 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
             <Button size="sm" variant="ghost" title={parts[current]?.title} aria-label="Contents"><List /><span className="hidden sm:inline">Contents</span></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="max-h-[62dvh] w-80 max-w-[calc(100vw-2rem)]" align="end">
-            <DropdownMenuItem onSelect={() => { box.current!.scrollTop = 0 }}><ArrowUp />Back to top</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => {
+              if (box.current!.scrollTop > 0) remember()
+              box.current!.scrollTop = 0
+            }}><ArrowUp />Back to top</DropdownMenuItem>
             {parts.map(({ title, element }, index) => <DropdownMenuItem key={index} aria-current={current === index ? "location" : undefined}
               className="h-auto min-h-menu-item break-words [overflow-wrap:anywhere] aria-[current=location]:bg-accent aria-[current=location]:font-medium"
-              onSelect={() => element.scrollIntoView({ block: "start" })}>{title}</DropdownMenuItem>)}
+              onSelect={() => { remember(); element.scrollIntoView({ block: "start" }) }}>{title}</DropdownMenuItem>)}
           </DropdownMenuContent>
         </DropdownMenu>}
         <Button size="icon-sm" variant="ghost" title="Find in text" aria-label="Find in text" aria-pressed={finding} onClick={() => setFinding(!finding)}><Search /></Button>
-        <ReadingOptions />
+        <ReadingOptions assistant />
         {actions}
       </div>
     </div>
-    {finding && <Find body={body} close={() => { setFinding(false); box.current?.focus({ preventScroll: true }) }} />}
+    {finding && <Find body={body} remember={remember} close={() => { setFinding(false); box.current?.focus({ preventScroll: true }) }} />}
     <div className="reading-layout relative flex min-h-0 flex-1">
       <div ref={box} role="region" aria-label={title} tabIndex={0} className="reading-scroll min-w-0 flex-1 overflow-y-auto outline-hidden focus-visible:inset-ring focus-visible:inset-ring-ring/40">
         <article className="reading-column">
@@ -194,16 +227,16 @@ export function ReadingPane({ title, lead, actions, byline, message, aside, prog
           </header>
           {message}
           <div ref={body} onClickCapture={e => {
-            if ((e.target as Element).closest('a[href^="#"]')) setBefore(box.current!.scrollTop)
+            if ((e.target as Element).closest('a[href^="#"]')) remember()
           }}>{children}</div>
         </article>
       </div>
       {aside}
     </div>
-    {minutes > 0 && <div className="relative flex min-w-0 items-center gap-3 border-t border-border px-4 py-1.5 text-xs text-muted-foreground">
+    {minutes > 0 && <div className="relative flex min-h-control-xs min-w-0 items-center gap-3 border-t border-border px-4 py-0.5 text-xs text-muted-foreground">
       <div aria-hidden="true" className="absolute -top-px left-0 h-px bg-foreground/60" style={{ width: percent + "%" }} />
-      {before !== undefined && <Button size="xs" variant="ghost" onClick={() => { box.current!.scrollTop = before; setBefore(undefined) }}><Undo2 />Back to passage</Button>}
-      <span className="min-w-0 flex-1 truncate">{parts[current]?.title ?? title}</span>
+      {!!trail.length && <Button size="xs" variant="ghost" onClick={back}><Undo2 />Back to passage</Button>}
+      <span className="min-w-0 flex-1 truncate leading-(--control-height-xs)">{parts[current]?.title ?? title}</span>
       <span className="shrink-0 tabular-nums">{Math.max(0, Math.ceil(minutes * (100 - percent) / 100))} min left · {percent}%</span>
     </div>}
   </>

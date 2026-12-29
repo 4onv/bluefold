@@ -31,7 +31,7 @@ function Row({ label, description, children }: { label: string; description?: Re
   </div>
 }
 
-type ToggleKey = "sidebarCollapsed" | "showRecent" | "rememberLogs" | "reduceMotion"
+type ToggleKey = "sidebarCollapsed" | "showRecent" | "rememberLogs" | "reduceMotion" | "openReadingAssistant"
 function Toggle({ name, label, description }: { name: ToggleKey; label: string; description?: string }) {
   const { prefs, update } = usePreferences()
   const id = useId()
@@ -98,14 +98,17 @@ function Appearance() {
           </RadioGroup.Item>)}
       </RadioGroup.Root>
     </div>
-    <Choice name="font" label="Interface font" description="Aa Bb Cc · 0123456789" options={[["system", "System default"], ["inter", "Inter"], ["serif", "Serif"], ["mono", "Monospace"]]} />
-    <Choice name="fontSize" label="Text size" options={[12, 13, 14, 15, 16].map(size => [size, size + " px" + (size === 13 ? " (default)" : "")])} />
-    <Choice name="readingFont" label="Reading font" description="Papers, blog posts and research reports" options={[["app", "Interface font"], ["serif", "Serif"]]} />
-    <Choice name="readingSize" label="Reading size" options={[15, 17, 19, 21, 23].map(size => [size, size + " px" + (size === 17 ? " (default)" : "")])} />
-    <Choice name="readingWidth" label="Reading width" options={[["compact", "Compact"], ["wide", "Wide (default)"], ["full", "Full"]]} />
-    <Choice name="codeFont" label="Code font" description={<code className="font-mono">run_018 · 1,024 tokens</code>} options={[["system", "System mono"], ["menlo", "Menlo"], ["consolas", "Consolas"], ["courier", "Courier New"]]} />
+    <div className="py-1 [&>.settings-row]:py-1!">
+      <Choice name="font" label="Interface font" description="Aa Bb Cc · 0123456789" options={[["system", "System default"], ["inter", "Inter"], ["serif", "Serif"], ["mono", "Monospace"]]} />
+      <Choice name="fontSize" label="Text size" options={[12, 13, 14, 15, 16].map(size => [size, size + " px" + (size === 13 ? " (default)" : "")])} />
+      <Choice name="readingFont" label="Reading font" description="Papers, blog posts and research reports" options={[["app", "Interface font"], ["serif", "Serif"]]} />
+      <Choice name="readingSize" label="Reading size" options={[15, 17, 19, 21, 23].map(size => [size, size + " px" + (size === 17 ? " (default)" : "")])} />
+      <Choice name="readingWidth" label="Reading width" options={[["compact", "Compact"], ["wide", "Wide (default)"], ["full", "Full"]]} />
+      <Choice name="readingSpacing" label="Line spacing" options={[["tight", "Tight"], ["normal", "Normal (default)"], ["relaxed", "Relaxed"]]} />
+      <Choice name="codeFont" label="Code font" description={<code className="font-mono">run_018 · 1,024 tokens</code>} options={[["system", "System mono"], ["menlo", "Menlo"], ["consolas", "Consolas"], ["courier", "Courier New"]]} />
+    </div>
     <Toggle name="reduceMotion" label="Reduce motion" />
-    <Reset keys={["theme", "colorTheme", "font", "fontSize", "readingFont", "readingSize", "readingWidth", "codeFont", "reduceMotion"]} />
+    <Reset keys={["theme", "colorTheme", "font", "fontSize", "readingFont", "readingSize", "readingWidth", "readingSpacing", "codeFont", "reduceMotion"]} />
   </>
 }
 
@@ -119,6 +122,7 @@ function General({ close }: { close: () => void }) {
       options={[["manual", "Manual"], ["agent", "Agent"]]} />}
     <Choice name="researchTab" label="Research starts in"
       options={[["discover", "Inbox"], ["library", "Library"], ["questions", "Questions"], ["compare", "Search & compare"], ["deep", "Deep research"]]} />
+    {!windows && <Toggle name="openReadingAssistant" label="Open assistant on selection" description="When reading papers and blog posts." />}
     <Toggle name="sidebarCollapsed" label="Compact sidebar" description="Show only icons when docked." />
     <div data-setting="Manage workspace" className="grid gap-1 py-3">
       <h3 className="text-xm font-medium">Manage workspace</h3>
@@ -128,7 +132,7 @@ function General({ close }: { close: () => void }) {
         </Button>)}
       </div>
     </div>
-    <Reset keys={windows ? ["startPage", "workspace", "researchTab", "sidebarCollapsed"] : ["startPage", "workspace", "homeMode", "researchTab", "sidebarCollapsed"]} />
+    <Reset keys={windows ? ["startPage", "workspace", "researchTab", "sidebarCollapsed"] : ["startPage", "workspace", "homeMode", "researchTab", "openReadingAssistant", "sidebarCollapsed"]} />
   </>
 }
 
@@ -183,8 +187,8 @@ type Section = typeof sections[number][0]
 // Search the control names without mounting provider settings or checking for updates.
 function settingsIndex(windows: boolean): Record<Section, string[]> {
   return {
-    Appearance: ["Mode", "Color theme", "Interface font", "Text size", "Reading font", "Reading size", "Reading width", "Code font", "Reduce motion"],
-    General: ["Open on launch", "Home workspace", ...windows ? [] : ["Default Home mode"], "Research starts in", "Compact sidebar", "Manage workspace"],
+    Appearance: ["Mode", "Color theme", "Interface font", "Text size", "Reading font", "Reading size", "Reading width", "Line spacing", "Code font", "Reduce motion"],
+    General: ["Open on launch", "Home workspace", ...windows ? [] : ["Default Home mode"], "Research starts in", ...windows ? [] : ["Open assistant on selection"], "Compact sidebar", "Manage workspace"],
     Agents: windows ? ["WSL 2"] : ["Default agent", "Model", "Reasoning effort", "Manage agents"],
     Workflows: ["Live trace refresh", "Training log refresh", "Training method", ...windows ? [] : ["Workflow attempts"]],
     Privacy: ["Show recent activity on Home", "Remember log paths"],
