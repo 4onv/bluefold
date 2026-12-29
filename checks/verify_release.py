@@ -14,7 +14,8 @@ from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
-LATEST = "https://api.github.com/repos/bluefold-ai/bluefold/releases/latest"
+RELEASES = "https://api.github.com/repos/bluefold-ai/bluefold/releases/"
+LATEST = RELEASES + "latest"
 DOWNLOAD = "https://github.com/bluefold-ai/bluefold/releases/download/v"
 SITE = "https://bluefold-ai.github.io/bluefold/"
 TARGETS = ("mac-arm64.dmg", "mac-x64.dmg", "win-x64.exe", "linux-x64.AppImage", "linux-x64.deb")
@@ -51,20 +52,27 @@ def installers(version):
     return {f"Bluefold-{version}-{target}" for target in TARGETS}
 
 
-def latest(version, release_sha=None):
-    with fetch(f"{LATEST}?verify={time.time_ns()}") as response:
+def stable(url, version):
+    with fetch(f"{url}?verify={time.time_ns()}") as response:
         release = json.loads(response.read(MIB))
     if (not isinstance(release, dict) or release.get("tag_name") != "v" + version
             or release.get("draft") is not False or release.get("prerelease") is not False):
-        raise ValueError("Expected the latest stable release to be v" + version)
+        raise ValueError("Expected stable release v" + version)
+    return release
+
+
+def latest(version, release_sha=None, *, desktop=None):
+    release = stable(LATEST, desktop or version)
+    if desktop:
+        release = stable(RELEASES + "tags/v" + version, version)
     if release_sha is not None and release.get("target_commitish") != release_sha:
         raise ValueError("Published release points to another commit")
-    sizes = dict.fromkeys(installers(version), 1024 * MIB)
+    sizes = {} if desktop else dict.fromkeys(installers(version), 1024 * MIB)
     sizes[f"bluefold-{version}-py3-none-any.whl"] = 64 * MIB
     sizes.update({"SHA256SUMS": 65536, "Bluefold-update.json": 65536})
     assets = release.get("assets")
     if not isinstance(assets, list) or len(assets) != len(sizes):
-        raise ValueError("Expected exactly eight assets")
+        raise ValueError(f"Expected exactly {len(sizes)} assets")
     for asset in assets:
         name = asset.get("name") if isinstance(asset, dict) else None
         if not isinstance(name, str) or name not in sizes:
@@ -122,26 +130,32 @@ def verify_site(version):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dir", type=Path, help="Keep all eight verified files in a new or empty directory.")
+    parser.add_argument("--dir", type=Path, help="Keep all verified files in a new or empty directory.")
     parser.add_argument("--release-sha", help="Require this exact release target commit.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--site", action="store_true", help="Also wait for the published website to match site/.")
     mode.add_argument("--site-only", action="store_true", help="Check only the website and its download links.")
     args = parser.parse_args(argv)
-    version = json.loads((ROOT / "desktop/package.json").read_text(encoding="utf-8"))["version"]
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        raise ValueError("Expected a stable desktop version")
+    desktop = json.loads((ROOT / "desktop/package.json").read_text(encoding="utf-8"))["version"]
+    feed = json.loads((ROOT / "site/updates.json").read_text(encoding="utf-8"))
+    version = feed["version"]
+    if (feed["desktop"] != desktop or not all(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", v) for v in (desktop, version))
+            or version.rsplit(".", 1)[0] != desktop.rsplit(".", 1)[0]
+            or int(version.split(".")[-1]) < int(desktop.split(".")[-1])):
+        raise ValueError("Expected a stable release for this desktop")
+    patch = version != desktop
     if args.site_only:
         if args.dir or args.release_sha:
             parser.error("--site-only does not check or save release assets")
-        verify_site(version)
+        verify_site(desktop)
         return
     if args.dir:
         args.dir.mkdir(parents=True, exist_ok=True)
         if args.dir.is_symlink() or any(args.dir.iterdir()):
             raise ValueError("Choose a new or empty output directory")
 
-    assets = retry("Latest release", lambda: latest(version, args.release_sha), (2, 5, 10, 20, 30))
+    assets = retry("Public release", lambda: latest(version, args.release_sha, desktop=desktop if patch else None),
+                   (2, 5, 10, 20, 30))
     with tempfile.TemporaryDirectory(dir=args.dir) as tmp:
         folder = Path(tmp)
 
@@ -150,14 +164,15 @@ def main(argv=None):
 
         with ThreadPoolExecutor(max_workers=3) as pool:
             list(pool.map(verify, assets))
-        subprocess.run(["node", "desktop/sign-update.cjs", "--dir", folder.resolve(), "--verify"],
+        options = ["--patch", "--version", version] if patch else []
+        subprocess.run(["node", "desktop/sign-update.cjs", "--dir", folder.resolve(), *options, "--verify"],
                        cwd=ROOT, check=True, timeout=120, stdout=subprocess.DEVNULL)
         if args.dir:
             for path in folder.iterdir():
                 path.rename(args.dir / path.name)
     print(f"Verified v{version}, SHA256SUMS and signed desktop update.", flush=True)
     if args.site:
-        verify_site(version)
+        verify_site(desktop)
 
 
 if __name__ == "__main__":

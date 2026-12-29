@@ -8,6 +8,9 @@ on:
       release-wheel:
         type: boolean
         default: false
+      patch-base:
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -45,6 +48,24 @@ jobs:
       - run: pip install -q -e ".[dev]"
       - run: ruff check .
 
+  # Exercise the native updater even when no installers are being built.
+  updater:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund && npm test
+        working-directory: desktop
+
   # The built window has to be the one that its source makes.
   window:
     runs-on: ubuntu-latest
@@ -68,6 +89,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.patch-base && '0' || '1' }}
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
@@ -100,6 +122,20 @@ jobs:
             ${{ runner.temp }}/bluefold-regression/junit.xml
           if-no-files-found: ignore
           retention-days: 7
+      - if: inputs.release-wheel && inputs.patch-base != ''
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: desktop/runtime.py
+      - name: Verify patch against the tagged desktop and exercise its wheel loader
+        if: inputs.release-wheel && inputs.patch-base != ''
+        env:
+          DESKTOP_VERSION: ${{ inputs.patch-base }}
+        run: |
+          python3 -c 'from desktop.runtime import CONSTRAINTS; print(CONSTRAINTS)' > "$RUNNER_TEMP/desktop-requirements.txt"
+          python3 -m pip install -q --only-binary=:all: -r "$RUNNER_TEMP/desktop-requirements.txt"
+          python3 checks/patch_compat.py "$DESKTOP_VERSION" --wheel dist/*.whl
       - if: inputs.release-wheel
         uses: actions/upload-artifact@v7
         with:
@@ -111,8 +147,24 @@ jobs:
 
   # Exercise the bundled window with an isolated server and simulated providers.
   ui-smoke:
+    name: ui-smoke (${{ matrix.area }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Balanced by measured Chromium time, not the number of suites.
+        include:
+          - area: research and agents
+            suites: research deep-research switch-agent assistant resources usage research-search
+          - area: evaluation
+            suites: >-
+              eval cycle efficiency harness optimization agent-run verification
+              reproduction automatic-diagnosis connect connect-app understand
+          - area: workspaces
+            suites: >-
+              improve settings workspaces training-workspace post-training code
+              windows home remote-gpu inference-benchmark research-workflow
     steps:
       - uses: actions/checkout@v7
         with:
@@ -134,9 +186,20 @@ jobs:
           node_modules/.bin/playwright install --with-deps --only-shell chromium
       - name: Test desktop workflows in headless Chromium
         working-directory: ui
+        shell: bash
+        env:
+          SUITES: ${{ matrix.suites }}
         run: |
-          for suite in code cycle efficiency harness optimization agent-run verification reproduction automatic-diagnosis workspaces post-training training-workspace inference-benchmark assistant home connect understand improve eval research deep-research switch-agent resources remote-gpu settings usage windows; do
+          read -ra suites <<< "$SUITES"
+          failed=0
+          for suite in "${suites[@]}"; do
             echo "::group::$suite"
-            node "$suite.mjs"
+            start=$SECONDS
+            if ! node "$suite.mjs"; then
+              echo "::error file=ui/$suite.mjs::$suite failed"
+              failed=1
+            fi
+            echo "$suite took $((SECONDS - start))s"
             echo "::endgroup::"
           done
+          exit "$failed"

@@ -5,7 +5,7 @@ const path = require("node:path")
 const { isDeepStrictEqual, parseArgs } = require("node:util")
 const { names, validateManifest, verifyManifest } = require("./update-feed.cjs")
 
-const usage = "node desktop/sign-update.cjs --dir DIR (--key FILE | --verify) [--version X.Y.Z] [--runtime N] [--assets FILE]"
+const usage = "node desktop/sign-update.cjs --dir DIR (--key FILE | --verify) [--patch --version X.Y.Z] [--runtime N] [--assets FILE]"
 
 function regular(file) {
   const stat = fs.lstatSync(file)
@@ -52,10 +52,10 @@ function readAssets(file, sums) {
   return assets
 }
 
-async function release(dir, version, runtime, assetFile) {
+async function release(dir, version, runtime, assetFile, schema) {
   const sums = readSmall(path.join(dir, "SHA256SUMS"))
   const assets = assetFile && readAssets(assetFile, sums)
-  const remaining = new Set(names(version))
+  const remaining = new Set(names(version, schema))
   for (const name of fs.readdirSync(dir)) {
     if (/\.(whl|dmg|exe|deb|AppImage)$/i.test(name) && !remaining.has(name)) {
       throw Error("Unexpected package in the release directory.")
@@ -71,7 +71,7 @@ async function release(dir, version, runtime, assetFile) {
     files.push({ name, size: row ? row.size : regular(path.join(dir, name)).size, sha256 })
   }
   if (assets && assets.size !== files.length) throw Error("Unexpected release assets.")
-  const manifest = { schema: 1, version, runtime, files }
+  const manifest = { schema, version, runtime, files }
   // Enforce the same format, platform set and download limits as the installed client.
   validateManifest(manifest, version)
   for (const file of files) {
@@ -88,7 +88,7 @@ async function release(dir, version, runtime, assetFile) {
 async function main() {
   const string = { type: "string" }
   const { values } = parseArgs({ options: {
-    key: string, dir: string, version: string, runtime: string, assets: string, verify: { type: "boolean" }
+    patch: { type: "boolean" }, key: string, dir: string, version: string, runtime: string, assets: string, verify: { type: "boolean" }
   } })
   if (!values.dir || values.assets === "" || Boolean(values.key) === Boolean(values.verify)) throw Error(usage)
   const version = values.version ?? require("./package.json").version
@@ -96,7 +96,8 @@ async function main() {
   const runtime = values.runtime === undefined ? require("./update-runtime.json").runtime : Number(values.runtime)
   const output = path.join(values.dir, "Bluefold-update.json")
   const pinned = crypto.createPublicKey(readSmall(path.join(__dirname, "update-public.pem")))
-  const manifest = await release(values.dir, version, runtime, values.assets)
+  if (values.patch && (!values.version || runtime < 5)) throw Error("A patch requires an explicit version and a compatible desktop.")
+  const manifest = await release(values.dir, version, runtime, values.assets, values.patch ? 2 : 1)
   if (values.verify) {
     const signed = verifyManifest(readSmall(output).toString("utf8"), pinned, version)
     if (!isDeepStrictEqual(signed, manifest)) throw Error("The signed release differs from these packages.")

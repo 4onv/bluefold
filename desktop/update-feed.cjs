@@ -4,6 +4,7 @@ const crypto = require("node:crypto")
 const fs = require("node:fs/promises")
 
 const latest = "https://api.github.com/repos/bluefold-ai/bluefold/releases/latest"
+const updates = "https://bluefold-ai.github.io/bluefold/updates.json"
 const releases = "https://github.com/bluefold-ai/bluefold/releases/download/"
 const manifestLimit = 64 * 1024
 
@@ -21,10 +22,13 @@ function newer(version, current) {
   return false
 }
 
-function names(version) {
+function names(version, schema = 1) {
   parts(version)
+  const wheel = "bluefold-" + version + "-py3-none-any.whl"
+  if (schema === 2) return [wheel]
+  if (schema !== 1) throw Error("Unknown update schema.")
   return [
-    "bluefold-" + version + "-py3-none-any.whl",
+    wheel,
     ...["mac-arm64.dmg", "mac-x64.dmg", "win-x64.exe", "linux-x64.deb", "linux-x64.AppImage"]
       .map(target => "Bluefold-" + version + "-" + target)
   ]
@@ -40,13 +44,14 @@ function validateFile(file, remaining) {
 }
 
 function validateManifest(payload, expectedVersion) {
-  if (payload?.schema !== 1 || Object.keys(payload).length !== 4 ||
+  if (![1, 2].includes(payload?.schema) || Object.keys(payload).length !== 4 ||
       !Number.isSafeInteger(payload.runtime) || payload.runtime < 1 ||
       (expectedVersion !== undefined && payload.version !== expectedVersion) ||
-      !Array.isArray(payload.files) || payload.files.length !== 6) {
+      !Array.isArray(payload.files)) {
     throw Error("The update manifest does not match this release.")
   }
-  const remaining = new Set(names(payload.version))
+  const remaining = new Set(names(payload.version, payload.schema))
+  if (payload.files.length !== remaining.size) throw Error("Unexpected number of update files.")
   for (const file of payload.files) validateFile(file, remaining)
   return payload
 }
@@ -91,7 +96,7 @@ async function* chunks(address, limit, signal, fetch) {
     if (response.status !== 200 || response.redirected || !response.body) {
       await response.body?.cancel()
       const location = response.headers.get("location")
-      if (!location || response.redirected || address === latest ||
+      if (!location || response.redirected || address === latest || address === updates ||
           ![301, 302, 303, 307, 308].includes(response.status)) {
         throw Error("GitHub could not provide the update (HTTP " + response.status + ").")
       }
@@ -134,10 +139,28 @@ async function check(current, publicKey, { signal, fetch = globalThis.fetch } = 
       typeof release.tag_name !== "string" || !release.tag_name.startsWith("v")) {
     throw Error("GitHub did not return a stable Bluefold release.")
   }
-  const version = release.tag_name.slice(1)
-  if (!newer(version, current)) return null
+  // Older desktops only know about /latest. Always offer a new full release
+  // first, even when Pages is unreachable or still advertises an older patch.
+  const desktop = release.tag_name.slice(1)
+  const full = newer(desktop, current)
+  let version = desktop
+  if (!full) {
+    // Pages can only suggest a version. It cannot authorize a download,
+    // specify its location or override the signed runtime requirement.
+    const hint = json(await text(updates, 1024, until, fetch))
+    if (!hint || Object.keys(hint).length !== 2) throw Error("Invalid update index.")
+    const [major, minor] = parts(hint.desktop)
+    if (!newer(hint.version, current) || hint.desktop !== desktop ||
+        !hint.version.startsWith(major + "." + minor + ".")) return null
+    version = hint.version
+  }
   const raw = await text(releases + "v" + version + "/Bluefold-update.json", manifestLimit, until, fetch)
-  return { manifest: verifyManifest(raw, publicKey, version), raw }
+  const manifest = verifyManifest(raw, publicKey, version)
+  if (manifest.schema !== (full ? 1 : 2)) throw Error("Unexpected update schema for this release.")
+  if (!full && manifest.runtime !== require("./update-runtime.json").runtime) {
+    throw Error("The patch requires a different desktop runtime.")
+  }
+  return { manifest, raw }
 }
 
 // The caller supplies a fresh path in a private staging directory. Only promote

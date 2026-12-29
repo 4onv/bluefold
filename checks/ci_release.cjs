@@ -3,12 +3,23 @@ const assert = require("node:assert/strict")
 const { execFileSync } = require("node:child_process")
 const fs = require("node:fs")
 const { names, validateManifest, newer } = require("../desktop/update-feed.cjs")
-const { version } = require("../desktop/package.json")
+const index = fs.readFileSync(require.resolve("../site/updates.json"))
+assert.ok(index.length <= 1024, "The desktop limits the update index to 1 KiB.")
+const feed = JSON.parse(index.toString("utf8"))
+assert.deepEqual(Object.keys(feed).sort(), ["desktop", "version"])
+const { version, desktop } = feed
+const patch = version !== desktop
+const schema = patch ? 2 : 1
+assert.equal(desktop, require("../desktop/package.json").version)
+if (patch) {
+  assert.ok(newer(version, desktop) && version.split(".").slice(0, 2).join(".") === desktop.split(".").slice(0, 2).join("."),
+    "An application patch must advance the patch number of the installer series.")
+}
 const { runtime } = require("../desktop/update-runtime.json")
 const repo = "bluefold-ai/bluefold"
 const tag = "v" + version
 const sha = process.env.GITHUB_SHA
-const packages = names(version) // Checks the same stable version syntax as the client.
+const packages = names(version, schema) // Checks the same stable version syntax as the client.
 const read = path => fs.readFileSync(path, "utf8")
 const gh = (args, input) => execFileSync("gh", args, { encoding: "utf8", input, maxBuffer: 32 * 1024 * 1024 })
 const api = (path, ...args) => JSON.parse(gh(["api", "repos/" + repo + "/" + path, ...args]))
@@ -31,9 +42,9 @@ function notes() {
     'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])'], { encoding: "utf8" })
   assert.equal(project.trim(), version)
   assert.equal(read("bluefold/__init__.py").match(/^__version__ = "([^"]+)"$/m)?.[1], version)
-  assert.equal(lock.version, version)
-  assert.equal(lock.packages[""].version, version)
-  assert.ok(Number.isSafeInteger(runtime) && runtime > 0)
+  assert.equal(lock.version, desktop)
+  assert.equal(lock.packages[""].version, desktop)
+  assert.ok(Number.isSafeInteger(runtime) && runtime >= (patch ? 5 : 1))
   const [heading, ...body] = read("CHANGELOG.md").split(/^## /m)[1].split("\n")
   assert.equal(heading, version, "The first changelog entry must describe the release")
   const changes = body.join("\n").trim()
@@ -44,13 +55,17 @@ function notes() {
   const readme = read("README.md")
   const table = readme.match(/^\| Platform \| Installer \|(?:\n\|.*\|)+/m)?.[0]
   assert.ok(table)
-  for (const name of packages) assert.ok((name.endsWith(".whl") ? readme : table).includes(download + name + ")"), name)
+  const installers = base + "/releases/download/v" + desktop + "/"
+  for (const name of names(desktop).slice(1)) assert.ok(table.includes(installers + name + ")"), name)
+  assert.ok(readme.includes(download + packages[0] + ")"), packages[0])
   return [
     changes.replaceAll("](docs/", "](" + docs),
     "[Workflow guide](" + docs + "eval.md) · [Desktop guide](" + docs + "desktop.md)",
-    "### Download",
+    ...(patch ? ["Install from **Settings → Updates** and restart Bluefold. New users can install the desktop below first.",
+      "[Desktop checksums](" + installers + "SHA256SUMS)"] : []),
+    "### Download" + (patch ? " · Desktop " + desktop : ""),
     table + "\n| Python | [Wheel](" + download + packages[0] + ") |",
-    "[SHA-256 checksums](" + download + "SHA256SUMS) · [Signed update manifest](" + download + "Bluefold-update.json)"
+    "[" + (patch ? "Wheel SHA-256" : "SHA-256 checksums") + "](" + download + "SHA256SUMS) · [Signed update manifest](" + download + "Bluefold-update.json)"
   ].join("\n\n")
 }
 
@@ -75,9 +90,9 @@ function collect(draft) {
       paths.set(name, folder + "/" + name)
     }
   }
-  assert.equal(paths.size, 6)
+  assert.equal(paths.size, packages.length)
   const files = packages.map(name => fileInfo(paths.get(name), name))
-  validateManifest({ schema: 1, version, runtime, files }, version)
+  validateManifest({ schema, version, runtime, files }, version)
   const sums = files.map(f => f.sha256 + "  " + f.name + "\n").join("")
   if (!draft) return fs.writeFileSync("SHA256SUMS", sums, { flag: "wx" })
   const path = "incoming/release-checksums/SHA256SUMS"
@@ -109,7 +124,7 @@ function stage(body, { paths, files }) {
   const pending = missing()
   if (pending.length) gh(["release", "upload", tag, "--repo", repo, ...pending])
   assert.equal(missing().length, 0)
-  console.log("Verified seven draft assets for", tag, sha)
+  console.log("Verified", files.length, "draft assets for", tag, sha)
 }
 
 const command = process.argv[2]
@@ -130,11 +145,14 @@ function prepareMain() {
 if (command === "validate") {
   const main = process.env.GITHUB_EVENT_NAME === "push" && process.env.GITHUB_REF === "refs/heads/main"
   const build = !main || prepareMain()
-  if (build) notes()
+  if (build) {
+    notes()
+    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, "patch=" + patch + "\ndesktop=" + desktop + "\n")
+  }
   if (!main && process.env.GITHUB_EVENT_NAME !== "workflow_dispatch") checkTag()
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, "build=" + build + "\n")
-  if (!build) console.log("Running checks only. No new desktop version to prepare.")
-  console.log("Bluefold", version, "desktop runtime", runtime)
+  if (!build) console.log("Running checks only. No new release to prepare.")
+  console.log("Bluefold", version, patch ? "application patch" : "desktop", "runtime", runtime)
 } else if (command === "checksums") collect(false)
 else if (command === "verify") collect(true)
 else if (command === "draft") stage(notes(), collect(true))

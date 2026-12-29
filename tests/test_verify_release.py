@@ -52,15 +52,23 @@ def test_download_checks_actual_size_and_digest(release, tmp_path, monkeypatch, 
 
 
 @pytest.mark.parametrize("valid", [True, False])
-def test_keep_files_only_after_signature_verification(release, tmp_path, monkeypatch, valid):
+@pytest.mark.parametrize("patch", [False, True])
+def test_keep_files_only_after_signature_verification(release, tmp_path, monkeypatch, valid, patch):
     monkeypatch.setattr(check, "ROOT", tmp_path)
     (tmp_path / "desktop").mkdir()
-    (tmp_path / "desktop/package.json").write_text(json.dumps(dict(version=VERSION)))
+    desktop = "1.2.1" if patch else VERSION
+    (tmp_path / "desktop/package.json").write_text(json.dumps(dict(version=desktop)))
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site/updates.json").write_text(json.dumps(dict(version=VERSION, desktop=desktop)))
+    if patch:
+        release["assets"] = release["assets"][-3:]
     downloads = {a["browser_download_url"]: a["name"].encode() for a in release["assets"]}
     calls = []
 
     def fetch(url):
         if url.startswith(check.LATEST + "?"):
+            return io.BytesIO(json.dumps(dict(tag_name="v" + desktop, draft=False, prerelease=False) if patch else release).encode())
+        if patch and url.startswith(check.RELEASES + "tags/v" + VERSION + "?"):
             return io.BytesIO(json.dumps(release).encode())
         calls.append(url)
         if url.endswith("/SHA256SUMS") and calls.count(url) == 1:
@@ -69,6 +77,7 @@ def test_keep_files_only_after_signature_verification(release, tmp_path, monkeyp
 
     def node(command, **kwargs):
         assert command[:3] == ["node", "desktop/sign-update.cjs", "--dir"] and command[-1] == "--verify"
+        assert command[4:-1] == (["--patch", "--version", VERSION] if patch else [])
         assert kwargs["cwd"] == tmp_path and kwargs["check"] and kwargs["timeout"]
         assert {p.read_bytes() for p in Path(command[3]).iterdir()} == set(downloads.values())
         if not valid:
@@ -80,7 +89,7 @@ def test_keep_files_only_after_signature_verification(release, tmp_path, monkeyp
     args = ["--dir", str(output)]
     if valid:
         check.main(args)
-        assert len(calls) == 9
+        assert len(calls) == len(downloads) + 1
         assert {p.name.encode() for p in output.iterdir()} == set(downloads.values())
         with pytest.raises(ValueError, match="empty"):
             check.main(args)
@@ -117,3 +126,25 @@ def test_wait_for_pages_and_verify_every_public_file(release, tmp_path, monkeypa
         (site / "index.html").write_text(wrong, encoding="utf-8")
         with pytest.raises(ValueError, match="download links"):
             check.verify_site(VERSION)
+
+
+def test_patch_requires_stable_desktop_exact_tag_commit_and_only_three_assets(release, monkeypatch):
+    desktop = dict(tag_name="v1.2.1", draft=False, prerelease=False)
+    release["target_commitish"] = "good"
+    monkeypatch.setattr(check, "fetch", lambda url: io.BytesIO(json.dumps(desktop if url.startswith(check.LATEST) else release).encode()))
+
+    def verify():
+        return check.latest(VERSION, "good", desktop="1.2.1")
+
+    with pytest.raises(ValueError, match="3 assets"):
+        verify()
+    release["assets"] = release["assets"][-3:]
+    assert verify() == release["assets"]
+    for data, key, bad in [(desktop, "tag_name", "v1.2.0"), (desktop, "draft", True), (release, "tag_name", "v1.2.4"),
+                           (release, "prerelease", True), (release, "target_commitish", "other"),
+                           (release["assets"][0], "browser_download_url", "https://example.org/package")]:
+        original = data[key]
+        data[key] = bad
+        with pytest.raises(ValueError):
+            verify()
+        data[key] = original
