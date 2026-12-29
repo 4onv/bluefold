@@ -24,7 +24,13 @@ const pdfAnswer = "This passage names the results but gives no measurements."
 const reviewer = join(place, "review.cjs")
 writeFileSync(reviewer, `const text = require("node:fs").readFileSync(0, "utf8")
 if (text.includes("PRIVATE")) process.exit(1)
-const input = JSON.parse(text.split("\\n").find(line => line.startsWith('{"topic"') || line.startsWith('{"quote"') || line.startsWith('{"history"')))
+const input = JSON.parse(text.split("\\n").find(line => line.startsWith('{"topic"') || line.startsWith('{"quote"') || line.startsWith('{"history"') || line.startsWith('{"document"')))
+if (input.document) {
+  if (/Beside the paper|Unsaved draft|lab.example|Try the same tasks/.test(text)) process.exit(5)
+  const doc = input.document
+  console.log(JSON.stringify({ answer: doc.title + " — " + (doc.passages[0]?.text ?? doc.summary) }))
+  process.exit(0)
+}
 if (input.history && !input.quote) {
   if (Object.keys(input).sort().join() !== "history,question" || /Speculative decoding|Notes from our agent evaluation/.test(text)) process.exit(4)
   console.log(JSON.stringify({ answer: input.history.length ? "Compare both versions on the same cases." : "A baseline is a reference result." }))
@@ -51,6 +57,8 @@ if (input.sources) {
 writeFileSync(join(home, "agents.json"), JSON.stringify({ reviewer: { name: "Test reviewer", command: [process.execPath, reviewer] } }))
 const fixture = `
 import base64
+import struct
+import zlib
 from bluefold import blogs, paper_sources, paper_reader, papers
 from bluefold.engine import Problem
 def row(id,title):
@@ -88,16 +96,36 @@ page = """<html><head><title>How we measure agents</title><script>MathJax = {tex
 <ul><li>Every task is run at least three times for all agents that took part in it.<sup><a href="#note">1</a></sup></li><li>The judge does not know which agent gave an answer.<sup><a href="#note">1</a></sup></li><li>Answers that were cut off do not count.<sup><a href="#note">1</a></sup></li></ul>
 <h2 id="root">Results</h2><div class="surface-loading" id="fig-1"><figure><img src="/chart.png" srcset="/chart-large.png 2x" loading="lazy" onload="window.active = 1" alt="Scores"><figcaption>Scores of $N$ runs.</figcaption></figure></div>
 <p>Scores rise in Figure <a class="xref" href="#fig-1">1</a> and stay in Table <a class="xref" href="#tab-2">2</a>.</p><div><h3>Social tasks shared by two agents</h3></div>
+<figure><img src="/wide.png" alt="Accuracy comparison"><figcaption>Accuracy by task.</figcaption></figure>
+<p>Run <img src="/badge.png" alt="Status"> complete.</p>
+<p><img src="/detail.png" width="95" height="80" alt="Breakdown"></p>
+<p><img src="/long.png" alt="Full run log"></p>
 <svg viewBox="0 0 960 400" role="img" aria-label="Score by step">""" + '<line class="grid" x2="960"></line>' * 6 + """</svg><svg viewBox="0 0 16 16"><path d="M0 0h9"></path></svg>
 <p><img src="/gone.png" alt="Costs"></p><form action="https://evil.example/"><input name="key" placeholder="Your key"></form><iframe src="https://video.example/1"></iframe>
 <table id="tab-2"><tr>""" + "".join(f"<th>A long column {n}</th>" for n in range(12)) + "</tr><tr>" + "".join(f"<td>{n}</td>" for n in range(12)) + """</tr></table><pre><code>""" + "a_long_line_of_code " * 12 + """</code></pre>
 """ + "<p>Each run starts from the same state, and each answer is kept with the version of the agent that gave it.</p>" * 12 + """<h2>Notes</h2><p id="note">The first note.</p></article></body></html>"""
 read = []
 def once(url, source):
+    if url == "https://lab.example/2":
+        return """<article><figure><a href="/full.PNG?size=large"><img src="/detail.png" alt="各版本的准确率"></a>
+            <figcaption>在相同任务上比较各版本的表现。</figcaption></figure>
+            <p><a href="/report?file=graph.png"><img src="/wide.png" alt="Read report"></a></p></article>"""
     assert not read, "A page is downloaded once"
     read.append(url)
     return page
 def picture(url):
+    # Real bitmaps with intrinsic sizes independent of the publisher's HTML.
+    sizes = {"wide.png": (1600, 800), "badge.png": (16, 16), "detail.png": (420, 210), "long.png": (640, 3600)}
+    if url.removeprefix("https://lab.example/") in sizes:
+        w, h = sizes[url.rsplit("/", 1)[1]]
+        def chunk(tag, data):
+            return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+        def row(y):
+            n = w * (2 + 7 * y // h) // 10 if y * 6 % h < h * .75 else 0
+            return bytes([0]) + bytes([60, 118, 202]) * n + bytes([245, 247, 250]) * (w - n)
+        header = chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+        data = chunk(b"IDAT", zlib.compress(b"".join(row(y) for y in range(h))))
+        return b"\\x89PNG\\r\\n\\x1a\\n" + header + data + chunk(b"IEND", b""), ".png"
     if url != "https://lab.example/chart.png": raise TimeoutError
     return base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), ".png"
 blogs.page, blogs.picture = once, picture
@@ -169,7 +197,7 @@ try {
   let address = await startServer()
   browser = await chromium.launch()
   page = await browser.newPage({ viewport: { width: 1250, height: 820 }, colorScheme: "light" })
-  const calls = [], errors = [], questions = [], chats = []
+  const calls = [], errors = [], questions = [], chats = [], documents = []
   const expectedFailures = new Set()
   page.setDefaultTimeout(live ? 38000 : 8000)
   page.on("pageerror", e => errors.push(e.message))
@@ -183,7 +211,8 @@ try {
     calls.push(url.pathname)
     if (url.pathname === "/api/ask_reading_passage") {
       const body = route.request().postDataJSON()
-      if (body.quote === null) chats.push(body)
+      if (body.document) documents.push(body)
+      else if (body.quote === null) chats.push(body)
       else questions.push(body)
     }
     return route.continue()
@@ -194,6 +223,12 @@ try {
   const tab = name => page.getByRole("tab", { name }).click()
   const field = name => page.getByLabel(name, { exact: true })
   const assistant = page.getByRole("complementary", { name: "Reading assistant" })
+  const chat = assistant.getByRole("textbox", { name: "Ask a question" })
+  const clearChat = async () => {
+    await button("Assistant options").click()
+    await page.getByRole("menuitem", { name: "Clear conversation" }).click()
+    await assistant.locator("[data-exchange]").first().waitFor({ state: "hidden" })
+  }
   const composer = assistant.getByRole("textbox", { name: "Ask about this passage" })
   const send = assistant.getByRole("button", { name: "Send question" })
   const closeAssistant = async () => {
@@ -306,8 +341,9 @@ try {
     await page.waitForFunction(() => !document.querySelector("[data-show-passage]"))
     await closeAssistant()
     await button("Ask agent").click()
-    const chat = assistant.getByRole("textbox", { name: "Ask a question" })
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Ask a question")
+    await button("Remove document").click()
+    await button("Include post").waitFor()
     await chat.fill("What is a baseline?")
     await chat.press("Shift+Enter")
     assert.equal(await chat.inputValue(), "What is a baseline?\n")
@@ -351,11 +387,12 @@ try {
     await chat.waitFor()
     assert.equal(await assistant.locator("[data-exchange]").count(), 0, "A different source starts a fresh conversation")
     await chat.fill("Explain the main result.")
-    await button("Include abstract").click()
-    await assistant.locator("blockquote").filter({ hasText: "evaluation and reliability" }).waitFor()
-    assert.equal(await composer.inputValue(), "Explain the main result.")
-    await button("Remove passage").click()
+    await assistant.getByText("Title & abstract", { exact: true }).click()
+    await assistant.locator('[aria-label="Document preview"]').getByText(/evaluation and reliability/).waitFor()
+    await button("Remove document").click()
+    await button("Include paper").click()
     assert.equal(await chat.inputValue(), "Explain the main result.")
+    assert.equal(documents.length, 0)
     await closeAssistant()
     await button("Dismiss from inbox").click()
     await button("Dismissed · 1").click()
@@ -384,8 +421,27 @@ try {
     await button("For you").click()
     await page.getByText(/^Save papers and posts that interest you/).waitFor()
 
-    // A post is read in the window, with all its text and pictures. Its page can neither run anything nor change the window.
     await button("Evaluation").click()
+    // A captioned chart is enough for a short post. Only a link to an image
+    // gets a separate local viewer, even if another URL mentions a .png.
+    await page.getByRole("button", { name: /^Measuring agents twice/ }).click()
+    await button("Open reader").click()
+    await see("在相同任务上比较各版本的表现。")
+    const linked = button("Enlarge 各版本的准确率")
+    await linked.press("Space")
+    const chartPreview = page.getByRole("dialog", { name: "各版本的准确率" })
+    await chartPreview.waitFor()
+    await page.keyboard.press("Escape")
+    await chartPreview.waitFor({ state: "hidden" })
+    await page.waitForFunction(el => document.activeElement === el, await linked.elementHandle())
+    await page.keyboard.press("Tab")
+    const originalImage = page.getByRole("link", { name: "Open original image" })
+    assert.ok(await originalImage.evaluate(el => document.activeElement === el))
+    assert.deepEqual(await leads(originalImage), ["https://lab.example/full.PNG?size=large", "_blank", "noreferrer"])
+    assert.deepEqual(await leads(page.getByRole("link", { name: "Read report" })), ["https://lab.example/report?file=graph.png", "_blank", "noreferrer"])
+    await button("Back").click()
+
+    // A post is read in the window, with all its text and pictures. Its page can neither run anything nor change the window.
     await page.getByRole("button", { name: /^How we measure agents/ }).click()
     await button("Open reader").click()
     const post = page.locator(".post"), sideways = () => page.getByRole("region", { name: "How we measure agents" }).evaluate(box => box.scrollWidth - box.clientWidth)
@@ -399,15 +455,53 @@ try {
     await button("Ask agent").click()
     await chat.waitFor()
     await readerShot("post-direct-chat")
-    await button("Include summary").click()
-    await assistant.locator("blockquote").filter({ hasText: "Notes from our agent evaluation." }).waitFor()
-    await button("Remove passage").click()
+    await button("Summarize post").click()
+    assert.ok(await chat.inputValue())
+    assert.equal(documents.length, 0, "Suggested questions only fill the draft")
+    await assistant.locator("summary").filter({ hasText: "Title & summary" }).click()
+    await assistant.locator('[aria-label="Document preview"]').getByText(/Agents are measured on the same tasks/).waitFor()
+    await chat.fill("What does the judge know?")
+    await assistant.locator('[aria-label="Document preview"]').getByText(/The judge does not know/).waitFor()
+    await chooseReviewer("Reading")
+    await chat.press("Enter")
+    await assistant.getByText(/How we measure agents — The judge/).waitFor()
+    assert.equal(documents[0].document.kind, "post")
+    assert.equal(documents[0].document.summary, "Notes from our agent evaluation.")
+    assert.equal(documents[0].document.title, "How we measure agents")
+    assert.match(documents[0].document.passages[0].text, /The judge does not know/)
+    await button("Remove document").click()
+    await chat.fill("What is a baseline?")
+    await send.click()
+    await assistant.getByText("A baseline is a reference result.").waitFor()
+    assert.deepEqual(chats[2], { ...recipient, quote: null, question: "What is a baseline?", history: [] })
+    await clearChat()
+    await button("Include post").click()
     await closeAssistant()
     await post.getByRole("heading", { name: "Social tasks shared by two agents" }).waitFor()
     assert.equal(await post.getByText("The judge does not know").count(), 1)
     assert.equal(await post.getByText("Scores rise in Figure").textContent(), "Scores rise in Figure 1 and stay in Table 2.")
     assert.equal(await post.getByText("Scores rise in Figure").locator("a").first().getAttribute("href"), "#fig-1")
-    assert.ok(await post.locator("img").evaluate(async picture => { await picture.decode(); return picture.naturalWidth === 1 && picture.getAttribute("src").startsWith("/posts/") }))
+    await post.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode())))
+    assert.ok(await post.locator('img[alt="Scores"]').evaluate(el => el.naturalWidth === 1 && el.width <= 1 && el.getAttribute("src").startsWith("/posts/")))
+    const checkPostImages = async () => {
+      const column = await post.boundingBox()
+      const height = await page.locator(".reading-scroll").evaluate(el => el.clientHeight)
+      for (const alt of ["Accuracy comparison", "Breakdown", "Full run log"]) {
+        const image = post.locator('img[alt="' + alt + '"]')
+        const box = await image.boundingBox()
+        const [w, h] = await image.evaluate(el => [el.naturalWidth, el.naturalHeight])
+        assert.ok(box.width <= Math.min(column.width, w) + 1 && box.height <= height, alt + " fits the reading area")
+        assert.ok(Math.abs(box.width - box.height * w / h) < 1, alt + " preserves aspect ratio")
+        assert.ok(Math.abs(box.x + box.width / 2 - column.x - column.width / 2) < 1, alt + " is centered")
+        if (w > h) assert.ok(box.width > .8 * Math.min(column.width, w), alt + " uses available space")
+      }
+      assert.ok(await post.locator('img[alt="Status"]').evaluate(el => {
+        const line = el.closest("p")
+        return el.width > 0 && el.width <= el.naturalWidth && el.tabIndex < 0 &&
+          line.getBoundingClientRect().height <= parseFloat(getComputedStyle(line).lineHeight) + 1
+      }), "An inline badge stays on its line without becoming a full-size figure")
+    }
+    await checkPostImages()
     assert.deepEqual(await post.locator("math").evaluateAll(all => all.map(m => m.childElementCount > 0 && m.getBoundingClientRect().width > 2)), Array(5).fill(true))
     for (const [name, href] of [["the other post", "https://lab.example/other"], ["the paper", "https://paper.example/a"], ["Chart · Score by step", "https://lab.example/3"], ["Open media", "https://video.example/1"]]) assert.deepEqual(await leads(post.getByText(name, { exact: true })), [href, "_blank", "noreferrer"])
     assert.equal(await post.locator('a:not([href^="https://"]):not([href^="#"])').count(), 0)
@@ -422,14 +516,50 @@ try {
     const initial = await imageWidth()
     assert.ok(initial > 0)
     await button("Zoom in").click()
-    assert.ok(await imageWidth() > initial)
+    const firstZoom = await imageWidth()
+    assert.ok(firstZoom > initial)
+    const view = enlarged.locator(".reading-image-view")
+    const frame = await view.boundingBox()
+    const left = () => view.evaluate(el => el.scrollLeft)
+    const start = await left()
+    await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(frame.x + frame.width / 2 + 80, frame.y + frame.height / 2)
+    await page.mouse.up()
+    assert.ok(await left() < start - 60, "Drag an enlarged chart to inspect the left axis")
+    const focalPoint = () => view.evaluate(el => (el.scrollLeft + el.clientWidth / 2) / el.scrollWidth)
+    const focus = await focalPoint()
+    await view.press("+")
+    assert.ok(await imageWidth() > firstZoom)
+    assert.ok(Math.abs(await focalPoint() - focus) < .01, "Keep the inspected detail in view")
+    await view.press("-")
+    assert.equal(await imageWidth(), firstZoom)
     await button("Fit image").click()
+    assert.equal(await imageWidth(), initial)
+    await page.setViewportSize({ width: 390, height: 844 })
+    for (let i = 0; i < 4; i++) await view.press("+")
+    assert.ok(await imageWidth() >= 1600, "Reach full chart resolution in a narrow window")
+    await view.press("0")
+    assert.ok(await imageWidth() < 390)
     await page.keyboard.press("Escape")
     await enlarged.waitFor({ state: "hidden" })
     await page.waitForFunction(el => document.activeElement === el, await picture.elementHandle())
+    const portrait = post.getByRole("button", { name: "Enlarge Full run log" })
+    await portrait.press("Enter")
+    const log = page.getByRole("dialog", { name: "Full run log" })
+    await log.getByRole("button", { name: "Zoom in" }).click()
+    assert.ok(await log.locator("canvas").evaluate(el => el.clientWidth >= Math.min(el.width, el.parentElement.clientWidth)
+      && el.clientHeight > el.parentElement.clientHeight && el.parentElement.scrollTop === 0), "Tall screenshots zoom to readable width from the top")
+    await page.keyboard.press("Escape")
+    await log.waitFor({ state: "hidden" })
+    await page.waitForFunction(el => document.activeElement === el, await portrait.elementHandle())
     assert.equal(pictureCalls(), fetched)
-    await page.locator(".reading-scroll").evaluate(el => { el.scrollTop = 0 })
-    // Width changes affect the prose itself, including posts styled by the typography plugin.
+    // Let the reader record the new scroll anchor before resizing the viewport.
+    await page.locator(".reading-scroll").evaluate(el => {
+      el.scrollTop = 0
+      return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    })
+    // Reading preferences must affect the article content as well as its wrapper.
     await page.setViewportSize({ width: 1440, height: 900 })
     const measure = () => post.evaluate(el => el.clientWidth)
     const wide = await measure()
@@ -446,7 +576,15 @@ try {
     assert.ok(await chooseWidth("Full") > wide + 100)
     assert.equal(await chooseWidth("Wide"), wide)
     const spacing = page.getByRole("radiogroup", { name: "Line spacing" })
-    const leading = () => post.evaluate(el => parseFloat(getComputedStyle(el).lineHeight))
+    const paragraph = post.locator("p").first()
+    const family = () => paragraph.evaluate(el => getComputedStyle(el).fontFamily)
+    const appFont = await family()
+    await page.getByRole("radio", { name: "Serif" }).click()
+    assert.notEqual(await family(), appFont)
+    assert.equal(await post.getByRole("heading", { name: "Results" }).evaluate(el => getComputedStyle(el).fontFamily), await family())
+    await page.getByRole("radio", { name: "App font" }).click()
+    assert.equal(await family(), appFont)
+    const leading = () => paragraph.evaluate(el => parseFloat(getComputedStyle(el).lineHeight))
     const normal = await leading()
     await spacing.getByRole("radio", { name: "Relaxed" }).click()
     assert.ok(await leading() > normal)
@@ -637,6 +775,7 @@ try {
     await page.getByRole("menuitem", { name: "Results", exact: true }).click()
     await shot("post")
     await page.setViewportSize({ width: 390, height: 820 })
+    await checkPostImages()
     assert.equal(await sideways(), 0)
     await page.setViewportSize({ width: 1250, height: 820 })
     await capture(post.locator("li").filter({ hasText: "The judge" }))
@@ -790,6 +929,12 @@ try {
     await button("Ask without passage").click()
     const direct = assistant.getByRole("textbox", { name: "Ask a question" })
     assert.equal(await direct.inputValue(), "Keep this question")
+    await direct.fill("What are the paired observations?")
+    await assistant.locator("summary").filter({ hasText: "passages" }).click()
+    const matching = assistant.locator('[aria-label="Document preview"]')
+    await matching.getByText("Evaluation method", { exact: true }).waitFor()
+    await matching.getByText("Limitations", { exact: true }).waitFor()
+    await assistant.locator("summary").click()
     await direct.fill("")
     const section = area.getByRole("heading", { name: "Evaluation method" })
     await page.waitForTimeout(180)
@@ -822,6 +967,8 @@ try {
     await page.waitForFunction(() => document.querySelector(".reading-scroll").scrollTop === 0)
     await button("Back to passage").waitFor({ state: "hidden" })
     await button("Contents").click()
+    // The closing animation can outlast the selection debounce on a busy machine.
+    await page.getByRole("menu").evaluate(menu => menu.style.setProperty("--duration-overlay", "700ms"))
     await page.getByRole("menuitem", { name: "Evaluation method" }).click()
     await area.locator("p").filter({ hasText: "Check the paired" }).first().evaluate(el => {
       const range = document.createRange()
@@ -884,6 +1031,39 @@ try {
   }, { number, whole })
   await drawn()
   await at(1)
+  if (!live) {
+    // The first question needs no selection. A follow-up can cite a different page.
+    await button("Ask agent").click()
+    await chooseReviewer("Reading")
+    await chat.fill("这篇论文讲什么")
+    await chat.press("Enter")
+    const abstract = "A paper about evaluation and reliability in agent systems."
+    const intro = "DeepSeekMath — " + abstract
+    await assistant.getByText(intro).waitFor()
+    assert.deepEqual(documents[1], { agent: "reviewer", model: null, effort: null,
+      quote: null, question: "这篇论文讲什么", history: [],
+      document: { kind: "paper", title: "DeepSeekMath", summary: abstract, passages: [] } })
+    await chat.fill("第2页讲什么？")
+    await assistant.locator("summary").filter({ hasText: "Page 2" }).click()
+    await assistant.locator('[aria-label="Document preview"]').getByText("Reliability results.").waitFor()
+    await readerShot("pdf-document-context")
+    await send.click()
+    await assistant.getByText("DeepSeekMath — Reliability results.").waitFor()
+    assert.deepEqual(documents[2].history, [{ question: "这篇论文讲什么", answer: intro }])
+    assert.deepEqual(documents[2].document.passages, [{ page: 2, section: "", text: "Reliability results." }])
+    await assistant.getByRole("button", { name: "Page 2", exact: true }).click()
+    await at(2)
+    await chat.fill("这页讲什么？")
+    await assistant.locator("summary").filter({ hasText: "Page 2" }).waitFor()
+    await button("Back to page 1").click()
+    await at(1)
+    await assistant.locator("summary").filter({ hasText: "Page 1" }).waitFor()
+    await chat.fill("What is on page 99?")
+    await assistant.getByText(/No readable text on page 99/).waitFor()
+    await chat.fill("")
+    await clearChat()
+    await closeAssistant()
+  }
   await shot("pdf")
   if (!live) {
     await see("of 3")
@@ -1255,7 +1435,8 @@ try {
   }
   assert.deepEqual(errors, [])
   if (!live) assert.equal(questions.length, 3, "no other reader actions should send a question")
-  if (!live) assert.equal(chats.length, 2, "direct chat requires an explicit send")
+  if (!live) assert.equal(chats.length, 3, "direct chat requires an explicit send")
+  if (!live) assert.equal(documents.length, 3, "document questions require an explicit send")
   console.log("Research passed", live ? "(public indexes, stand-in agent)" : "(offline, including highlights, citation previews, bilingual reading, focus and split view)", "latest papers and posts, reading a post, what is close to the library, keywords, recommendations, save, PDF reading, notes, filters, dismissal, five types of evidence, local passage links, report handoff, restart, removal and responsive layouts")
 } catch (e) {
   if (page) console.error((await page.locator("body").innerText()).slice(0, 950))

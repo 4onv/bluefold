@@ -1,5 +1,12 @@
 # Changes
 
+## 0.2.4
+
+- **Ask about the open paper or post.** The [reading assistant](docs/research.md) includes the title and available abstract or summary. Summarizing an open blog post also draws on the article itself. Preview or remove the context before sending, or select a passage to focus on it.
+- **Ask about the page in front of you.** In a PDF, ask “What does this page show?” or name a page. Follow the page links under the answer to check the source.
+- **Read technical posts more comfortably.** Headings, lists, captions and inline icons follow your reading settings. Short posts with a figure and caption now open in the reader.
+- **Inspect charts without losing your place.** Zoom in several steps, drag to pan, and press **0** to fit or **Esc** to return. Long screenshots start at the top when enlarged.
+
 ## 0.2.3
 
 - **Sign in to Claude Code from Bluefold.** Start browser authorization in **Agents**. Bluefold rechecks your account when you return and retries temporary failures without asking you to sign in again.
