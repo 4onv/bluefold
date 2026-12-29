@@ -26,7 +26,9 @@ Run both versions on the same tasks. See which answers changed, how long they to
 
 Run experiments manually or with [Codex, Claude Code, or a local model](docs/reference.md#your-agent-your-own-sign-in).
 
-## Download Bluefold 0.2.3
+## Download Bluefold 0.2.4
+
+Install desktop 0.2.3 below, then open **Settings → Updates** to get 0.2.4.
 
 | Platform | Installer |
 | --- | --- |
@@ -34,7 +36,7 @@ Run experiments manually or with [Codex, Claude Code, or a local model](docs/ref
 | Windows x64 | [Installer](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/Bluefold-0.2.3-win-x64.exe) |
 | Linux x64 | [AppImage](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/Bluefold-0.2.3-linux-x64.AppImage) · [Debian / Ubuntu](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/Bluefold-0.2.3-linux-x64.deb) |
 
-[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/bluefold-0.2.3-py3-none-any.whl) · [Installer checksums](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.3)
+[Desktop setup](docs/desktop.md) · [In-app updates](docs/desktop.md#updating-bluefold) · [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.4/bluefold-0.2.4-py3-none-any.whl) · [Installer checksums](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/SHA256SUMS) · [Release notes](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.4)
 
 The macOS app has an ad hoc signature and lacks notarization. The Windows installer is unsigned. See [installation and update instructions](docs/desktop.md#updating-bluefold) or use the [CLI](#command-line).
 
@@ -67,7 +69,7 @@ Open **Settings → Updates** and choose **Download**. Finish training and save 
 Install with [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.2.3
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.2.4
 bluefold
 ```
 

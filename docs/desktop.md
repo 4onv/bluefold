@@ -2,7 +2,7 @@
 
 [Bluefold](https://bluefold-ai.github.io/bluefold/) is an open-source agent to fine-tune models, optimize inference, and build better agents.
 
-[Download Bluefold desktop 0.2.3](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.3) for your operating system. The app includes Python, uv, and the interface.
+[Download Bluefold desktop 0.2.3](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.3) for your operating system. The app includes Python, uv, and the interface. Get [Bluefold 0.2.4](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.4) through **Settings → Updates**.
 
 [macOS](#macos) · [Windows](#windows) · [Linux](#linux) · [Updates](#updating-bluefold) · [Local files](#local-files)
 
@@ -53,7 +53,7 @@ Training packages, model weights, and third-party agents are separate. In an emp
 
 ## Updating Bluefold
 
-**Updating to 0.2.3?** Open **Settings → Updates** and choose **Download**. Save your work and finish local training. On 0.2.1 or 0.2.2, choose **Restart to update**. On 0.2.0, follow the installer steps. On 0.0.1–0.1.6, choose **Bluefold → Check for Updates… → Update**. Complete the installation or replace your AppImage, then reopen Bluefold.
+**Updating to 0.2.4?** On desktop 0.2.3, open **Settings → Updates** and choose **Download**. Save your work, finish local training and choose **Restart to update**. On 0.2.1 or 0.2.2, update to 0.2.3 first and check again after restarting. On 0.2.0, follow the installer steps. On 0.0.1–0.1.6, choose **Bluefold → Check for Updates… → Update**. Complete the installation or replace your AppImage, then reopen Bluefold.
 
 ### Moving from legacy 0.2.0–0.6.0 builds
 
@@ -295,15 +295,15 @@ For a machine without a graphical desktop, use the CLI or [connect to it over SS
 
 ## Command line
 
-To install the standalone CLI, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/bluefold-0.2.3-py3-none-any.whl) or install the tagged source with Git as shown below. For training on Windows, run these commands inside WSL 2.
+To install the standalone CLI, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with the [Python wheel](https://github.com/bluefold-ai/bluefold/releases/download/v0.2.4/bluefold-0.2.4-py3-none-any.whl) or install the tagged source with Git as shown below. For training on Windows, run these commands inside WSL 2.
 
 ```sh
-uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.2.3
+uv tool install git+https://github.com/bluefold-ai/bluefold.git@v0.2.4
 bluefold --version
 bluefold
 ```
 
-To replace an existing uv installation, use `uv tool install --reinstall git+https://github.com/bluefold-ai/bluefold.git@v0.2.3`. Check that `bluefold --version` prints `0.2.3`.
+To replace an existing uv installation, use `uv tool install --reinstall git+https://github.com/bluefold-ai/bluefold.git@v0.2.4`. Check that `bluefold --version` prints `0.2.4`.
 
 Running `bluefold` opens the interface in your default browser. See the [terminal walkthrough](../README.md#command-line) for a complete sample run. You can use the desktop app without installing this separate CLI.
 
