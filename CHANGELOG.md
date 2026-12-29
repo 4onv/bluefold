@@ -1,5 +1,15 @@
 # Changes
 
+## 0.2.3
+
+- **Sign in to Claude Code from Bluefold.** Start browser authorization in **Agents**. Bluefold rechecks your account when you return and retries temporary failures without asking you to sign in again.
+- **Ask about what you read.** Chat directly with the [reading assistant](docs/research.md) or select a passage across PDF pages. View figures in the text of supported arXiv papers and use **Show in source** to return to a quote.
+- **Find models by partial name.** Search for a model family such as Qwen and press **Tab** to accept a suggestion.
+- **Plan and compare training runs.** [Prepare mixed datasets](docs/training-preparation.md), review a proposed run and compare it with earlier experiments. See which examples improved or regressed in [experiment memory](docs/experiment-memory.md).
+- **Investigate slow inference.** Compare benchmarks, review GPU activity and inspect [kernel profiles](docs/kernel-profiling.md) before testing a change.
+
+On 0.2.1 or 0.2.2, open **Settings → Updates**, choose **Download** and restart when ready. For older versions, see [desktop updates](docs/desktop.md#updating-bluefold).
+
 ## 0.2.2
 
 - **Switch Claude Code and Codex accounts.** [Add accounts](docs/reference.md#switch-accounts) in **Agents** and choose one beside a request. Turn on automatic switching to use another signed-in account for new requests when you hit a usage limit. Bluefold keeps running jobs on their original account and never resends a failed request automatically.
