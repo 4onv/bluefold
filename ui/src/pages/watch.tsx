@@ -59,7 +59,8 @@ function Choose() {
       </form>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xm">
         <span className="text-muted-foreground">Analyze saved reports</span>
-        {reports.filter(r => r.shared).map(r => <a key={r.id} className="underline underline-offset-4 focus-ring" href={reportRoute(r, "training")}>{r.title}</a>)}
+        {reports.filter(r => r.shared || ("workspace" in r && r.workspace === "training")).map(r => <a key={r.id}
+          className="underline underline-offset-4 focus-ring" href={reportRoute(r, "training")}>{r.title}</a>)}
       </div>
       <section className="grid max-w-2xl gap-2 border-t border-border pt-5">
         <SectionHeader title="When should training stop?" description="Follow a simulated fine-tuning run where training and validation loss move apart. No model or GPU needed." />
@@ -136,6 +137,7 @@ function Open({ project, path, example = false }: { project: string | null; path
   if (!log) return <div className="grid gap-6"><PageHeader title="Watch" />{problem && <ProblemNote problem={problem}><a href={at("watch")} className="rounded-sm underline underline-offset-2 focus-ring">Choose another</a></ProblemNote>}</div>
   const newest = Math.max(0, ...log.runs.map(r => r.updatedAt ?? 0))
   const names = log.tags.filter(t => t.toLowerCase().includes(search.toLowerCase()))
+  const rewards = log.tags.filter(t => /^(?:(?:train|training|eval|validation|val)[/_])?rewards\/[\w.-]{1,64}\/(?:mean|std)$/i.test(t))
   const full = !chosen.includes(null)
 
   return (
@@ -181,6 +183,10 @@ function Open({ project, path, example = false }: { project: string | null; path
           log.workflow.findings.length ? "No finite measurements to plot yet. Check the findings below." :
           paused ? "Waiting for training metrics." : "Waiting for training metrics. This view refreshes automatically."}
       </p>}
+      {rewards.length > 0 && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <Button size="sm" variant="outline" onClick={() => setTags([...new Set([...shown, ...rewards.slice(0, 12)])])}>Show reward components</Button>
+        <span>Add up to 12 TRL means and standard deviations to the local charts.</span>
+      </div>}
       <TrainingWorkflow key={log.focus} report={log.workflow} source={{ path, run: log.focus }} />
 
       {log.runs.length > 0 && <section aria-label="Numbers" className="grid gap-3">

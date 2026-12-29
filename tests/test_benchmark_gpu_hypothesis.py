@@ -85,3 +85,11 @@ def test_review_verify_and_refine_keep_the_approved_hypothesis(place, config, se
     api.remove_benchmark(place, key)
     unavailable = api.benchmark_result(place, result["id"])["verification"]
     assert unavailable["hardware"]["status"] == unavailable["hypothesis"]["status"] == "inconclusive"
+
+
+def test_gpu_signals_require_the_ordered_keys_of_the_same_live_rule():
+    cfg = experiment(dict(target=dict(server="test")), gpuSignals=["ttftP95Ms", "queueP95Ms"])
+    assert benchmarks._settings(cfg)["gpuSignals"] == cfg["gpuSignals"]
+    for invalid in (None, "queue", ["PRIVATE"], ["ttftP95Ms", "prefillP95Ms"], list(reversed(cfg["gpuSignals"]))):
+        with pytest.raises(Problem, match="original signals"):
+            benchmarks._settings(dict(cfg, gpuSignals=invalid))

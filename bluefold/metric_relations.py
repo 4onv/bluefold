@@ -16,6 +16,14 @@ INFERENCE = {
     "outputTokensPerSecond": ("Output rate", "tok/s"),
     "requestsPerSecond": ("Request rate", "req/s"),
     "tokensPerStep": ("Tokens per step", "tokens"),
+    "prefixCacheHitPct": ("Prefix cache hit rate", "%"),
+    "preemptionsPerSecond": ("Preemptions", "/s"),
+    "failedPerSecond": ("Failed requests", "/s"),
+    "inferencesPerSecond": ("Inferences", "/s"),
+    "executionsPerSecond": ("Batch executions", "/s"),
+    "batchMean": ("Mean execution batch", ""),
+    "requestMeanMs": ("Mean request time", "ms"),
+    "queueMeanMs": ("Mean queue time", "ms"),
     "ttftP95Ms": ("First token P95", "ms"),
     "queueP95Ms": ("Queue P95", "ms"),
     "prefillP95Ms": ("Prefill P95", "ms"),
@@ -79,6 +87,20 @@ _INFERENCE_PAIRS = (
     _Pair("cache_queue", ("waiting", "queueP95Ms"), ("kvCachePct",),
           "Cached sequences may compete for memory while requests wait.", _LOAD,
           "Check queue time and cache use together. Reject losses in answer quality or on-time throughput."),
+    _Pair("prefix_reuse", ("prefillP95Ms", "ttftP95Ms"), ("prefixCacheHitPct",),
+          "A different mix of reusable prompt prefixes may affect prefill time.",
+          "Repeat the same requests at fixed concurrency with a cold cache and then with primed prefixes.",
+          "Compare cached token fractions, first-token latency and output quality. Keep prompt lengths matched."),
+    _Pair("cache_preemption", ("waiting", "ttftP95Ms", "kvCachePct"), ("preemptionsPerSecond",),
+          "KV cache pressure may cause preemptions. A change in active sequence lengths can also affect queueing.", _LOAD,
+          "Compare preemptions per second and first-token P95 at matched prompt and output lengths. Check for lost passes."),
+    _Pair("triton_queue", ("requestMeanMs",), ("queueMeanMs", "waiting"),
+          "Scheduling delay may contribute to request time. Check worker load and batching.", _LOAD,
+          "Check mean queue and request times, failure count and examples per second for the same inputs."),
+    _Pair("triton_batch", ("inferencesPerSecond",), ("batchMean",),
+          "Batch composition can affect processing rate. Cache hits bypass model executions.",
+          "Change only the dynamic batching delay and keep request shapes, arrival rate and input batch fixed.",
+          "Compare executed examples per second, queue time, failures and output correctness."),
     _Pair("prefill_latency", ("ttftP95Ms",), ("prefillP95Ms", "inputTokensPerSecond"),
           "Prompt processing may account for some delay before the first token.", _LOAD,
           "Compare prefill and first-token P95 with the same input lengths. Check for lost passes."),
@@ -272,7 +294,7 @@ def analyze(domain, series):
                   (True, _THROUGHPUT, _STEPS, _SPEED), (False, _TIME, _STEPS, _SPEED))
     elif domain == "inference":
         labels, pairs = INFERENCE, _INFERENCE_PAIRS
-        alerts = ((False, ("ttftP95Ms", "queueP95Ms", "e2eP95Ms", "tpotP95Ms", "itlP95Ms", "waiting"), _LOAD, _SERVICE),
+        alerts = ((False, ("ttftP95Ms", "queueP95Ms", "e2eP95Ms", "tpotP95Ms", "itlP95Ms", "waiting", "preemptionsPerSecond", "failedPerSecond", "queueMeanMs", "requestMeanMs"), _LOAD, _SERVICE),
                   (True, ("outputTokensPerSecond", "requestsPerSecond"), _LOAD, _SERVICE))
     else:
         return []

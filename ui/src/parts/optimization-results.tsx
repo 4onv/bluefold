@@ -55,6 +55,7 @@ const metrics = {
   throughput: { title: "Throughput", field: "requestsPerSecond", format: (n: number) => number(n) + " req/s" },
   goodput: { title: "Goodput", field: "goodputPerSecond", format: (n: number) => number(n) + " / s" },
   latency: { title: "P95", field: "p95Ms", format: latency },
+  token: { title: "TPOT", field: "p95TpotMs", format: latency },
   first: { title: "TTFT", field: "p95TtftMs", format: latency },
   cost: { title: "Cost / pass", field: "costPerPass", format: usd },
 } as const
@@ -137,7 +138,7 @@ function Curve({ data, current, select }: { data: Optimization; current: number;
   const { field, format } = metrics[metric]
   const values = levels.flatMap(row => sides.map(side => row.summary[side][field])).filter((n): n is number => n != null)
   const threshold = metric === "latency" ? settings.maxP95Ms : metric === "first" ? settings.maxTtftMs :
-    metric === "throughput" ? settings.minRequestsPerSecond : null
+    metric === "token" ? settings.maxTpotMs : metric === "throughput" ? settings.minRequestsPerSecond : null
   const peak = Math.max(0, ...values)
   const low = levels[0].level
   const high = levels[levels.length - 1].level
@@ -146,7 +147,7 @@ function Curve({ data, current, select }: { data: Optimization; current: number;
   return <section aria-label="Load curve" className="grid min-w-0 gap-2 border-t border-border pt-3">
     <SectionHeader title="Concurrency" actions={
       <SegmentedControl className="h-auto flex-wrap" aria-label="Curve metric" value={metric} onValueChange={v => choose(v as Metric)}>
-        {(Object.keys(metrics) as Metric[]).map(k => (k !== "first" || settings.stream) &&
+        {(Object.keys(metrics) as Metric[]).map(k => (!["first", "token"].includes(k) || settings.stream) &&
           <SegmentedControlItem className="px-2 text-xs" key={k} value={k}>{metrics[k].title}</SegmentedControlItem>)}
       </SegmentedControl>
     } />
@@ -160,6 +161,7 @@ function Curve({ data, current, select }: { data: Optimization; current: number;
       })}
       {metric === "goodput" && <span className="text-muted-foreground">Correct, on-time answers per active second</span>}
       {metric === "first" && <span className="text-muted-foreground">P95 time to first text</span>}
+      {metric === "token" && <span className="text-muted-foreground">P95 time per output token after first text</span>}
       {threshold != null && <span className="inline-flex items-center gap-1.5 text-warning">
         {threshold <= peak && <span aria-hidden className="w-4 border-t border-dashed border-warning" />}
         {metric === "throughput" ? "Minimum" : "Limit"} · {format(threshold)}
@@ -202,17 +204,17 @@ function Curve({ data, current, select }: { data: Optimization; current: number;
 
 function RequestBudget({ point, plan }: { point: Level; plan: Plan }) {
   const { expected } = point.summary
-  const deadlines = plan.maxP95Ms != null || plan.maxTtftMs != null
+  const deadlines = plan.maxP95Ms != null || plan.maxTtftMs != null || plan.maxTpotMs != null
   if (!sides.some(s => point.summary[s].inBudgetPasses !== undefined)) return null
   return <section aria-label="Request outcomes" className="grid min-w-0 gap-3">
     <SectionHeader title="Goodput" description={deadlines ?
-      "Each correct answer must also meet the selected P95 limits individually. A late answer counts once, even if it missed both limits." :
+      "Each correct answer must also meet the selected P95 limits individually. A late answer counts once, even if it missed multiple limits." :
       "All correct answers count. Set timing limits to exclude slow replies."} />
     {sides.map(side => {
       const m = point.summary[side]
       const passed = m.inBudgetPasses
-      if (passed == null || m.latePasses == null || m.goodputPerSecond == null) return <p key={side} className="text-muted-foreground">{labels[side]} · Missing grades, timings or active batch duration.</p>
-      const missed = [m.missedTtft && m.missedTtft + " over first-token limit", m.missedLatency && m.missedLatency + " over total time"].filter(Boolean)
+      if (passed == null || m.latePasses == null || m.goodputPerSecond == null) return <p key={side} className="text-muted-foreground">{labels[side]} · Missing grades, timings, required usage or active batch duration.</p>
+      const missed = [m.missedTpot && m.missedTpot + " over TPOT limit", m.missedTtft && m.missedTtft + " over first-token limit", m.missedLatency && m.missedLatency + " over total time"].filter(Boolean)
       return <div className="grid min-w-0 gap-1.5 tabular-nums" key={side}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           <span className="font-medium">{labels[side]} · {number(m.goodputPerSecond)} / s</span>
@@ -283,8 +285,8 @@ function outcome(row: Point, names: string[]) {
 export type SweepExample = { optimization: Optimization; names: string[]; repeats: number; before: string; after: string }
 
 function reviewExample(plan: Plan, refine: boolean) {
-  const { goal, minPassRate, maxP95Ms, maxTtftMs, minRequestsPerSecond } = plan
-  return call<SweepExample>("benchmark_example", { limits: {goal, minPassRate, maxP95Ms, maxTtftMs, minRequestsPerSecond}, refine })
+  const { goal, minPassRate, maxP95Ms, maxTtftMs, maxTpotMs, minRequestsPerSecond } = plan
+  return call<SweepExample>("benchmark_example", { limits: {goal, minPassRate, maxP95Ms, maxTtftMs, maxTpotMs, minRequestsPerSecond}, refine })
 }
 
 function ReviewLimits({ plan, project, id, apply, close }: {
@@ -292,11 +294,11 @@ function ReviewLimits({ plan, project, id, apply, close }: {
 }) {
   const [draft, edit] = useState(plan)
   const action = useAction()
-  const { goal, minPassRate, maxP95Ms, maxTtftMs, minRequestsPerSecond } = draft
+  const { goal, minPassRate, maxP95Ms, maxTtftMs, maxTpotMs, minRequestsPerSecond } = draft
   return <form className="grid gap-3 border-t border-border pt-3" onSubmit={event => {
     event.preventDefault()
     void action.run(async () => {
-      const limits = { goal, minPassRate, maxP95Ms, maxTtftMs, minRequestsPerSecond }
+      const limits = { goal, minPassRate, maxP95Ms, maxTtftMs, maxTpotMs, minRequestsPerSecond }
       apply(id === "example" ? (await reviewExample(draft, plan.levels.includes(3))).optimization :
         await call<Optimization>("review_optimization", { project, id, limits }))
     })
@@ -336,6 +338,7 @@ export function OptimizationResults({ data: original, names, stale, reviewSweep,
   const reference = levels[0]?.level
   const limits = ["At least " + settings.minPassRate + "% correct",
     settings.maxP95Ms != null && "P95 ≤ " + latency(settings.maxP95Ms),
+    settings.maxTpotMs != null && "P95 TPOT ≤ " + latency(settings.maxTpotMs),
     settings.maxTtftMs != null && "P95 first token ≤ " + latency(settings.maxTtftMs),
     settings.minRequestsPerSecond != null && "≥ " + settings.minRequestsPerSecond + " req/s",
   ].filter(Boolean).join(" · ")
@@ -390,6 +393,7 @@ export function OptimizationResults({ data: original, names, stale, reviewSweep,
             <thead className="text-muted-foreground"><tr className="border-b border-border [&>th]:pb-2 [&>th]:font-medium">
               <th scope="col" className="text-left">Endpoint · Load</th>
               <th scope="col">Passed</th><th scope="col">P95</th>{settings.stream && <th scope="col">P95 TTFT</th>}
+              {settings.maxTpotMs != null && <th scope="col">P95 TPOT</th>}
               <th scope="col">Req/s</th><th scope="col">Goodput/s</th><th scope="col">Cost / pass</th>
               <th scope="col" className="w-1/4 pl-3 text-left">Limits</th>
             </tr></thead>
@@ -414,6 +418,7 @@ export function OptimizationResults({ data: original, names, stale, reviewSweep,
                 <td>{graded ? m.passed + "/" + graded : "—"}</td>
                 <td>{m.p95Ms == null ? "—" : latency(m.p95Ms)}</td>
                 {settings.stream && <td>{m.p95TtftMs == null ? "—" : latency(m.p95TtftMs)}</td>}
+                {settings.maxTpotMs != null && <td>{m.p95TpotMs == null ? "—" : latency(m.p95TpotMs)}</td>}
                 <td>{m.requestsPerSecond == null ? "—" : number(m.requestsPerSecond)}</td>
                 <td>{m.goodputPerSecond == null ? "—" : number(m.goodputPerSecond)}</td>
                 <td>{m.costPerPass == null ? "—" : usd(m.costPerPass)}</td>

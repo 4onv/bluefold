@@ -314,6 +314,7 @@ Use [an existing model server or an SSH computer](remote-gpu.md#run-an-inference
 - `benchmark_options(project)` reads saved servers, SSH computers and eligible regression versions locally. A server's `ready` flag checks the key variable only.
 - Optional `config.gpuReference` accepts the monitored device fingerprint only for an optimization with `optimization.gpu` enabled. Keep it unchanged for a repeat. The approval covers the UUID and SM clock query. Check `verification.hardware.status` for `matched`, `changed` or `inconclusive` independently of the service verdict. A match only establishes the observed host device. See [GPU diagnosis](remote-gpu.md#diagnose-a-slow-model).
 - Optional `config.gpuHypothesis` accepts the monitored code (`queue`, `prefill`, `decode_traffic`, `memory_capacity` or `thermal_clock`) with `gpuReference` and identical settings on both sides. Preserve it across verification and refinement. The repeat returns `verification.hypothesis` with a status of `consistent`, `not_reproduced` or `inconclusive`, a reason and, when measurable, a low/high concurrency comparison.
+- Optional `config.gpuSignals` preserves the ordered signal keys from the live diagnosis. Keep them unchanged on repeats. A proxy measurement alone leaves the hypothesis inconclusive.
 - `benchmark_preview(project, config)` returns the resolved destinations, prompt list, request count, output token ceiling, warnings and a fresh `stamp`. No model calls or SSH connections occur.
 - `run_benchmark(project, config, stamp, approved=False)` requires explicit approval of the exact preview. A changed input, setting or destination requires another review. Retrying the same approval returns the existing benchmark ID while the record exists.
 - For matching single-GPU experiments, optional `optimization.memory` lists earlier verification verdicts and identifies an already tested midpoint. See [inference memory](experiment-memory.md#inference).
@@ -366,7 +367,7 @@ print(json.dumps({"config": config, "preview": preview}, indent=2, ensure_ascii=
 
 - `levels` must be strictly increasing and contain at least two integers from 1 to 8. Each must fit the workload. Omit `concurrency` or set it to the first level. The total request count is `2 * len(levels) * (cases * repeats + warmup)`, with a maximum of 500. The same approval covers all levels. Changing the levels invalidates approval.
 - `stream` and `gpu` default to false. Streaming requires text chat completions over SSE. GPU sampling runs a fixed `nvidia-smi` query on approved SSH or loopback hosts. [Read the sampling and timing limits](remote-gpu.md#optimize-inference).
-- `goal` can be `throughput` (default), `goodput`, `latency` or `cost`. `minPassRate` is a percentage from 0 to 100, default 90. The other three thresholds accept a positive number up to 1,000,000 or null. `maxTtftMs` requires streaming.
+- `goal` can be `throughput` (default), `goodput`, `latency` or `cost`. `minPassRate` is a percentage from 0 to 100, default 90. The other thresholds accept a positive number up to 1,000,000 or null. `maxTtftMs` and optional `optimization.maxTpotMs` require streaming. Set `limits.maxTpotMs` to re-rank existing measurements locally. TPOT uses elapsed time after first text divided by output tokens after the first. Each reply needs at least two reported output tokens for this limit.
 - Per side, `quantization` is an optional label up to 48 characters. Enter a positive `hourlyPrice` in USD per host hour or both token prices. Cost optimization requires pricing for both sides.
 
 Read `benchmark_result(project, id)["optimization"]`. Each item in `levels` pairs a `level` with a `summary` for that concurrency. Each side includes `p50TtftMs`, `p95TtftMs`, `activeSeconds`, `gpu`, lost baseline attempts in `lost`, and any exclusion `reasons`. The top-level `recommendation` identifies a measured side and level or is null. Check `reason` and the original result's `stale` flag. Pass `level` to `benchmark_case(project, id, case, attempt, level=2)` to inspect replies from one level. Omit it for a single benchmark.
@@ -454,6 +455,16 @@ The result is `{agent, takesModel, models, usual, modelsNote, modelsAt, usage, u
 
 | Call | Result |
 | --- | --- |
+| `inference_range_preview(target, instance, minutes=15, model=None)` | Preview a bounded read of a Prometheus instance on loopback or a saved SSH computer. Returns an end time and approval stamp |
+| `inference_range(target, instance, end, stamp, minutes=15, model=None, approved=False)` | Approve the reviewed time range and read the selected instance. Returns sampled metrics and analysis |
+| `inference_range_import(text, model=None)` | Inspect an exported Prometheus matrix locally |
+| `remote_jobs(source, computer=None, host=None, job=None, text=None, approved=False)` | Read a supplied Slurm or Ray export, or approve an SSH status or log lookup. No submission or cancellation |
+| `zotero_library(collection=None, start=0, approved=False)` | Request collections or collection entries from a running local Zotero instance after approval |
+| `training_adapter(path)` | Inspect a local PEFT configuration and safetensors metadata without loading a model |
+| `training_tracker(path=None, run=None, local_run=None)` | Inspect a local MLflow or W&B export, or explicitly retrieve a run from local MLflow on port 5000 |
+| `profile_reader_preview(path)` | Resolve a local Perfetto or Nsight program and preview the fixed arguments and file size without launching a process |
+| `read_profile(path, stamp, approved=False)` | Run the reviewed program on a private copy of a saved capture. Return kernel CSV or Perfetto slice totals |
+| `suggest_trial(trials, choices, direction)` | Use a temporary Optuna study for one bounded numeric suggestion. Each record has `setting`, `state` and, when complete, `score`. Does not launch a job |
 | `tool_support()` | Static client capabilities. `extra` lists additional tools with `id, name, kind, what, actions`. `checks` maps tool IDs from both lists to fixed `commands` and `packages` names. No environment access |
 | `tool_inventory(computer=None, host=None, environment=None, approved=False)` | Requires explicit `approved=True`. Check this process’s PATH and active virtual or Conda environment by default, or supply a local environment folder. For SSH, supply a saved computer name and its exact host instead (commands only). Returns matching `commands` and `packages`, whether metadata directories were checked (`scannedPackages`), and `partial` when limited. Presence is independent of installation records and readiness |
 | `tools()` | As above, with three more fields. `label` is one of the labels on the Tools page, `how` says how this kind of connection is used, `connect` what is special about this tool, or null |
@@ -795,9 +806,13 @@ else:
 
 ### Inspect training rollouts
 
-`training_rollouts(path=None, example=False, group=None, stamp=None)` reads a local [training rollout file](post-training.md#inspect-training-rollouts) or the built-in example. Choose a JSONL path or set `example=True`. The overview returns a `stamp`, `format`, row and group counts, and `items` containing group IDs, step, count, distinct answer count, score range and a conflict flag. Each group shares the exact prompt and step. `comparable` counts groups with multiple answers. `flat`, `identical` and `conflicting` can overlap.
+`training_reward_columns(path)` lists candidate fields for a local Parquet file. Choose an explicit reward column with `reward` and optionally a second with `compare_reward`. Parquet requires the optional `parquet` extra.
 
-Repeat with the same source, the selected item's one-based ID as `group` and the overview stamp. The response contains only `prompt` and `answers` with `text` and `score`. A changed file requires a fresh overview. This call neither stores examples in a project nor starts a trainer.
+`training_rollouts(path=None, example=False, group=None, stamp=None, reward=None, compare_reward=None)` reads a local [training rollout file](post-training.md#inspect-training-rollouts) or the built-in example. Choose a JSONL or Parquet path or set `example=True`. The overview returns a `stamp`, `format`, row and group counts, and `items` containing group IDs, step, count, distinct answer count, score range and a conflict flag. Each group shares the exact prompt and step. `comparable` counts groups with multiple answers. `flat`, `identical` and `conflicting` can overlap.
+
+For Parquet, `rows` counts retained answers. `coverage` includes `total`, `skipped`, `scoredA` and `scoredB` (null for one reward). When comparing two rewards, items include `disagree` and `tied`.
+
+Repeat with the same source and reward fields, the selected item's one-based ID as `group` and the overview stamp. The response contains `prompt` and `answers` with `text`, `score` and, for two rewards, `other`. A changed file requires a fresh overview. This call neither stores examples in a project nor starts a trainer.
 
 ### Inspect a run and draft a trial
 

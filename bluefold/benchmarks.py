@@ -49,7 +49,7 @@ def _settings(config):
         return value
 
     if not isinstance(config, dict) or config.keys() - {*_SIDES, "version", "repeats", "warmup", "concurrency", "timeout",
-                                                      "optimization", "confirmOf", "refineOf", "gpuReference", "gpuHypothesis"}:
+                                                      "optimization", "confirmOf", "refineOf", "gpuReference", "gpuHypothesis", "gpuSignals"}:
         raise Problem("Check the benchmark settings.")
     version = config.get("version")
     if version is not None:
@@ -91,6 +91,12 @@ def _settings(config):
         if result["before"] != result["after"]:
             raise Problem("A GPU hypothesis requires identical destinations and settings. Vary only client concurrency.")
         result["gpuHypothesis"] = code
+    if "gpuSignals" in config:
+        from .gpu_diagnosis import valid_signals
+
+        if not valid_signals(result.get("gpuHypothesis"), config["gpuSignals"]):
+            raise Problem("Choose the original signals for this GPU hypothesis.")
+        result["gpuSignals"] = config["gpuSignals"]
     if "confirmOf" in config and "refineOf" in config:
         raise Problem("Choose either verification or a new concurrency probe.")
     for field in ("confirmOf", "refineOf"):
@@ -203,7 +209,7 @@ def packet(project, config, stamp=None):
                             "Host samples cannot identify which GPU handled a request.")
     if code := config.get("gpuHypothesis"):
         warnings.append(f"Test the hypothesis of {_GPU_HYPOTHESES[code]} by varying only client concurrency. "
-                        "A separate approved repeat checks whether the pattern recurs.")
+                        "A separate approved repeat checks the original signals. Proxy measurements leave the pattern inconclusive.")
     if stamp is not None and (not isinstance(stamp, str) or not re.fullmatch("[0-9a-f]{96}", stamp)):
         raise Problem(_CHANGED, "not_ready")
     # The nonce makes retries of one submission idempotent while allowing deliberate reruns.
@@ -330,14 +336,16 @@ def _refinement_source(db, original, config, targets, workload):
     if (not original.get("optimization") or original["source"] != workload
             or saved.get("gpuReference") != config.get("gpuReference")
             or saved.get("gpuHypothesis") != config.get("gpuHypothesis")
+            or saved.get("gpuSignals") != config.get("gpuSignals")
             or any(original[k] != targets[k] for k in _SIDES)
             or any(saved[k] != config[k] for k in (*_SIDES, "version", "concurrency", "timeout", "warmup", "repeats"))
             or any(saved["optimization"][k] != options[k] for k in ("stream", "gpu"))):
         raise Problem("The workload, destinations, prices or run settings changed. Start a new optimization.")
     levels = saved["optimization"]["levels"]
     observations = None
-    if options["goal"] == "goodput":
-        observations = benchmark_verification._requests(db, original, len(original["names"]), saved["repeats"], levels)
+    if options["goal"] == "goodput" or options.get("maxTpotMs") is not None:
+        observations = benchmark_verification._requests(db, original, len(original["names"]), saved["repeats"], levels,
+                                                        tokens=options.get("maxTpotMs") is not None)
     report = benchmark_verification.review(db, original, dict(options, levels=levels), observations=observations)
     grades = _check_refinement(db, original, report, observations)
     if not (probe := report.get("refinement")):
@@ -400,7 +408,7 @@ def benchmark_result(project, id):
 @call
 def review_optimization(project, id, limits):
     """Change the goal and thresholds on existing evidence without calling either target."""
-    allowed = {"goal", "minPassRate", "maxP95Ms", "maxTtftMs", "minRequestsPerSecond"}
+    allowed = {"goal", "minPassRate", "maxP95Ms", "maxTtftMs", "maxTpotMs", "minRequestsPerSecond"}
     if not isinstance(limits, dict) or limits.keys() - allowed:
         raise Problem("Only the optimization goal and limits can be changed in a review.")
     with traces.store(_project(project)) as db:

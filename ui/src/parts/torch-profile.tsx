@@ -4,7 +4,7 @@ import { Dropzone, DropzoneDescription, DropzoneHeader, DropzoneTitle, DropzoneT
 import { Input } from "@/components/ui/input"
 import { SectionHeader } from "@/components/ui/page-header"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableSortHead } from "@/components/ui/table"
-import { parseTorchTrace, torchTraceByteLimit, type Operation, type TorchTrace } from "@/lib/torch-profile"
+import { parseTorchTrace, readTorchTrace, type Operation, type TorchTrace } from "@/lib/torch-profile"
 import { count } from "@/lib/words"
 import { useNativeWindows } from "@/platform"
 import { EditExperiment } from "./code-launch"
@@ -127,18 +127,14 @@ export function TorchProfile({ workspace, initial }: { workspace: Workspace; ini
     setBusy(false)
   }
   async function read(file: File) {
-    if (file.size > torchTraceByteLimit) return reset("Choose a trace of at most 16 MiB.")
     reset()
     const id = request.current
     setBusy(true)
     try {
-      const bytes = await file.arrayBuffer()
-      if (request.current !== id) return
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
-      try { setData({ trace: parseTorchTrace(text), simulated: false, id }) }
-      catch (e) { setError(e instanceof Error ? e.message : "Check the trace JSON.") }
-    } catch {
-      if (request.current === id) reset("Choose a readable UTF-8 JSON file.")
+      const trace = await readTorchTrace(file)
+      if (request.current === id) setData({ trace, simulated: false, id })
+    } catch (e) {
+      if (request.current === id) reset(e instanceof Error ? e.message : "Check the trace JSON.")
     } finally {
       if (request.current === id) setBusy(false)
     }
@@ -151,12 +147,12 @@ export function TorchProfile({ workspace, initial }: { workspace: Workspace; ini
           reset()
           setData({ trace: parseTorchTrace(example), simulated: true, id: request.current })
         }}>Explore trace example</Button>} />
-    <Dropzone inputLabel="PyTorch trace JSON" accept=".json" disabled={busy} onFiles={([file]) => void read(file)}
-      onReject={() => reset("Choose one trace JSON file.")}
+    <Dropzone inputLabel="PyTorch trace JSON" accept=".json,.json.gz" disabled={busy} onFiles={([file]) => void read(file)}
+      onReject={() => reset("Choose one .json or .json.gz trace.")}
       className="min-h-0 flex-wrap items-start gap-3 rounded-lg border bg-transparent p-4 text-left sm:flex-row sm:items-center sm:justify-between">
       <DropzoneHeader className="min-w-0 items-start sm:flex-1 sm:basis-56">
         <DropzoneTitle>{busy ? "Reading trace…" : "Drop a Chrome trace JSON here"}</DropzoneTitle>
-        <DropzoneDescription>Complete events · Up to 16 MiB and 100,000 events</DropzoneDescription>
+        <DropzoneDescription>One rank · .json or .json.gz · 16 MiB expanded · 100,000 events</DropzoneDescription>
       </DropzoneHeader>
       <DropzoneTrigger size="sm">{data ? "Change trace" : "Choose trace"}</DropzoneTrigger>
     </Dropzone>

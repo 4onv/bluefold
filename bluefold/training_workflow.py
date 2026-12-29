@@ -155,6 +155,12 @@ def training_log(path=None, run=None, tags=None, example=False):
     recipe = (dict(framework=None, method=None, tuning=None, settings={}, notes=[], signals=[])
               if database else inspect_recipe(result["path"], selected))
     report = _report(recipe, raw.get(selected, {}))
+    # Add named reward components to the explorer only after explicit chart selection.
+    # They cannot influence diagnoses, review requests, saved runs or recommendations.
+    if isinstance(tags, list):
+        requested = {key: values for key, values in raw.get(selected, {}).items() if key in tags}
+        named = [entry for entry in readings(requested, named=True) if entry[2].startswith("rewards/") and entry[2].endswith(("/mean", "/std"))]
+        report["metricSeries"].extend(chart_series(named))
     if not database and selected and Path(result["path"]).is_dir() and selected != Path(result["path"]).name and not recipe["method"]:
         # A script beside outputs/ may belong to a different run. Surface a
         # root-level hint separately and keep its settings out of diagnostics.

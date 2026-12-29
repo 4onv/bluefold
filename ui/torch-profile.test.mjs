@@ -63,3 +63,16 @@ test("rejects invalid and unbounded traces with messages that omit private input
     assert.throws(() => parseTorchTrace(text), e => e instanceof Error && !e.message.includes("PRIVATE"))
   }
 })
+
+test("reads a gzip rank trace, rejecting corrupt files and bounding the expanded stream", async () => {
+  const { gzipSync } = await import("node:zlib")
+  const { readTorchTrace } = await import("./src/lib/torch-profile.ts")
+  const row = event("kernel", "gemm", 0, 30)
+  const text = JSON.stringify({ traceEvents: [row] })
+  const file = bytes => new File([bytes], "rank0.PRIVATE.pt.trace.json.gz")
+  assert.deepEqual(await readTorchTrace(file(gzipSync(text))), parse([row]))
+  assert.deepEqual(await readTorchTrace(new File([text], "rank1.pt.trace.json")), parse([row]))
+  await assert.rejects(readTorchTrace(file(gzipSync(text).subarray(0, -5))), /readable/)
+  await assert.rejects(readTorchTrace(file(gzipSync(" ".repeat(torchTraceByteLimit) + text))), /16 MiB/)
+  await assert.rejects(readTorchTrace(file(gzipSync(Buffer.from([0xff])))), /UTF-8/)
+})

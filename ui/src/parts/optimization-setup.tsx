@@ -5,7 +5,7 @@ const goals = { throughput: "Highest throughput", goodput: "Highest goodput", la
 
 export type Plan = {
   levels: number[]; goal: keyof typeof goals; minPassRate: number; maxP95Ms: number | null
-  minRequestsPerSecond: number | null; maxTtftMs: number | null; stream: boolean; gpu: boolean
+  minRequestsPerSecond: number | null; maxTtftMs: number | null; maxTpotMs?: number | null; stream: boolean; gpu: boolean
 }
 export const defaultPlan: Plan = {
   levels: [1, 2, 4], goal: "throughput", minPassRate: 90, maxP95Ms: null,
@@ -22,16 +22,16 @@ export function sampleHosts(targets: Array<{ host?: string | null; address?: str
 }
 
 export function invalidLimit(plan: Plan) {
-  return [plan.maxP95Ms, plan.minRequestsPerSecond, plan.maxTtftMs].some(n => n != null && n <= 0)
+  return [plan.maxP95Ms, plan.minRequestsPerSecond, plan.maxTtftMs, plan.maxTpotMs].some(n => n != null && n <= 0)
 }
 
 const field = "grid min-w-0 gap-1.5 text-xs text-muted-foreground"
 
-export function Numeric({ label, prefix, value, set, min = 0, max, step = 1, optional = false, disabled, placeholder }: {
-  label: string; prefix?: string; value?: number | null; set: (n: number) => void
+export function Numeric({ label, compact, prefix, value, set, min = 0, max, step = 1, optional = false, disabled, placeholder }: {
+  label: string; compact?: boolean; prefix?: string; value?: number | null; set: (n: number) => void
   min?: number; max: number; step?: number | "any"; optional?: boolean; disabled?: boolean; placeholder?: string
 }) {
-  return <label className={field}><span>{label}</span>
+  return <label className={field}><span title={compact ? label : undefined}>{compact ? label.replace("Maximum ", "Max ").replace("Minimum ", "Min ").replace("requests / s", "req/s") : label}</span>
     <Input type="number" size="sm" inputMode={step === 1 ? "numeric" : "decimal"} aria-label={prefix ? prefix + " " + label.toLowerCase() : label}
       className="text-foreground tabular-nums disabled:opacity-40" min={min} max={max} step={step} required={!optional}
       disabled={disabled} placeholder={placeholder ?? (optional ? "Unknown" : undefined)}
@@ -59,13 +59,13 @@ export function OptimizationSetup({ plan, hosts = [], update, reviewOnly = false
   plan: Plan; hosts?: string[]; update: (plan: Plan) => void; reviewOnly?: boolean
 }) {
   function change(patch: Partial<Plan>) { update({ ...plan, ...patch }) }
-  function limit(label: string, key: "maxP95Ms" | "minRequestsPerSecond" | "maxTtftMs") {
-    return <Numeric label={label} optional placeholder="No limit" step="any" max={1000000} value={plan[key]}
+  function limit(label: string, key: "maxP95Ms" | "minRequestsPerSecond" | "maxTtftMs" | "maxTpotMs") {
+    return <Numeric label={label} compact={plan.stream} optional placeholder="No limit" step="any" max={1000000} value={plan[key] ?? null}
       set={value => change({ [key]: Number.isFinite(value) ? value : null })} />
   }
   return <>
     <div className={"grid min-w-0 grid-cols-2 items-end gap-3 @3xl:gap-4 " +
-      (plan.stream ? "@3xl:grid-cols-[1.5fr_1.15fr_1fr_1fr_1.16fr]" : "@3xl:grid-cols-[1.5fr_1.15fr_1fr_1fr]")}>
+      (plan.stream ? "@3xl:grid-cols-[1.55fr_1fr_1fr_0.9fr_1.2fr_1.2fr] @3xl:gap-x-2" : "@3xl:grid-cols-[1.5fr_1.15fr_1fr_1fr]")}>
       <div className={field + " col-span-full @3xl:col-span-1"}>Optimization goal
         <Select value={plan.goal} onValueChange={goal => change({ goal: goal as Plan["goal"] })}>
           <SelectTrigger aria-label="Optimization goal" className="min-w-0 text-foreground"><SelectValue /></SelectTrigger>
@@ -74,18 +74,19 @@ export function OptimizationSetup({ plan, hosts = [], update, reviewOnly = false
           </SelectContent>
         </Select>
       </div>
-      <Numeric label="Minimum pass rate (%)" max={100} step="any" value={plan.minPassRate} set={minPassRate => change({ minPassRate })} />
+      <Numeric label="Minimum pass rate (%)" compact={plan.stream} max={100} step="any" value={plan.minPassRate} set={minPassRate => change({ minPassRate })} />
       {limit("Maximum P95 (ms)", "maxP95Ms")}
       {limit("Minimum requests / s", "minRequestsPerSecond")}
       {plan.stream && limit("Maximum P95 TTFT (ms)", "maxTtftMs")}
+      {plan.stream && limit("Maximum P95 TPOT (ms)", "maxTpotMs")}
     </div>
-    <p className="text-xs text-muted-foreground">{plan.goal === "goodput" ? "Count correct answers per second within each selected timing limit. Keep every baseline pass." : "Each configuration must keep every pass from the lowest baseline load."}</p>
+    <p className="text-xs text-muted-foreground">{plan.goal === "goodput" ? "Count correct answers per second within each selected timing limit. Keep every baseline pass." : "Each configuration must keep every pass from the lowest baseline load."}{plan.stream && " TPOT requires at least two reported output tokens per request."}</p>
     {invalidLimit(plan) && <p className="text-warning">Enter positive limits or leave them blank.</p>}
     {!reviewOnly && <div className="grid min-w-0 gap-x-7 gap-y-3 sm:grid-cols-2">
       <label className="flex min-w-0 items-start gap-2">
         <input type="checkbox" className="mt-1 shrink-0" aria-label="Stream replies" checked={plan.stream}
-          onChange={e => change({ stream: e.target.checked, maxTtftMs: null })} />
-        <span>Stream replies<span className="block text-xs text-muted-foreground">Both endpoints must stream to measure time to first token (TTFT).</span></span>
+          onChange={e => change({ stream: e.target.checked, maxTtftMs: null, maxTpotMs: null })} />
+        <span>Stream replies<span className="block text-xs text-muted-foreground">Both endpoints must stream for time to first token (TTFT) and time per output token (TPOT).</span></span>
       </label>
       <label className="flex min-w-0 items-start gap-2">
         <input type="checkbox" className="mt-1 shrink-0" aria-label="Sample NVIDIA GPUs" disabled={!hosts.length} checked={plan.gpu}
@@ -104,6 +105,7 @@ export function PlanSummary({ plan, hosts }: { plan: Plan; hosts: string[] }) {
     <p className="font-medium text-foreground">{goals[plan.goal]} · Pass rate ≥ {plan.minPassRate}%
       {plan.maxP95Ms != null && " · P95 ≤ " + plan.maxP95Ms + " ms"}
       {plan.minRequestsPerSecond != null && " · ≥ " + plan.minRequestsPerSecond + " requests/s"}
+      {plan.maxTpotMs != null && " · P95 TPOT ≤ " + plan.maxTpotMs + " ms"}
       {plan.maxTtftMs != null && " · P95 TTFT ≤ " + plan.maxTtftMs + " ms"}
     </p>
     {plan.goal === "goodput" && <p>Goodput counts correct answers per second within the selected time limits. These limits also apply to each request.</p>}

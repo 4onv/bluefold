@@ -161,3 +161,54 @@ def test_verification_binds_individual_timings_even_if_percentiles_are_unchanged
     with pytest.raises(Problem, match="changed"):
         api.run_benchmark(place, proposed, preview["stamp"], approved=True)
     assert len(server.calls) == 32
+
+
+def test_tpot_gate_uses_reported_tokens_and_never_counts_an_overlapping_miss_twice():
+    rows = [timed(100, 25, outputTokens=4), timed(110, 30, outputTokens=4)]
+    limits = dict(maxP95Ms=100, maxTtftMs=25, maxTpotMs=25)
+    values = goodput(rows, limits, 2, .5)
+    assert values["goodputPerSecond"] == 2 and values["latePasses"] == 1
+    assert values["missedTpot"] == values["missedTtft"] == values["missedLatency"] == 1
+    for invalid in (None, 0, 1, False, 2.5, "10", 10**400):
+        assert goodput([timed(outputTokens=invalid)], limits, 1, 1)["goodputPerSecond"] is None
+
+
+def test_tpot_requires_streaming_and_complete_usage():
+    plan = dict(levels=[1, 2], goal="goodput", maxTpotMs=25)
+    with pytest.raises(Problem, match="streaming"):
+        benchmarks._settings(dict(before={}, after={}, optimization=plan))
+    # The one-token demo cannot satisfy any TPOT limit.
+    report = api.benchmark_example(dict(goal="goodput", maxTpotMs=5000))["optimization"]
+    assert report["recommendation"] is None
+    assert report["levels"][0]["summary"]["before"]["p95TpotMs"] is None
+
+
+@pytest.mark.skipif(platforms.WINDOWS, reason="The worker requires local training support.")
+def test_tpot_review_recomputes_times_and_binds_reported_token_counts(place, measured, server):  # noqa: F811
+    key = measured["id"]
+    with traces.store(place, writing=True) as db:
+        original = benchmarks.get(db, key)
+        original["config"]["optimization"]["stream"] = True
+        report = original["optimization"]
+        report["settings"]["stream"] = True
+        for level in report["levels"]:
+            for side in ("before", "after"):
+                point = level["summary"][side]
+                point["activeSeconds"] = 2 / level["level"]
+                point["requestsPerSecond"] = 8 / point["activeSeconds"]
+        db.execute("""UPDATE benchmark_answers SET answer=json_set(answer,'$.elapsedMs',100,'$.ttftMs',25,
+                      '$.outputTokens', CASE WHEN attempt < 2 THEN 4 ELSE 3 END) WHERE benchmark=?""", (key,))
+        benchmarks.update(db, original)
+    strict = api.review_optimization(place, key, dict(goal="goodput", maxTpotMs=25))
+    assert strict["levels"][0]["summary"]["before"]["p95TpotMs"] == 25
+    assert strict["levels"][1]["summary"]["before"]["p95TpotMs"] == 37.5
+    assert strict["recommendation"] == dict(side="before", level=1)
+    assert api.review_optimization(place, key, dict(maxTpotMs=40))["recommendation"] == dict(side="before", level=2)
+    proposed = dict(original["config"], confirmOf=key, optimization=strict["settings"])
+    preview = api.benchmark_preview(place, proposed)
+    with traces.store(place, writing=True) as db:
+        db.execute("""UPDATE benchmark_answers SET answer=json_set(answer,'$.outputTokens',5)
+                      WHERE benchmark=? AND item=0 AND side='after' AND attempt=0""", (key,))
+    with pytest.raises(Problem, match="changed"):
+        api.run_benchmark(place, proposed, preview["stamp"], approved=True)
+    assert len(server.calls) == 32

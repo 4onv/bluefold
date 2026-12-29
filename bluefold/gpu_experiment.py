@@ -56,7 +56,7 @@ def hardware(original, repeat, reference):
                 "Host samples cannot establish which device served a request.")
 
 
-def _read(summary, side, reference, code):
+def _read(summary, side, reference, code, server_first):
     point = summary[side]
     card = _card(point.get("gpu"))
     if not card or card["reference"] != reference:
@@ -75,7 +75,7 @@ def _read(summary, side, reference, code):
             return stats["mean"]
 
     if code in ("queue", "prefill"):
-        first = timing("p95TtftMs", "ttftCount")
+        first = timing("p95ServerTtftMs", "serverTtftCount") if server_first else timing("p95TtftMs", "ttftCount")
         queue = timing("p95ServerQueueMs", "serverQueueCount")
         if code == "queue":
             return first, queue
@@ -99,10 +99,27 @@ def _supports(code, pairs):
     return gpu_diagnosis.matches(code, pairs)
 
 
-def check(original, repeat, code, reference):
+def replay(original, repeat, code, reference, signals):
+    """Never treat text chunks, client timings or memory activity as a different signal."""
+    if not gpu_diagnosis.valid_signals(code, signals):
+        return dict(status="inconclusive", reason="The original live signal names are unavailable. Start from Live monitor.")
+    queue = signals == ["ttftP95Ms", "queueP95Ms"]
+    result = check(original, repeat, code, reference, server_first=queue)
+    if queue or code == "thermal_clock" or (code == "memory_capacity" and len(signals) == 2):
+        return result
+    # Retain proxy measurements for inspection, but never infer a positive or negative reproduction.
+    result.update(status="inconclusive", reason="The sweep cannot measure the original combination of " +
+                  ", ".join(gpu_diagnosis.INFERENCE[k][0] for k in signals) +
+                  ". Any rows shown are proxies. Recheck these signals in Live monitor at each load.")
+    return result
+
+
+def check(original, repeat, code, reference, *, server_first=False):
     """Use both arms at preselected extremes, regardless of the recommendation or winning goal."""
+    note = "Check the server queue and first-token times on both arms." if server_first else _NOTES[code]
+
     def unknown(reason):
-        return dict(status="inconclusive", reason=reason + " " + _NOTES[code])
+        return dict(status="inconclusive", reason=reason + " " + note)
 
     trials = []
     capacities = set()
@@ -114,7 +131,7 @@ def check(original, repeat, code, reference):
             if low >= high or (levels[0]["level"], levels[-1]["level"]) != (low, high):
                 return unknown("Repeat the same low and high loads.")
             for side in ("before", "after"):
-                values = [_read(row["summary"], side, reference, code) for row in (levels[0], levels[-1])]
+                values = [_read(row["summary"], side, reference, code, server_first) for row in (levels[0], levels[-1])]
                 if any(not row or None in row for row in values):
                     return unknown("The two sweeps lack complete measurements on the monitored GPU at both loads.")
                 pairs = list(zip(*values, strict=True))
@@ -128,7 +145,8 @@ def check(original, repeat, code, reference):
     if len(capacities) > 1:
         return unknown("Visible GPU capacity changed between measurements.")
     hits = sum(_supports(code, trial) for trial in trials)
+    labels = (("Server first token P95", "ms"), _LABELS[code][1]) if server_first else _LABELS[code]
     rows = [dict(label=label, unit=unit, low=median(t[i][0] for t in trials), high=median(t[i][1] for t in trials))
-            for i, (label, unit) in enumerate(_LABELS[code])]
+            for i, (label, unit) in enumerate(labels)]
     return dict(status="consistent" if hits == 4 else "not_reproduced", low=low, high=high, rows=rows,
-                reason=f"The predicted change appeared in {hits} of 4 paired comparisons across both sweeps. " + _NOTES[code])
+                reason=f"The predicted change appeared in {hits} of 4 paired comparisons across both sweeps. " + note)

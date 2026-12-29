@@ -20,6 +20,7 @@ import { codeTasks, CodeSuggestions, VerifyExperiment, withSuggestion } from "@/
 import type { Workspace as Domain } from "@/parts/workspaces"
 import { DraftChecks } from "@/parts/draft-checks"
 import { ProblemNote } from "@/parts/state"
+import { TestReports } from "@/parts/diagnostic-reports"
 import { at } from "@/route"
 
 type Folder = { root: string; files: string[]; truncated: boolean }
@@ -275,6 +276,7 @@ function Workspace({ workspace, task, project, tabs, update, start, close }: {
       </div> : undo ? <div className="space-y-3 rounded-xl border p-3">
         <p role="status" className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-success" />{workspace === "agent" ? "Changes saved. Run the same cases to check for regressions." : "Changes saved locally. Verification pending."}</p>
         {workspace !== "agent" && <VerifyExperiment workspace={workspace} experiment={experiment} />}
+        <details><summary className="mb-2 cursor-pointer text-xs font-medium focus-ring">Compare test reports</summary><TestReports /></details>
         <div className="flex flex-wrap items-center gap-2">
           {workspace === "agent" && <Button size="sm" asChild><a href={verify}>Verify change<ArrowRight /></a></Button>}
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void action.run(async () => {

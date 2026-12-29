@@ -2,18 +2,35 @@
 
 In a source build, open **Resources → Tools** in any workspace. Search by tool, method, command or Python distribution. Choose a category or use **Quick open** to jump directly to a report viewer. The [training and evaluation catalog](reference.md#tools) also describes the tools available from the CLI.
 
+## Choose an integration
+
+| Goal | Open |
+| --- | --- |
+| Explain a queue or cache change | [Live monitor or Prometheus history](remote-gpu.md#inspect-a-prometheus-history-window) |
+| Compare rewards, tracker curves or adapter shapes | [TRL Parquet, MLflow, W&B and PEFT](training-integrations.md) |
+| Inspect a cluster snapshot or job log | [Slurm and Ray](remote-jobs.md) |
+| Check GPU time and collective ordering | [Perfetto, Nsight and Flight Recorder](lab-tools.md#read-a-native-profile) |
+| Check a patch or choose another setting | [JUnit verification and Optuna](lab-tools.md#verify-a-code-change) |
+| Take a paper or trace into a workflow | [Zotero](zotero.md) or [OTLP import](eval.md) |
+| Save or share summaries | [Evidence JSON](lab-tools.md#compare-a-serving-or-training-change) or [read-only MCP server](lab-tools.md#give-an-assistant-read-only-access) |
+
+**More tools** opens the additional views. See [optional dependencies](lab-tools.md#what-needs-installation) for source builds.
+
 ## Start with a file
 
 Choose **Open report** or drop one file on that control. Bluefold identifies the format locally and opens the corresponding view. A serving export becomes the baseline. For training logs, use **Post-training → Watch** to follow a file as it grows.
 
 | What you have | Where to open it | What to inspect |
 | --- | --- | --- |
-| vLLM or SGLang benchmark JSON or JSONL | [Serving benchmarks](serving-results.md) | Compare request rates, throughput, latency percentiles, token counts and failures. Check the workload before interpreting a change. |
+| AIPerf, vLLM or SGLang benchmark JSON or JSONL | [Serving benchmarks](serving-results.md) | Compare request rates, throughput, latency percentiles, token counts and failures. Check the workload before interpreting a change. |
 | llama.cpp sweep in JSON or JSONL | [llama-bench](llama-bench.md) | Separate prompt processing and generation. Check threads, batch, microbatch and GPU layer settings. |
-| PyTorch Chrome trace JSON | [PyTorch Profiler](torch-profile.md) | Filter CPU operations, GPU kernels, copies and possible communication. Inspect overlap and inclusive time separately. |
+| PyTorch Chrome trace JSON or JSON.GZ | [PyTorch Profiler](torch-profile.md) | Filter CPU operations, GPU kernels, copies and possible communication. Inspect overlap and inclusive time separately. |
 | Nsight Compute raw CSV or Systems kernel summary | [Nsight](kernel-profiling.md) | Inspect a launch or kernel summary. Use available counters for memory traffic and roofline analysis. |
 | NCCL Tests text output | [NCCL Tests](nccl.md) | Check validation errors and compare time and bandwidth at each message size. |
 | Compute Sanitizer text log | [Compute Sanitizer](sanitizer.md) | Find memory, synchronization, race and leak diagnostics. |
+| PyTorch collective JSON | [Flight Recorder](lab-tools.md#investigate-distributed-hangs) | Compare two ranks by process group and sequence. |
+| JUnit XML | [JUnit tests](lab-tools.md#verify-a-code-change) | Check fixed, regressed and unpaired outcomes. |
+| Optuna trial array | [Optuna](lab-tools.md#propose-one-optuna-trial) | Review one numeric parameter and suggest a new setting. |
 | DeepSpeed or Megatron-LM console capture | [Watch](trainer-console.md) | Follow reported loss, step time, batch, memory and throughput as available. |
 
 For a live workload, open **Live monitor** from a supported engine or GPU tool. Review the [server, GPU and exporter sources](remote-gpu.md) before connecting. Opening a saved report works offline. Copy the export from a remote machine first.

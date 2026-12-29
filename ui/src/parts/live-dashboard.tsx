@@ -175,6 +175,8 @@ export function LiveDashboard({ samples, scope, interval, analysis, session, sto
   }
   const m = engine?.metrics
   const settings = engine?.settings
+  const triton = engine?.framework === "Triton"
+  const canReplay = !!last.engine?.framework && last.engine.framework !== "Triton" && !windows
   const time = (key: string) => show(m?.[key], " ms")
   const notes = [...sample.notes, ...(engine?.notes ?? []), host?.note].filter(Boolean)
   const trend = (title: string, unit: string, color: string, value: (s: LiveSample) => Point["value"]) =>
@@ -212,10 +214,14 @@ export function LiveDashboard({ samples, scope, interval, analysis, session, sto
         </>} />
         <div onPointerLeave={() => setHover(undefined)}>
           {engine && <>
-            {samples.some(s => s.engine?.metrics.ttftP95Ms != null) || !samples.some(s => s.engine?.metrics.outputTokensPerSecond != null)
+            {triton ? trend("Mean request", " ms", "text-chart-4", s => s.engine?.metrics.requestMeanMs)
+              : samples.some(s => s.engine?.metrics.ttftP95Ms != null) || !samples.some(s => s.engine?.metrics.outputTokensPerSecond != null)
               ? trend("First token · P95", " ms", "text-chart-4", s => s.engine?.metrics.ttftP95Ms)
               : trend("Output rate", " tok/s", "text-chart-4", s => s.engine?.metrics.outputTokensPerSecond)}
             {trend("Waiting", "", "text-warning", s => s.engine?.metrics.waiting)}
+            {triton && trend("Inferences", " /s", "text-success", s => s.engine?.metrics.inferencesPerSecond)}
+            {samples.some(s => s.engine?.metrics.prefixCacheHitPct != null) && trend("Prefix hit rate", "%", "text-success", s => s.engine?.metrics.prefixCacheHitPct)}
+            {samples.some(s => s.engine?.metrics.preemptionsPerSecond) && trend("Preemptions", " /s", "text-warning", s => s.engine?.metrics.preemptionsPerSecond)}
           </>}
           {host && trend("GPU busy", "%", "text-success", s => read(s)?.utilization)}
           {host && scope.dcgmPort && trend("SM occupancy", "%", "text-chart-4", s => read(s)?.smOccupancy)}
@@ -227,23 +233,27 @@ export function LiveDashboard({ samples, scope, interval, analysis, session, sto
       </div>
       <aside className="grid min-w-0 content-start gap-4 @3xl/results:border-l @3xl/results:border-border @3xl/results:pl-5">
         <Assessment sample={sample} gpu={gpu} />
-        {engine && <Readings title="Latency · P95" rows={[
+        {triton && <Readings title="Triton · interval means" rows={[
+          ["Request", time("requestMeanMs")], ["Queue", time("queueMeanMs")], ["Execution batch", show(m?.batchMean)],
+        ]} />}
+        {engine && !triton && <Readings title="Latency · P95" rows={[
           ["First token", time("ttftP95Ms")], ["Queue", time("queueP95Ms")], ["Prefill", time("prefillP95Ms")],
           ["Decode", time("decodeP95Ms")], ["Per output token", time("tpotP95Ms")], ["Inter-token", time("itlP95Ms")], ["End to end", time("e2eP95Ms")],
         ]} />}
-        {engine && !windows && <Button variant="outline" size="sm" asChild><a href={at("benchmark", "optimize")}>Test a configuration <ArrowRight /></a></Button>}
+        {engine && !triton && !windows && <Button variant="outline" size="sm" asChild><a href={at("benchmark", "optimize")}>Test a configuration <ArrowRight /></a></Button>}
       </aside>
     </section>
     {host?.topology && <GpuTopology data={host.topology} active={gpu?.index} dcgm={!!scope.dcgmPort}
-      compare={!windows && index === samples.length - 1 && latest ? plan => planSweep({
+      compare={canReplay && index === samples.length - 1 && latest ? plan => planSweep({
         ...destination, gpuReference: undefined, tp: { before: plan.current, after: plan.candidate },
         title: "Tensor parallel experiment", evidence: placement(plan), experiment: plan.experiment,
         guardrail: plan.verification, running: latest.running, waiting: latest.waiting, goal: "latency",
       }) : undefined} />}
     {gpu?.architecture && <GpuArchitecture key={"architecture:" + gpu.uuid} gpu={gpu} engine={m} time={clock(sample.at)}
       historical={index !== samples.length - 1} diagnosis={diagnosis} dcgm={!!scope.dcgmPort}
-      plan={!windows && diagnosis && latest && last.engine?.framework ? () => planSweep({
-        ...destination, title: diagnosis.title, gpuHypothesis: diagnosis.code, evidence: diagnosis.n + " polls · " +
+      plan={canReplay && diagnosis && latest ? () => planSweep({
+        ...destination, title: diagnosis.title, gpuHypothesis: diagnosis.code, gpuSignals: diagnosis.signals.map(s => s.key),
+        evidence: diagnosis.n + " polls · " +
           diagnosis.signals.map(s => s.label + " " + show(s.before, s.unit) + " → " + show(s.after, s.unit)).join(" · "),
         experiment: diagnosis.experiment, guardrail: diagnosis.verification,
         running: latest.running, waiting: latest.waiting, goal: "latency",
@@ -255,7 +265,7 @@ export function LiveDashboard({ samples, scope, interval, analysis, session, sto
         setCursor(ts)
         document.querySelector('[aria-label="Sources"]')?.scrollIntoView({block: "start"})
       }}
-      actions={finding => !windows && latest && last.engine?.framework && <Button size="sm" onClick={() => {
+      actions={finding => canReplay && latest && finding.code !== "prefix_reuse" && <Button size="sm" onClick={() => {
         const evidence = samples.find(s => s.at === finding.at)?.engine?.metrics ?? latest
         planSweep({
           title: finding.title,
@@ -266,13 +276,22 @@ export function LiveDashboard({ samples, scope, interval, analysis, session, sto
         })
       }}>Plan concurrency test <ArrowRight /></Button>} />}
     <div className="grid min-w-0 gap-5 border-t border-border pt-4 @xl/results:grid-cols-2 @3xl/results:grid-cols-3">
-      {m && <Readings title="Workload" rows={[
+      {m && triton && <Readings title="Triton workload" rows={[
+        ["Pending requests", show(m.waiting)], ["Successful requests", show(m.requestsPerSecond, " /s")],
+        ["Failed requests", show(m.failedPerSecond, " /s")], ["Inferences", show(m.inferencesPerSecond, " /s")],
+        ["Batch executions", show(m.executionsPerSecond, " /s")],
+      ]} />}
+      {m && !triton && <Readings title="Workload" rows={[
         ["Input tokens · total", show(m.inputTokens)], ["Output tokens · total", show(m.outputTokens)],
         ["Input rate", show(m.inputTokensPerSecond, " tok/s")], ["Output rate", show(m.outputTokensPerSecond, " tok/s")],
         ["Request rate", show(m.requestsPerSecond, " /s")], ["Running", show(m.running)], ["Waiting", show(m.waiting)],
         ["Current batch", show(m.batchSize)], ["Tokens / step · mean", show(m.tokensPerStep)], ["KV cache used", show(m.kvCachePct, "%")],
       ]} />}
-      {settings && <Readings title="Engine configuration" rows={[
+      {m && engine?.framework === "vLLM" && <Readings title="Prefix cache and preemptions" rows={[
+        ["Prefix tokens hit", show(m.prefixCacheHitPct, "%")], ["Preemptions · interval", show(m.preemptions)],
+        ["Preemption rate", show(m.preemptionsPerSecond, " /s")],
+      ]} />}
+      {settings && !triton && <Readings title="Engine configuration" rows={[
         ["Precision", show(settings.dtype)], ["Quantization", show(settings.quantization)], ["Tensor parallelism", show(settings.tensorParallel)],
         ["Pipeline parallelism", show(settings.pipelineParallel)], ["Sequence limit", show(settings.maxSequences)],
         ["Batched token limit", show(settings.maxBatchedTokens)], ["Context limit", show(settings.maxModelLen)],
@@ -288,7 +307,8 @@ export function LiveDashboard({ samples, scope, interval, analysis, session, sto
     </div>
     {devices.length > 0 && <Devices devices={devices} uuid={gpu?.uuid} select={select} />}
     <p className="border-b border-border pb-4 text-xs leading-5 text-muted-foreground">
-      A dash means no measurement. {engine && "Rates and histogram P95 estimates use consecutive samples. Token totals are cumulative. "}
+      A dash means no measurement. {triton && "Rates and means use consecutive samples. Mean batch size counts executed examples per batch, excluding cache hits. "}
+      {engine && !triton && "Rates and histogram P95 estimates use consecutive samples. Token totals are cumulative. "}
       {host && "GPU busy time and SM occupancy measure different activity. Occupancy requires the matching DCGM counter."}
     </p>
   </>

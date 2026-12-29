@@ -93,27 +93,32 @@ def _record(line):
 
 def read(path):
     """Separate frameworks and discard conflicting values at a repeated step or rank."""
-    reports = {}
     with path.open("rb") as stream:
-        while raw := stream.readline(_MAX_LINE + 1):
-            if len(raw) > _MAX_LINE:
-                while raw and not raw.endswith(b"\n"):
-                    raw = stream.readline(_MAX_LINE + 1)
+        return read_stream(stream)
+
+
+def read_stream(stream):
+    """Share the same parser with bounded in-memory job log snapshots."""
+    reports = {}
+    while raw := stream.readline(_MAX_LINE + 1):
+        if len(raw) > _MAX_LINE:
+            while raw and not raw.endswith(b"\n"):
+                raw = stream.readline(_MAX_LINE + 1)
+            continue
+        line = re.sub(r"\x1b\[[0-9;]*m", "", raw.decode("utf-8-sig", errors="replace")).strip()
+        # Optional timestamp, DeepSpeed logger location and distributed rank prefixes.
+        line = re.sub(r"^(?:\[[^\]\r\n]{1,128}\]:?\s*)+", "", line)
+        record = _record(line)
+        if not record or record[1] is None:
+            continue
+        kind, step, fields = record
+        for key, value in fields:
+            if value is None:
                 continue
-            line = re.sub(r"\x1b\[[0-9;]*m", "", raw.decode("utf-8-sig", errors="replace")).strip()
-            # Optional timestamp, DeepSpeed logger location and distributed rank prefixes.
-            line = re.sub(r"^(?:\[[^\]\r\n]{1,128}\]:?\s*)+", "", line)
-            record = _record(line)
-            if not record or record[1] is None:
-                continue
-            kind, step, fields = record
-            for key, value in fields:
-                if value is None:
-                    continue
-                values = reports.setdefault(kind, {}).setdefault(key, {})
-                previous = values.setdefault(step, value)
-                if previous is not None and previous != value and not (math.isnan(previous) and math.isnan(value)):
-                    values[step] = None
+            values = reports.setdefault(kind, {}).setdefault(key, {})
+            previous = values.setdefault(step, value)
+            if previous is not None and previous != value and not (math.isnan(previous) and math.isnan(value)):
+                values[step] = None
     result = {}
     for kind, tags in reports.items():
         series = {}

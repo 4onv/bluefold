@@ -102,7 +102,7 @@ function Connect({ start }: { start: (monitor: Monitor) => void }) {
     </section>
   }
   return <section className="grid min-w-0 gap-4 border-y border-border py-4">
-    <SectionHeader title="Connect a server" description="Bluefold checks for vLLM, SGLang, TGI and llama.cpp on the selected endpoint. No prompts are sent." />
+    <SectionHeader title="Connect a server" description="Check vLLM, SGLang, Triton Inference Server, TGI or llama.cpp. For Triton use the metrics port, usually 8002. No prompts are sent." />
     <ProblemNote problem={problem} />
     <fieldset disabled={action.going} className="grid min-w-0 gap-4">
       <div className="flex min-w-0 flex-wrap items-end gap-3">
@@ -222,6 +222,7 @@ export function LiveInference() {
       <PageHeader title="Live monitor" description="Follow requests from the serving engine to the GPU, or inspect a saved CUDA profile."
         actions={<Button variant="ghost" size="sm" asChild><a href={at("inference")}><ArrowLeft />Inference</a></Button>} />
       <Connect start={setMonitor} />
+      <Button className="justify-self-start" asChild size="sm" variant="outline"><a href={at("tools", "prometheus", "inference")}>Prometheus history</a></Button>
       <GpuCatalog />
     </>}
     <CudaProfile />

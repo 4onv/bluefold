@@ -7,6 +7,7 @@ OBJECTIVES = {"cost": "costPerPass", "throughput": "requestsPerSecond", "latency
 MAXIMIZE = ("throughput", "goodput")
 _LIMITS = {
     "maxP95Ms": ("P95 latency", "p95Ms", False),
+    "maxTpotMs": ("P95 time per output token", "p95TpotMs", False),
     "maxTtftMs": ("P95 first token", "p95TtftMs", False),
     "minRequestsPerSecond": ("Throughput", "requestsPerSecond", True),
 }
@@ -31,6 +32,8 @@ def settings(options, config):
         raise Problem("Choose whether to stream replies and sample GPUs.")
     if not stream and options.get("maxTtftMs") is not None:
         raise Problem("Enable streaming to set a first-token limit.")
+    if not stream and options.get("maxTpotMs") is not None:
+        raise Problem("Enable streaming to set a time per output token limit.")
     target = options.get("goal", "throughput")
     if not isinstance(target, str) or target not in OBJECTIVES:
         raise Problem("Choose cost, latency, throughput or goodput.")
@@ -45,6 +48,8 @@ def settings(options, config):
         if target == "cost" and hourly is None and side["inputPrice"] is None:
             raise Problem("Supply prices for both endpoints to minimize cost per pass.")
     limits = {k: _positive(options.get(k), label) for k, (label, _, _) in _LIMITS.items()}
+    if limits["maxTpotMs"] is None:  # Preserve the approval digest for pre-TPOT runs.
+        del limits["maxTpotMs"]
     return dict(levels=levels, stream=stream, gpu=gpu, goal=target, minPassRate=rate, **limits)
 
 
@@ -59,9 +64,9 @@ def _reasons(metrics, expected, options):
     if metrics["lost"]:
         reasons.append("Lost baseline passes")
     for key, (label, metric, minimum) in _LIMITS.items():
-        bound = options[key]
+        bound = options.get(key)
         if bound is not None:
-            value = metrics[metric]
+            value = metrics.get(metric)
             if value is None:
                 reasons.append(f"{label} unavailable")
             elif (value < bound if minimum else value > bound):
@@ -91,7 +96,7 @@ def assess(options, results, complete):
 
 def _refinement(options, levels, choice):
     """Probe a gap only when timing limits alone disqualify the adjacent higher load."""
-    if options["goal"] not in MAXIMIZE or not any(options[key] is not None for key in ("maxP95Ms", "maxTtftMs")):
+    if options["goal"] not in MAXIMIZE or not any(options.get(key) is not None for key in ("maxP95Ms", "maxTtftMs", "maxTpotMs")):
         return None
     lower, side = choice["level"], choice["side"]
     index = options["levels"].index(lower)
@@ -106,12 +111,13 @@ def _refinement(options, levels, choice):
             point = summary[key]
             if (point["passed"] + point["failed"] != expected or point["requestsPerSecond"] is None
                     or options["maxP95Ms"] is not None and point["p95Ms"] is None
+                    or options.get("maxTpotMs") is not None and point.get("p95TpotMs") is None
                     or options["maxTtftMs"] is not None and point["p95TtftMs"] is None):
                 return None
     higher = levels[index + 1]["summary"][side]
     if higher["passed"] != expected and not higher.get("preservesPrevious"):
         return None
-    if not higher["reasons"] or _reasons(higher, expected, dict(options, maxP95Ms=None, maxTtftMs=None)):
+    if not higher["reasons"] or _reasons(higher, expected, dict(options, maxP95Ms=None, maxTtftMs=None, maxTpotMs=None)):
         return None
     return dict(level=(lower + upper) // 2, lower=lower, upper=upper, side=side)
 

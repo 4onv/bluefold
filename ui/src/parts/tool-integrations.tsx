@@ -94,6 +94,8 @@ const instructions: Record<string, string> = {
 
 function actionsFor(tool: Tool | Integration, windows: boolean, project: string | null) {
   if ("actions" in tool) return tool.actions
+  if (tool.id === "mlflow" || tool.id === "wandb") return ["trackers", "watch", ...(tool.label === "Shows your runs" ? ["runs"] : [])]
+  if (tool.id === "trl") return [...(!windows && (tool.installable || exportsJobs(tool)) ? [project ? "new" : "runs"] : []), "watch", "rollouts"]
   if (tool.label === "Listed only") return []
   switch (tool.kind) {
     case "train": return (tool.installable || exportsJobs(tool)) && !windows ? [project ? "new" : "runs", "watch"] :
@@ -120,7 +122,11 @@ export function ToolActions({ tool, workspace, project }: { tool: Tool | Integra
     code: ["Open Code", at(...codeRoute(workspace))], computers: ["Computers", at("computers")], agents: ["Agents", at("agents")],
     connect: ["Connect", at("connect")], import: ["Import trace", at("import")],
   }
-  const labels: Record<string, string> = { torch: "Inspect trace", nsight: "Open CSV", nccl: "Check bandwidth", sanitizer: "Inspect log", serving: "Compare reports", llama: "Compare runs" }
+  const labels: Record<typeof reports[number]["id"], string> = {
+    torch: "Inspect trace", nsight: "Open report", nccl: "Check bandwidth", sanitizer: "Inspect log", serving: "Compare reports", llama: "Compare runs",
+    flight: "Compare ranks", perfetto: "Inspect slices", tests: "Compare tests", prometheus: "Open history", trackers: "Read metrics",
+    adapter: "Inspect adapter", optuna: "Review trials", jobs: "Inspect jobs", zotero: "Browse library", mcp: "Set up MCP",
+  }
   for (const report of reports) links[report.id] = [labels[report.id], reportRoute(report, workspace)]
   return <>{actions.map(action => {
     if (action === "trainingCode" || action === "inferenceCode") {

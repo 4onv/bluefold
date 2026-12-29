@@ -82,3 +82,23 @@ test("invalid, contradictory and oversized data fail without including private f
     { max_concurrency: 2.5 }, { p99_itl_ms: -1 }, { request_rate: privateText },
   ]) await assert.rejects(parse({ ...vllm, ...diff }), safe)
 })
+
+test("AIPerf recognizes aggregate blocks, time units, load and skipped evidence", async () => {
+  const profile = {
+    request_throughput: { unit: "requests/sec", avg: 4 }, request_count: { unit: "requests", avg: 16 },
+    benchmark_duration: { unit: "sec", avg: 4 }, total_isl: { unit: "tokens", avg: 1600 },
+    total_osl: { unit: "tokens", avg: 400 }, output_token_throughput: { unit: "tokens/sec", avg: 100 },
+    request_latency: { unit: "ms", p95: 330 }, time_to_first_token: { unit: "us", p95: 10000 },
+    input_config: { loadgen: { concurrency: 4 }, endpoint: { model_names: [privateText] }, cli_command: privateText },
+  }
+  const [run] = await parseServingResults(JSON.stringify(profile))
+  assert.equal(run.metrics.p95_ttft_ms, 10)
+  assert.equal(run.metrics.total_output_tokens, 400)
+  assert.equal(run.metrics.failed, null)
+  assert.equal(run.format, "AIPerf")
+  assert.deepEqual(run.issues, [])
+  assert.ok(!JSON.stringify(run).includes(privateText))
+  assert.ok(servingIssues(run, (await parseServingResults(JSON.stringify(common)))[0]).length)
+  assert.ok((await parseServingResults(JSON.stringify({ ...profile, was_cancelled: true })))[0].issues.length)
+  await assert.rejects(parseServingResults(JSON.stringify({ ...profile, request_latency: { unit: "ticks", avg: 4 } })))
+})

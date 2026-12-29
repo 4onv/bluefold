@@ -161,3 +161,26 @@ def test_decode_reports_text_chunk_gap_and_memory_activity_separately():
     assert (result["low"], result["high"]) == (1, 4)
     # A high median can coexist with one failed replication.
     assert [(r["unit"], r["low"], r["high"]) for r in result["rows"]] == [("ms", 12, 24), ("%", 40, 85)]
+
+
+@pytest.mark.parametrize("code,signals", [
+    ("decode_traffic", ["tpotP95Ms", "dramActive"]),
+    ("decode_traffic", ["itlP95Ms", "memoryBusy"]),
+    ("queue", ["ttftP95Ms", "waiting"]),
+    ("prefill", ["ttftP95Ms", "prefillP95Ms"]),
+    ("memory_capacity", ["usedMemoryMiB", "totalMemoryMiB", "kvCachePct"]),
+])
+def test_live_replay_proxies_cannot_confirm_or_refute_original_signals(code, signals):
+    runs = _sweeps(code)
+    result = gpu_experiment.replay(*runs, code, REFERENCE, signals)
+    assert result["status"] == "inconclusive" and result["rows"] and "proxies" in result["reason"]
+    assert gpu_experiment.replay(*runs, code, REFERENCE, None)["status"] == "inconclusive"
+
+
+def test_live_replay_server_queue_needs_server_ttft_instead_of_client_first_text():
+    runs = _sweeps("queue")
+    signals = ["ttftP95Ms", "queueP95Ms"]
+    matched = gpu_experiment.replay(*runs, "queue", REFERENCE, signals)
+    assert matched["status"] == "consistent" and matched["rows"][0]["label"] == "Server first token P95"
+    _point(runs[0])["serverTtftCount"] = 0
+    assert gpu_experiment.replay(*runs, "queue", REFERENCE, signals)["status"] == "inconclusive"

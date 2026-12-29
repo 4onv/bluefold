@@ -229,3 +229,58 @@ def test_untrusted_fields_and_nonfinite_measurements_are_never_reflected():
         result = inspect_metrics("vllm:prompt_tokens_total 1e999\nvllm:num_requests_running 1", metadata=metadata)
         assert result["metrics"]["inputTokens"] is None and result["settings"] == {}
         assert "PRIVATE" not in json.dumps(result, allow_nan=False)
+
+
+def _triton(scale, version="1", failed=0):
+    tags = f'model="demo",version="{version}"'
+    return f"""
+nv_inference_request_success{{{tags}}} {scale * 20}
+nv_inference_request_failure{{{tags},reason="OTHER"}} {failed}
+nv_inference_request_failure{{{tags},reason="CANCELED"}} 0
+nv_inference_count{{{tags}}} {scale * 40}
+nv_inference_exec_count{{{tags}}} {scale * 5}
+nv_inference_pending_request_count{{{tags}}} 3
+nv_inference_request_duration_us{{{tags}}} {scale * 100000}
+nv_inference_queue_duration_us{{{tags}}} {scale * 40000}
+"""
+
+
+def test_triton_separates_executions_examples_and_requests():
+    state = inspect_metrics(_triton(1))
+    assert state["framework"] == "Triton" and state["metrics"]["waiting"] == 3
+    assert state["metrics"]["requestMeanMs"] is state["metrics"]["batchMean"] is None
+    current = inspect_metrics(_triton(2), previous=state["state"], seconds=2)["metrics"]
+    assert current["requestsPerSecond"] == 10
+    assert current["inferencesPerSecond"] == 20
+    assert current["executionsPerSecond"] == 2.5
+    assert current["batchMean"] == 8
+    assert current["requestMeanMs"] == 5 and current["queueMeanMs"] == 2
+    assert current["e2eP95Ms"] is current["queueP95Ms"] is current["batchSize"] is None
+    failed = inspect_metrics(_triton(2, failed=4), previous=state["state"], seconds=2)["metrics"]
+    assert failed["failedPerSecond"] == 2 and failed["requestMeanMs"] is failed["queueMeanMs"] is None
+
+
+def test_triton_refuses_mixed_versions_and_restarts_rates_on_version_change():
+    mixed = inspect_metrics(_triton(1) + _triton(2, version="2"))
+    assert mixed["notes"] and not any(mixed["metrics"].values())
+    before = inspect_metrics(_triton(1))["state"]
+    changed = inspect_metrics(_triton(2, version="2"), previous=before, seconds=2)
+    assert changed["metrics"]["requestsPerSecond"] is None
+    assert changed["metrics"]["waiting"] == 3
+
+
+@pytest.mark.parametrize("suffix", ["", "_total"])
+def test_vllm_prefix_uses_window_deltas_not_lifetime_ratios(suffix):
+    def sample(hits, queries, preemptions, worker="w"):
+        return f"""
+vllm:prefix_cache_hits{suffix}{{model_name="tiny",worker="{worker}"}} {hits}
+vllm:prefix_cache_queries{suffix}{{model_name="tiny",worker="{worker}"}} {queries}
+vllm:num_preemptions{suffix}{{model_name="tiny",worker="{worker}"}} {preemptions}
+"""
+    before = inspect_metrics(sample(10, 100, 3))["state"]
+    current = inspect_metrics(sample(40, 140, 8), previous=before, seconds=2)["metrics"]
+    assert current["prefixCacheHitPct"] == 75 and current["preemptionsPerSecond"] == 2.5 and current["preemptions"] == 5
+    for data in (sample(10, 100, 3), sample(50, 110, 3), sample(40, 140, 8, worker="other")):
+        assert inspect_metrics(data, previous=before, seconds=2)["metrics"]["prefixCacheHitPct"] is None
+    reset = inspect_metrics(sample(40, 140, 1), previous=before, seconds=2)
+    assert reset["state"]["counterReset"] and reset["metrics"]["prefixCacheHitPct"] is None

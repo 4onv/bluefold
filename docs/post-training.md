@@ -62,7 +62,7 @@ Use a local UTF-8 JSONL file with at most 20,000 rows and 500 MB. Each record an
 
 ### Use a TRL completion table
 
-The [TRL GRPO trainer](https://github.com/huggingface/trl/blob/main/trl/trainer/grpo_trainer.py) can log completions as Parquet with one column per reward function. Run the optional [export helper](../examples/trl-rollouts/export.py) in the source tree. Choose one logged reward column, such as `accuracy_reward`. Replace the sample path and column name with your own. Run this once per component to audit a multi-reward setup.
+The [TRL GRPO trainer](https://github.com/huggingface/trl/blob/main/trl/trainer/grpo_trainer.py) can log completions as Parquet with one column per reward function. With PyArrow in the Bluefold runtime, [open the table directly and compare two rewards](training-integrations.md#compare-trl-reward-functions). For a JSONL export, run the optional [export helper](../examples/trl-rollouts/export.py) in the source tree. Choose one logged reward column, such as `accuracy_reward`. Replace the sample path and column name with your own. Run this once per component to audit a multi-reward setup.
 
 ```sh
 uv run --no-project --with pyarrow python examples/trl-rollouts/export.py \
@@ -70,7 +70,7 @@ uv run --no-project --with pyarrow python examples/trl-rollouts/export.py \
   --reward-column accuracy_reward
 ```
 
-Only use trusted files. The helper writes a new local file containing step, prompt, completion and the selected score. Structured chats become JSON text with roles preserved. The exported file contains private examples. The helper refuses to overwrite files, substitute advantages for rewards or silently drop missing scores. PyArrow is needed only for conversion. To exercise the export with a temporary fixture from a checkout with Bluefold installed in `.venv`, run `uv run --no-project --python .venv/bin/python --with pyarrow python examples/trl-rollouts/check.py`.
+Only use trusted files. The helper writes a new local file containing step, prompt, completion and the selected score. Structured chats become JSON text with roles preserved. The exported file contains private examples. The helper refuses to overwrite files, substitute advantages for rewards or silently drop missing scores. The helper needs PyArrow in the conversion environment. To exercise the export with a temporary fixture from a checkout with Bluefold installed in `.venv`, run `uv run --no-project --python .venv/bin/python --with pyarrow python examples/trl-rollouts/check.py`.
 
 ### Interpret live signals
 

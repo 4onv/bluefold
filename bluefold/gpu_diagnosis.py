@@ -73,6 +73,11 @@ _RULES = (
 )
 
 
+def valid_signals(code, signals):
+    """Only accept the ordered metric keys emitted by an actual screening rule."""
+    return isinstance(signals, list) and (code, tuple(signals)) in _RULES
+
+
 def _valid(key, value):
     upper = 100 if INFERENCE[key][1] == "%" else 1e12
     return type(value) in (int, float) and 0 <= value <= upper

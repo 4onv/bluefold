@@ -6,6 +6,7 @@ import { SectionHeader } from "@/components/ui/page-header"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableSortHead } from "@/components/ui/table"
 import { parseNsight, profileByteLimit, type KernelProfile } from "@/lib/nsight"
 import { useNativeWindows } from "@/platform"
+import { ProfileReader } from "./profile-reader"
 import { KernelRoofline } from "./kernel-roofline"
 
 // Exercise the same import path as a user's report without contacting a GPU.
@@ -144,6 +145,10 @@ export function CudaProfile({ monitoring = true, initial }: { monitoring?: boole
       </DropzoneHeader>
       <DropzoneTrigger size="sm">{profile ? "Change file" : "Choose file"}</DropzoneTrigger>
     </Dropzone>
+    {!monitoring && !profile && <details className="min-w-0 text-xs">
+      <summary className="mb-3 w-fit cursor-pointer font-medium focus-ring">Open an original .ncu-rep or .nsys-rep capture</summary>
+      <ProfileReader workspace="inference" onProfile={result => { reset(); setProfile({ ...result, request: current.current }) }} />
+    </details>}
     {problem && <p role="alert" className="text-destructive">{problem}</p>}
     {profile && <Kernels profile={profile} key={profile.request} />}
     <details className="min-w-0 text-xs text-muted-foreground">

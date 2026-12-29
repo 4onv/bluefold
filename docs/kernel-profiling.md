@@ -2,6 +2,8 @@
 
 Open **Inference → Live monitor → CUDA kernel profile**. Choose **Explore kernel example** for two simulated launches. The reduction runs near the example DRAM roof. Select the matrix multiply to see a different operation path and a compute limit. Change the traffic boundary or the reference ceilings to see how the prediction changes.
 
+On a computer with the matching NVIDIA CLI, **Tools → Nsight** can [open a saved capture](lab-tools.md#read-a-native-profile) directly after you review the reader. The CSV workflow below also works without a local NVIDIA installation.
+
 ## Use a capture
 
 Run the profiler on the worker that executes the model. Keep the input shapes, precision, warmup, model revision, device, clock policy and profiler options fixed across captures. Verify end-to-end timing separately with profiling disabled.

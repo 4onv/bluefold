@@ -1,6 +1,7 @@
 """Bounded local chart data for one run, independent of the diagnostic and agent summaries."""
 
 import math
+import re
 
 from . import logs
 
@@ -167,7 +168,7 @@ def _field(key):
 
 def _values(points, name, unit):
     """Use the last reading at each step. Do not invent percentages from mixed units."""
-    nonnegative = bool(unit) or name in ("reward_std", "epoch", "grad_norm", "actor/grad_norm", "learning_rate", "actor/lr")
+    nonnegative = bool(unit) or name.endswith("/std") or name in ("reward_std", "epoch", "grad_norm", "actor/grad_norm", "learning_rate", "actor/lr")
     by_step = {}
     for point in points:
         if not isinstance(point, (list, tuple)) or len(point) < 2:
@@ -187,17 +188,29 @@ def _values(points, name, unit):
     return sorted(by_step.items())
 
 
-def readings(series):
+def field(source, *, named=False):
+    if not isinstance(source, str) or not source.isascii():
+        return None
+    phase, name = _field(source.strip().lower())
+    name = _ALIASES.get(name, name)
+    spec = _TAGS.get(name)
+    if named and name in {"accuracy", "precision", "recall", "f1"}:
+        # Tracker exports commonly include checkpoint classification scores.
+        spec = ("Objective", name.capitalize(), "ratio")
+    if named and name and (match := re.fullmatch(r"rewards/([a-z0-9_.-]{1,64})/(mean|std)", name)):
+        stat = "mean" if match[2] == "mean" else "standard deviation"
+        spec = ("Rewards", f"{match[1]} reward {stat}", "")
+    if spec:
+        return phase, name, spec
+
+
+def readings(series, *, named=False):
     """Share validated full-resolution readings between the explorer and Keep as a run."""
     for source, points in series.items():
-        if not isinstance(source, str) or not source.isascii() or not isinstance(points, (tuple, list)):
+        info = field(source, named=named)
+        if not info or not isinstance(points, (tuple, list)):
             continue
-        key = source.strip().lower()
-        phase, name = _field(key)
-        name = _ALIASES.get(name, name)
-        spec = _TAGS.get(name)
-        if spec is None:
-            continue
+        phase, name, spec = info
         if values := _values(points, name, spec[2]):
             yield source.strip(), phase, name, spec, values
 
@@ -212,9 +225,9 @@ def extra_readings(series):
         yield source, values
 
 
-def metric_series(series):
+def metric_series(series, *, named=False):
     """Allowlisted scalar sources only. Keep run summaries separate from per-step traces."""
-    return chart_series(readings(series))
+    return chart_series(readings(series, named=named))
 
 
 def chart_series(validated):

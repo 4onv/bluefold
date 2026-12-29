@@ -1,7 +1,7 @@
 // Summaries only. Never keep the input object, paths, error messages or per-request content.
 export const servingByteLimit = 16 * 1024 * 1024
 const runLimit = 128
-const invalid = "Choose a vLLM or SGLang generation benchmark summary with a positive duration and completed requests."
+const invalid = "Choose an AIPerf, vLLM or SGLang generation benchmark summary with a positive duration and completed requests."
 const format = "Choose one JSON object or a JSONL file with one complete benchmark per line."
 const timeMetrics = [["ttft", "TTFT"], ["tpot", "TPOT"], ["itl", "ITL"], ["e2el", "End to end"]]
 const stats = [["mean", "Mean"], ["median", "Median"], ["p90", "P90"], ["p95", "P95"], ["p99", "P99"]]
@@ -39,9 +39,54 @@ async function identity(value: unknown) {
   return Array.from(new Uint8Array(bytes)).join(".")
 }
 
+// Single-phase profile_export_aiperf.json. Scalar aggregates use avg, distributions
+// use sum/count. Never reconstruct token totals from a rounded mean.
+async function aiperf(row: Input): Promise<ServingRun> {
+  function field(key: string, part: string, units: string[], integer = false) {
+    const block = row[key]
+    if (block == null) return null
+    if (typeof block !== "object" || Array.isArray(block) || !units.includes(String((block as Input).unit)))
+      throw new Error("Check the AIPerf unit for " + key + ".")
+    return number((block as Input)[part], integer)
+  }
+  const requests = field("request_throughput", "avg", ["requests/sec", "requests/s", "req/s"])
+  const completed = field("request_count", "avg", ["requests"], true)
+  if (!requests || !completed) throw new Error("Choose a single AIPerf profile with successful requests.")
+  const failed = field("error_request_count", "avg", ["requests", "errors"], true)
+  const duration = field("benchmark_duration", "avg", ["ms", "s", "sec", "seconds"])
+  const issues: string[] = []
+  if (row.was_cancelled) issues.push("cancelled benchmark")
+  if (failed || Array.isArray(row.error_summary) && row.error_summary.length) issues.push("failed requests")
+  const throughputUnits = ["tokens/sec", "tokens/s", "tok/s"]
+  const metrics: ServingRun["metrics"] = {
+    request_throughput: requests, completed, failed,
+    duration: duration == null ? null : duration / ((row.benchmark_duration as Input).unit === "ms" ? 1000 : 1),
+    total_input_tokens: field("total_isl", "avg", ["tokens"], true) ?? field("input_sequence_length", "sum", ["tokens"], true),
+    total_output_tokens: field("total_output_tokens", "avg", ["tokens"], true) ?? field("total_osl", "avg", ["tokens"], true) ?? field("output_sequence_length", "sum", ["tokens"], true),
+    output_throughput: field("output_token_throughput", "avg", throughputUnits),
+    total_token_throughput: field("total_token_throughput", "avg", throughputUnits),
+  }
+  for (const [name, key] of [["request_latency", "e2el"], ["time_to_first_token", "ttft"], ["inter_token_latency", "itl"], ["time_per_output_token", "tpot"]]) {
+    for (const [stat] of stats) {
+      const value = field(name, stat === "mean" ? "avg" : stat === "median" ? "p50" : stat, ["ms", "s", "us", "µs", "ns"])
+      const unit = (row[name] as Input | undefined)?.unit
+      metrics[stat + "_" + key + "_ms"] = value == null ? null :
+        value * (unit === "s" ? 1000 : unit === "ms" ? 1 : unit === "ns" ? 1e-6 : 0.001)
+    }
+  }
+  const config = (row.input_config as Input | undefined)?.loadgen as Input | undefined
+  const concurrency = number(config?.concurrency, true), rate = number(config?.request_rate)
+  if (!metrics.total_output_tokens || metrics.total_input_tokens == null) issues.push("missing token totals")
+  if (concurrency == null && rate == null) issues.push("unknown load")
+  const endpoint = (row.input_config as Input | undefined)?.endpoint as Input | undefined
+  const model = endpoint?.model_names ?? endpoint?.model_name
+  return { format: "AIPerf", metrics, rate, concurrency, issues, model: typeof model === "string" || Array.isArray(model) ? await identity(JSON.stringify(model)) : null, dataset: null }
+}
+
 async function summary(input: unknown): Promise<ServingRun> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error(format)
   const row = input as Input
+  if (typeof row.request_throughput === "object" && row.request_throughput != null) return aiperf(row)
   const duration = number(row.duration), completed = number(row.completed, true)
   const requests = number(row.request_throughput), output = number(row.output_throughput)
   const inputs = number(row.total_input_tokens, true), outputs = number(row.total_output_tokens, true)
@@ -119,6 +164,8 @@ export async function parseServingResults(text: string): Promise<ServingRun[]> {
 
 export function servingIssues(a: ServingRun, b: ServingRun) {
   const issues = [...a.issues, ...b.issues]
+  if (a.format !== b.format && [a.format, b.format].includes("AIPerf")) issues.push("different benchmark timing definitions")
+  if (a.format === "AIPerf" && b.format === "AIPerf" && (a.concurrency !== b.concurrency || a.rate !== b.rate)) issues.push("different load")
   for (const [key, label] of [["model", "model"], ["dataset", "dataset"], ["rate", "request rate"], ["concurrency", "concurrency limit"]] as const) {
     if (a[key] != null && b[key] != null && a[key] !== b[key]) issues.push("different " + label)
   }

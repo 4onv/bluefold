@@ -34,7 +34,7 @@ async function completion(req, res) {
   const args = JSON.parse(body)
   const index = Number(args.messages[0].content.match(/^Refund (\d+)/)?.[1]) - 1
   if (!args.stream || args.model !== "tiny" || !answers[index] || req.headers.authorization ||
-      /gpuReference|gpuHypothesis|PRIVATE_|GPU-34319582/.test(body) || completions >= approvedRequests) {
+      /gpuReference|gpuHypothesis|gpuSignals|PRIVATE_|GPU-34319582/.test(body) || completions >= approvedRequests) {
     errors.push("Unexpected inference request")
     return res.writeHead(403).end()
   }
@@ -414,6 +414,8 @@ server.serve(None, 0, False)
   let monitored
   while (tick-phase<7) monitored=await (await response("inference_live_sample")).json()
   assert.equal(monitored.analysis.bottleneck.code, "queue")
+  const liveSignals = monitored.analysis.bottleneck.signals.map(s => s.key)
+  assert.deepEqual(liveSignals, ["ttftP95Ms", "waiting"])
   assert.match(monitored.analysis.packet.message,/gpuScreen/)
   assert.doesNotMatch(monitored.analysis.packet.message,/PRIVATE_|NVIDIA|GPU-34319582|127\.0\.0\.1/)
   await map.getByText("Possible queue pressure").waitFor()
@@ -433,6 +435,7 @@ server.serve(None, 0, False)
   const review = gpuPreview.request().postDataJSON().config
   assert.equal(review.gpuReference, one.analysis.gpuReference)
   assert.equal(review.gpuHypothesis, "queue")
+  assert.deepEqual(review.gpuSignals, liveSignals)
   assert.equal(review.optimization.gpu, true)
   assert.deepEqual(review.before,review.after)
   assert.doesNotMatch(JSON.stringify(review),/GPU-34319582|PRIVATE_/)
@@ -464,8 +467,15 @@ server.serve(None, 0, False)
   await role("heading", "Recommendation check").waitFor({ timeout: 30000 })
   assert.equal(completions, 108)
   await role("heading", "Host GPU · matched").waitFor()
-  await role("heading", "Bottleneck pattern · Consistent").waitFor()
-  assert.match(await role("table", "Bottleneck measurements").innerText(), /Server queue P95\s+5 ms\s+240 ms/)
+  // Live monitor observed waiting request counts. A rising queue duration during
+  // replay is useful context, but cannot confirm that the count also rose.
+  await role("heading", "Bottleneck pattern · Inconclusive").waitFor()
+  await main.getByText(/First token P95, Waiting requests\. Any rows shown are proxies/).waitFor()
+  const proxies = await role("table", "Bottleneck measurements").innerText()
+  assert.match(proxies, /First text P95/)
+  assert.match(proxies, /Server queue P95\s+5 ms\s+240 ms/)
+  assert.doesNotMatch(proxies, /Waiting requests/)
+  await main.getByText(/Confirmed · Baseline concurrency ranked first in both sweeps/).waitFor()
   await shot("gpu-verification")
   if (screens) await role("heading", "Recommendation check").locator("xpath=ancestor::section[1]").screenshot({
     path: join(screens, "gpu-verdict.png"), animations: "disabled",

@@ -261,7 +261,7 @@ function Choose({ project }: { project: string | null }) {
         actions={<Button variant="outline" size="sm" asChild><a href={at("benchmark", "vllm")}>Analyze vLLM report<ChevronRight /></a></Button>} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xm">
         <span className="text-muted-foreground">Analyze saved reports</span>
-        {reports.map(r => <a key={r.id} className="underline underline-offset-4 focus-ring" href={reportRoute(r, "inference")}>{r.id === "serving" ? "vLLM / SGLang" : r.title}</a>)}
+        {reports.filter(r => !("workspace" in r)).map(r => <a key={r.id} className="underline underline-offset-4 focus-ring" href={reportRoute(r, "inference")}>{r.id === "serving" ? "vLLM / SGLang" : r.title}</a>)}
       </div>
     </section>}
     {project && versions.length > 0 && <SectionHeader title="Recorded results" />}

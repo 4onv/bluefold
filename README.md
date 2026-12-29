@@ -73,6 +73,7 @@ bluefold
 <a name="choose-a-model-and-check-your-usage"></a>
 
 - **[Your agent, your own sign-in](docs/reference.md#your-agent-your-own-sign-in).** Use Codex, Claude Code, or a local model. [Check usage](docs/reference.md#choose-a-model-and-check-your-usage).
+- **[Desktop tools in this branch](docs/tools.md)** — Inspect GPU profiles, compare training metrics, check remote jobs and verify code changes. See [optional integrations](docs/lab-tools.md).
 - **[Walkthroughs](docs/workflows.md).** [Benchmark endpoints](docs/workflows.md#optimize-inference), [fine-tune a model](docs/workflows.md#try-fine-tuning), or [turn a paper into an experiment](docs/workflows.md#from-paper-to-experiment).
 
 <a name="without-internet"></a>

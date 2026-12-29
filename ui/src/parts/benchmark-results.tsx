@@ -12,10 +12,10 @@ export type Measurements = {
   distributions?: Distributions
   inputTokens?: number | null; outputTokens?: number | null
   inputTokensPerSecond?: number | null; totalTokensPerSecond?: number | null
-  p50TtftMs?: number | null; p95TtftMs?: number | null; ttftCount?: number; activeSeconds?: number; hourlyPrice?: number | null
+  p50TtftMs?: number | null; p95TtftMs?: number | null; p95TpotMs?: number | null; ttftCount?: number; activeSeconds?: number; hourlyPrice?: number | null
   serverQueueCount?: number; serverTtftCount?: number; p95ServerQueueMs?: number | null; p95ServerTtftMs?: number | null
   goodputPerSecond?: number | null; inBudgetPasses?: number | null; latePasses?: number | null
-  missedLatency?: number | null; missedTtft?: number | null; p95MaxTextGapMs?: number | null; gapCount?: number
+  missedLatency?: number | null; missedTtft?: number | null; missedTpot?: number | null; p95MaxTextGapMs?: number | null; gapCount?: number
   count: number; passed: number; failed: number; capped: number; error: number; ungraded: number
   p50Ms: number | null; p95Ms: number | null; requestsPerSecond: number | null; outputTokensPerSecond: number | null
   totalTokens: number | null; tokensPerPass: number | null; totalCostUsd: number | null; costPerPass: number | null
@@ -83,6 +83,7 @@ function MeasurementsTable({ summary, before, after }: { summary: Summary; befor
         {!!(a.ttftCount || b.ttftCount) && <>
           {row("P50 first token", "p50TtftMs", latency)}
           {row("P95 first token", "p95TtftMs", latency)}
+          {(a.p95TpotMs != null || b.p95TpotMs != null) && row("P95 time per output token", "p95TpotMs", latency)}
         </>}
         {!!(a.serverQueueCount || b.serverQueueCount) && <>
           {row("Server queue readings", "serverQueueCount", n => n + " / " + expected, true)}

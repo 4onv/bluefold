@@ -6,7 +6,7 @@ Open **Tools → PyTorch Profiler** from Inference or Post-training. Choose **Ex
 
 Capture a short, representative window after warmup. On the workload host, call `prof.export_chrome_trace("trace.json")` after your [PyTorch profiler](https://docs.pytorch.org/docs/stable/profiler) context exits. Use one rank per file. Copy the resulting JSON to this computer and choose **Choose trace**. Opening a trace never connects to the host or starts the workload.
 
-Use an uncompressed UTF-8 JSON file of at most 16 MiB and 100,000 events. For very large profiles, shorten the capture and omit unnecessary stack and tensor metadata. The reader limits JSON nesting to 128 levels and containers to 500,000.
+Use UTF-8 JSON or gzip-compressed JSON such as a single worker’s `.pt.trace.json.gz` from [vLLM profiling](https://docs.vllm.ai/en/latest/contributing/profiling/). The reader decompresses files ending in `.json.gz` locally. Both the original file and expanded trace must fit within 16 MiB. A trace can contain up to 100,000 events. For very large profiles, shorten the capture and omit unnecessary stack and tensor metadata. The reader limits JSON nesting to 128 levels and containers to 500,000.
 
 Bluefold reads [Chrome trace JSON](https://perfetto.dev/docs/getting-started/other-formats#chrome-json-format) as an event array or an object with a `traceEvents` array. Complete events (`ph` equal to `X`) need a name, timestamp `ts` and nonnegative duration `dur` in microseconds. The reader skips other phases, including begin and end pairs. For example, these events overlap for 20 microseconds.
 

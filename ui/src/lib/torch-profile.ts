@@ -91,3 +91,32 @@ export function parseTorchTrace(text: string): TorchTrace {
   })
   return { events, skipped: rows.length - events, window, coverage, operations: [...operations.values()] }
 }
+
+// vLLM commonly writes one gzip-compressed Chrome trace per worker. Limit the expanded
+// stream as it arrives so the decompressor cannot allocate a full oversized trace.
+export async function readTorchTrace(file: File): Promise<TorchTrace> {
+  const limit = "Choose a trace of at most 16 MiB before and after decompression."
+  if (file.size > torchTraceByteLimit) throw new Error(limit)
+  const compressed = file.name.toLowerCase().endsWith(".json.gz")
+  if (compressed && typeof DecompressionStream === "undefined") throw new Error("Decompress the trace and choose the JSON file.")
+  const stream = compressed ? file.stream().pipeThrough(new DecompressionStream("gzip")) : file.stream()
+  const reader = stream.getReader()
+  const decoder = new TextDecoder("utf-8", { fatal: true })
+  let text = "", size = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > torchTraceByteLimit) break
+      text += decoder.decode(value, { stream: true })
+    }
+    text += decoder.decode()
+  } catch {
+    throw new Error("Choose a readable UTF-8 Chrome trace in JSON or gzip format.")
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+  if (size > torchTraceByteLimit) throw new Error(limit)
+  return parseTorchTrace(text)
+}

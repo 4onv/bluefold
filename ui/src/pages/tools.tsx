@@ -1,19 +1,27 @@
 import { useNativeWindows } from "@/platform"
 import { useEffect, useState } from "react"
-import { ChevronRight, Download, ExternalLink, Trash2 } from "lucide-react"
+import { ChevronDown, ChevronRight, Download, ExternalLink, Trash2 } from "lucide-react"
 import { call, ended, exportsJobs, useAction, useCall, type Task, type Tool } from "@/api"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { at } from "@/route"
-import { reports, reportRoute } from "@/lib/tool-reports"
+import { moreReports, primaryReports, reports, reportRoute } from "@/lib/tool-reports"
 import { OpenReport, type OpenedReport } from "@/parts/open-report"
 import { LlamaBench } from "@/parts/llama-bench"
 import { CudaProfile } from "@/parts/cuda-profile"
 import { TorchProfile } from "@/parts/torch-profile"
 import { NcclResults } from "@/parts/nccl-results"
 import { SanitizerReport } from "@/parts/sanitizer-report"
+import { TestReports, FlightRecorder } from "@/parts/diagnostic-reports"
+import { OptunaTrials, McpSetup } from "@/parts/lab-tools"
+import { ProfileReader } from "@/parts/profile-reader"
+import { TrainingAdapter } from "@/parts/training-adapter"
+import { TrainingTrackers } from "@/parts/training-trackers"
+import { RemoteJobs } from "@/parts/remote-jobs"
+import { ZoteroReader } from "@/parts/zotero-reader"
+import { PrometheusRange } from "@/parts/prometheus-range"
 import { ServingResults } from "@/parts/serving-results"
 import { Detection, EnvironmentCheck, markers, ToolActions, type Inventory, type ToolSupport } from "@/parts/tool-integrations"
 import type { Workspace } from "@/parts/workspaces"
@@ -56,11 +64,32 @@ export default function ToolsPage({ detail, workspace, project }: Context & { de
         </SegmentedControl>
       </>} />
     <nav aria-label="Tool views" className="flex flex-wrap gap-x-4 gap-y-1 border-b">
-      {[{ id: "", title: "Catalog", href: at("tools") }, ...reports.map(r => ({ ...r, href: reportRoute(r, scope) }))].map(view =>
+      {[{ id: "", title: "Catalog", href: at("tools") }, ...primaryReports.map(r => ({ ...r, href: reportRoute(r, scope) }))].map(view =>
         <a key={view.id} href={view.href} aria-current={view.id === (report?.id ?? "") ? "page" : undefined}
           className="-mb-px border-b-2 border-transparent py-2 text-xm font-medium text-muted-foreground hover:text-foreground focus-ring aria-[current=page]:border-foreground aria-[current=page]:text-foreground">{view.title}</a>)}
+      <div className="relative my-1 max-w-full self-center">
+        <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <select className="settings-select max-w-full truncate text-xs focus-ring" aria-label="More tools"
+          value={moreReports.find(r => r === report)?.id ?? ""} onChange={event => {
+            const tool = reports.find(r => r.id === event.target.value)
+            if (tool) location.hash = reportRoute(tool, scope)
+          }}>
+          <option value="" disabled>More tools</option>
+          {moreReports.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}
+        </select>
+      </div>
     </nav>
     {report?.id === "torch" ? <TorchProfile workspace={scope} initial={opened?.id === "torch" ? opened.data : undefined} /> :
+      report?.id === "optuna" ? <OptunaTrials initial={opened?.id === "optuna" ? opened.data : undefined} /> :
+      report?.id === "mcp" ? <McpSetup project={project} key={project} /> :
+      report?.id === "tests" ? <TestReports initial={opened?.id === "tests" ? opened.data : undefined} /> :
+      report?.id === "flight" ? <FlightRecorder workspace={scope} initial={opened?.id === "flight" ? opened.data : undefined} /> :
+      report?.id === "perfetto" ? <ProfileReader workspace={scope} /> :
+      report?.id === "prometheus" ? <PrometheusRange /> :
+      report?.id === "jobs" ? <RemoteJobs /> :
+      report?.id === "zotero" ? <ZoteroReader /> :
+      report?.id === "adapter" ? <TrainingAdapter /> :
+      report?.id === "trackers" ? <TrainingTrackers /> :
       report?.id === "nccl" ? <NcclResults workspace={scope} initial={opened?.id === "nccl" ? opened.data : undefined} /> :
       report?.id === "sanitizer" ? <SanitizerReport workspace={scope} initial={opened?.id === "sanitizer" ? opened.data : undefined} /> :
       report?.id === "nsight" ? <CudaProfile monitoring={false} initial={opened?.id === "nsight" ? opened.data : undefined} /> :

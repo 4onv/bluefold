@@ -31,6 +31,7 @@ type Side = {
 type Config = {
   gpuReference?: string
   gpuHypothesis?: string
+  gpuSignals?: string[]
   before: Side; after: Side; version: string | null; repeats: number; warmup: number
   concurrency: number; timeout: number; optimization?: Plan; confirmOf?: string; refineOf?: string
 }
@@ -225,7 +226,7 @@ function initial(options: Options, optimize: boolean, suggestion?: SweepSuggesti
 function Setup({ project, options, copy, optimize, suggestion }: {
   project: string; options: Options; copy?: Config; optimize: boolean; suggestion?: SweepSuggestion
 }) {
-  const [config, set] = useState<Config>(() => copy ? { ...copy, confirmOf: undefined, refineOf: undefined, gpuReference: undefined, gpuHypothesis: undefined } : initial(options, optimize, suggestion))
+  const [config, set] = useState<Config>(() => copy ? { ...copy, confirmOf: undefined, refineOf: undefined, gpuReference: undefined, gpuHypothesis: undefined, gpuSignals: undefined } : initial(options, optimize, suggestion))
   const tp = suggestion?.tp
   const shared = !!suggestion && !tp
   const fields = shared ? (["before"] as const) : sides
@@ -263,7 +264,7 @@ function Setup({ project, options, copy, optimize, suggestion }: {
     const sameTarget = match && JSON.stringify(match) === JSON.stringify(before.target)
     const gpuReference = optimization.gpu && sameTarget ? suggestion?.gpuReference : undefined
     update({ optimization, concurrency: optimization.levels[0] ?? 1,
-      gpuReference, gpuHypothesis: gpuReference ? suggestion?.gpuHypothesis : undefined })
+      gpuReference, gpuSignals: gpuReference ? suggestion?.gpuSignals : undefined, gpuHypothesis: gpuReference ? suggestion?.gpuHypothesis : undefined })
   }
   function change(key: keyof typeof titles, patch: Partial<Side>) {
     // Consent to host-wide monitoring does not carry over to a different endpoint.
@@ -276,7 +277,7 @@ function Setup({ project, options, copy, optimize, suggestion }: {
       next[other] = { ...next[other], maxTokens: side.maxTokens, temperature: side.temperature, quantization: side.quantization }
     }
     update({ ...(shared ? { before: side, after: side } : next),
-      ...(plan?.gpu && patch.target && { optimization: { ...plan, gpu: false }, gpuReference: undefined, gpuHypothesis: undefined }) })
+      ...(plan?.gpu && patch.target && { optimization: { ...plan, gpu: false }, gpuReference: undefined, gpuHypothesis: undefined, gpuSignals: undefined }) })
   }
   function previewRequests() {
     if (blocked || action.going) return

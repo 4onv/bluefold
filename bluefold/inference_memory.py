@@ -8,7 +8,7 @@ def _scope(record, settings):
     """A serving note may describe a deployment change, so require it to match too."""
     config = record["config"]
     return (record["source"], record["before"], record["after"], config["before"], config["after"],
-            config.get("gpuReference"), config.get("gpuHypothesis"), config.get("version"),
+            config.get("gpuReference"), config.get("gpuHypothesis"), config.get("gpuSignals"), config.get("version"),
             config["repeats"], config["warmup"], config["timeout"], config["concurrency"],
             {key: value for key, value in settings.items() if key != "levels"})
 

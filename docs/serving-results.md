@@ -8,10 +8,13 @@ On supported platforms, choose **Edit serving code** after loading a baseline. T
 
 ## Export on the serving host
 
+- For [NVIDIA AIPerf](https://docs.nvidia.com/aiperf/latest/reference/json-export-schema), open a single-phase `profile_export_aiperf.json`. Use the aggregate export with unit-labelled measurements. Unknown failure counts stay visible as missing. Mixed AIPerf and vLLM or SGLang comparisons hide relative changes because timing definitions may differ.
 - For [vLLM bench serve](https://github.com/vllm-project/vllm/blob/main/vllm/benchmarks/serve.py), add `--save-result` to the benchmark command. Use its JSON result. Detailed request arrays are unnecessary.
 - For [SGLang server traffic](https://github.com/sgl-project/sglang/blob/main/python/sglang/benchmark/server_traffic.py) or [older bench_serving](https://github.com/sgl-project/sglang/blob/v0.5.4/python/sglang/bench_serving.py), pass `--output-file results.jsonl`. Each benchmark appends a summary.
 
 Copy the file to the computer running Bluefold. Use UTF-8, up to 16 MiB per file and 128 summaries. Supply one JSON object or one object per nonempty JSONL line. An invalid record rejects the file.
+
+Choose **Export evidence** to [preview and save a local comparison](lab-tools.md#compare-a-serving-or-training-change) with optional revisions and controls.
 
 ## Try two synthetic summaries
 

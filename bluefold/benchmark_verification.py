@@ -5,13 +5,13 @@ import math
 import sqlite3
 from copy import deepcopy
 
-from .benchmark_metrics import goodput
+from .benchmark_metrics import goodput, tpot
 from .benchmark_optimization import MAXIMIZE, OBJECTIVES, SIDES, rank
 from .engine import Problem
 from .engine.files import digest
 
 
-def _requests(db, record, cases, repeats, levels):
+def _requests(db, record, cases, repeats, levels, *, tokens=False):
     """Read the entire sweep once. Each load occupies a contiguous block of attempts."""
     problem = "Some saved grades are missing or inconsistent. Run a fresh optimization."
     grades = {(i, side): {} for i in range(len(levels)) for side in SIDES}
@@ -27,6 +27,8 @@ def _requests(db, record, cases, repeats, levels):
             if not isinstance(answer, dict) or (item, attempt) in point:
                 raise Problem(problem)
             point[item, attempt] = {k: answer.get(k) for k in ("status", "elapsedMs", "ttftMs")}
+            if tokens:
+                point[item, attempt]["outputTokens"] = answer.get("outputTokens")
     except (sqlite3.DatabaseError, ValueError, TypeError, RecursionError):
         raise Problem(problem) from None
     return grades
@@ -58,7 +60,8 @@ def review(db, record, options, *, stale=False, observations=None):
     rows = {}
     if complete and not stale and [row["level"] for row in levels] == options["levels"]:
         try:
-            rows = observations if observations is not None else _requests(db, record, cases, repeats, levels)
+            rows = observations if observations is not None else _requests(
+                db, record, cases, repeats, levels, tokens=options.get("maxTpotMs") is not None)
         except Problem:
             # Other goals can still display their original aggregate measurements.
             pass
@@ -77,6 +80,12 @@ def review(db, record, options, *, stale=False, observations=None):
             if values["goodputPerSecond"] is not None and point.get("requestsPerSecond") != expected / point["activeSeconds"]:
                 values = goodput([], options, expected, None)
             point.update(values)
+            if options.get("maxTpotMs") is not None:
+                times = [tpot(r) for r in observed.values()]
+                point["p95TpotMs"] = (sorted(times)[math.ceil(.95 * expected) - 1]
+                                      if len(times) == expected and None not in times else None)
+            else:
+                point.pop("missedTpot", None)
             if options["goal"] == "goodput" and values["goodputPerSecond"] is not None:
                 # Apply aggregate eligibility to the same set of requests as the per-request budgets.
                 for key, field in (("elapsedMs", "p95Ms"), ("ttftMs", "p95TtftMs")):
@@ -102,6 +111,8 @@ def _measure(db, record, choice, options, observations=None):
                 raise Problem("Every measured request needs a grade. Check request errors and output limits.")
             if (point["passed"] or options["goal"] == "goodput") and point[field] is None:
                 raise Problem("The goal measurement is missing. Check request timing, usage and prices.")
+            if options.get("maxTpotMs") is not None and point.get("p95TpotMs") is None:
+                raise Problem("TPOT needs streaming and two or more reported output tokens per reply.")
             if options["maxTtftMs"] is not None and point["p95TtftMs"] is None:
                 raise Problem("Some first-token times are missing. Check the streaming responses.")
 
@@ -120,14 +131,16 @@ def source(db, original, config, targets, workload):
     if (original["source"] != workload or not original.get("optimization")
             or saved.get("gpuReference") != config.get("gpuReference")
             or saved.get("gpuHypothesis") != config.get("gpuHypothesis")
+            or saved.get("gpuSignals") != config.get("gpuSignals")
             or any(original[k] != targets[k] for k in SIDES)
             or any(saved[k] != config[k] for k in (*SIDES, "version", "concurrency", "timeout", "warmup", "repeats"))
             or any(saved["optimization"][k] != options[k] for k in ("levels", "gpu", "stream"))):
         raise Problem("The workload, destinations, prices or run settings changed. Start a new optimization.")
     report = original["optimization"]
     observations = None
-    if options["goal"] == "goodput":
-        observations = _requests(db, original, len(original["names"]), saved["repeats"], report["levels"])
+    if options["goal"] == "goodput" or options.get("maxTpotMs") is not None:
+        observations = _requests(db, original, len(original["names"]), saved["repeats"], report["levels"],
+                                 tokens=options.get("maxTpotMs") is not None)
         reviewed = review(db, original, options, observations=observations)
     else:
         # Retain the original proof format for existing saved verifications.
@@ -166,7 +179,7 @@ def compare(db, original, repeat):
         result["hardware"] = gpu_experiment.hardware(original, repeat, reference)
         if code := config.get("gpuHypothesis"):
             if result["hardware"]["status"] == "matched":
-                result["hypothesis"] = gpu_experiment.check(original, repeat, code, reference)
+                result["hypothesis"] = gpu_experiment.replay(original, repeat, code, reference, config.get("gpuSignals"))
             else:
                 result["hypothesis"] = dict(status="inconclusive", reason="First verify the same GPU at every load.")
     report = repeat["optimization"]

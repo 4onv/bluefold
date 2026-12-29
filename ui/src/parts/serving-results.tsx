@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react"
 import { EditExperiment } from "./code-launch"
+import { EvidenceNote } from "./evidence-note"
 import { Button } from "@/components/ui/button"
 import { Dropzone, DropzoneHeader, DropzoneTitle, DropzoneTrigger } from "@/components/ui/dropzone"
 import { SectionHeader } from "@/components/ui/page-header"
@@ -99,6 +100,7 @@ function Measurements({ baseline, candidate }: { baseline?: ServingRun; candidat
       </table>
     </div>
     <p className="text-muted-foreground">TTFT measures time to the first token. TPOT averages time per token after the first in each request. ITL measures gaps between tokens. A dash means unavailable. Zero token timings may indicate missing streaming data and are omitted.</p>
+    {baseline && <EvidenceNote kind="serving" baseline={baseline} candidate={candidate} />}
   </div>
 }
 
@@ -134,7 +136,7 @@ export function ServingResults({ initial }: { initial?: ServingRun[] }) {
   const [candidate, setCandidate] = useState<ServingRun>()
   const [generation, replace] = useState(0)
   return <section aria-label="Serving benchmarks" className="grid min-w-0 gap-3">
-    <SectionHeader title="Serving benchmarks" description="Compare vLLM and SGLang summary exports locally. Files stay on this device."
+    <SectionHeader title="Serving benchmarks" description="Compare AIPerf, vLLM and SGLang summary exports locally. Files stay on this device."
       actions={(baseline || candidate) && <Button variant="ghost" size="sm" onClick={() => {
         setBaseline(undefined); setCandidate(undefined); replace(value => value + 1)
       }}>Clear results</Button>} />
@@ -146,7 +148,7 @@ export function ServingResults({ initial }: { initial?: ServingRun[] }) {
     {baseline && <div><ServingTask baseline={baseline} /></div>}
     <details className="text-xs leading-5 text-muted-foreground">
       <summary className="cursor-pointer focus-ring">How to export serving results</summary>
-      <p className="mt-2">Add <code>--save-result</code> to <code>vllm bench serve</code> or use <code>--output-file results.jsonl</code> in SGLang’s serving benchmark. Choose one run per side. You can use the same JSONL file twice. Only aggregate fields are compared.</p>
+      <p className="mt-2">Choose a single <code>profile_export_aiperf.json</code> from NVIDIA AIPerf. Add <code>--save-result</code> to <code>vllm bench serve</code> or use <code>--output-file results.jsonl</code> in SGLang’s serving benchmark. Choose one run per side. You can use the same JSONL file twice. Only aggregate fields are compared.</p>
     </details>
   </section>
 }

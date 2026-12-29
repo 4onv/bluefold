@@ -16,13 +16,25 @@ def _nonnegative(value):
     return type(value) in (int, float) and 0 <= value <= sys.float_info.max
 
 
+def tpot(row):
+    """Estimate ms per output token after first text when usage is reported."""
+    elapsed, first, tokens = row.get("elapsedMs"), row.get("ttftMs"), row.get("outputTokens")
+    if (_nonnegative(elapsed) and _nonnegative(first) and first <= elapsed
+            and type(tokens) is int and 1 < tokens <= 10**12):
+        return (elapsed - first) / (tokens - 1)
+    return None
+
+
 def goodput(rows, options, expected, seconds):
-    """Count exact matches within both individual budgets, including their overlap once."""
+    """Count exact matches within all individual budgets, including their overlap once."""
     unknown = dict(goodputPerSecond=None, inBudgetPasses=None, latePasses=None, missedLatency=None, missedTtft=None)
+    token_limit = options.get("maxTpotMs")
+    if token_limit is not None:
+        unknown["missedTpot"] = None
     if not expected or not _nonnegative(seconds) or not seconds:
         return unknown
     latency_limit, first_limit = options.get("maxP95Ms"), options.get("maxTtftMs")
-    seen = in_budget = late = missed_latency = missed_first = 0
+    seen = in_budget = late = missed_latency = missed_first = missed_token = 0
     for row in rows:
         if not isinstance(row, dict) or row.get("status") not in _GRADED:
             return unknown
@@ -31,18 +43,24 @@ def goodput(rows, options, expected, seconds):
                 or first_limit is not None and first is None
                 or first is not None and (not _nonnegative(first) or first > elapsed)):
             return unknown
+        token_time = tpot(row)
+        if token_limit is not None and token_time is None:
+            return unknown
         seen += 1
         if row["status"] == "passed":
             slow = latency_limit is not None and elapsed > latency_limit
             delayed = first_limit is not None and first > first_limit
             missed_latency += slow
             missed_first += delayed
-            late += slow or delayed
-            in_budget += not (slow or delayed)
+            over_token = token_limit is not None and token_time > token_limit
+            missed_token += over_token
+            late += slow or delayed or over_token
+            in_budget += not (slow or delayed or over_token)
     if seen != expected or not math.isfinite(in_budget / seconds):
         return unknown
     return dict(goodputPerSecond=in_budget / seconds, inBudgetPasses=in_budget, latePasses=late,
-                missedLatency=missed_latency, missedTtft=missed_first)
+                missedLatency=missed_latency, missedTtft=missed_first,
+                **({"missedTpot": missed_token} if token_limit is not None else {}))
 
 
 def _gap(row):
@@ -128,8 +146,7 @@ def _side(records, seconds, expected, hourly):
     distributions = dict(
         latencyMs=_distribution(r["elapsedMs"] for r in completed),
         ttftMs=_distribution(r.get("ttftMs") for r in completed),
-        tpotMs=_distribution((r["elapsedMs"] - r["ttftMs"]) / (r["outputTokens"] - 1)
-                             for r in completed if r.get("ttftMs") is not None and (r.get("outputTokens") or 0) > 1),
+        tpotMs=_distribution(tpot(r) for r in completed),
         inputTokens=_distribution(inputs),
         outputTokens=_distribution(outputs),
         maxTextGapMs=_distribution(_gap(r) for r in completed),
@@ -153,7 +170,7 @@ def _side(records, seconds, expected, hourly):
         return value / seconds if seconds and value is not None else None
 
     return dict(count=len(records), **{s: counts[s] for s in _STATUSES}, distributions=distributions,
-                p50TtftMs=complete("ttftMs", "p50"), p95TtftMs=complete("ttftMs"),
+                p50TtftMs=complete("ttftMs", "p50"), p95TtftMs=complete("ttftMs"), p95TpotMs=complete("tpotMs"),
                 ttftCount=distributions["ttftMs"]["count"], activeSeconds=seconds,
                 p95MaxTextGapMs=complete("maxTextGapMs"), gapCount=distributions["maxTextGapMs"]["count"],
                 p95ServerQueueMs=complete("serverQueueMs"), serverQueueCount=distributions["serverQueueMs"]["count"],

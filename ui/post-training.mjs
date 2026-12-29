@@ -69,7 +69,8 @@ try {
   })
   const errors = [], calls = []
   browser = await chromium.launch()
-  page = await browser.newPage({ viewport: { width: 1240, height: 880 } })
+  // Exercise the controls without relying on dialog zoom frames under parallel CI load.
+  page = await browser.newPage({ viewport: { width: 1240, height: 880 }, reducedMotion: "reduce" })
   page.setDefaultTimeout(13000)
   page.on("pageerror", e => errors.push(e.message))
   await page.route("**/*", route => {

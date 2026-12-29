@@ -10,7 +10,7 @@ _SERVING = {
     "before": dict(quantization="BF16", hourlyPrice=2.40, inputPrice=None),
     "after": dict(quantization="INT4", hourlyPrice=1.20, inputPrice=None),
 }
-_LIMITS = {"goal", "minPassRate", "maxP95Ms", "maxTtftMs", "minRequestsPerSecond"}
+_LIMITS = {"goal", "minPassRate", "maxP95Ms", "maxTtftMs", "maxTpotMs", "minRequestsPerSecond"}
 _REPLIES = ("settled", "pending", "unknown", "settled", "unknown", "pending", "settled", "unknown")
 # One simulated request per refund. Two requests miss the 250 ms budget at load four.
 _ELAPSED_MS = {

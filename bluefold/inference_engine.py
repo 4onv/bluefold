@@ -72,6 +72,12 @@ _SERIES = {
             "iteration_tokens_total_count": "steps",
             "iteration_tokens_total_sum": "stepTokens",
             "request_success_total": "requests",
+            "prefix_cache_hits_total": "prefixHits",
+            "prefix_cache_queries_total": "prefixQueries",
+            "num_preemptions_total": "preemptions",
+            "prefix_cache_hits": "prefixHits",
+            "prefix_cache_queries": "prefixQueries",
+            "num_preemptions": "preemptions",
             "request_queue_time_seconds_bucket": "queueP95Ms",
             "request_prefill_time_seconds_bucket": "prefillP95Ms",
             "request_decode_time_seconds_bucket": "decodeP95Ms",
@@ -93,6 +99,15 @@ _SERIES = {
         "llamacpp:requests_processing": "running",
         "llamacpp:requests_deferred": "waiting",
     },
+    "Triton": {
+        "nv_inference_request_success": "requests",
+        "nv_inference_request_failure": "failed",
+        "nv_inference_count": "inferences",
+        "nv_inference_exec_count": "executions",
+        "nv_inference_pending_request_count": "waiting",
+        "nv_inference_request_duration_us": "requestUs",
+        "nv_inference_queue_duration_us": "queueUs",
+    },
     "TGI": {
         "tgi_batch_current_size": "batchSize",
         "tgi_queue_size": "waiting",
@@ -110,7 +125,8 @@ _GAUGES = {"running", "waiting", "kvCachePct", "batchSize"}
 _LATENCIES = {"ttftP95Ms", "queueP95Ms", "prefillP95Ms", "decodeP95Ms", "tpotP95Ms", "itlP95Ms", "e2eP95Ms"}
 _OUTPUTS = _GAUGES | _LATENCIES | {
     "inputTokens", "outputTokens", "inputTokensPerSecond", "outputTokensPerSecond",
-    "requestsPerSecond", "tokensPerStep",
+    "requestsPerSecond", "tokensPerStep", "prefixCacheHitPct", "preemptionsPerSecond", "preemptions",
+    "failedPerSecond", "inferencesPerSecond", "executionsPerSecond", "batchMean", "requestMeanMs", "queueMeanMs",
 }
 _MODEL_KEYS = {"model", "model_name", "served_model_name", "model_id"}
 _REPLICA_KEYS = {
@@ -200,7 +216,7 @@ def _fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def _select(rows, model, notes):
+def _select(rows, model, notes, framework=None):
     models = {v for _, labels, _ in rows for k, v in labels.items() if k in _MODEL_KEYS}
     selected = model or (next(iter(models)) if len(models) == 1 else None)
     if models and selected not in models:
@@ -213,10 +229,12 @@ def _select(rows, model, notes):
     # Never combine different replicas, even if one exports only counters and
     # the other only gauges. The endpoint must expose one unambiguous replica.
     replicas = {}
+    keys = _REPLICA_KEYS | {"version"} if framework == "Triton" else _REPLICA_KEYS
     for _, labels, _ in rows:
-        for key in _REPLICA_KEYS & labels.keys():
+        for key in keys & labels.keys():
             if replicas.setdefault(key, labels[key]) != labels[key]:
-                notes.append("Multiple replicas or ranks detected. Point the monitor at one replica.")
+                notes.append("Multiple Triton model versions detected. Choose one version." if key == "version" else
+                             "Multiple replicas or ranks detected. Point the monitor at one replica.")
                 return [], None, {}
     return rows, selected, replicas
 
@@ -243,6 +261,8 @@ def _series(rows, framework, notes):
         scope = identity.copy()
         if framework == "SGLang" and field not in _GAUGES and "is_streaming" in scope:
             scope["is_streaming"] = None
+        if field == "failed" and "reason" in scope:
+            scope["reason"] = None
         if field == "requests" and "finished_reason" in scope:
             scope["finished_reason"] = None
         if scopes.setdefault(field, (name, scope)) != (name, scope):
@@ -318,9 +338,14 @@ def _total(series, key):
 def inspect_metrics(text: str, model: str | None = None, *, previous: dict | None = None,
                     seconds: float | None = None, metadata: dict | None = None) -> dict:
     """Inspect one scrape. Only pass back the opaque state for the same endpoint."""
+    return inspect_samples(prometheus_samples(text), model, previous=previous, seconds=seconds, metadata=metadata)
+
+
+def inspect_samples(samples, model=None, *, previous=None, seconds=None, metadata=None):
+    """Use identical model selection, interval counters and histogram logic for live and range data."""
     metadata = metadata if isinstance(metadata, dict) else {}
     notes, rows, scraped, starts = [], [], set(), []
-    for name, labels, value in prometheus_samples(text):
+    for name, labels, value in samples:
         if name == "process_start_time_seconds":
             starts.append(value)
         if name in _ENGINES:
@@ -334,7 +359,7 @@ def inspect_metrics(text: str, model: str | None = None, *, previous: dict | Non
         notes.append("Conflicting engine signatures." if scraped else "No supported engine signature found.")
         return result
 
-    selected, model, replicas = _select(rows, model, notes)
+    selected, model, replicas = _select(rows, model, notes, framework)
     if rows and not selected:
         return result
     if not rows:
@@ -365,12 +390,24 @@ def inspect_metrics(text: str, model: str | None = None, *, previous: dict | Non
         if delta is None:
             result["state"]["counterReset"] = True
             delta = {}
-        for key in ("inputTokens", "outputTokens", "requests"):
+        for key in ("inputTokens", "outputTokens", "requests", "failed", "inferences", "executions", "preemptions"):
             count = _total(delta, key)
             if count is None and key == "requests":
                 count = _total(delta, "completed")
             if count is not None:
                 metrics[key + "PerSecond"] = count / seconds
+        metrics["preemptions"] = _total(delta, "preemptions")
+        if (queries := _total(delta, "prefixQueries")) and "prefixHits" in delta and delta["prefixHits"].keys() == delta["prefixQueries"].keys():
+            hits = _total(delta, "prefixHits")
+            if hits <= queries:
+                metrics["prefixCacheHitPct"] = 100 * hits / queries
+        if framework == "Triton":
+            if (executions := _total(delta, "executions")) and "inferences" in delta and delta["inferences"].keys() == delta["executions"].keys():
+                metrics["batchMean"] = _total(delta, "inferences") / executions
+            if (successes := _total(delta, "requests")) and not _total(delta, "failed"):
+                for counter, key in (("requestUs", "requestMeanMs"), ("queueUs", "queueMeanMs")):
+                    if counter in delta and delta[counter].keys() == delta["requests"].keys():
+                        metrics[key] = _total(delta, counter) / successes / 1000
         if (steps := _total(delta, "steps")) and "stepTokens" in delta and delta["steps"].keys() == delta["stepTokens"].keys():
             metrics["tokensPerStep"] = _total(delta, "stepTokens") / steps
         for key in _LATENCIES:
