@@ -9,11 +9,17 @@ import { count } from "@/lib/words"
 const extensions: Record<string, string> = {
   py: "Python", pyi: "Python", js: "JavaScript", jsx: "JavaScript", mjs: "JavaScript", cjs: "JavaScript",
   ts: "TypeScript", tsx: "TypeScript", json: "JSON", jsonc: "JSON",
+  cu: "CUDA", cuh: "CUDA", yaml: "YAML", yml: "YAML", toml: "TOML",
 }
 
 // Line-local highlighting only. Source is always rendered as React text, including HTML and JSX.
-const literals = /"(?:\\.|[^"\\\r\n])*"?|'(?:\\.|[^'\\\r\n])*'?|`(?:\\.|[^`\\\r\n])*`?|\b(?:true|false|null|True|False|None|undefined|\d+(?:\.\d+)?)\b/
-const python = /#.*|\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|if|import|in|is|lambda|not|or|pass|raise|return|try|while|with|yield)\b/
+const literals = /"(?:\\.|[^"\\\r\n])*"?|'(?:\\.|[^'\\\r\n])*'?|`(?:\\.|[^`\\\r\n])*`?|\b(?:true|false|null|True|False|None|undefined|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?[fF]?)\b/
+const syntax: Record<string, RegExp> = {
+  Python: /#.*|\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|if|import|in|is|lambda|not|or|pass|raise|return|try|while|with|yield)\b/,
+  CUDA: /\/\/.*|\/\*.*?\*\/|\b(?:include|define|pragma|ifdef|ifndef|endif|__(?:global|device|host|shared|constant|restrict|forceinline|launch_bounds)__|__syncthreads|threadIdx|blockIdx|blockDim|gridDim|warpSize|dim3|auto|bool|break|case|char|class|const|constexpr|continue|default|double|else|float|for|half|if|inline|int|long|namespace|nullptr|return|short|size_t|static|struct|switch|template|typename|unsigned|using|void|volatile|while)\b/,
+  YAML: /#.*|\b[\w.-]+(?=[ \t]*:(?:\s|$))/,
+  TOML: /#.*|^[ \t]*\[\[?[\w.-]+\]\]?|\b[\w.-]+(?=[ \t]*=)/,
+}
 const script = /\/\/.*|\/\*.*?\*\/|\b(?:as|async|await|break|case|catch|class|const|continue|default|else|export|extends|finally|for|from|function|if|import|in|interface|let|new|of|return|switch|throw|try|type|typeof|var|while|yield)\b/
 
 function highlight(line: string, tokens?: RegExp) {
@@ -47,9 +53,8 @@ function Source({ path, content }: Props) {
     const lines = content.match(/[^\r\n]*(?:\r\n?|\n)|[^\r\n]+$/g) ?? []
     // Avoid thousands of elements for generated files or a dense minified bundle.
     const plain = lines.length > 5000
-    const syntax = language === "Python" ? python : script
     const tokens = language && !plain && content.length <= 80_000
-      ? new RegExp(literals.source + "|" + syntax.source, "g") : undefined
+      ? new RegExp(literals.source + "|" + (syntax[language] ?? script).source, "g") : undefined
     let start = 0
     const rows = (plain ? [content] : lines).map(text => {
       const row = { start, text, body: highlight(text, tokens) }

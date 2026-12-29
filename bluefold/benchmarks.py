@@ -10,8 +10,10 @@ from pathlib import Path
 
 from . import (
     benchmark_optimization,
+    benchmark_verification,
     computers,
     inference_experiments,
+    inference_memory,
     platforms,
     traces,
 )
@@ -22,6 +24,13 @@ from .engine.project import Project
 
 tasks.WORK["benchmark"] = "bluefold.benchmark_runner"
 _SIDES = ("before", "after")
+_GPU_HYPOTHESES = {
+    "queue": "queue pressure",
+    "prefill": "prefill delay",
+    "decode_traffic": "memory pressure during decoding",
+    "memory_capacity": "limited GPU memory headroom",
+    "thermal_clock": "falling SM clocks as the GPU warms",
+}
 _CHANGED = "The workload, settings or destination changed. Preview the requests again."
 _MISSING = "This benchmark is no longer in the project."
 
@@ -39,7 +48,8 @@ def _settings(config):
             raise Problem(f"Set {label} between {low} and {high}.")
         return value
 
-    if not isinstance(config, dict) or config.keys() - {*_SIDES, "version", "repeats", "warmup", "concurrency", "timeout", "optimization"}:
+    if not isinstance(config, dict) or config.keys() - {*_SIDES, "version", "repeats", "warmup", "concurrency", "timeout",
+                                                      "optimization", "confirmOf", "refineOf", "gpuReference", "gpuHypothesis", "gpuSignals"}:
         raise Problem("Check the benchmark settings.")
     version = config.get("version")
     if version is not None:
@@ -69,6 +79,32 @@ def _settings(config):
         if "concurrency" in config and config["concurrency"] != options["levels"][0]:
             raise Problem("Start concurrency at the lowest selected level.")
         result["concurrency"] = options["levels"][0]
+    if "gpuReference" in config:
+        ref = config["gpuReference"]
+        if not extra or not result["optimization"]["gpu"] or not isinstance(ref, str) or not re.fullmatch("[0-9a-f]{64}", ref):
+            raise Problem("Choose a monitored GPU and enable GPU sampling for this optimization.")
+        result["gpuReference"] = ref
+    if "gpuHypothesis" in config:
+        code = config["gpuHypothesis"]
+        if not isinstance(code, str) or code not in _GPU_HYPOTHESES or "gpuReference" not in result:
+            raise Problem("Choose a GPU hypothesis from a monitored device and enable GPU sampling.")
+        if result["before"] != result["after"]:
+            raise Problem("A GPU hypothesis requires identical destinations and settings. Vary only client concurrency.")
+        result["gpuHypothesis"] = code
+    if "gpuSignals" in config:
+        from .gpu_diagnosis import valid_signals
+
+        if not valid_signals(result.get("gpuHypothesis"), config["gpuSignals"]):
+            raise Problem("Choose the original signals for this GPU hypothesis.")
+        result["gpuSignals"] = config["gpuSignals"]
+    if "confirmOf" in config and "refineOf" in config:
+        raise Problem("Choose either verification or a new concurrency probe.")
+    for field in ("confirmOf", "refineOf"):
+        if field in config:
+            key = config[field]
+            if not extra or not isinstance(key, str) or not re.fullmatch("benchmark-[0-9a-f]{32}", key):
+                raise Problem("Choose a saved optimization to verify." if field == "confirmOf" else "Choose a saved optimization to refine.")
+            result[field] = key
     return result
 
 
@@ -129,8 +165,15 @@ def packet(project, config, stamp=None):
     platforms.require_training()
     config = _settings(config)
     targets = {key: benchmark_transport.describe(config[key]["target"]) for key in _SIDES}
+    if "gpuHypothesis" in config and targets["before"] != targets["after"]:
+        raise Problem(_CHANGED, "not_ready")
+    verification = refinement = None
     with traces.store(project) as db:
         rows = _workload(db, config["version"])
+        if key := config.get("confirmOf"):
+            verification, _ = benchmark_verification.source(db, get(db, key), config, targets, digest(rows))
+        elif key := config.get("refineOf"):
+            refinement, proof = _refinement_source(db, get(db, key), config, targets, digest(rows))
     questions = check_reserved(project, rows)
     requests = 2 * (len(rows) * config["repeats"] + config["warmup"])
     optimization = config.get("optimization")
@@ -149,18 +192,36 @@ def packet(project, config, stamp=None):
         warnings.append("Both sides use the same destination. Server caching may affect repeated requests.")
     if config["concurrency"] > len(rows):
         warnings.append("Concurrency is limited by the number of cases in one attempt.")
+    gpu_query = None
     if optimization and optimization["gpu"]:
-        from .benchmark_gpu import location
+        from .benchmark_gpu import fields, location, query
 
         hosts = {t["host"] if location(t) == "ssh" else "this computer" for t in targets.values() if location(t)}
         if not hosts:
             raise Problem("GPU sampling requires a saved SSH host or a loopback endpoint.")
         warnings.append("nvidia-smi measures all GPU workloads on " + ", ".join(sorted(hosts)) + ".")
+        identify = "gpuReference" in config
+        warnings.append("GPU fields include " + fields(identify).replace(",", ", ") + ".")
+        if identify:
+            # Bind the expanded command without changing approvals for the original eight fields.
+            gpu_query = query(identify)
+            warnings.append("Bluefold compares the GPU UUID with the monitored device and saves only a local fingerprint of the UUID. "
+                            "Host samples cannot identify which GPU handled a request.")
+    if code := config.get("gpuHypothesis"):
+        warnings.append(f"Test the hypothesis of {_GPU_HYPOTHESES[code]} by varying only client concurrency. "
+                        "A separate approved repeat checks the original signals. Proxy measurements leave the pattern inconclusive.")
     if stamp is not None and (not isinstance(stamp, str) or not re.fullmatch("[0-9a-f]{96}", stamp)):
         raise Problem(_CHANGED, "not_ready")
     # The nonce makes retries of one submission idempotent while allowing deliberate reruns.
     nonce = stamp[:32] if stamp is not None else uuid.uuid4().hex
-    seal = nonce + digest([nonce, project, config, targets, rows])
+    reviewed = [nonce, project, config, targets, rows]
+    if gpu_query:
+        reviewed.append(gpu_query)
+    if verification:
+        reviewed.append(verification)
+    elif refinement:
+        reviewed.append([refinement, proof])
+    seal = nonce + digest(reviewed)
     if stamp is not None and seal != stamp:
         raise Problem(_CHANGED, "not_ready")
     preview = dict(**targets, stamp=seal, cases=[dict(name=r["name"], prompt=r["prompt"]) for r in rows],
@@ -168,6 +229,12 @@ def packet(project, config, stamp=None):
                    warnings=warnings)
     if optimization:
         preview["optimization"] = optimization
+    if code:
+        preview["gpuHypothesis"] = code
+    if verification:
+        preview["verification"] = verification
+    elif refinement:
+        preview["refinement"] = refinement
     return preview, config, rows
 
 
@@ -212,6 +279,8 @@ def run_benchmark(project, config, stamp, approved=False):
     record = dict(id=key, createdAt=now(), state="waiting", reason="Starting benchmark", done=0, total=preview["requests"],
                   config=config, before=preview["before"], after=preview["after"], source=digest(rows),
                   names=[r["name"] for r in rows], summary=None, warnings=preview["warnings"])
+    if "verification" in preview:
+        record["verificationSource"] = preview["verification"]
     with traces.store(project, writing=True) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS inference_benchmarks (
             id TEXT PRIMARY KEY, approval TEXT UNIQUE NOT NULL, record TEXT NOT NULL)""")
@@ -260,13 +329,78 @@ def _current(db, record):
     return rows if record["source"] == digest(rows) else None
 
 
+def _refinement_source(db, original, config, targets, workload):
+    """Recompute the interval under reviewed limits and bind the new approval to the saved grades."""
+    saved = original["config"]
+    options = config["optimization"]
+    if (not original.get("optimization") or original["source"] != workload
+            or saved.get("gpuReference") != config.get("gpuReference")
+            or saved.get("gpuHypothesis") != config.get("gpuHypothesis")
+            or saved.get("gpuSignals") != config.get("gpuSignals")
+            or any(original[k] != targets[k] for k in _SIDES)
+            or any(saved[k] != config[k] for k in (*_SIDES, "version", "concurrency", "timeout", "warmup", "repeats"))
+            or any(saved["optimization"][k] != options[k] for k in ("stream", "gpu"))):
+        raise Problem("The workload, destinations, prices or run settings changed. Start a new optimization.")
+    levels = saved["optimization"]["levels"]
+    observations = None
+    if options["goal"] == "goodput" or options.get("maxTpotMs") is not None:
+        observations = benchmark_verification._requests(db, original, len(original["names"]), saved["repeats"], levels,
+                                                        tokens=options.get("maxTpotMs") is not None)
+    report = benchmark_verification.review(db, original, dict(options, levels=levels), observations=observations)
+    grades = _check_refinement(db, original, report, observations)
+    if not (probe := report.get("refinement")):
+        raise Problem("This optimization no longer supports a probe under the reviewed limits.", "not_ready")
+    if options["levels"] != sorted({levels[0], probe["lower"], probe["level"], probe["upper"]}):
+        raise Problem("Use the original baseline, recommended load, midpoint and adjacent higher load.")
+    evidence = [original, grades]
+    if observations is not None:
+        evidence.append([sorted(point.items()) for point in observations.values()])
+    return probe, digest(evidence)
+
+
+def _check_refinement(db, record, report, observations=None):
+    """A missing or edited saved answer must never become a new trial proposal."""
+    proposal = report.get("refinement")
+    if not proposal:
+        return
+    if record["state"] == "done" and record["done"] == record["total"] and report["complete"]:
+        try:
+            passes = benchmark_verification._grades(db, record, len(record["names"]), record["config"]["repeats"],
+                                                    report["levels"], observations)
+            index = report["settings"]["levels"].index(proposal["lower"])
+            side = proposal["side"]
+            if passes[0, "before"] <= passes[index, side] <= passes[index + 1, side]:
+                return [sorted(items) for items in passes.values()]
+        except (Problem, KeyError, ValueError):
+            pass
+    report.pop("refinement")
+
+
 @call
 def benchmark_result(project, id):
     project = _project(project)
     with traces.store(project) as db:
         result = _live(get(db, id), project)
         stale = _current(db, result) is None
+        if result.get("optimization"):
+            report = result["optimization"] = benchmark_verification.review(db, result, result["config"]["optimization"], stale=stale)
+            if not stale:
+                _check_refinement(db, result, report)
+                inference_memory.recall(db, result, report)
+        if (key := result["config"].get("confirmOf")) and result["state"] in tasks.ENDED:
+            try:
+                if stale:
+                    raise Problem("The original workload changed or is unavailable.")
+                result["verification"] = benchmark_verification.compare(db, get(db, key), result)
+            except Problem as exc:
+                reason = "The original sweep is no longer available." if exc.code == "not_found" else str(exc)
+                result["verification"] = dict(status="inconclusive", reason=reason, missingSource=exc.code == "not_found")
+                if result["config"].get("gpuReference"):
+                    result["verification"]["hardware"] = dict(status="inconclusive", reason="The paired sweeps could not be verified.")
+                if result["config"].get("gpuHypothesis"):
+                    result["verification"]["hypothesis"] = dict(status="inconclusive", reason="The paired sweeps could not be verified.")
     if stale and result.get("optimization"):
+        result["optimization"].pop("refinement", None)
         result["optimization"].update(recommendation=None, reason="The workload changed. Review a fresh run.")
     return dict(result, stale=stale)
 
@@ -274,16 +408,19 @@ def benchmark_result(project, id):
 @call
 def review_optimization(project, id, limits):
     """Change the goal and thresholds on existing evidence without calling either target."""
-    allowed = {"goal", "minPassRate", "maxP95Ms", "maxTtftMs", "minRequestsPerSecond"}
+    allowed = {"goal", "minPassRate", "maxP95Ms", "maxTtftMs", "maxTpotMs", "minRequestsPerSecond"}
     if not isinstance(limits, dict) or limits.keys() - allowed:
         raise Problem("Only the optimization goal and limits can be changed in a review.")
     with traces.store(_project(project)) as db:
         record = get(db, id)
         if record["state"] != "done" or not record.get("optimization") or _current(db, record) is None:
             raise Problem("Choose a completed optimization with unchanged cases.", "not_ready")
-    config = record["config"]
-    options = benchmark_optimization.settings({**config["optimization"], **limits}, config)
-    return benchmark_optimization.rank(options, record["optimization"]["levels"], True)
+        config = record["config"]
+        options = benchmark_optimization.settings({**config["optimization"], **limits}, config)
+        report = benchmark_verification.review(db, record, options)
+        _check_refinement(db, record, report)
+        inference_memory.recall(db, record, report)
+        return report
 
 
 def answer_slot(config, level, attempt):
@@ -359,12 +496,17 @@ def entries(db, project):
         if state == "done" and (report := entry.get("optimization")):
             if _current(db, entry) is None:
                 status, detail = "stale", "The workload changed · Review a fresh run"
+            elif report["settings"]["goal"] == "goodput" and report["recommendation"]:
+                # Avoid claiming a winner before inspecting individual saved timings in the full view.
+                status, detail = "review", f"Review goodput · {len(report['levels'])} levels tested"
             elif best := report["recommendation"]:
                 status = "review"
                 label = "Baseline" if best["side"] == "before" else "Candidate"
                 detail = f"{label} · Concurrency {best['level']} · {len(report['levels'])} levels tested"
             else:
                 detail = "No recommendation · Review limits"
+        if "confirmOf" in entry["config"]:
+            detail = "Verification · " + detail
         yield dict(id=key, workspace="inference", kind="optimization" if optimizing else "benchmark", status=status, ref=dict(benchmarkId=key),
                    title=f"{entry['before']['model']} → {entry['after']['model']}",
                    subtitle=f"{entry['config']['version'] or 'Refund example'} · {state}",

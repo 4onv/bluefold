@@ -19,9 +19,21 @@ echo "$demo"
 3. Choose **Run and capture**. In **Calls**, select the failed tool call and its successful retry. **Timing** shows how long each took. In **Workflow**, look for the unvisited branch marked **Not observed**.
 4. Choose **Inspect saved run**. The task stays unverified until you supply evidence. Use [**Label task**](eval.md#connect-an-agent) to record expected and observed answers.
 
+## Test and improve a Python function
+
+In a source build on macOS, Linux or WSL 2, choose **My app → Detect → Auto improve**. You can also start from a completed local capture in the same view. A public top-level function must accept one text argument. Sync and async functions can return a nonempty string or a dictionary with `response` and optional `inputTokens`, `outputTokens`, `costUsd`, `toolCalls` and `toolErrors`.
+
+1. Use a new version name. Add 2–12 distinct tasks, including one that should keep passing. Alternatively, select an existing version with 2–12 real exact-answer checks. Simulations, external verdicts, state checks and incomplete answers are excluded.
+2. Choose **Review checks** and inspect the interpreter, entry, tasks and expected answers. **Run baseline** runs each input in a fresh process. Only the task is passed to the function. Bluefold compares trimmed text locally and stores the labelled answers in the project for later comparisons.
+3. Choose **Review fix request** to inspect the selected file and excerpts from failed tasks and observed answers. Check for private data. The request excludes the separate reference fields and passing examples. **Propose fix** sends it to your selected assistant after approval. The provider may charge for this.
+4. Inspect the diff and syntax result. **Apply change** writes the selected file and prepares a fresh preview. If you edited the file yourself, choose **Verify local change**. Choose **Run candidate** to approve execution on the saved inputs. A new failure blocks a positive recommendation even when the total score rises. Review each case and run independent tests.
+5. **Undo change** restores the original file only while it still matches the applied edit. Leaving the view or dismissing undo leaves the file on disk. Undo expires after 30 minutes or earlier if evicted.
+
+**Use trusted code only.** Each check starts the project interpreter with a temporary working folder and a limited environment for up to 60 seconds. The process runs with your local permissions and can change files, contact services or incur charges. A stopped or failed batch saves no partial grades. External effects can persist. Duration includes interpreter startup. See the [Python API](api.md#check-a-python-function).
+
 ## Edit code with an agent
 
-In a source build on macOS, Linux or WSL 2, open **Agent → Code**. Choose a local source folder, with or without Git. If you have already detected your app, choose **Edit code** to use that folder. Starting from a saved change plan fills in the request for you.
+In a source build on macOS, Linux or WSL 2, open **Code** in **Agent**, **Inference** or **Post-training**. For kernel and training changes, see [Code experiments](#code-experiments). Choose a local source folder, with or without Git. If you have already detected your app, choose **Edit code** to use that folder. Starting from a saved change plan fills in the request for you.
 
 1. Click a filename to read it locally. Use **Find in file** or Cmd/Ctrl+F to search the open file. Attach files with their checkboxes, the paperclip, or by typing `@` in your message. Select up to eight existing UTF-8 files, 128 KiB combined. A source folder can be separate from the Bluefold project where you keep evaluations.
 2. Describe the fix. For example, “When both lookups fail, return unknown. Keep the status from a valid receipt.”
@@ -31,9 +43,24 @@ In a source build on macOS, Linux or WSL 2, open **Agent → Code**. Choose a lo
 
 **Undo changes** restores the edited files only if they have not changed since the write. Keep a backup or use version control. Bluefold replaces files individually and attempts to roll back failures. A multi-file write can fail partway through. File mode is preserved, but extended attributes and custom access lists may be lost.
 
-Use **New task** (+) to start a separate conversation in the same folder. The folder menu can open another folder in a new task. Each Bluefold project keeps its own tasks in this window. Tasks that point to the same folder share the files on disk. If another task changes a selected file, review its new contents and request a fresh draft.
+Use **New task** (+) to start a separate conversation in the same folder. The folder menu can open another folder in a new task. Each project and workspace keeps its own tasks in this window. Tasks that point to the same folder share the files on disk. If another task changes a selected file, review its new contents and request a fresh draft.
 
 Closing a task removes its conversation and undo action. Reloading or closing the window clears all tasks. Draft and undo handles expire after 30 minutes and can be evicted earlier. For the programmatic workflow see [Editing project code](api.md#editing-project-code).
+
+## Code experiments
+
+Open **Code** to start with a source folder. To compare measurements in the same task, start from a capture or a training report instead.
+
+| Entry point | Suggested files | Check after applying |
+| --- | --- | --- |
+| **Inference → Live monitor → Edit kernel** | CUDA source and header, Triton kernel, launch wrapper, reference test | [Compare the same Nsight Compute launch](kernel-profiling.md#compare-a-kernel-change), check reference outputs and measure unprofiled latency |
+| **Inference → Live monitor → Edit benchmark** or **Edit launch config** | Serving settings, launcher, benchmark driver | Deploy the candidate separately. Compare prepared endpoints at fixed request mix, output limits and quality targets |
+| **Post-training → Watch → Edit training code** | Training script, recipe, loader or loss | [Compare candidate logs](post-training.md#compare-a-training-code-change), then review paired practice answers |
+| **Post-training → Inspect rollouts → Edit reward code** | Reward function and deterministic tests | Replay the same prompts and inspect the new groups. Check quality on fresh practice examples |
+
+A diagnosis fills in an editable request with a proposed experiment. Review the measurements and controls before sending. Imported CSVs, original kernel names, raw logs and rollout text stay out of the generated request. Files you attach are sent in full after approval. Simulated examples are labeled and cannot serve as measured baselines.
+
+Work on a local source checkout, even when the GPU runs elsewhere. Applying a patch only edits the reviewed files. Build, deploy or run the candidate separately on the intended device. **Check draft** checks Python and JSON syntax. It cannot compile CUDA, execute Triton or verify model quality. Keep the task open to compare measurements or undo the edit. The comparisons are temporary and never mark a change as verified.
 
 ## Run your own script
 

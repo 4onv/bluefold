@@ -33,6 +33,11 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: pip install -q -e ".[dev]"
       - run: pytest -q -n 4
+      - name: Exercise optional integrations
+        if: matrix.python == '3.11'
+        run: |
+          pip install -q -e ".[search,parquet,mcp]"
+          pytest -q tests/test_lab_tools.py tests/test_training_integrations.py
 
   style:
     runs-on: ubuntu-latest
@@ -80,6 +85,7 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - run: npm ci --prefer-offline --no-audit --no-fund && npm run build && npm run notices
         working-directory: ui
+      - run: node --experimental-strip-types --test ui/*.test.mjs
       - run: git status --porcelain && test -z "$(git status --porcelain)"
 
   # A wheel has everything in it and starts without the source.
@@ -165,6 +171,11 @@ jobs:
             suites: >-
               improve settings workspaces training-workspace post-training code
               windows home remote-gpu inference-benchmark research-workflow
+          - area: tools and experiments
+            suites: >-
+              auto-improve code-experiments tool-integrations extra-tools remote-jobs
+              training-integrations training-hardware inference-range inference-live
+              inference-local kernel-profile gpu-topology
     steps:
       - uses: actions/checkout@v7
         with:

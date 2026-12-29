@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import computers, model_servers, platforms, programs
+from .benchmark_metrics import _nonnegative
 from .engine import Problem
 
 _MAX_BODY = 2_000_000
@@ -51,7 +52,7 @@ def options():
     return profiles
 
 
-def describe(target):
+def describe(target, *, require_key=True):
     """Resolve an exact saved destination without probing it. Include identity in the approval."""
     if not isinstance(target, dict):
         raise Problem("Choose a model server or SSH computer.")
@@ -81,7 +82,8 @@ def describe(target):
                              for c in saved.get("cards", [])])
     else:
         raise Problem("Choose a saved server or a computer, port and model.")
-    _credential(result["keyEnv"])
+    if require_key:
+        _credential(result["keyEnv"])
     return result
 
 
@@ -141,6 +143,14 @@ def _usage(used):
     return counts
 
 
+def _server_timings(metrics):
+    """Copy only the two optional server readings, already in milliseconds."""
+    if not isinstance(metrics, dict):
+        return {}
+    fields = {"serverQueueMs": "queue_time_ms", "serverTtftMs": "time_to_first_token_ms"}
+    return {name: value for name, key in fields.items() if _nonnegative(value := metrics.get(key))}
+
+
 def _answer(answer, finish, key, counts):
     if not isinstance(answer, str) or finish not in ("stop", "length") or len(answer.encode("utf-8")) > _MAX_ANSWER:
         raise ValueError
@@ -156,7 +166,8 @@ def _reply(raw, key):
         if not isinstance(choices, list) or len(choices) != 1 or result.get("error"):
             raise ValueError
         choice = choices[0]
-        return _answer(_content(choice["message"]), choice["finish_reason"], key, _usage(result.get("usage")))
+        answer = _answer(_content(choice["message"]), choice["finish_reason"], key, _usage(result.get("usage")))
+        return answer | _server_timings(result.get("metrics"))
     except (ValueError, AttributeError, KeyError, TypeError, RecursionError):
         raise Problem("The server returned an invalid chat completion. Check support for non-streaming text replies.",
                       "agent_reply") from None
@@ -189,21 +200,27 @@ def _events(response):
 
 
 def _stream_reply(response, key, started):
-    """Only the first nonempty text delta counts toward TTFT. Require a finish and the end marker."""
+    """Time nonempty visible text deltas only. A delta can contain multiple tokens."""
     fragments = []
     size = 0
-    first = finish = None
+    first = last = longest = finish = None
+    final_metrics = None
     counts = None, None
     try:
         for payload in _events(response):
             if payload == "[DONE]":
-                return dict(_answer("".join(fragments), finish, key, counts), ttftMs=first)
+                return dict(_answer("".join(fragments), finish, key, counts), ttftMs=first,
+                            textChunks=len(fragments), lastTextMs=last, maxTextGapMs=longest,
+                            **_server_timings(final_metrics))
             event = json.loads(payload)
             choices = event["choices"]
             if not isinstance(choices, list) or event.get("error"):
                 raise ValueError
+            # Only the last usage chunk before [DONE] can report timings for the whole request.
+            final_metrics = None
             if event.get("usage") is not None:
                 counts = _usage(event["usage"])
+                final_metrics = event.get("metrics")
                 if not choices:  # The final usage event has no delta.
                     if finish is None:
                         raise ValueError
@@ -219,8 +236,12 @@ def _stream_reply(response, key, started):
                 continue
             if not isinstance(text, str):
                 raise ValueError
-            if first is None:
-                first = (time.monotonic() - started) * 1000
+            now = (time.monotonic() - started) * 1000
+            if last is None:
+                first = now
+            else:
+                longest = max(longest or 0.0, now - last)
+            last = now
             size += len(text.encode("utf-8"))
             if size > _MAX_ANSWER:
                 raise ValueError

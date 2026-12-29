@@ -18,7 +18,7 @@ function between(low: number, high: number) {
 }
 
 /** One number, one line for each run. The runs keep their colours in every chart of the page. */
-export function LinesChart({ name, runs, low: marker }: { name: string; low?: { step: number; value: number; colour: string }; runs: { name: string; colour: string; points: Point[] }[] }) {
+export function LinesChart({ name, runs, low: marker, exactSteps = false }: { name: string; exactSteps?: boolean; low?: { step: number; value: number; colour: string }; runs: { name: string; colour: string; points: Point[] }[] }) {
   const [box, width] = useWidth()
   const [at, setAt] = useState<number | null>(null)
   const [table, setTable] = useState(false)
@@ -43,7 +43,7 @@ export function LinesChart({ name, runs, low: marker }: { name: string; low?: { 
     event.preventDefault()
     setAt(steps[Math.min(steps.length - 1, Math.max(0, (at === null ? steps.length : steps.indexOf(at)) + move))])
   }
-  const said = at === null ? [] : runs.flatMap(r => { const p = nearest(r.points, at); return p ? [{ ...r, p }] : [] })
+  const said = at === null ? [] : runs.flatMap(r => { const p = exactSteps ? r.points.find(([step]) => step === at) : nearest(r.points, at); return p ? [{ ...r, p }] : [] })
 
   return (
     <figure className="min-w-0 rounded-(--radius-panel) border border-border bg-card p-3">
@@ -69,7 +69,7 @@ export function LinesChart({ name, runs, low: marker }: { name: string; low?: { 
       ) : (
         <div ref={box} className="relative h-[184px] min-w-0">
           {width > 0 && (
-            <svg width={width} height={HEIGHT} tabIndex={0} role="img" className="block touch-pan-y rounded-md focus-ring" onPointerMove={point} onPointerLeave={() => setAt(null)} onKeyDown={key} onBlur={() => setAt(null)}
+            <svg width={width} height={HEIGHT} tabIndex={0} role="img" className="block max-w-full touch-pan-y rounded-md focus-ring" onPointerMove={point} onPointerLeave={() => setAt(null)} onKeyDown={key} onBlur={() => setAt(null)}
               aria-label={`${name} by step. ${runs.map(r => `${r.name}: ${r.points.length ? short(r.points.at(-1)![1]) : "nothing"}`).join(", ")}. Use the arrow keys to read single steps, or open the table.`}>
               {up.map(n => (
                 <g key={n}>

@@ -4,6 +4,9 @@ You can keep Bluefold on a laptop and run inference or training on hardware you 
 
 | Goal | Where to start | What runs remotely |
 | --- | --- | --- |
+| [Monitor a running server](#monitor-a-running-server) | **Inference → Live monitor** | Read-only engine metrics and optional NVIDIA GPU queries |
+| [Inspect multiple GPUs](multi-gpu.md) | **Inference → Live monitor → GPU topology** | Approved topology query and optional DCGM traffic readings |
+| [Analyze a kernel](kernel-profiling.md) | **Inference → Live monitor → CUDA kernel profile** | Saved Nsight exports are read locally |
 | [Find a serving configuration](#optimize-inference) | **Inference → Optimize inference** | Several concurrency levels, with optional NVIDIA sampling |
 | [Benchmark two models or settings](#run-an-inference-benchmark) | **Inference → Benchmark** | The same prompts on both endpoints |
 | Ask a research question, review a trace or compare prompts | **Agents → Remote GPU** | Chat completions on a model server |
@@ -11,6 +14,105 @@ You can keep Bluefold on a laptop and run inference or training on hardware you 
 | [Fine-tune a model](#train-over-ssh) | **Computers → Connect one** | A training job on an SSH host |
 
 On Windows, [switch to WSL 2](desktop.md#train-with-wsl-2) to run benchmarks, call agents or train models. The native app can open saved benchmark results. The [CLI](desktop.md#command-line) includes `bluefold servers`. The paper recorder runs separately with Python 3.11+.
+
+See [post-training hardware analysis](training-hardware.md) for training logs and [experiment memory](experiment-memory.md) for follow-up experiments.
+
+## Explore inference without a server
+
+Open **Inference → Explore example** to compare two simulated deployments on eight refund questions. Select **Goodput** and inspect the baseline at concurrency 4. With a 250 ms limit, two correct replies arrive late. The service processes 15.81 requests/s but delivers only 11.86 correct replies/s on time. Choose **Try concurrency 3** to see 14.29 on-time passes/s. Inspect RF-001 to see why the faster candidate loses a baseline pass. These measurements are synthetic. The example uses no model, project or GPU and saves no runs.
+
+### Analyze a vLLM report
+
+Try the [simulated report](../examples/inference/vllm-simulated.json) in **Inference → Analyze vLLM report**. Set **Total time** to 400 ms and **Time per output token** to 70 ms. Only request 1 meets both limits. Request 2 is late, request 3 failed, and request 4 has one output token so TPOT is unavailable. Select **Server queue** to see where request 4 spent 280 ms.
+
+Add `--save-result --save-detailed` to a [vLLM serving benchmark](https://docs.vllm.ai/en/stable/cli/bench/serve/). Copy the resulting single JSON file from your GPU host and open **Inference → Analyze vLLM report**. Bluefold reads up to 32 MiB and 100,000 requests locally. Keep the file private since [detailed results](https://github.com/vllm-project/vllm/blob/main/vllm/benchmarks/serve.py) can include generated text. The view retains only numeric data.
+
+Set limits for total duration, time to first token (TTFT) or average time per subsequent output token (TPOT). TPOT needs a measured first token and at least two output tokens. The confirmed rate divides completions meeting all selected limits by the full run duration. Failed requests and completions missing a required measurement cannot qualify. This report has no correctness labels. Use a graded benchmark to check answer quality.
+
+If present, **Client queue** shows time waiting at the load generator before dispatch. **Server queue** and **Server TTFT** use [optional server arrays in the detailed result](https://github.com/vllm-project/vllm/blob/main/vllm/benchmarks/serve.py#L429-L441). Each column shows the number of readings and a P95 over that measured subset. Use the sort control to find requests with the longest waits.
+
+Sort by **TTFT** or **TPOT** to inspect the slowest requests by original number. Compare similar prompt and output lengths. Check [server metrics](https://docs.vllm.ai/en/latest/design/metrics/) for queueing, prefill, decoding and cache pressure before attributing a delay to one cause.
+
+## Monitor a running server
+
+Open **Inference → Live monitor**. No project or traffic generator is required.
+
+1. Select **This computer** and the local server port, a saved model server, or a saved SSH computer and its remote loopback port. Use the exact model label if the endpoint serves several models. A saved profile uses its model ID. For an SSH connection use a known host with non-interactive login and port forwarding enabled.
+2. Enable **GPU metrics** for device readings on the local or SSH computer. Select **GPU only** to skip engine requests. For an existing DCGM exporter on that host, enable **DCGM profiling** and check its HTTP port (default 9400). A manually forwarded address still reads GPUs on this computer. Select SSH to read GPUs on the remote machine.
+3. Choose **Review connection** and inspect the full set of possible reads. The default is unauthenticated. Enable the key option only if all listed engine paths may receive the bearer token. The exporter never receives that header. Bluefold preserves a saved deployment prefix, removes a final `/v1` for the metrics base and follows no redirects.
+4. Choose **Start monitoring**. Select a GPU, then use the sample arrows or point at the charts to examine the same time across panels. Samples start after the preceding read and the selected delay. An SSH sample uses temporary forwards. A slow connection increases the time between readings.
+5. **Stop monitoring** keeps the last 120 samples available until you start over or leave. Leaving the view also stops polling. Active reads can finish. Bluefold saves no history and sends no model prompts.
+
+### Inspect a Prometheus history window
+
+Go to **Inference → Tools → More tools → Prometheus**. This reader uses the Prometheus query service. For a live endpoint exposing raw `/metrics`, use **Live monitor**.
+
+1. Select this computer or a saved SSH computer. Enter the Prometheus loopback port (usually 9090) and the exact serving instance label, such as `worker:8000`. If the instance serves several models, enter the exact model label.
+2. Choose 5, 15, 30 or 60 minutes, then **Review query**. Inspect the fixed metric selector, host, absolute times and resolution. The model filter runs locally after the fetch. Prometheus returns metrics for all models on that instance.
+3. Choose **Fetch history** within five minutes. Bluefold sends one unauthenticated [range query](https://prometheus.io/docs/prometheus/latest/querying/api/#range-queries) through loopback or a temporary SSH tunnel. It sends no model requests. The step and lookback are 15 seconds for 5–15 minutes, 30 seconds for 30 minutes and 60 seconds for one hour.
+4. Inspect the latest, lowest and highest readings and select a relationship to inspect its evidence. Range evaluations can repeat the same underlying sample. Choose a step compatible with the scrape interval. Repeat the diagnosis on a matched workload before changing production settings.
+
+For offline analysis, choose **Open range JSON**. The local Bluefold service reads a successful `query_range` matrix with the original `__name__` labels and numeric samples on a regular grid. Export raw counters and histogram buckets. Aggregated rates lose the counter identity needed to compute interval changes. Use one engine, replica and model version per report, up to 4 MiB, 512 series and 120 evaluation times. Only the latest continuous window after a gap, restart or source change contributes.
+
+### Inspect GPU architecture
+
+**Inference → Live monitor → Explore GPU architectures** opens the offline catalog. Select a compute array, matrix unit, on-chip storage, cache, device memory, link or power block to inspect its published limits and the measurements that would help diagnose a slowdown. Catalog entries include their vendor references. The diagram is a logical map. Each tile counts one compute unit and the arrangement is schematic.
+
+Enable **GPU metrics** on a reviewed local or SSH connection for automatic identification. Bluefold checks the exact reported name and visible memory against six NVIDIA board profiles. These cover H100 SXM and PCIe, A100 SXM and PCIe at 80 GB, H200 SXM and GeForce RTX 4090. An ambiguous name such as H100 stays unidentified. Readings are still available when the catalog lacks the board. Detected partition labels or a conflicting memory capacity suppress the full-board profile. A driver may expose only the physical parent, so verify the partition separately.
+
+The map follows the selected GPU and sample. Select a component to distinguish its sensor readings from published limits. Board-level polling cannot measure individual register spills, L2 hit rates or negotiated peer paths. The diagram leaves those unknown. Use a matched [kernel profile](#inspect-individual-cuda-kernels) to investigate further.
+
+### Diagnose a slow model
+
+Use one visible NVIDIA device and one serving replica. Enable DCGM if available. Start a repeatable workload separately. The monitor sends no inference requests. Select the latest sample. Automatic screening pauses if the engine reports tensor or pipeline parallelism above one, a second GPU appears, or the reported device conflicts with the reference.
+
+Bluefold compares medians of two consecutive groups of three to six polls. A trend needs simultaneous support in at least two thirds of the recent group. These are local screening rules. The highlighted block is a hypothesis. A workload change, cache state or another process may explain the same observation.
+
+| Pattern | First controlled test |
+| --- | --- |
+| Queue depth or queue time rises with first-token P95 | Lower the client concurrency cap on the same cases. |
+| Prefill and first-token P95 rise together | Fix input lengths and prefix cache warmup before comparing loads. |
+| Decode slows as memory activity rises | Match long outputs and check memory traffic per token separately. |
+| High VRAM allocation with rising memory or KV use | Vary overlap at fixed precision, cache settings and token limits. |
+| Clock speed falls as a busy GPU warms | Repeat from a comparable starting temperature and check throttle reasons. |
+
+**Ask my agent to investigate** previews a numeric summary including earlier and recent medians, a local hypothesis code and available numeric board limits. **Watch with agent** can trigger on a new GPU hypothesis under the same [single-request approval](workflows.md#investigate-with-your-agent). No UUID, model ID, hostname or prompt is included. The agent should propose a specific change and a competing explanation.
+
+**Test GPU hypothesis** prepares the shared-endpoint concurrency sweep. Confirm the target, choose representative inputs and set limits before approving requests. To check hardware continuity, explicitly enable **Sample NVIDIA GPUs** on the matched endpoint. This adds SM clock and UUID to the reviewed query and saves only a local fingerprint of the UUID. Choose **Verify recommendation** for a second approved sweep. Read the results separately.
+
+- **Recommendation check** asks whether the original setting still ranks first, meets the reviewed limits and retains previous passes. Both arms repeat the same configuration at each load. A difference between arms at the baseline load does not count as a speedup. Set a throughput floor when minimizing latency so a slow trickle of requests cannot qualify.
+- **Host GPU** checks both arms at every measured load of both sweeps, even when the baseline wins. Missing observations or a multi-device host leave this comparison inconclusive. A match cannot establish which GPU served a request.
+- **Bottleneck pattern** compares the lowest and highest concurrency within each arm of both sweeps. All four pairs must agree for a consistent result. New live plans bind the ordered source metrics to the reviewed experiment. A server queue hypothesis requires both server TTFT and queue measurements. The replay can check sampled device clocks, temperatures, load and device memory. Missing signal names, client timings substituted for server timings, memory activity substituted for DRAM counters, and missing KV readings leave the original hypothesis inconclusive. Proxy rows can still guide another capture. These loads are fixed before ranking. The table shows the median of four values at each load. A mismatch at any load or missing required measurements leaves this check inconclusive. A repeatable pattern supports further investigation. It cannot prove a cause.
+
+For queue pressure, stream replies and use a server that reports per-request queue time. Both queue P95 and client first-text P95 must rise by at least 25% and 5 ms. For prefill, compare increases in server first-token and client first-text times while queue P95 increases by less than 5 ms. Inspect actual prefill timings separately. For decode, the sweep uses the longest gap between visible chunks and memory busy time as proxies. For memory headroom, it checks peak allocated memory against visible capacity. For clock changes, it requires similar sustained GPU activity. These three device checks need at least three samples per measured point. Leave enough time for sampling. Verify the relevant counters in Live monitor or a matched kernel profile before changing production settings.
+
+### Interpret the measurements
+
+- **NVIDIA Triton Inference Server** — Use the [metrics port](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/user_guide/metrics.html), normally 8002, with one model version. Successful requests, failures and pending requests describe service load. Mean execution batch divides the interval inference count by execution count. Both exclude cached responses. Request and queue means use duration counter deltas divided by successful requests. These measurements do not imply that the metrics endpoint accepts chat completions.
+- **vLLM cache** — [Prefix cache hits and queries](https://docs.vllm.ai/en/latest/usage/metrics/) give a token-weighted hit rate for the sampled interval. No queries leaves the ratio unavailable. Preemptions per second use the counter change and elapsed time. Compare them with KV use and queueing at matched input lengths.
+- **Engine** — Bluefold checks Prometheus series and available server metadata for [vLLM](https://docs.vllm.ai/en/latest/design/metrics/), [SGLang](https://docs.sglang.ai/references/production_metrics.html), [TGI](https://huggingface.co/docs/text-generation-inference/main/en/reference/metrics) and [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#metrics-get-server-metrics). SGLang may require `--enable-metrics` and llama.cpp may require `--metrics`. A generic OpenAI-compatible response alone cannot identify an engine. Point at one replica if several ranks or replicas share a scrape.
+- **Workload** — Running and waiting requests are instantaneous. Current batch size, configured sequence limit and mean tokens per scheduler step describe different quantities. Input and output totals come from counters. Rates use changes between samples. P95 values interpolate changes in cumulative histogram buckets. A first sample, counter reset, gap, or incomplete histogram can leave a dash. A short interval with few requests can give an unstable estimate.
+- **GPU** — [NVIDIA SMI](https://docs.nvidia.com/deploy/nvidia-smi/) reports device-wide utilization, memory, power, temperature, clocks and driver version where supported. These readings include unrelated workloads. They cannot establish which GPU handled a request or the CUDA runtime loaded by a worker.
+- **Profiling** — [DCGM profiling](https://docs.nvidia.com/datacenter/dcgm/latest/learn/modules/profiling.html) adds SM activity, occupancy, tensor activity and DRAM activity when the corresponding [exporter fields](https://docs.nvidia.com/datacenter/dcgm/latest/reference/dcgm-exporter-metrics.html) are enabled. Match by full GPU UUID. Missing, conflicting and MIG slice readings stay blank. GPU busy time is independent of achieved occupancy.
+
+### Test a live finding
+
+**Metric diagnosis** checks queue depth and first-token latency, prefill and decode timing, cache pressure, batch size and throughput, and available device activity. The monitor holds up to 120 polls in memory and matches each GPU by UUID. An interruption, changed engine identity, counter reset or gap over 75 seconds starts a fresh window. The engine must expose a change for Bluefold to detect it. Select **Locate sample** to inspect the corresponding load and device readings, or [ask your agent to investigate](workflows.md#investigate-with-your-agent).
+
+For example, if first-token P95 rises with the number of waiting requests, choose **Plan concurrency test**. The draft uses one shared endpoint and varies client concurrency. With seven running requests and a queue, it proposes 1, 4 and 7. Choose a saved profile if there is no unique match. The editable serving note records the finding and sample count. No prompts leave the computer until you review and approve the benchmark.
+
+Choose representative cases and quality limits. A latency test enables streaming so you can check first-token time separately from end-to-end latency. Enable GPU sampling separately if needed. Check goodput and lost passes, then [verify the recommendation](#verify-a-recommendation) on the same workload. The comparison bars share one scale across the original and repeat sweeps.
+
+### Inspect individual CUDA kernels
+
+Use **CUDA kernel profile** in the same view, even without a server. Export a previously captured [Nsight Compute](https://docs.nvidia.com/nsight-compute/NsightComputeCli/index.html) report or a [Nsight Systems](https://docs.nvidia.com/nsight-systems/AnalysisGuide/index.html) kernel summary on the GPU host.
+
+```sh
+ncu --import run.ncu-rep --page raw --csv --print-units base > kernels.csv
+nsys stats --report cuda_gpu_kern_sum --format csv --output . run.nsys-rep
+```
+
+Open one UTF-8 CSV (up to 16 MiB and 100,000 rows) in the browser. Compute shows individual launches and available occupancy and throughput counters. Systems groups launches by kernel and reports total time. The file stays in the view and remains separate from live readings. Bluefold does not launch a profiler or modify the serving process.
 
 ## Run an inference benchmark
 
@@ -36,27 +138,55 @@ Latency and throughput include network time. Cost estimates use reported token c
 
 Open **Inference → Optimize inference** in the development build. Start with one change, for example a BF16 baseline and an INT4 deployment of the same model revision. Choose two endpoints that already serve these variants. **Quantization** records your label. It cannot convert weights, switch a model on the server or verify what the server loaded.
 
-1. Choose **Lowest cost per pass**, **Highest throughput** or **Lowest P95 latency**. Set a minimum pass rate and any limits on P95 latency, first-token latency or requests per second. Start with a workload you already understand.
+1. Choose **Highest goodput**, **Lowest cost per pass**, **Highest throughput** or **Lowest P95 latency**. Set a minimum pass rate and any limits on P95 latency, first-token latency or requests per second. Start with a workload you already understand.
 2. Under **Pricing**, enter the price per host hour or both token rates per million for each side. A cost goal requires rates for both endpoints. Record the actual model revision, server version, GPU allocation and caching policy under **Serving details**.
 3. Pick at least two concurrency levels. For example, levels 1, 2 and 4 with eight cases, one repeat and one warmup per endpoint at each level use 54 requests, including six warmups. The preview counts all requests against the 500-request limit. Each level must fit the number of cases.
 4. Review the prompts, limits, destinations and optional GPU query. **Run optimization** starts a single experiment. Bluefold measures one side at a time, alternating batches. It steps up concurrency in ascending order. The last batch may be smaller. This measures batches of concurrent requests from the client. Production traffic and server queues can behave differently.
-5. Use the curve to compare throughput, P95 latency, P95 time to first token (TTFT) or cost per pass. Select a concurrency level to see the paired replies and individual GPU samples summarized by device. The curve connects measured points. Only tested settings are eligible for a recommendation.
+5. Use the curve to compare throughput, goodput, P95 latency, P95 time to first token (TTFT), P95 time per output token (TPOT) or cost per pass. Select a concurrency level to see the paired replies and individual GPU samples summarized by device. The curve connects measured points. Only tested settings are eligible for a recommendation.
+
+### Explore metrics
+
+Choose **Explore metrics** in a new benchmark, at a measured concurrency level, or in **Analyze vLLM report**. Select a measurement to compare the mean, P50, P95 and P99. Each series shows its measured and expected request counts. The denominator includes failed attempts. For fewer than 100 readings, nearest-rank P99 equals the maximum. Retest before interpreting a single outlier as typical tail latency.
+
+- Compare input and output tokens per request before attributing a change in total latency to the serving engine. The benchmark table also reports input, output and combined token rates over active batch seconds when counts are complete.
+- TTFT measures the initial wait. Time per output token (TPOT) averages the remaining duration over the remaining tokens for each eligible request, including any trailing overhead. Replies with one output token cannot contribute. The longest visible pause uses the timing of text chunks.
+- Inspect queue measurements separately. Subtracting the server P95 from the client P95 cannot isolate a network delay. Those percentiles can refer to different requests.
+
+The explorer can show partial distributions. Eligibility checks still use the stricter measurements from the benchmark. Older saved results without distributions retain their original summary view.
 
 ### Timing and hardware
 
-**Stream replies** requests OpenAI-compatible chat completions over server-sent events, including usage when supplied. Both endpoints must accept streaming with `stream_options.include_usage`. The client measures through the first nonempty text delta. Connection setup, network transit and server queues contribute to TTFT. A text chunk can contain several tokens. Role messages, comments and reasoning events do not stop the clock. A malformed or incomplete stream fails without an automatic retry. A missing reading leaves that configuration's TTFT percentiles unavailable.
+**Stream replies** requests OpenAI-compatible chat completions over server-sent events, including usage when supplied. Both endpoints must accept streaming with `stream_options.include_usage`. The client measures through the first nonempty text delta. Connection setup, network transit and server queues contribute to TTFT. The longest text gap measures the largest pause between consecutive visible chunks in a reply. It needs at least two chunks. A text chunk can contain several tokens. Role messages, comments and reasoning events do not stop the clock. A malformed or incomplete stream fails without an automatic retry. A missing reading leaves that configuration's TTFT percentiles unavailable.
+
+For [vLLM versions with per-request metrics](https://github.com/vllm-project/vllm/blob/main/docs/features/per_request_metrics.md), the server operator can enable `--enable-per-request-metrics`. This can add overhead. Keep the setting consistent across runs. Bluefold reads queue time and server TTFT when the endpoint provides them, including on the final streaming usage event. Server TTFT measures time from scheduling to the first output token, which can be a reasoning token. Client first-text time can also include transport and buffering. Compare them separately. For live benchmarks, a server P95 requires every planned request to report that metric.
 
 **Sample NVIDIA GPUs** runs a fixed `nvidia-smi` query on the SSH computer or this computer for a loopback profile. An SSH target needs permission to run the query in addition to port forwarding. For a manual tunnel saved as localhost, readings describe the client machine. Use a saved SSH computer to measure the remote host. Hosted HTTPS endpoints do not expose hardware through the model API.
 
-Only samples that start and finish inside an active measurement batch count. The sampler attempts at most five readings per second per endpoint. The results include observed peak memory and mean and peak utilization for each device across the host. Other processes can contribute. Missing tools, unavailable access and very short measurement windows can leave no samples. A missing reading stays unavailable. Monitoring is optional and its absence does not invalidate text answers.
+Only samples that start and finish inside an active measurement batch count. The sampler attempts at most five readings per second per endpoint. The results include peak memory used and mean and peak GPU utilization, memory I/O busy time, board power and temperature when available. Partial readings show a sample count per metric. [NVIDIA defines memory utilization](https://docs.nvidia.com/deploy/nvidia-smi/) as the time spent reading or writing device memory during the sampling period. Measuring bandwidth or [SM occupancy](https://docs.nvidia.com/datacenter/dcgm/latest/learn/modules/profiling.html) requires additional counters. Other processes can contribute. Missing tools, unavailable access and very short measurement windows can leave no samples. A missing reading stays unavailable. Monitoring is optional and its absence does not invalidate text answers.
+
+**Maximum P95 TPOT** is available with streaming. Bluefold estimates each reply’s time per subsequent output token as `(elapsed ms − first text ms) / (reported output tokens − 1)`. Every planned request must report first text and at least two output tokens to qualify with this limit. Goodput counts each passing reply once if it meets all selected timing limits. Local review recomputes TPOT from saved requests and binds those token counts to a repeat approval.
 
 ### How a setting qualifies
 
 The reference is the baseline at the lowest selected concurrency. Every candidate, including a higher-load baseline, must preserve each reference pass on the same case and repeat. A configuration needs full grades, at least one pass and all requested limits. An extra fix cannot offset a lost reference pass. The selected level's paired comparison also shows what changed between the endpoints at that particular load.
 
+**Highest goodput** adapts [AIPerf's timing-based goodput](https://docs.nvidia.com/aiperf/tutorials/metrics-analysis/benchmark-goodput-with-ai-perf) to graded cases. Bluefold counts correct answers that meet every selected timing limit, then divides by active batch seconds. The selected P95 limits also act as per-answer deadlines for this count. Missing multiple deadlines counts as one late answer. Without deadlines, every correct answer counts. The configuration must still satisfy the aggregate P95 and minimum pass rate requirements. The minimum requests per second applies to raw throughput.
+
 Hourly estimates multiply the configured host rate by measured batch seconds divided by 3,600. Token estimates use reported usage and rates. Cost per pass divides measured cost, including failed grades, by the number of passes. Warmup, idle capacity, provisioning, storage and other provider charges are outside this estimate. Check that the price bases are comparable. If a qualifying setting lacks cost evidence, Bluefold withholds the cost recommendation.
 
 **Adjust limits → Recalculate** ranks saved results locally. No requests are sent and the original settings stay intact. A cancelled run, changed source cases or an incomplete reference cannot produce a recommendation. When results are close, repeat the experiment under comparable load and inspect failures before making a deployment change. Bluefold leaves the deployment unchanged.
+
+### Test an intermediate load
+
+When optimizing throughput or goodput, Bluefold can suggest a load between two measurements. For example, concurrency 2 meets your targets and concurrency 4 preserves the passing answers but misses a latency limit. **Test concurrency 3** opens a preview for a fresh sweep at the lowest original load and the three loads around the gap. Each distinct level runs once per configured sweep, including its repeats and warmup.
+
+The suggestion needs complete evidence, a qualifying lower setting and a higher neighbor ruled out only by timing limits on P95 latency, TTFT or TPOT. Bluefold checks the workload, prices, destinations and original grades again. The action appears only if the proposed sweep fits the 500-request limit. An intermediate load is a hypothesis. Inspect the measured outcome before changing any deployment.
+
+### Verify a recommendation
+
+Choose **Verify recommendation** to review a second full sweep. Bluefold checks the original cases, destinations, prices, request settings and concurrency levels before sending anything. If you recalculated the goal or limits, both sweeps use those criteria for the comparison. Review the prompt list and request count, then approve **Run verification**. The second sweep incurs its own usage and saves a separate result.
+
+**Recommendation check** compares the original pick with the lowest-load baseline in each sweep. A confirmed pick ranked first twice, retained the original passes on the same case and attempt, and kept any original advantage over the baseline. A changed ranking means another setting won while the original pick still met the limits. A regression flags lost passes, missed limits or a lost advantage. Missing grades, a changed baseline pass set, a deleted original or a changed workload can make the comparison inconclusive. The check cannot detect model weight changes, caching or background traffic behind the same endpoint. Repeat under representative conditions before deployment.
 
 ## Choose a model endpoint
 

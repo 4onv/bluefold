@@ -1,3 +1,4 @@
+import { reports, reportRoute } from "@/lib/tool-reports"
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import {
   ArrowLeft, ArrowRight, BookOpen, Bot, ChartNoAxesCombined, Check, ClipboardCheck, Clock3, CodeXml,
@@ -11,7 +12,7 @@ import { stages, cycleLink } from "@/parts/cycle"
 import { usePreferences } from "@/parts/preferences"
 import type { QuestionSummary } from "@/parts/research-questions"
 import { taskOutcome, type TraceSummary } from "@/parts/trace"
-import type { Workspace } from "@/parts/workspaces"
+import { codeRoute, type Workspace } from "@/parts/workspaces"
 import { useNativeWindows } from "@/platform"
 import { at } from "@/route"
 
@@ -29,7 +30,16 @@ function pages({ project, workspace, subject }: Context, windows: boolean) {
     entries.push({ title, icon, detail, href: at(...path) })
   }
   add("Agent home", House, "Agent", "home", "agent")
-  if (!windows) add("Code", CodeXml, "Agent · Edit files", "code")
+  if (!windows) {
+    const code = {
+      agent: ["Agent", "Edit files"], inference: ["Inference", "CUDA, Triton and model serving"],
+      training: ["Post-training", "Training scripts, recipes and rewards"],
+    }
+    for (const key of Object.keys(code) as Workspace[]) {
+      const [name, description] = code[key]
+      add(workspace === key ? "Code" : name + " code", CodeXml, name + " · " + description, ...codeRoute(key))
+    }
+  }
   add("Experiments", FlaskConical, "All workspaces", "experiments")
   add("Monitor", ChartNoAxesCombined, "Agent · Traces", "eval")
   add("Research", BookOpen, "Reading and evidence", "research")
@@ -55,12 +65,14 @@ function pages({ project, workspace, subject }: Context, windows: boolean) {
   add("Watch", Activity, "Post-training · Logs", "watch")
   add("Compare files", GitCompareArrows, "Evaluations", "compare")
   add("Inference", Gauge, "Compare versions", "inference")
+  add("Live monitor", Activity, "Inference · Engine and GPU metrics", "inference", "live")
   if (!windows) {
     add("Inference benchmark", Gauge, "Inference · Model servers", "benchmark")
     add("Optimize inference", SlidersHorizontal, "Inference · Benchmark", "benchmark", "optimize")
   }
   add("Import inference results", Upload, "Inference", "baseline", "inference")
   add("Tools", Package, "Resources", "tools")
+  for (const report of reports) entries.push({ title: report.title, icon: Activity, detail: "Tools · " + report.formats, href: reportRoute(report, workspace) })
   if (!windows) {
     add("Agents", Bot, "Resources · Model servers", "agents")
     add("Models", HardDrive, "Resources", "models")

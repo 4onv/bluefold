@@ -288,13 +288,39 @@ Call `organize_experiment(project, id, stamp, action)` with the returned identif
 3. `save_inference_comparison(project, before, after, stamp)` revalidates the preview stamp and saves version labels and aggregates. Saving an unchanged comparison again returns the same ID.
 4. `inference_comparison(project, id)` reads the saved snapshot. If a source revision changed, `stale` is true and live case links are withheld.
 
+### Live inference monitoring
+
+The [live monitor](remote-gpu.md#monitor-a-running-server) needs no project. Keep these calls in one Python process or one Bluefold window. The service never polls by itself.
+
+- `gpu_architectures()` returns a local list of published board profiles, including source URLs, vendor-specific unit names, per-unit resources, memory and link capabilities. Unpublished fields are null. Browsing requires no device access.
+- `inference_live_options()` lists saved servers and SSH computers without contacting them.
+- `inference_live_preview(target, gpu=False, dcgmPort=None, gpuOnly=False, useKey=False, topology=False)` returns the destination, possible GET paths, optional key variable name, GPU query and approval stamp. Use `{"localPort": 8000}`, `{"server": "gpu-…"}` or `{"computer": "lab", "port": 8000}`. Local and SSH targets accept an optional `model` filter. SSH can specify a `keyEnv` name.
+- `start_inference_live(target, stamp, gpu=False, dcgmPort=None, gpuOnly=False, useKey=False, approved=False, topology=False)` requires the reviewed options, matching stamp and explicit approval. It returns an in-memory session ID. No connection is made yet.
+- `inference_live_sample(id, device=None)` checks the approved destination again and returns one snapshot. `at` is the poll start time in Unix milliseconds. `engine` includes detection evidence, settings, current metrics and notes. `host` holds NVIDIA devices and an optional warning. Disabled sources and unavailable readings are null. Wait for each call before polling again.
+- `stop_inference_live(id)` revokes the ID and discards any pending result. Sessions expire after 90 idle seconds. Start a new session to reset counter baselines.
+
+With `gpu=True` and `topology=True`, the reviewed scope also includes `topologyQuery`. The sample adds `host.topology` with device indices, an optional interconnect matrix, traffic readings, a trend, a proposed tensor parallelism experiment and collection notes. See [multi-GPU analysis](multi-gpu.md).
+
+For each visible GPU, `host.devices[].architecture` includes the provider, status (`matched`, `unknown`, `capacity` or `partition`) and optional published profile. Eligible single-device snapshots include `analysis.bottleneck` with a component, observation, competing explanation, proposed experiment, verification criteria and a list of earlier/recent medians. `analysis.gpuReference` is an opaque comparison key. Changes in visible hardware or reported parallelism reset the observation window. No collector reads a kernel trace or changes a running service.
+
+### Metric diagnosis
+
+`training_workflow`, the workflow in `training_log`, and `inference_live_sample` include `analysis`. The latest 120 numeric values per track are available locally for manual comparisons. Each automatic finding includes the aligned observations, metric names and units, strength of association if available, a hypothesis, one experiment and verification criteria. For inference use a device UUID from the current host to select one GPU. A source change, counter reset, non-increasing timestamp or gap over 75 seconds sets `analysis.reset` and clears the previous samples and review packets. Reset any corresponding client history and watch.
+
+`review_metric_diagnosis(source, stamp, preview, agent, model=None, effort=None, approved=False)` asks the selected agent to investigate an approved summary. Pass the displayed `analysis.packet.stamp` and its exact `message` as `preview`. Use `{"project": folder, "run": run}`, `{"path": log, "run": focus}` or `{"session": id, "stamp": stamp}`. Training evidence is recomputed and the live session retains its last 30 reviewable packets. A changed or expired packet needs fresh approval before sending. Once sent, citation checks use that exact snapshot even if more samples arrive. The optional [one-shot watch](workflows.md#investigate-with-your-agent) runs in the current UI view. This endpoint returns advice and cannot start an experiment.
+
 ### Paired inference benchmarks
 
 Use [an existing model server or an SSH computer](remote-gpu.md#run-an-inference-benchmark) on macOS, Linux or WSL 2. The client can compare two model IDs or two settings for one model. The serving process must already be running.
 
+- `benchmark_example(limits=None, refine=False, case=None, level=None, attempt=0)` returns a simulated eight-case inference sweep without a project, storage or model calls. Set `refine=True` to include concurrency 3, pass local review limits, or supply a case index and a measured level for a paired reply.
 - `benchmark_options(project)` reads saved servers, SSH computers and eligible regression versions locally. A server's `ready` flag checks the key variable only.
+- Optional `config.gpuReference` accepts the monitored device fingerprint only for an optimization with `optimization.gpu` enabled. Keep it unchanged for a repeat. The approval covers the UUID and SM clock query. Check `verification.hardware.status` for `matched`, `changed` or `inconclusive` independently of the service verdict. A match only establishes the observed host device. See [GPU diagnosis](remote-gpu.md#diagnose-a-slow-model).
+- Optional `config.gpuHypothesis` accepts the monitored code (`queue`, `prefill`, `decode_traffic`, `memory_capacity` or `thermal_clock`) with `gpuReference` and identical settings on both sides. Preserve it across verification and refinement. The repeat returns `verification.hypothesis` with a status of `consistent`, `not_reproduced` or `inconclusive`, a reason and, when measurable, a low/high concurrency comparison.
+- Optional `config.gpuSignals` preserves the ordered signal keys from the live diagnosis. Keep them unchanged on repeats. A proxy measurement alone leaves the hypothesis inconclusive.
 - `benchmark_preview(project, config)` returns the resolved destinations, prompt list, request count, output token ceiling, warnings and a fresh `stamp`. No model calls or SSH connections occur.
 - `run_benchmark(project, config, stamp, approved=False)` requires explicit approval of the exact preview. A changed input, setting or destination requires another review. Retrying the same approval returns the existing benchmark ID while the record exists.
+- For matching single-GPU experiments, optional `optimization.memory` lists earlier verification verdicts and identifies an already tested midpoint. See [inference memory](experiment-memory.md#inference).
 - `benchmark_result(project, id)` returns settings, progress, state, warnings and measured totals when available. Poll until `done`, `cancelled` or `failed`. The ID also works with `task(id)`.
 - `benchmark_case(project, id, case, attempt)` reads a pair of replies by zero-based indices. A missing request has a null reply. When sources change, `stale` is true on the result and the case omits the original prompt and reference.
 - `recent_benchmarks(project)` lists the three newest unarchived benchmarks. `project_experiments(project)` includes the full history.
@@ -344,12 +370,22 @@ print(json.dumps({"config": config, "preview": preview}, indent=2, ensure_ascii=
 
 - `levels` must be strictly increasing and contain at least two integers from 1 to 8. Each must fit the workload. Omit `concurrency` or set it to the first level. The total request count is `2 * len(levels) * (cases * repeats + warmup)`, with a maximum of 500. The same approval covers all levels. Changing the levels invalidates approval.
 - `stream` and `gpu` default to false. Streaming requires text chat completions over SSE. GPU sampling runs a fixed `nvidia-smi` query on approved SSH or loopback hosts. [Read the sampling and timing limits](remote-gpu.md#optimize-inference).
-- `goal` can be `throughput` (default), `latency` or `cost`. `minPassRate` is a percentage from 0 to 100, default 90. The other three thresholds accept a positive number up to 1,000,000 or null. `maxTtftMs` requires streaming.
+- `goal` can be `throughput` (default), `goodput`, `latency` or `cost`. `minPassRate` is a percentage from 0 to 100, default 90. The other thresholds accept a positive number up to 1,000,000 or null. `maxTtftMs` and optional `optimization.maxTpotMs` require streaming. Set `limits.maxTpotMs` to re-rank existing measurements locally. TPOT uses elapsed time after first text divided by output tokens after the first. Each reply needs at least two reported output tokens for this limit.
 - Per side, `quantization` is an optional label up to 48 characters. Enter a positive `hourlyPrice` in USD per host hour or both token prices. Cost optimization requires pricing for both sides.
 
 Read `benchmark_result(project, id)["optimization"]`. Each item in `levels` pairs a `level` with a `summary` for that concurrency. Each side includes `p50TtftMs`, `p95TtftMs`, `activeSeconds`, `gpu`, lost baseline attempts in `lost`, and any exclusion `reasons`. The top-level `recommendation` identifies a measured side and level or is null. Check `reason` and the original result's `stale` flag. Pass `level` to `benchmark_case(project, id, case, attempt, level=2)` to inspect replies from one level. Omit it for a single benchmark.
 
+New benchmark sides expose `distributions` for `latencyMs`, `ttftMs`, `tpotMs`, `inputTokens`, `outputTokens`, `maxTextGapMs`, `serverQueueMs` and `serverTtftMs`. Each has `count`, `mean`, `p50`, `p95` and `p99` over measured completions. Statistics are null when count is zero. Compare counts against `summary.expected`. Scalar token totals and rates require complete readings for the corresponding direction. `totalTokensPerSecond` includes both input and output tokens. GPU device samples can include `memoryBusy` (%), `powerWatts` and `temperatureC`, each with `count`, `mean` and `peak`.
+
+For `goodput`, rank by `goodputPerSecond` (correct attempts within all selected timing limits divided by active seconds). In addition to the P95 checks, each correct attempt must meet the corresponding deadlines. Read `inBudgetPasses` and `latePasses` for distinct counts. A late pass can contribute to both `missedLatency` and `missedTtft`. With no deadlines, all passes count. The minimum throughput still applies to raw requests per second. For streams, `gapCount` counts replies with a measured text gap and `p95MaxTextGapMs` summarizes the longest pause per reply only when all requests have at least two text chunks.
+
+Endpoints that supply per-request metrics can add `serverQueueMs` and `serverTtftMs` to a reply. Each side reports the number of readings in `serverQueueCount` and `serverTtftCount`. Only complete coverage permits `p95ServerQueueMs` or `p95ServerTtftMs`. These diagnostics are separate from client timing limits.
+
 Call `review_optimization(project, id, limits)` with a partial dictionary of goals and thresholds, for example `{"goal": "latency", "minPassRate": 95}`. This ranks a completed run locally against its original baseline. It cannot change the workload, pricing or measurements and does not write to the saved run. Each review starts from the original settings.
+
+To [verify a recommendation](remote-gpu.md#verify-a-recommendation), copy the completed result's `config` and set `confirmOf` to its benchmark ID. Only the goal and quality, latency or throughput limits may be adjusted. Preview the full sweep again and obtain fresh approval before running it. The preview includes the selected point under `verification.choice`. Read the second result's `verification.status` and `reason`. Status can be `confirmed`, `changed`, `regressed` or `inconclusive`. When present, `lost` identifies zero-based case and attempt pairs. The deployment stays unchanged.
+
+A throughput or goodput result may also offer `optimization.refinement` with `lower`, `upper`, `level` and `side`. To [test the unmeasured level](remote-gpu.md#test-an-intermediate-load), set the new configuration’s `refineOf` to the original result ID, omit `confirmOf` and set `optimization.levels` to the sorted unique values of the lowest original load, lower bound, proposed level and upper bound. Keep the reviewed limits and other settings fixed. Preview and approve a separate run. The preview includes `refinement`. This run measures new loads and has no verification verdict.
 
 ## Computers of your own
 
@@ -434,6 +470,18 @@ The result is `{agent, takesModel, models, usual, modelsNote, modelsAt, usage, u
 
 | Call | Result |
 | --- | --- |
+| `inference_range_preview(target, instance, minutes=15, model=None)` | Preview a bounded read of a Prometheus instance on loopback or a saved SSH computer. Returns an end time and approval stamp |
+| `inference_range(target, instance, end, stamp, minutes=15, model=None, approved=False)` | Approve the reviewed time range and read the selected instance. Returns sampled metrics and analysis |
+| `inference_range_import(text, model=None)` | Inspect an exported Prometheus matrix locally |
+| `remote_jobs(source, computer=None, host=None, job=None, text=None, approved=False)` | Read a supplied Slurm or Ray export, or approve an SSH status or log lookup. No submission or cancellation |
+| `zotero_library(collection=None, start=0, approved=False)` | Request collections or collection entries from a running local Zotero instance after approval |
+| `training_adapter(path)` | Inspect a local PEFT configuration and safetensors metadata without loading a model |
+| `training_tracker(path=None, run=None, local_run=None)` | Inspect a local MLflow or W&B export, or explicitly retrieve a run from local MLflow on port 5000 |
+| `profile_reader_preview(path)` | Resolve a local Perfetto or Nsight program and preview the fixed arguments and file size without launching a process |
+| `read_profile(path, stamp, approved=False)` | Run the reviewed program on a private copy of a saved capture. Return kernel CSV or Perfetto slice totals |
+| `suggest_trial(trials, choices, direction)` | Use a temporary Optuna study for one bounded numeric suggestion. Each record has `setting`, `state` and, when complete, `score`. Does not launch a job |
+| `tool_support()` | Static client capabilities. `extra` lists additional tools with `id, name, kind, what, actions`. `checks` maps tool IDs from both lists to fixed `commands` and `packages` names. No environment access |
+| `tool_inventory(computer=None, host=None, environment=None, approved=False)` | Requires explicit `approved=True`. Check this process’s PATH and active virtual or Conda environment by default, or supply a local environment folder. For SSH, supply a saved computer name and its exact host instead (commands only). Returns matching `commands` and `packages`, whether metadata directories were checked (`scannedPackages`), and `partial` when limited. Presence is independent of installation records and readiness |
 | `tools()` | As above, with three more fields. `label` is one of the labels on the Tools page, `how` says how this kind of connection is used, `connect` what is special about this tool, or null |
 | `read_log(path, tags=None)` | `{path, kind, tags, shown, runs, series}` of a file or a folder: TensorBoard, MLflow, Trackio, `trainer_state.json`, lines of JSON, or CSV. `series` is `{tag: {run: [[step, value], …]}}` with at most 400 points for each line. Works while the run is going on |
 | `keep_log(project, path, run=None, adapter=None, name="")` | A new run in the project from one run of such a log |
@@ -729,7 +777,7 @@ A capitalized kind followed by a space and a number from 1 to 200, such as `Tool
 
 Use these calls in one process. Temporary IDs are single-use, expire after 30 minutes and may be evicted as new requests arrive. A restart clears them. On Windows use WSL 2.
 
-1. `code_project(path)` lists eligible relative paths, the canonical `root` and `truncated`. Use `code_file(root, path)` to read the `content` of one eligible relative path for local preview. Neither call contacts an agent.
+1. `code_project(path)` lists eligible relative paths, the canonical `root` and `truncated`. Use `code_file(root, path)` to read the `content` of one eligible relative path for local preview. Neither call contacts an agent. Eligible text files include CUDA source and headers (`.cu` and `.cuh`), Python, YAML, TOML and shell scripts.
 2. `code_preview(root, files, instruction, revision=None)` reads up to eight existing UTF-8 files (128 KiB total). Display `role` and `prompt` to the user. These include the selected source, relative paths and instructions. For a follow-up, pass the current draft ID as `revision` with the same files. The preview uses the proposed text and up to five earlier requests.
 3. After approval, call `draft_code(id, agent, model=None, effort=None, approved=False, request_id=None)` with the preview ID and `approved=True`. A successful reply replaces the previous draft. Review the returned summary and per-file diffs against disk. No files have been written.
 4. `discard_code(id)` drops a handle or requests cancellation using the in-flight preview ID. A provider may already have received the request.
@@ -748,6 +796,17 @@ The [connection guide](connect.md) covers what the adapter can observe. These ca
 - `receive_agent_traces(approved=False, project=None, version="Local")` starts an opt-in loopback OTLP/HTTP receiver. It returns a URL and a temporary write-only bearer key. Never put the key in an issue, transcript or application log.
 - `agent_capture()` returns the current connection or null. Read phase, snapshot, problem, rejected payload count, traceCount and saved IDs. A running Python capture can report starts before completions. The OTLP preview shows the most recently updated trace. A finished capture no longer exposes the key.
 - `stop_agent_capture(id)` stops the selected process or finishes the receiver and saves available evidence. Verify that phase is finished before starting the next connection. A stop cannot undo effects of an external program.
+
+### Check a Python function
+
+Use [Auto improve](connect.md#test-and-improve-a-python-function) for trusted Python code on macOS, Linux or WSL 2. Use the inspected absolute `root`, relative `entry` and an open Bluefold project folder. Keep approvals in the same Bluefold process.
+
+- `agent_check_options(root, entry, project=None)` reads public function signatures and lists eligible saved versions without importing the app.
+- `agent_check_preview(root, entry, function, version, project=None, cases=None, baseline=None)` takes a new version name. Supply 2–12 distinct `{"prompt": "...", "expected": "..."}` cases or an existing baseline version in the selected project. Review the interpreter, file, function, inputs and expected answers. Preview IDs expire after 15 minutes or earlier if evicted.
+- `run_agent_check(id, approved=False)` requires explicit approval. It runs the on-disk function once per task with local user privileges. A successful batch writes regression cases in a single transaction, creating a project if needed. The response contains `project`, `version`, `baseline` and `checks`. Inspect each check's `wasPassing`, `passed`, answers and measurements. A first run has no previous grade.
+- `stop_agent_check(id)` discards a preview or requests cancellation of the active batch. Stopping cannot reverse external effects.
+
+Use [editing project code](#editing-project-code) to propose and review an edit. After applying it, preview another batch using the previous result's project and version as the baseline. Run only after reviewing and approving the new preview.
 
 ## Post-training workflows
 
@@ -768,20 +827,33 @@ else:
     print(audit["issues"])
 ```
 
+### Inspect training rollouts
+
+`training_reward_columns(path)` lists candidate fields for a local Parquet file. Choose an explicit reward column with `reward` and optionally a second with `compare_reward`. Parquet requires the optional `parquet` extra.
+
+`training_rollouts(path=None, example=False, group=None, stamp=None, reward=None, compare_reward=None)` reads a local [training rollout file](post-training.md#inspect-training-rollouts) or the built-in example. Choose a JSONL or Parquet path or set `example=True`. The overview returns a `stamp`, `format`, row and group counts, and `items` containing group IDs, step, count, distinct answer count, score range and a conflict flag. Each group shares the exact prompt and step. `comparable` counts groups with multiple answers. `flat`, `identical` and `conflicting` can overlap.
+
+For Parquet, `rows` counts retained answers. `coverage` includes `total`, `skipped`, `scoredA` and `scoredB` (null for one reward). When comparing two rewards, items include `disagree` and `tied`.
+
+Repeat with the same source and reward fields, the selected item's one-based ID as `group` and the overview stamp. The response contains `prompt` and `answers` with `text`, `score` and, for two rewards, `other`. A changed file requires a fresh overview. This call neither stores examples in a project nor starts a trainer.
+
 ### Inspect a run and draft a trial
 
 - `training_log(path=None, run=None, tags=None, example=False)` reads the charts and one workflow from the same log snapshot. The response extends `read_log` with `focus` (the selected run name) and `workflow`. Supply the exact run name in a multi-run folder. A recipe without logs can be inspected while waiting for a trainer. Set `example=True` for the offline SFT example.
-- `training_workflow(project, run)` reads a saved job, imported metrics or a locally mirrored remote job. Both APIs return recipe hints, aggregate split sizes, practice scores, metric summaries, findings, optional review and trial details. The raw training rows, test results and model weights stay out of the report.
+- `training_workflow(project, run)` reads a saved job, imported metrics or a locally mirrored remote job. Both APIs return recipe hints, aggregate split sizes, practice scores, metric summaries, findings, optional review and trial details. When the metrics support one controlled change, `experiment` gives the proposed setting, original and new values, fixed settings and the check to run. The raw training rows, test results and model weights stay out of the report.
+- Both workflows provide local `metricSeries` entries with `source`, `group`, `phase`, `label`, `unit`, `count`, first and last readings and steps, `min`, `max` and up to 120 `[step, value]` pairs in `points`. The `ratio` unit represents a fraction from 0 to 1. See [Explore metrics](post-training.md#explore-metrics).
 - `review_training(run, stamp, agent, project=None, path=None, model=None, effort=None, approved=False)` requests advice only. Use exactly one source, the review stamp and explicit approval after showing the message. A changed summary needs fresh approval.
-- `draft_training_trial(project, run, stamp, approved=False, change=None)` applies one change to a new local job. For a recommendation use `trial.stamp` and omit `change`. For a manual draft use `trialOptions.stamp` and a single entry such as `change={"maxSteps": 60}`. Eligible settings are `maxSteps`, `batch` and `learningRate`. Show the original and proposed values before passing `approved=True`. Returns `run` and `created`. It does not start training. See the [post-training guide](post-training.md) for eligibility and comparison limits.
+- `training_optimization(project, run)` recomputes project-local experiment history against this baseline. Read `attempts` for measured fixes, regressions and failures, `focus` for a relevant run, and `trial` for the next untested value when available. Only paired practice scores can support a gain.
+- `draft_training_optimization(project, run, stamp, approved=False)` rechecks the history behind `trial.stamp` after approval and creates one unstarted local draft. See [experiment memory](experiment-memory.md).
+- `draft_training_trial(project, run, stamp, approved=False, change=None, candidate=None)` applies one change to a new local job. For a recommendation use `trial.stamp` and omit `change`. For a follow-up supply the original baseline as `run`, the compared run as `candidate` and the current comparison’s `followUp.stamp`. Omit `change`. For a manual draft use `trialOptions.stamp` and a single entry such as `change={"maxSteps": 60}`. Eligible settings are `maxSteps`, `batch` and `learningRate`. Show the original and proposed values before passing `approved=True`. Returns `run` and `created`. It does not start training. See the [post-training guide](post-training.md) for eligibility and comparison limits.
 
 ### Compare practice answers and record a decision
 
-1. `training_comparison(project, candidate, baseline=None)` reads a finished job and either its base answers or another finished job's trained answers. Inspect `practice`, `cases`, `changes`, `loss`, `reasons`, `notes`, `comparable` and `nextStep`. Case entries contain only ID and outcome. A previous decision for this exact evidence adds `reviewId`.
+1. `training_comparison(project, candidate, baseline=None)` reads a finished job and either its base answers or another finished job's trained answers. Inspect `practice`, `cases`, `changes`, `loss`, `reasons`, `notes`, `comparable` and `nextStep`. Case entries contain only ID and outcome. The `recommendation` explains whether to keep, revise, verify or gather more evidence. An eligible local comparison may include a `followUp` draft for review. A previous decision for this exact evidence adds `reviewId`.
 2. `training_comparison_case(project, candidate, stamp, id, baseline=None)` reads one practice question, reference and both responses after rechecking the stamp. Use the same baseline throughout.
 3. `record_training_review(project, candidate, stamp, decision, note="", baseline=None)` saves an aggregate snapshot and an optional local note of up to 2,000 characters. Choose `revise` or `keep_baseline` with at least one paired answer. Choose `advance` only with comparable evidence, fixes and no regressions. A repeat of the same request returns the same ID. A conflicting decision for the same evidence is rejected.
 4. `training_review(project, id)` returns `id`, `created`, `decision`, `note`, `comparison` and `stale`. When the evidence has changed or cannot be checked, the snapshot remains available and `comparison.cases` is empty.
 
-For the simulated receipt walkthrough, use `training_comparison_example(id=None)` for the overview and pass one example ID to read a case. It never opens a project. The example cannot be saved as evidence.
+For the simulated receipt walkthrough, use `training_comparison_example(id=None, steps=60)` for the overview. Choose `steps=60` or `steps=90` and pass one example ID to read a case. It never opens a project. The example cannot be saved as evidence.
 
 The comparison API never asks a model or opens a held-out dataset. Read the [review rules](post-training.md#compare-practice-answers) before interpreting a decision.

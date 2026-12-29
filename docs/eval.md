@@ -93,9 +93,11 @@ Choose **Import trace** and select a local UTF-8 file. Use **Live trace** to fol
 | --- | --- |
 | [Codex](https://learn.chatgpt.com/docs/non-interactive-mode) | Standard output from `codex exec --json`, one session in JSON Lines |
 | [Claude Code](https://code.claude.com/docs/en/headless) | Standard output from `claude -p --verbose --output-format stream-json` |
-| [OpenTelemetry](https://opentelemetry.io/docs/specs/otlp/) | One JSON trace with resourceSpans, scopeSpans and spans. Use the hexadecimal OTLP trace and span IDs |
+| [OpenTelemetry](https://opentelemetry.io/docs/specs/otlp/) | OTLP JSON with resourceSpans, scopeSpans and spans. Use hexadecimal trace and span IDs. |
 
-For **Import trace** and **Live trace**, each file can have at most 2 MiB and 5,000 JSONL lines or spans. Export one session or trace per file. Rotate long logs between runs. See the [Python API](api.md#agent-eval) for scripted imports. Third-party agents need to expose one of these formats. Signing into a review agent grants no access to the agents under test.
+For **Import trace** and **Live trace**, each file can have at most 2 MiB and 5,000 JSONL lines or spans. Export one session per file. Rotate long logs between runs. See the [Python API](api.md#agent-eval) for scripted imports. Third-party agents need to expose one of these formats. Signing into a review agent grants no access to the agents under test.
+
+**Import trace** also accepts one OTLP JSON envelope with up to 100 traces and 5,000 spans in total. Export nanosecond timestamps as strings. Bluefold groups spans locally by trace ID across all resources and scopes. Choose a trace by its position, span count and number of error spans. Review its steps and supply a case name and version before saving. Only the selected trace is imported. Live file monitoring and the Python preview and import calls still expect one trace at a time.
 
 A trace has three different signals.
 

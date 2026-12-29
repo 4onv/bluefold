@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { ArrowRight, Bot, CheckCheck, ChevronRight, Database, FlaskConical, Gauge, SlidersHorizontal, TriangleAlert, Activity } from "lucide-react"
+import { Bot, CheckCheck, ChevronRight, Database, FlaskConical, Gauge, SlidersHorizontal, TriangleAlert, Activity } from "lucide-react"
 import { call, useAction, useCall, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/ui/copy-button"
@@ -14,6 +14,12 @@ import { at, go } from "@/route"
 import { Approval } from "./agent-approval"
 import { useAgentChoice } from "./agent-switcher"
 import { ProblemNote } from "./state"
+import { MetricDiagnosis, type Analysis, type Finding as Pattern } from "./metric-diagnosis"
+import { EditExperiment } from "./code-launch"
+import { trainingBaseline } from "./training-code-comparison"
+import { TrainingHardware, type Hardware } from "./training-hardware"
+import { TrainingMemory } from "./training-memory"
+import { TrainingMetrics, type MetricSeries } from "./training-metrics"
 
 const stages = [
   ["data", "Data", Database], ["recipe", "Recipe", SlidersHorizontal], ["train", "Train", Activity],
@@ -28,7 +34,11 @@ type Score = { rows?: number; matches?: number; practiceLossAfter?: number }
 type Packet = { message: string; stamp: string }
 type Source = { project?: string; run: string | null; path?: string }
 export type TrainingReport = {
+  analysis?: Analysis; state?: string | null
+  metricSeries?: MetricSeries[]
+  hardware?: Hardware
   trialOptions?: TrialOptions | null
+  experiment?: Change & { code: string; fixed: Record<string, number>; check: string } | null
   projectHint?: string
   recipe: { framework: string | null; method: string | null; tuning: string | null; signals: string[]; notes: string[]; settings: Record<string, number> }
   data: { train?: number; practice?: number }; practice: Record<string, Score>; metrics: Summary[]
@@ -69,10 +79,11 @@ function Coach({ source, packet, close }: { source: Source; packet: Packet; clos
   </Dialog>
 }
 
-function NewTrial({ source, trial, options }: { source: Source; trial: TrainingReport["trial"]; options: TrialOptions }) {
+function NewTrial({ source, trial, options, preset }: { source: Source; trial: TrainingReport["trial"]; options: TrialOptions; preset?: Change }) {
   const [open, setOpen] = useState(false)
-  const [key, pick] = useState(trial?.setting ?? "maxSteps")
-  const [text, edit] = useState(trial ? String(trial.after) : "")
+  const initial = preset ?? trial
+  const [key, pick] = useState(initial?.setting ?? "maxSteps")
+  const [text, edit] = useState(initial ? String(initial.after) : "")
   const action = useAction()
   const before = options.values[key], after = Number(text)
   const suggested = trial && key === trial.setting && after === trial.after
@@ -84,7 +95,7 @@ function NewTrial({ source, trial, options }: { source: Source; trial: TrainingR
   })
   return <>
     <Button size="sm" variant={trial ? "default" : "outline"} onClick={() => { action.clear(); setOpen(true) }}>
-      <FlaskConical />{trial ? "Review trial" : "Plan a trial"}
+      <FlaskConical />{preset ? "Review suggested change" : trial ? "Review trial" : "Plan a trial"}
     </Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent>
@@ -115,6 +126,32 @@ function NewTrial({ source, trial, options }: { source: Source; trial: TrainingR
   </>
 }
 
+function diagnosisAction(report: TrainingReport, source: Source, example: boolean, windows: boolean, finding: Pattern) {
+  if (report.comparison && source.run) return <Button asChild size="sm">
+    <a href={at("training-compare", source.run, report.comparison.run)}>Check practice results</a>
+  </Button>
+  if (finding.code === "validation_divergence" && report.experiment?.code === "validation_rise") return null
+  if (example) return <Button asChild size="sm"><a href={at("training-compare", "example")}>Verify on example cases</a></Button>
+  const options = report.trialOptions
+  if (!options || windows) return <span className="text-muted-foreground">Copy the plan to your trainer.</span>
+  let preset: Change | undefined
+  if (!report.findings.some(f => f.level === "critical")) {
+    const batch = ["training_throughput", "rollout_time"].includes(finding.code) ||
+      finding.code.startsWith("drop_") || finding.code.startsWith("spike_train_timing") || finding.primary.endsWith("step_time") ||
+      finding.primary.endsWith("time_per_step")
+    const rate = ["gradient_loss", "preference_gap", "reward_kl", "policy_clipping"].includes(finding.code) ||
+      finding.code.startsWith("spike_")
+    const setting = batch ? "batch" : rate ? "learningRate" : undefined
+    if (setting) {
+      const before = options.values[setting]
+      const after = batch ? Math.floor(before / 2) : before / 2
+      if (after > 0) preset = { setting, before, after }
+    }
+  }
+  if (!preset) return <span className="text-muted-foreground">Review the plan in your trainer.</span>
+  return <NewTrial key={options.stamp + finding.code} source={source} trial={report.trial} options={options} preset={preset} />
+}
+
 function Measurements({ metrics }: { metrics: Summary[] }) {
   return <dl className="grid min-w-0 divide-y divide-border text-xs tabular-nums">
     {metrics.map(m => <div key={m.key} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-5 gap-y-1 py-1.5">
@@ -142,7 +179,12 @@ function StageDetail({ stage, report }: { stage: Stage; report: TrainingReport }
     <p className="text-muted-foreground">Compare answers on the same practice set. Reserve final test results for a separate check.</p>
   </div>
   const selected = metrics.filter(m => (m.key === "evalLoss") === (stage === "validate"))
-  return selected.length ? <Measurements metrics={selected} /> : <p className="text-muted-foreground">{stage === "train" ?
+  if (selected.length) return <Measurements metrics={selected} />
+  const recorded = report.metricSeries?.filter(m => m.phase === stage)
+  if (recorded?.length) return <p className="text-muted-foreground">
+    {count(recorded.length, stage === "train" ? "training metric" : "validation metric")} recorded. Open Explore metrics for values and trends.
+  </p>
+  return <p className="text-muted-foreground">{stage === "train" ?
     "Waiting for training metrics. A recipe alone cannot confirm that a run started." : "No validation loss recorded. Check a fixed validation split at regular steps."}</p>
 }
 
@@ -150,24 +192,51 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
   const windows = useNativeWindows()
   const [selected, setSelected] = useState<Stage>()
   const [request, setRequest] = useState<Packet>()
-  const { recipe, metrics, step, findings, trial, comparison } = report
+  const { recipe, metrics, step, findings, trial, comparison, experiment } = report
   const validation = metrics.find(m => m.key === "evalLoss")
+  const validationMetrics = report.metricSeries?.filter(m => m.phase === "validate").length
   const active = selected ?? findings[0]?.stage ?? (step == null ? "recipe" : "train")
   const labels = {
     data: report.data.train ? count(report.data.train, "row") : "Unknown",
     recipe: [recipe.method, recipe.tuning].filter(Boolean).join(" · ") || recipe.framework || (recipe.signals.length ? "Detected" : "Unknown"),
     train: step == null ? "No steps" : "Step " + number(step),
-    validate: validation ? count(validation.count, "check") : "No loss",
+    validate: validation ? count(validation.count, "check") : validationMetrics ? count(validationMetrics, "metric") : "No loss",
     verify: scoreText(report.practice.practice)
   }
-  const plan = findings.flatMap(f => [f.title, f.detail, f.action, ...Object.entries(f.change ?? {}).map(([key, n]) => key + " = " + n)])
+  const hasRollouts = ["GRPO", "RL", "RLHF", "PPO", "RLOO"].includes(recipe.method ?? "") ||
+    metrics.some(m => ["reward", "zeroRewardSpread", "completionTruncation", "responseAtLimit"].includes(m.key))
+  const finding = findings.find(f => f.code === experiment?.code)
+  const combined = experiment?.code === "validation_rise" && report.analysis?.findings.length === 1 &&
+    report.analysis.findings[0].code === "validation_divergence"
+  const plan = experiment && finding ? [
+    finding.title, finding.detail, "Change only " + experiment.setting + " from " + experiment.before + " to " + experiment.after + ".",
+    ...Object.entries(experiment.fixed).map(([key, value]) => "Keep " + key + " = " + value), experiment.check
+  ] : findings.flatMap(f => [f.title, f.detail, f.action])
   const summary = [recipe.framework, recipe.method, recipe.tuning, report.remote && "Remote mirror"].filter(Boolean).join(" · ")
-  const instruction = [example ? "Simulated post-training example" : "Post-training experiment", summary, ...plan, "Keep the model, splits and seed fixed. Compare the same practice examples before using the final test."].join("\n")
+  const instruction = [example ? "Simulated post-training example" : "Post-training experiment", summary, ...plan, "Keep the model, splits and seed fixed. Reserve the final test for independent verification."].join("\n")
+  const baseline = example || comparison ? undefined : trainingBaseline(report)
+  const hardware = report.hardware?.diagnosis
+  const edit = <EditExperiment label="Edit training code" experiment={{
+    workspace: "training", name: finding?.title ?? "Training experiment", baseline,
+    instruction: [
+      example ? "Simulated training example" : "Post-training experiment",
+      "Propose one isolated change to the attached training script or recipe. Leave prior runs and checkpoints untouched.",
+      [recipe.method, recipe.tuning].filter(Boolean).join(" · "),
+      ...(experiment && finding ? plan : plan.length ? plan.slice(0, 3) : ["Add step timing, validation loss and peak GPU memory logging without changing optimization settings."]),
+      ...(hardware && hardware.code === experiment?.code ? hardware.signals.map(s =>
+        s.label + " median " + number(s.before) + " → " + number(s.after) + " " + s.unit) : []),
+      "Keep the model, splits and seed fixed. Compare validation and practice results. Reserve the final test.",
+    ].filter(Boolean).join("\n"),
+  }} />
+  const draft = !windows && report.trialOptions && <NewTrial key={report.trialOptions.stamp + trial?.stamp} source={source} trial={trial} options={report.trialOptions} />
   return <section aria-label="Post-training workflow" className="@container grid min-w-0 gap-3 rounded-(--radius-panel) border border-border bg-card p-panel text-xm">
     <SectionHeader title="Post-training workflow" description={summary || "Only observed signals are shown. Select a stage to inspect the evidence."} actions={<>
-      {plan.length > 0 && <CopyButton value={instruction} label="Copy experiment plan" />}
+      {!!report.metricSeries?.length && <TrainingMetrics series={report.metricSeries} />}
+      {hasRollouts && <Button asChild size="sm" variant="outline"><a href={at("watch", "inspect", "rollouts")}>Inspect rollouts</a></Button>}
+      {!experiment && !comparison && edit}
+      {!experiment && plan.length > 0 && <CopyButton value={instruction} label="Copy experiment plan" />}
       {!windows && report.review && <Button variant="outline" size="sm" onClick={() => setRequest(report.review ?? undefined)}><Bot />Ask my agent</Button>}
-      {!windows && report.trialOptions && <NewTrial key={report.trialOptions.stamp + trial?.stamp} source={source} trial={trial} options={report.trialOptions} />}
+      {!trial && draft}
     </>} />
     {report.projectHint && <p className="text-xs text-muted-foreground">Project hint · {report.projectHint}. The recipe could not be linked to this run. Its settings are excluded.</p>}
     <div role="group" aria-label="Training stages" className="flex min-w-0 flex-col gap-1 @2xl:flex-row @2xl:items-center">
@@ -186,20 +255,46 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
       })}
     </div>
     <div className="min-w-0 leading-5"><StageDetail report={report} stage={active} /></div>
-    {example && report.step === 120 && <a className="w-fit rounded-sm font-medium underline underline-offset-2 focus-ring" href={at("training-compare", "example")}>Compare example answers</a>}
+    {report.analysis && <MetricDiagnosis analysis={report.analysis} source={source} baseline={baseline} example={example}
+      watchable={!example && !!source.run && (!!source.path || report.state === "running")}
+      actions={item => diagnosisAction(report, source, example, windows, item)} />}
+    {report.hardware && <TrainingHardware data={report.hardware} baseline={baseline} example={example} linked={!!experiment && experiment.code === report.hardware.diagnosis?.code && !source.project} />}
+    <TrainingMemory project={example ? undefined : source.project} run={comparison?.run ?? source.run} proposed={experiment}>
+    {experiment && finding && <section aria-label="Recommended trial" className="grid min-w-0 gap-2 border-t border-border pt-3 leading-5">
+      {!combined && !finding.code.startsWith("hardware_") && <>
+        <h3 className="flex items-center gap-2 font-medium"><TriangleAlert aria-hidden className={cn("size-4 shrink-0", finding.level === "critical" ? "text-destructive" : "text-warning")} />{finding.title}</h3>
+        <p className="text-muted-foreground">{finding.detail}</p>
+      </>}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 border-l-2 border-chart-4 pl-3">
+        <div className="grid min-w-0 flex-1 basis-72 gap-1">
+          <p className="font-medium tabular-nums">{changeText(experiment)}
+            {experiment.setting === "maxSteps" && <span className="font-normal text-muted-foreground"> · {count(experiment.before - experiment.after, "fewer step", "fewer steps")}</span>}
+          </p>
+          {!combined && !finding.code.startsWith("hardware_") && <p>{experiment.check}</p>}
+          {!trial && !example && <p className="text-xs text-muted-foreground">Keep the model, splits, seed and other settings fixed.</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {edit}
+          <CopyButton value={instruction} label="Copy experiment plan" />
+          {trial && draft}
+          {example && <Button asChild size="sm"><a href={at("training-compare", "example")}>Compare example answers</a></Button>}
+        </div>
+      </div>
+    </section>}
+    </TrainingMemory>
     {comparison && <div className="grid gap-1 border-t border-border pt-3">
       <h3 className="font-medium">Compared with <a className="underline" href={at("runs", comparison.run)}>{comparison.run}</a> · {changeText(comparison)}</h3>
       <p>Practice answers · {comparison.scores.map(s => scoreText(s)).join(" → ")}</p>
       <p>Practice loss · {comparison.scores.map(s => s.practiceLossAfter != null ? number(s.practiceLossAfter) : "Missing").join(" → ")}</p>
+      <p className="text-muted-foreground">Check paired answers for regressions before changing the recipe again.</p>
+      {source.run && <Button asChild size="sm" className="mt-1 justify-self-start">
+        <a href={at("training-compare", source.run, comparison.run)}>Review paired answers</a>
+      </Button>}
     </div>}
-    {findings.map(f => <div className="grid min-w-0 gap-1 border-t border-border pt-3 leading-5" key={f.code}>
+    {findings.filter(f => f !== finding && !f.code.startsWith("hardware_")).map(f => <div className="grid min-w-0 gap-1 border-t border-border pt-3 leading-5" key={f.code}>
       <h3 className="flex items-center gap-2 font-medium">{f.level !== "info" && <TriangleAlert aria-hidden className={cn("size-4 shrink-0", f.level === "critical" ? "text-destructive" : "text-warning")} />}{f.title}</h3>
       <p className="text-muted-foreground">{f.detail}</p>
       <p>{f.action}</p>
-      {Object.entries(f.change ?? {}).map(([key, value]) => <p key={key} className="mt-1 flex flex-wrap items-center gap-2 text-xs tabular-nums">
-        <FlaskConical className="size-3.5" />Trial setting · {settingNames[key] ?? key} {number(recipe.settings[key])} <ArrowRight className="size-3" /> {number(value)}
-        {!trial && <span className="text-muted-foreground">{example ? "Simulated example" : "Suggestion only"}</span>}
-      </p>)}
     </div>)}
     {request && <Coach source={source} packet={request} close={() => setRequest(undefined)} />}
   </section>

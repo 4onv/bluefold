@@ -50,6 +50,7 @@ def record_training_review(project, candidate, stamp, decision, note="", baselin
         raise Problem("Advancing needs complete comparable evidence with fixes and no regressions.", "not_ready")
     # Keep aggregates and setting differences. Never copy case IDs, questions or answers into the index.
     report.pop("cases")
+    report.pop("followUp", None)
     with traces.store(project, writing=True) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS training_reviews (
             id TEXT PRIMARY KEY, stamp TEXT UNIQUE NOT NULL, record TEXT NOT NULL)""")
@@ -81,6 +82,10 @@ def training_review(project, id):
     except Problem:
         stale = True
     report["cases"] = [] if stale else current["cases"]
+    # Only a fresh comparison can authorize another draft, even when the scores are unchanged.
+    report.pop("followUp", None)
+    if not stale and record["decision"] == "revise" and current.get("followUp"):
+        report["followUp"] = current["followUp"]
     return dict(record, stale=stale)
 
 

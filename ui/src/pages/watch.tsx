@@ -1,3 +1,4 @@
+import { reports, reportRoute } from "@/lib/tool-reports"
 import { usePreferences } from "@/parts/preferences"
 import { useNativeWindows } from "@/platform"
 import { useEffect, useMemo, useState } from "react"
@@ -11,6 +12,7 @@ import { cn } from "@/lib/utils"
 import { ago, count } from "@/lib/words"
 import { LinesChart } from "@/parts/lines"
 import { ProblemNote } from "@/parts/state"
+import { TrainingRollouts } from "@/parts/training-rollouts"
 import { TrainingWorkflow, type TrainingReport } from "@/parts/training-workflow"
 import { at, go } from "@/route"
 
@@ -25,7 +27,8 @@ function recent(): string[] {
 const chip = "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors focus-ring"
 
 /** Reads what any training tool writes, also while it is training. */
-export function WatchPage({ project, path, example }: { project: string | null; path?: string; example?: boolean }) {
+export function WatchPage({ project, path, example, rollouts }: { project: string | null; path?: string; example?: boolean; rollouts?: boolean }) {
+  if (rollouts) return <TrainingRollouts />
   if (example) return <Open key="demo" project={null} path="" example />
   return path ? <Open key={path} project={project} path={path} /> : <Choose />
 }
@@ -51,12 +54,21 @@ function Choose() {
         <p className="text-xs leading-5 text-muted-foreground">Bluefold reads logs and nearby training configs or scripts locally. It does not run code, edit files or connect to a GPU.</p>
         <details className="text-xm text-muted-foreground">
           <summary className="w-fit cursor-pointer focus-ring">Supported training logs</summary>
-          <p className="mt-1">TensorBoard, MLflow, Trackio, trainer_state.json, or JSON and CSV rows with a step number. This includes logs from verl, OpenRLHF, NeMo RL, LlamaFactory, ms-swift, Axolotl and TRL.</p>
+          <p className="mt-1">TensorBoard, MLflow, Trackio, trainer_state.json, or JSON and CSV rows with a step number. Open a DeepSpeed or Megatron-LM console log as a .log or .txt file. Other supported logs include those from verl, OpenRLHF, NeMo RL, LlamaFactory, ms-swift, Axolotl and TRL.</p>
         </details>
       </form>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xm">
+        <span className="text-muted-foreground">Analyze saved reports</span>
+        {reports.filter(r => r.shared || ("workspace" in r && r.workspace === "training")).map(r => <a key={r.id}
+          className="underline underline-offset-4 focus-ring" href={reportRoute(r, "training")}>{r.title}</a>)}
+      </div>
       <section className="grid max-w-2xl gap-2 border-t border-border pt-5">
         <SectionHeader title="When should training stop?" description="Follow a simulated fine-tuning run where training and validation loss move apart. No model or GPU needed." />
         <Button asChild variant="outline" className="w-fit"><a href={at("watch", "example", "sft")}>Explore example</a></Button>
+      </section>
+      <section className="grid max-w-2xl gap-2 border-t border-border pt-5">
+        <SectionHeader title="Do rewards distinguish better answers?" description="Review a saved rollout file or explore four simulated prompt groups." />
+        <Button asChild variant="outline" className="w-fit"><a href={at("watch", "inspect", "rollouts")}>Inspect rollouts</a></Button>
       </section>
       {earlier.length > 0 && (
         <section className="grid gap-2">
@@ -125,6 +137,7 @@ function Open({ project, path, example = false }: { project: string | null; path
   if (!log) return <div className="grid gap-6"><PageHeader title="Watch" />{problem && <ProblemNote problem={problem}><a href={at("watch")} className="rounded-sm underline underline-offset-2 focus-ring">Choose another</a></ProblemNote>}</div>
   const newest = Math.max(0, ...log.runs.map(r => r.updatedAt ?? 0))
   const names = log.tags.filter(t => t.toLowerCase().includes(search.toLowerCase()))
+  const rewards = log.tags.filter(t => /^(?:(?:train|training|eval|validation|val)[/_])?rewards\/[\w.-]{1,64}\/(?:mean|std)$/i.test(t))
   const full = !chosen.includes(null)
 
   return (
@@ -163,13 +176,17 @@ function Open({ project, path, example = false }: { project: string | null; path
             )
           })}
         </ul>
-        <p className="text-xs text-muted-foreground">{count(log.runs.length, "run")}, up to five in the charts. {project ? "Keep as a run imports loss, learning rate and gradient norm when available. A loss series is required." : <>To keep a run, <a href={at("runs")} className="underline underline-offset-2">open a project</a> first.</>}</p>
+        <p className="text-xs text-muted-foreground">{count(log.runs.length, "run")}, up to five in the charts. {project ? "Keep as a run saves supported training and validation metrics. A loss series is required." : <>To keep a run, <a href={at("runs")} className="underline underline-offset-2">open a project</a> first.</>}</p>
       </section>}
       {!log.runs.length && <p role="status" className="text-sm text-muted-foreground">
         {log.kind === "Recipe" ? "Viewing a recipe only. Open the run folder to follow metrics as they arrive." :
           log.workflow.findings.length ? "No finite measurements to plot yet. Check the findings below." :
           paused ? "Waiting for training metrics." : "Waiting for training metrics. This view refreshes automatically."}
       </p>}
+      {rewards.length > 0 && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <Button size="sm" variant="outline" onClick={() => setTags([...new Set([...shown, ...rewards.slice(0, 12)])])}>Show reward components</Button>
+        <span>Add up to 12 TRL means and standard deviations to the local charts.</span>
+      </div>}
       <TrainingWorkflow key={log.focus} report={log.workflow} source={{ path, run: log.focus }} />
 
       {log.runs.length > 0 && <section aria-label="Numbers" className="grid gap-3">

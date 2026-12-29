@@ -2,9 +2,11 @@
 
 import hashlib
 import json
+import math
 import re
 from collections import Counter, defaultdict
 
+from . import plan, training_trial
 from .engine import Problem, answers, data, job, judge, tools
 from .engine.api import call
 from .engine.files import digest, lines, read_json
@@ -272,6 +274,40 @@ def _next(practice, reasons):
     return "Try one change and repeat on the same practice cases."
 
 
+def _recommend(report, completed):
+    """Interpolate only within a measured, single-variable trade-off. Loss never decides."""
+    scores = report["practice"]
+    if not report["comparable"] and not report.get("example"):
+        detail = report["nextStep"]
+        if not report["reasons"] and scores["total"] == scores["paired"] < judge.ENOUGH:
+            detail = f"Collect at least {judge.ENOUGH} distinct practice pairs before drawing conclusions."
+        return dict(action="incomplete", detail=detail)
+    if not scores["fixed"]:
+        detail = ("Check the newly broken cases before revising the recipe." if scores["regressed"] else
+                  "The candidate corrected no additional answers. Inspect the remaining errors before training again.")
+        return dict(action="keep", detail=detail)
+    if not scores["regressed"]:
+        return dict(action="verify", detail=report["nextStep"])
+
+    result = dict(action="revise", detail="Review the regressions before trying another change.")
+    if len(report["changes"]) != 1 or not completed:
+        return result
+    change, = report["changes"]
+    key, before, after = change["key"], change["before"], change["after"]
+    if key == "maxSteps" and before - after >= 2:
+        value = (before + after) // 2
+        detail = f"Try {value} steps between {after} and {before}."
+    elif key == "learningRate" and before > 0 and after > 0:
+        value = plan.tidy(math.sqrt(before * after))
+        if not min(before, after) < value < max(before, after):
+            return result
+        detail = f"Try an initial learning rate of {value:g} between {after:g} and {before:g}."
+    else:
+        return result
+    result.update(change={key: value}, detail=detail + " Repeat the same practice cases to check whether the fixes survive without regressions.")
+    return result
+
+
 def _compare(project, candidate, baseline, requested=None):
     if not isinstance(candidate, str) or baseline is not None and not isinstance(baseline, str) or baseline == candidate:
         raise Problem("Choose two different runs or compare with the base model.")
@@ -325,6 +361,19 @@ def _compare(project, candidate, baseline, requested=None):
     report = dict(candidate=candidate, baseline=baseline, changes=changes, loss=loss, practice=practice, cases=cases,
                   comparable=not reasons and paired == total and total >= judge.ENOUGH, reasons=reasons, notes=notes, nextStep=_next(practice, reasons))
     report["stamp"] = digest([str(p.root.resolve()), held_out, a, b, left["ended"], right["ended"], evidence, report])
+    completed = all(side["ended"].get("endedBy") == "done" and
+                    side["ended"].get("step") == side["fields"].get("maxSteps") for side in (left, right))
+    recommendation = report["recommendation"] = _recommend(report, completed)
+    if recommendation.get("change"):
+        # A new draft inherits the baseline's test set. Only offer it with the
+        # same unused split and local jobs. Keep this read scoped to the pair.
+        remote = any(e.get("event") == "sent" and e.get("to") for side in (left, right) for e in side["events"])
+        if not remote and baseline not in used and splits.get(baseline) == held_out:
+            created = next(e for e in left["events"] if e.get("event") == "created")
+            settings = dict(a["settings"], timeLimitMinutes=a["timeLimitMinutes"])
+            row = dict(created | left["ended"], testSet=held_out, settings=settings)
+            proposal = dict(change=recommendation["change"], evidence=report["stamp"])
+            report["followUp"] = training_trial.offer(project, row, [proposal])
     return report, detail
 
 
@@ -344,9 +393,12 @@ def training_comparison_case(project, candidate, stamp, id, baseline=None):
         raise Problem("Choose a practice case from this comparison.", "not_found")
     return detail
 
+
 @call
-def training_comparison_example(id=None):
+def training_comparison_example(id=None, steps=60):
     """A read-only continuation of the simulated SFT log. No project or on-disk jobs."""
+    if type(steps) is not int or steps not in (60, 90):
+        raise Problem("Choose a simulated schedule of 60 or 90 steps.")
     rows, before, after = [], [], []
     labels = (("the payment cleared", "settled"), ("the bank is still processing the payment", "pending"),
               ("the receipt service is unavailable", "unknown"), ("the refund was requested but not paid", "pending"))
@@ -355,7 +407,7 @@ def training_comparison_example(id=None):
         evidence, reference = labels[i % len(labels)]
         rows.append(data.parse(dict(id=key, prompt=f"Receipt {key} shows {evidence}. Reply settled, pending or unknown.",
                                     response=reference)))
-        for side, hit in ((before, i < 30), (after, i < 35 and i != 29)):
+        for side, hit in ((before, i < 30), (after, i < 35 and i != 29 if steps == 60 else i < 33)):
             wrong = "settled" if reference != "settled" else "pending"
             side.append(dict(response=reference if hit else wrong, capped=False, meta={}))
     practice, cases, detail = _pairs(rows, (before, after), id, [])
@@ -363,6 +415,8 @@ def training_comparison_example(id=None):
         if not detail:
             raise Problem("Select an example receipt.", "not_found")
         return detail
-    return dict(example=True, candidate="60 steps", baseline="120 steps", stamp="example", comparable=False,
-                practice=practice, cases=cases, changes=[dict(key="maxSteps", label="Steps", before=120, after=60)],
-                loss=None, reasons=[], notes=[], nextStep="Inspect the regression. Did the shorter run mark an unpaid refund as settled?")
+    report = dict(example=True, candidate=f"{steps} steps", baseline="120 steps", stamp=f"example-{steps}", comparable=False,
+                  practice=practice, cases=cases, changes=[dict(key="maxSteps", label="Steps", before=120, after=steps)],
+                  loss=None, reasons=[], notes=[], nextStep=_next(practice, []))
+    report["recommendation"] = _recommend(report, completed=True)
+    return report

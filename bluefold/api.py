@@ -35,8 +35,15 @@ from .agent_capture import (
     run_agent_capture,
     stop_agent_capture,
 )
+from .agent_checks import (
+    agent_check_options,
+    agent_check_preview,
+    run_agent_check,
+    stop_agent_check,
+)
 from .agent_discovery import inspect_agent_project, setup_preview, suggest_setup
 from .automatic_diagnosis import automatic_diagnosis, diagnosis_groups
+from .benchmark_example import benchmark_example
 from .benchmarks import (
     benchmark_case,
     benchmark_options,
@@ -76,12 +83,26 @@ from .engine.api import call
 from .engine.models import find_model
 from .engine.project import Project
 from .experiments import experiment_preview, run_experiment
+from .gpu_hardware import gpu_architectures
 from .inference_experiments import (
     inference_comparison,
     inference_preview,
     inference_versions,
     save_inference_comparison,
 )
+from .inference_live import (
+    inference_live_options,
+    inference_live_preview,
+    inference_live_sample,
+    start_inference_live,
+    stop_inference_live,
+)
+from .inference_range import (
+    inference_range,
+    inference_range_import,
+    inference_range_preview,
+)
+from .metric_advisor import review_metric_diagnosis
 from .optimization import (
     harness_optimization_options,
     harness_optimization_preview,
@@ -89,6 +110,7 @@ from .optimization import (
 )
 from .optimization_agent import draft_harness, harness_draft_preview
 from .preferences import client_preferences, set_client_preferences
+from .profile_reader import profile_reader_preview, read_profile
 from .project_experiments import organize_experiment, project_experiments
 from .prompt_draft import draft_preview, draft_prompt
 from .reading_annotations import (
@@ -100,6 +122,7 @@ from .reading_experiments import preview_reading_experiment, save_reading_experi
 from .reading_proposal import propose_reading_change
 from .reading_view import dismiss_reading_item, keep_reading_view, reading_view
 from .refund_demo import try_refund_fix
+from .remote_jobs import remote_jobs
 from .replay import replay_case, replay_options
 from .reproduction import (
     remove_reproduction,
@@ -152,27 +175,38 @@ from .study_drafts import (
     research_source,
     save_research_draft,
 )
+from .tool_inventory import tool_inventory, tool_support
+from .training_adapter import training_adapter
 from .training_audit import training_data_audit
 from .training_comparison import training_comparison_case, training_comparison_example
+from .training_optimization import draft_training_optimization, training_optimization
 from .training_reviews import (
     record_training_review,
     training_comparison,
     training_review,
 )
+from .training_rollouts import training_reward_columns, training_rollouts
+from .training_tracker import training_tracker
 from .training_workflow import (
     draft_training_trial,
     review_training,
     training_log,
     training_workflow,
 )
+from .trial_search import suggest_trial
 from .usage import usage_overview
 from .workflows import run_workflow, workflow_preview, workflow_stability, workflows
+from .zotero import zotero_library
 
 __all__ = [
     "project_experiments", "organize_experiment", "inference_versions", "inference_preview", "inference_comparison", "save_inference_comparison",
-    "benchmark_options", "benchmark_preview", "run_benchmark", "benchmark_result", "benchmark_case", "cancel_benchmark", "remove_benchmark", "recent_benchmarks", "review_optimization",
+    "gpu_architectures", "review_metric_diagnosis", "inference_live_options", "inference_live_preview", "start_inference_live", "inference_live_sample", "stop_inference_live",
+    "benchmark_example", "benchmark_options", "benchmark_preview", "run_benchmark", "benchmark_result", "benchmark_case", "cancel_benchmark", "remove_benchmark", "recent_benchmarks", "review_optimization",
+    "tool_inventory", "tool_support", "training_reward_columns", "inference_range", "inference_range_import", "inference_range_preview",
+    "remote_jobs", "zotero_library", "training_adapter", "training_tracker", "profile_reader_preview", "read_profile", "suggest_trial",
     "training_data_audit", "training_comparison", "training_comparison_case", "training_comparison_example", "record_training_review", "training_review",
-    "training_log", "training_workflow", "review_training", "draft_training_trial",
+    "training_log", "training_rollouts", "training_workflow", "review_training", "draft_training_trial", "training_optimization", "draft_training_optimization",
+    "agent_check_options", "agent_check_preview", "run_agent_check", "stop_agent_check",
     "inspect_agent_project", "setup_preview", "suggest_setup", "capture_preview", "run_agent_capture", "agent_capture", "stop_agent_capture", "receive_agent_traces",
     "check_code", "run_code_tests", "stop_code_tests",
     "code_project", "code_file", "code_preview", "draft_code", "discard_code", "apply_code", "undo_code",

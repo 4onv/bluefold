@@ -28,13 +28,15 @@ Open **Monitor** and [select a finding](eval.md#understand-your-traces) to see w
 
 ### Find a tool
 
-Choose the workspace name at the top of the sidebar. **Agent** has the four improvement stages and **Evidence**. **Post-training** checks training data, tracks runs and compares practice answers. **Inference** runs paired benchmarks and compares recorded results. [Experiments](#experiments), **Research** and **Resources** are available across workspaces.
+Choose the workspace name at the top of the sidebar. **Agent** has the four improvement stages and **Evidence**. **Post-training** checks training data, tracks runs and compares practice answers. **Inference** runs paired benchmarks and compares recorded results. [Experiments](#experiments), **Research** and **Resources** are available across workspaces. In a source build on macOS, Linux or WSL 2, each workspace has its own [Code tasks](connect.md#code-experiments) with a shared diff and approval flow.
 
 **Compare trained models.** In **Post-training → Runs**, choose [**Compare runs**](post-training.md#compare-practice-answers). Inspect the changes against another run or the base model. Save the decision in **Experiments** and run any final test separately.
 
 **Inspect a training run.** Choose **Post-training → Home → Analyze training** to [replay your metrics](post-training.md), compare training and validation loss, and design a trial with one changed setting. Choose **Explore example** to try it without a GPU.
 
 **Start with a paper.** Open **Research** to [search for papers](research.md#find-something-worth-testing) or look one up by arXiv ID. Save a paper and write down one change you could test. You can [attach the citation](eval.md#plan-and-verify-a-change) to an evaluation plan. Use [Deep research](research.md#deep-research) to compare several sources and bring one proposed experiment into a case plan. Check the quoted passages, save your assessment and [return to the report](research.md#check-the-findings-against-your-own-agent) after verification to see decisions and regressions. Research never starts a run.
+
+**Inspect your tools.** In a source build, open [**Resources → Tools**](tools.md). Check a local environment or saved SSH host. Drop a benchmark or profiler export on **Open report** for local analysis. Use **Watch** for growing training logs.
 
 **Use a remote GPU.** Choose **Inference → Model servers** for HTTPS. Add an SSH computer in **Resources → Computers** and select it in [**Inference → Benchmark**](#benchmark-a-model-server) for automatic forwarding. On Windows, [switch to WSL 2](#train-with-wsl-2) first. [Set up a remote connection](remote-gpu.md).
 

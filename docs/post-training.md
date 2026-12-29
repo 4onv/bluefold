@@ -6,7 +6,92 @@ Switch to **Post-training** and choose **Home → Analyze training → Explore e
 
 Select **Replay steps** and pause or scrub to compare points along the two curves. Open **Validate** for the lowest recorded loss. Validation loss reached 1.07 at step 60, then rose to 1.26 at step 120 while training loss kept falling. Would a shorter run give better answers? Compare both runs on the same practice questions. A fresh 60-step schedule can produce different weights from checkpoint 60 of a longer run.
 
-Choose **Compare example answers** to try a simulated 60-step candidate. Open **Regressed → RF-030**. The shorter run marks a payment as settled while the bank is still processing it. These fictional results illustrate the review process and stay out of your experiments.
+Choose **Compare example answers**. The simulated 60-step run improves from 30 to 34 exact matches on 40 receipts, but it breaks one previously correct answer. Open **Regressed → RF-030** to see the assistant mark a pending payment as settled.
+
+Choose **Try 90 steps** to see a possible outcome halfway between the two training budgets. The simulated follow-up gets 33 receipts right, keeps RF-030 correct and has no regressions against the original 120-step run. Both comparisons use fictional answers and stay out of your experiments. This walkthrough never launches a trainer.
+
+## Compare a training code change
+
+Open a log in **Watch** or a saved run. Choose **Edit training code** on a recommended trial, or **Edit experiment code** on a metric finding. Review the proposed change in [Code](connect.md#code-experiments). For a rollout issue, expand a group and choose **Edit reward code** to prepare a scorer check without copying the prompt or answers into the request.
+
+After applying a change, run the candidate separately and keep its outputs apart from the baseline. In the code task, enter a log file or folder for one candidate run and choose **Compare logs**. Bluefold reads the log once. It pairs the latest values only when phase, metric, units and step agree. It reports missing measurements, ambiguous sources, detected recipe differences and known failure signals. Earlier finite readings can survive a failed training step.
+
+Equal steps can represent different amounts of work after a batch change. Check tokens processed, sequence lengths, model revision, device, seed and data splits. Use **Compare runs** for paired practice answers from saved runs. Keep the final test separate.
+
+## Explore metrics
+
+Select **Explore metrics** in the post-training workflow. Search for a name, group or original log field. Filter by **Training** or **Validation**. **Compare phases** overlays matching measurements when a single series exists for each phase with the same label, group and unit. The summary stays on the selected series. The table leaves unreported steps blank. A side-by-side latest reading appears only when the last steps match.
+
+Try **Explore example → Explore metrics → Validation · Mean token accuracy → Compare phases**. In the simulated SFT run, training token accuracy rises from 76% at step 60 to 91% at step 120 while validation falls from 78% to 71%. Check paired answers before choosing a checkpoint. [TRL's token accuracy](https://huggingface.co/docs/trl/main/en/sft_trainer#logged-metrics) scores the predicted tokens under the training mask. A full answer can still be wrong.
+
+| Group | Measurements to look for | How to interpret them |
+| --- | --- | --- |
+| Objective | Training and validation loss, mean token accuracy | Check the gap on a fixed split. Keep per-step loss separate from the whole-run average. |
+| Preferences | Chosen and rejected rewards, margin, accuracy, log probabilities | A wider [DPO margin](https://huggingface.co/docs/trl/main/en/dpo_trainer#logged-metrics) can come from either side of the pair. |
+| Rewards | Reward, standard deviation, zero spread, critic scores | Check whether the scorer distinguishes different answers to the same prompt. |
+| Rollouts | Completion length, truncated completions, responses at the length cap | Review termination and token budgets separately. |
+| Policy | KL, entropy, policy clipping | [GRPO policy clipping](https://huggingface.co/docs/trl/main/en/grpo_trainer#logged-metrics) concerns the update. Completion clipping concerns the generated text. |
+| Optimization | Learning rate, gradient norm, epoch | Compare spikes with the schedule and validation checks. |
+| Throughput | Step duration, batch tokens, generation time, tokens per second | Keep [verl throughput per GPU](https://github.com/verl-project/verl/blob/main/verl/trainer/ppo/metric_utils.py) separate from whole-job throughput. |
+| Resources | Peak allocated and reserved memory, host memory | Check which memory pool the trainer actually measured. |
+
+For a second exercise, open the [simulated GRPO log](../examples/training-metrics/grpo-simulated.jsonl) in **Analyze training**. Search for **Reward** and compare phases. Training reward rises to 0.78 while validation reward slips from 0.48 to 0.44. Check `frac_reward_zero_std` and `completions/clipped_ratio` alongside the answers. The example contains no model outputs.
+
+The explorer shows recognized numeric fields supplied by the current run. It preserves step numbers, source tags and units, shows ratios as percentages, and uses at most 120 representative points per chart. Summary values use the full set of valid steps. Extra series stay local when you preview an agent review. Check the exact summary before sending it.
+
+## Inspect training rollouts
+
+Open **Post-training → Inspect rollouts → Try example**. Start with group 4. Two copies of the answer `3` receive different scores for the same division question. Recheck the scorer, environment state and reward weights before changing the policy. Group 1 shows a different pattern. Two distinct wrong answers receive the same score. A tie can be appropriate.
+
+Use **Analyze file** to open your own training JSONL. Use one format throughout, one object per answer.
+
+```json
+{"step":42,"input":"What is 7 + 8?","output":"14","score":0}
+{"step":42,"input":"What is 7 + 8?","output":"15","score":1}
+```
+
+Bluefold reads the [verl generation fields](https://github.com/verl-project/verl/blob/main/verl/trainer/ppo/v1/trainer_base.py) shown above. It also accepts `step`, `prompt`, `completion` and `reward`. Select **training** samples only. A validation export can have the same shape. Keep final test questions out of tuning.
+
+- **Same reward** groups received one score across all answers. Check a few against an independent rubric. A tie can mean every answer is right, every answer is wrong or the scorer missed a meaningful difference.
+- **Identical answers** groups contain a single distinct response. Check sampling seeds, caching and duplicate records before increasing the number of generations.
+- **Conflicting scores** groups contain identical text with different scores. Replay the scorer under controlled conditions. Different tool states or a stochastic judge may explain the difference.
+
+Prompts must match exactly within one step. Bluefold counts repeated groups separately from single answers. The filters overlap. Group IDs reflect file order. The suggested group appears first. The overview contains no prompt or response text. Opening a group checks the file again and returns only that group's prompt, answers and scores. **Copy review plan** copies aggregate observations and a proposed check without raw examples. No training data is removed or sent to a provider.
+
+Use a local UTF-8 JSONL file with at most 20,000 rows and 500 MB. Each record and each opened group's combined text must fit within 4 MiB. See the [rollout API](api.md#inspect-training-rollouts).
+
+### Use a TRL completion table
+
+The [TRL GRPO trainer](https://github.com/huggingface/trl/blob/main/trl/trainer/grpo_trainer.py) can log completions as Parquet with one column per reward function. With PyArrow in the Bluefold runtime, [open the table directly and compare two rewards](training-integrations.md#compare-trl-reward-functions). For a JSONL export, run the optional [export helper](../examples/trl-rollouts/export.py) in the source tree. Choose one logged reward column, such as `accuracy_reward`. Replace the sample path and column name with your own. Run this once per component to audit a multi-reward setup.
+
+```sh
+uv run --no-project --with pyarrow python examples/trl-rollouts/export.py \
+  output/completions/completions_00042.parquet rollouts.jsonl \
+  --reward-column accuracy_reward
+```
+
+Only use trusted files. The helper writes a new local file containing step, prompt, completion and the selected score. Structured chats become JSON text with roles preserved. The exported file contains private examples. The helper refuses to overwrite files, substitute advantages for rewards or silently drop missing scores. The helper needs PyArrow in the conversion environment. To exercise the export with a temporary fixture from a checkout with Bluefold installed in `.venv`, run `uv run --no-project --python .venv/bin/python --with pyarrow python examples/trl-rollouts/check.py`.
+
+### Interpret live signals
+
+Open **Analyze training** with an existing log. Bluefold looks for three consecutive readings at distinct steps before raising these warnings. Bluefold defines these review thresholds locally. They never change settings automatically.
+
+| Logged training metric | Review threshold | Check next |
+| --- | --- | --- |
+| [TRL](https://huggingface.co/docs/trl/main/en/grpo_trainer) `frac_reward_zero_std` | ≥80% | Check how rewards are normalized. Inspect same-prompt groups to see whether the signal reflects ties or duplicates. Batch-level normalization can change the interpretation. |
+| [TRL](https://github.com/huggingface/trl/blob/main/trl/trainer/grpo_trainer.py) `completions/clipped_ratio` | ≥20% | Check stop tokens and truncated answers. Test a larger completion budget on fixed prompts and compare task quality and token use. |
+| [verl](https://github.com/verl-project/verl/blob/main/verl/trainer/ppo/metric_utils.py) `response_length/clip_ratio` | ≥20% | Check finish reasons. A response can end naturally at the length cap. |
+
+The log and the rollout file are independent inputs. Confirm that you select the same experiment and step before drawing conclusions. These checks do not launch a GRPO trainer.
+
+### What to check before the next run
+
+| Training question | Open-source reference | What to do in Bluefold |
+| --- | --- | --- |
+| Is the model learning the right tokens? | [Axolotl dataset formats](https://docs.axolotl.ai/docs/dataset-formats/) shows how training masks control supervision. | Check split overlap and label conflicts here. Inspect rendered chat templates and token labels in the trainer before committing GPU time. |
+| Do preferred answers earn higher rewards? | [TRL DPO metrics](https://huggingface.co/docs/trl/main/en/dpo_trainer) track reward margin and preference accuracy. | Inspect both metrics under **Train**. Check the chosen and rejected pair for label reversals or truncation. |
+| Which groups deserve review before filtering? | [OpenRLHF](https://github.com/OpenRLHF/OpenRLHF) supports dynamic filtering based on generated scores. | Inspect ties and conflicting scores first. Bluefold leaves filtering decisions to the training pipeline. |
+| Does a candidate preserve correct answers? | [Unsloth Studio](https://unsloth.ai/docs) supports side-by-side model comparison. | Compare matched practice answers. Review every regression even when the overall score improves. |
 
 ## Check data before training
 
@@ -21,12 +106,20 @@ Checks run locally. Each split accepts up to 20,000 rows and 500 MB, with a 4 Mi
 
 ## Open your own run
 
-- Under **Train → Watch**, open a training folder, log or recipe. Watch follows TensorBoard, MLflow, Trackio, `trainer_state.json`, and JSON Lines or CSV metrics with a step number. For multiple runs, choose **Analyze** beside one run. The charts can show up to five together. **Keep as a run** needs a loss series and imports the standard loss, learning rate and gradient norm fields. Use Watch to inspect the original preference or reinforcement learning metrics.
+- Under **Train → Watch**, open a training folder, log or recipe. Watch follows TensorBoard, MLflow, Trackio, `trainer_state.json`, and JSON Lines or CSV metrics with a step number. For multiple runs, choose **Analyze** beside one run. The charts can show up to five together. **Keep as a run** needs a loss series and retains supported extra metrics at their original steps. Keep the source log for fields the explorer does not recognize.
 - For a Bluefold job, open **Train → Runs** and select the run. **Remote mirror** uses progress already copied from the training computer. Opening the report starts no SSH connection or training job.
 
 **Data** shows available split sizes. **Recipe** shows saved job settings or hints from nearby files. **Train** and **Validate** summarize recorded measurements. **Verify** shows available practice scores. A recipe alone cannot establish that training ran.
 
 For external logs, keep the recipe in the run folder. Bluefold checks common files such as `train.py`, `config.yaml`, `training_args.json` and `adapter_config.json`. It reads literal settings without executing scripts. It skips recipe detection for MLflow and Trackio logs. The recipe scan checks up to 2,048 directory entries and reads up to 16 files (256 KiB each, 1 MiB total). Open one recipe directly if hints conflict. A recipe in the project root is shown separately when it cannot be linked to a nested log. Its settings stay out of the recommendations.
+
+## Investigate a training pattern
+
+In **Metric diagnosis**, select a finding and inspect the aligned steps. For example, the receipt assistant reports five validation checks. The two checks after its minimum exceed that low by more than 2% as training loss falls. The divergence check can flag that pattern without computing a correlation on five points.
+
+Bluefold also checks supported combinations such as gradient norm and loss, preference accuracy and margin, reward and KL divergence, completion length and reward, and step time and throughput. Missing readings stay empty. Automatic checks match steps before reducing the data for display. Conflicting aliases for one field are excluded from automatic checks. Use **Compare metrics** for other pairs within the most recent 120 readings per series.
+
+[Ask your agent to investigate](workflows.md#investigate-with-your-agent) or watch for the next new finding. On a supported local run, use **Review suggested change** or **Review trial**. You can edit the value before creating a draft. For an external trainer, copy the proposed change and verification criteria. The outcome bar in **Practice results** separates regressions, fixes, remaining failures and retained successes among paired cases. Capped and unverified responses appear separately.
 
 ## Pick one experiment
 
@@ -36,7 +129,9 @@ For external logs, keep the recipe in the run folder. Bluefold checks common fil
 | Preference margin or accuracy is low | Check chosen and rejected completions for reversed labels or truncation. |
 | KL rises or entropy falls without a reward gain | Compare multiple answers to identical prompts and inspect the reward components. |
 
-Use **Copy experiment plan** to take a finding back to your trainer. Keep the final test separate from tuning.
+When the evidence supports a specific trial, Bluefold proposes one change and explains what to measure. For example, if validation loss stays above an earlier low through the last two checks of a completed schedule, try the step count at that low. After an out-of-memory stop, try half the original batch size if the batch had at least two rows. A non-finite loss stop can suggest a lower initial learning rate. A timeout can suggest a smaller step budget.
+
+Use **Copy experiment plan** to take the measurements, proposed value, known fixed settings and success criteria to an external trainer or remote GPU. Keep the final test separate from tuning.
 
 Choose **Plan a trial** on an eligible run, or **Review trial** to start from a suggested change. Edit the step budget, initial learning rate or batch size. Review the old and new values and select **Create draft**. Changing batch size preserves the step budget, so the total number of examples seen can change. All other settings stay fixed. Bluefold checks the original job, dependencies and data before drafting. Choose **Start training** separately. Once both linked runs finish, the report compares available practice scores and loss if the model revision, data, method, tool version, device and other settings match.
 
@@ -47,11 +142,24 @@ Drafts require a finished, failed or stopped local job created in Bluefold with 
 Suppose a candidate goes from 30 to 34 exact matches on 40 receipts. It fixed five and broke one. A developer who only sees the net gain might miss a previously correct refund.
 
 1. Open the finished run and select **Ask the practice questions**. To compare against its original model, also select **Ask the model before training**. To compare two trained runs, collect practice answers for each.
-2. Choose **Compare runs** from the run or the Runs list. Home and the run page prefer a linked trial’s source when that source has saved practice answers. Change the baseline or swap two runs to inspect another pair.
+2. On a linked trial choose **Review paired answers** to compare with the original run. You can also choose **Compare runs** from the run or the Runs list. Home and the run page prefer a linked trial’s source when that source has saved practice answers. Change the baseline or swap two runs to inspect another pair.
 3. Check the setting differences and exact matches. **Regressed** puts newly broken answers first. Expand an ID to see the question, expected answer and both responses. DPO comparisons use the reference answer, usually the chosen completion. Exact match cannot establish a general preference win.
-4. Choose **Revise**, **Keep baseline** or **Advance to held-out**. Add a note and **Save review**. Find it in **Experiments → Post-training**. Open the candidate to plan the next trial or explicitly request a final test.
+4. Check the recommendation. Choose **Revise**, **Keep baseline** or **Advance to held-out**. Add a note and **Save review**. Find it in **Experiments → Post-training**. Open the candidate to plan the next trial or explicitly request a final test.
 
 Advancing requires at least 30 fully paired, distinct questions, one or more fixes, no regressions and no recorded use of the same held-out set. The final test also checks for overlap with previously released questions. Capped answers and pairs with different input lengths or grouping are excluded. A changed model revision, trainer, prompt, template, practice set, device or incompatible answer settings can prevent comparison. Missing evidence is shown separately. A lower loss alone cannot qualify a candidate.
+
+### Review a follow-up
+
+When the new run fixes some answers and breaks others, Bluefold keeps the baseline as the reference. If both runs completed their full schedules and only one supported setting changed, Bluefold can suggest an intermediate value.
+
+- For a shorter schedule, try the midpoint in whole steps.
+- For a learning rate change, try the geometric mean rounded to two significant digits.
+
+The value must fall strictly between the two tested settings. These are experiments to check on the same practice cases. The midpoint carries no guarantee of improvement. Incomplete or incompatible evidence, several changes at once, and candidates with no fixes produce no automatic follow-up.
+
+On eligible local comparisons, choose **Review follow-up** and confirm **Create draft**. Bluefold rechecks both runs and the practice evidence. It copies the original baseline, changes the proposed setting and leaves training stopped. After training, compare against that same baseline again. No review is saved automatically.
+
+### Saved evidence
 
 The comparison reads local job files and recorded practice answers. The review saves aggregate results, setting changes and your note. Opening a saved review rechecks its sources and hides case links if the evidence changed. Bluefold now records a checksum when it saves practice answers. For older answer files without an original checksum, edits made before the first comparison that preserve provenance and exact-match counts may go undetected.
 

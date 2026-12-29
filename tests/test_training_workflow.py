@@ -34,12 +34,16 @@ def test_offline_example_and_live_training(place):
     flow = api.training_log(SECRET, tags=["loss"])["workflow"]
     assert flow["recipe"]["method"] == "SFT" and flow["recipe"]["settings"]["learningRate"] == 2e-4
     assert flow["trial"] is None and flow["findings"][0]["change"] == {"maxSteps": 60}
+    experiment = flow["experiment"]
+    assert experiment["before"] == 120 and experiment["after"] == 60 and experiment["setting"] == "maxSteps"
+    assert experiment["fixed"]["learningRate"] == 2e-4 and "maxSteps" not in experiment["fixed"]
+    assert "no regressions" in experiment["check"]
     assert SECRET not in json.dumps(flow) and str(place) not in json.dumps(flow)
     with (place / SECRET / "metrics.jsonl").open("a") as stream:
         stream.write('{"step":150,"loss":0.4}\n{"step":')
     latest = api.training_log(SECRET)["workflow"]
     assert latest["step"] == 150 and latest["review"]["stamp"] != flow["review"]["stamp"]
-    assert all(not f["change"] for f in latest["findings"])
+    assert all(not f["change"] for f in latest["findings"]) and latest["experiment"] is None
 
 
 def test_no_metrics_yet_or_no_finite_points(place):
@@ -110,6 +114,11 @@ def test_remote_snapshot_does_not_resume_or_read_private_rows(place, new, monkey
     assert report["trial"] is None and report["data"] == {"train": 40, "practice": 30}
     assert SECRET not in json.dumps(report) and "984" not in report["review"]["message"]
     assert "test" not in report["data"]
+    write_json(mirror / "live.json", dict(state="finished", step=10))
+    write(mirror / "metrics.jsonl", [dict(step=step, evalLoss=loss) for step, loss in ((2, 2), (4, 1), (7, 1.2), (10, 1.4))])
+    report = api.training_workflow(str(place), run)
+    assert report["experiment"]["after"] == 4 and report["experiment"]["setting"] == "maxSteps"
+    assert report["trial"] is None and report["trialOptions"] is None
 
 
 def test_replay_only_uses_observations_so_far():
@@ -121,6 +130,8 @@ def test_replay_only_uses_observations_so_far():
         assert all(m["lastStep"] <= snapshot["step"] for m in snapshot["metrics"])
         assert snapshot["review"] is None and snapshot["trial"] is None
     assert not any(f["change"] for s in shots[:-1] for f in s["findings"])
+    assert all(s["experiment"] is None for s in shots[:-1])
+    assert shots[-1]["experiment"]["after"] == 60
 
 
 def test_project_recipe_is_a_separate_hint(place):

@@ -158,6 +158,8 @@ Cards from before the RTX 30 and A10, such as the T4, V100 and RTX 20, train in 
 
 Bluefold runs TRL, LlamaFactory, ms-swift, and MLX-LM in separate environments with pinned packages. For Axolotl and Unsloth, export a job to run on an NVIDIA computer. After training, merge the adapter into a model for local use or [serve it to evaluation tools](api.md#the-address-for-other-tools).
 
+In a source build, the [desktop tool catalog](tools.md) also checks local and remote environments, opens profiler and benchmark exports, and starts focused code reviews. [Watch](trainer-console.md) can follow DeepSpeed and Megatron-LM console logs.
+
 The table covers all platforms combined. Available actions depend on your operating system and hardware. See **Resources → Tools** or run `bluefold tools show NAME` for details.
 
 | | Train | Evaluate | Watch | Data | Serve |

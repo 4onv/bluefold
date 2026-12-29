@@ -1,3 +1,5 @@
+import { reports, reportRoute } from "@/lib/tool-reports"
+import { LiveInference } from "./live-inference"
 import { matching, NoMatches, RecordSearch } from "@/parts/model-review"
 import { useState, type ReactNode } from "react"
 import { ArrowLeftRight, ArrowUpRight, ChevronRight, RefreshCw } from "lucide-react"
@@ -240,13 +242,28 @@ function Choose({ project }: { project: string | null }) {
   const waiting = recorded.find(v => !eligible(v))
   return <>
     <PageHeader title="Inference" description={windows ? "Compare task quality, latency and cost on recorded runs." :
-      "Compare models on the same inputs or review recorded results."} actions={<>
+      "Find a configuration that meets your quality, latency and cost goals. Repeat the benchmark to verify it."} actions={<>
       <Button size="sm" variant="ghost" asChild><a href={at("experiments", "inference")}>All experiments</a></Button>
       <Button size="sm" variant="outline" asChild><a href={at("baseline", "inference")}>Import results</a></Button>
-      {!windows && <Button size="sm" variant="outline" asChild><a href={at("benchmark", "optimize")}>Optimize inference</a></Button>}
-      {!windows && <Button size="sm" variant={versions.length ? "outline" : "default"} asChild><a href={at("benchmark")}>New benchmark</a></Button>}
+      {!windows && <Button size="sm" asChild><a href={at("benchmark", "optimize")}>Optimize inference</a></Button>}
+      {!windows && <Button size="sm" variant="outline" asChild><a href={at("benchmark")}>New benchmark</a></Button>}
     </>} />
     {project && prefs.showRecent && <RecentBenchmarks project={project} />}
+    {(!project || !!data) && <section className="grid min-w-0 gap-3 border-y border-border py-4">
+      <SectionHeader title="What’s running on your server?"
+        description="Detect the inference engine, track latency and queue depth, and inspect GPU activity or a CUDA kernel profile."
+        actions={<Button variant="outline" size="sm" asChild><a href={at("inference", "live")}>Open live monitor<ChevronRight /></a></Button>} />
+      <SectionHeader title="How many correct answers arrive on time?"
+        description="Test a 250 ms deadline on eight simulated refunds. One model responds faster but gets a previously correct answer wrong."
+        actions={<Button variant="outline" size="sm" asChild><a href={at("benchmark", "example")}>Explore example<ChevronRight /></a></Button>} />
+      <SectionHeader title="Already running vLLM?"
+        description="Inspect a detailed benchmark JSON locally. Find slow requests and test timing limits without another GPU run."
+        actions={<Button variant="outline" size="sm" asChild><a href={at("benchmark", "vllm")}>Analyze vLLM report<ChevronRight /></a></Button>} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xm">
+        <span className="text-muted-foreground">Analyze saved reports</span>
+        {reports.filter(r => !("workspace" in r)).map(r => <a key={r.id} className="underline underline-offset-4 focus-ring" href={reportRoute(r, "inference")}>{r.id === "serving" ? "vLLM / SGLang" : r.title}</a>)}
+      </div>
+    </section>}
     {project && versions.length > 0 && <SectionHeader title="Recorded results" />}
     <ProblemNote problem={problem} />
     {project && !data && !problem && <p role="status">Loading recorded versions…</p>}
@@ -258,7 +275,7 @@ function Choose({ project }: { project: string | null }) {
         {!windows && <>
           <SectionHeader title="Benchmark a model server" />
           <p>Test a saved endpoint or SSH server with eight sample cases or your regression suite.</p>
-          <p className="mb-4 text-muted-foreground">Optimize inference compares multiple loads against your quality and latency limits.</p>
+          <p className="mb-4 text-muted-foreground">Compare concurrency levels, then verify the recommended setting on the same tasks. Each sweep needs approval.</p>
         </>}
         <SectionHeader title={recorded.length ? "Add another version" : "Compare recorded results"} />
         <p>{recorded.length ? "Import a JSONL file for the next run" : "Import two JSONL files"} with the same case IDs, inputs and expected answers. Give each run a different version name.</p>
@@ -293,6 +310,6 @@ function Saved({ project, id }: { project: string | null; id: string }) {
 
 export default function InferencePage({ project, id }: { project: string | null; id?: string }) {
   return <div className="@container/results mx-auto grid min-w-0 max-w-workspace grid-cols-1 gap-5 text-xm [overflow-wrap:anywhere]">
-    {id ? <Saved project={project} id={id} /> : <Choose project={project} />}
+    {id === "live" ? <LiveInference /> : id ? <Saved project={project} id={id} /> : <Choose project={project} />}
   </div>
 }

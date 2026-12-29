@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { ArrowLeftRight, ArrowRight, ChevronRight, FolderOpen, FolderPlus, Square, Trash2 } from "lucide-react"
 import { call, ended, useAction, useCall } from "@/api"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
@@ -7,9 +7,11 @@ import { Input } from "@/components/ui/input"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { clearSweep, currentSweep, observedEndpoint, proposedLevels, type SweepSuggestion } from "@/lib/diagnosis-sweep"
 import { count } from "@/lib/words"
 import { BenchmarkResults, type Summary } from "@/parts/benchmark-results"
-import { OptimizationResults, type Optimization } from "@/parts/optimization-results"
+import { VllmReport } from "@/parts/vllm-report"
+import { type SweepExample, OptimizationResults, VerificationResults, type Optimization, type OptimizationView, type Verification } from "@/parts/optimization-results"
 import { defaultPlan, invalidLimit, LevelButtons, Numeric, OptimizationSetup, PlanSummary, sampleHosts, type Plan } from "@/parts/optimization-setup"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
@@ -27,17 +29,20 @@ type Side = {
   inputPrice?: number | null; outputPrice?: number | null; hourlyPrice?: number | null
 }
 type Config = {
+  gpuReference?: string
+  gpuHypothesis?: string
+  gpuSignals?: string[]
   before: Side; after: Side; version: string | null; repeats: number; warmup: number
-  concurrency: number; timeout: number; optimization?: Plan
+  concurrency: number; timeout: number; optimization?: Plan; confirmOf?: string; refineOf?: string
 }
 type Preview = {
   stamp: string; cases: { name: string; prompt: string }[]; requests: number; maxOutputTokens: number
-  before: Target; after: Target; warnings: string[]
+  before: Target; after: Target; warnings: string[]; verification?: { choice: NonNullable<Optimization["recommendation"]> }
 }
 type Result = {
   id: string; state: "waiting" | "running" | "done" | "cancelled" | "failed"
   createdAt: string; reason: string; done: number; total: number; names: string[]; stale: boolean; warnings: string[]
-  config: Config; before: Target; after: Target; summary: Summary | null; optimization?: Optimization | null
+  config: Config; before: Target; after: Target; summary: Summary | null; optimization?: Optimization | null; verification?: Verification
 }
 type Props = { project: string | null; id?: string; copyId?: string; optimize?: boolean; onProject?: (which: "new" | "open") => void }
 
@@ -135,6 +140,7 @@ function Settings({ config, data }: { config: Config; data: Preview | Result }) 
 
 function Review({ project, config, preview, edit }: { project: string; config: Config; preview: Preview; edit: () => void }) {
   const start = useAction()
+  const choice = preview.verification?.choice
   const [approved, approve] = useState(false)
   function run() {
     if (!approved || start.going) return
@@ -146,8 +152,11 @@ function Review({ project, config, preview, edit }: { project: string; config: C
     })
   }
   return <>
-    <PageHeader title="Review requests" description={count(preview.requests, "request") + " including warmup · Up to " + count(preview.maxOutputTokens, "output token")}
-      actions={<Button variant="outline" disabled={start.going} onClick={edit}>Edit settings</Button>} />
+    <PageHeader title={choice ? "Review verification" : config.refineOf ? "Review next load" : "Review requests"} description={count(preview.requests, "request") + " including warmup · Up to " + count(preview.maxOutputTokens, "output token")}
+      actions={<Button variant="outline" disabled={start.going} onClick={edit}>{choice || config.refineOf ? "Back to results" : "Edit settings"}</Button>} />
+    {config.refineOf && <p>Test an intermediate load against the original baseline and both neighboring loads. This sweep creates a separate result.</p>}
+    {choice && <p>Check <strong>{titles[choice.side]} at concurrency {choice.level}</strong> against the baseline.
+      Bluefold will repeat the full sweep with the same prompts, endpoints and prices under the reviewed limits.</p>}
     <Settings config={config} data={preview} />
     <section className={section}>
       <SectionHeader title={count(preview.cases.length, "prompt")} description="Only the prompts go to both endpoints. Bluefold checks exact matches locally. Reference answers stay here. Tools and external checks will not run." />
@@ -164,26 +173,64 @@ function Review({ project, config, preview, edit }: { project: string; config: C
       <input type="checkbox" checked={approved} disabled={start.going || !!start.problem} onChange={e => approve(e.target.checked)} className="mt-1 shrink-0" />
       <span>I approve sending these prompts to both endpoints{config.optimization?.gpu && " and running nvidia-smi on the listed hosts"}. Providers may charge for requests. Bluefold saves benchmark replies locally.</span>
     </label>
-    <ProblemNote problem={start.problem}>Edit settings and preview the requests again before retrying.</ProblemNote>
+    <ProblemNote problem={start.problem}>{choice || config.refineOf ? "Go back and review the sweep again." : "Edit settings and preview the requests again before retrying."}</ProblemNote>
     <Button className="justify-self-start" disabled={!approved || !!start.problem} loading={start.going} onClick={run}>
-      {config.optimization ? "Run optimization" : "Run benchmark"}
+      {choice ? "Run verification" : config.optimization ? "Run optimization" : "Run benchmark"}
     </Button>
   </>
 }
 
-function initial(options: Options, optimize: boolean): Config {
+function SweepBrief({ suggestion }: { suggestion: SweepSuggestion }) {
+  return <section aria-label="Experiment from Live monitor" className="grid min-w-0 gap-1.5 border-l-2 border-chart-4 pl-3 leading-5">
+    <h2 className="font-medium">Live monitor · {suggestion.title}</h2>
+    <p>{suggestion.evidence} · {suggestion.experiment}</p>
+    <p className="text-xs text-muted-foreground">Check · {suggestion.guardrail}</p>
+    {suggestion.gpuReference && <p className="text-xs text-muted-foreground">Enable Sample NVIDIA GPUs on the matched endpoint to check the host GPU on a repeat. Sampling covers the entire device.
+      {suggestion.gpuHypothesis && " Bluefold will compare the lowest and highest loads in both sweeps to check whether the predicted pattern repeats."}</p>}
+    <p className="text-xs text-muted-foreground">{suggestion.tp ?
+      "Use two existing endpoints with the same model and different tensor parallel settings. Bluefold cannot change or validate worker placement. Inspect both endpoints at each matched load, then repeat with Verify recommendation." :
+      "This sweep varies client concurrency only. Compare graded requests at each load, then use Verify recommendation to repeat the sweep. Server settings stay unchanged."}</p>
+  </section>
+}
+
+function tpNote(width: number) {
+  return "Live monitor · Planned TP " + width + " · Confirm deployment and rank mapping separately"
+}
+
+function destinationKey(target: Destination, options: Options) {
+  if ("server" in target) return options.servers.find(s => s.id === target.server)?.address
+  const host = options.computers.find(c => c.name === target.computer)?.host
+  return host && "ssh://" + host + ":" + target.port
+}
+
+function initial(options: Options, optimize: boolean, suggestion?: SweepSuggestion): Config {
   const servers = options.servers.filter(s => s.ready)
   const side = (index: number): Side => {
+    if (suggestion?.tp) return {
+      target: index ? { server: "" } : observedEndpoint(suggestion, options), maxTokens: 64, temperature: 0,
+      servingNote: tpNote(index ? suggestion.tp.after : suggestion.tp.before),
+    }
+    if (suggestion) return {
+      target: observedEndpoint(suggestion, options), maxTokens: 64, temperature: 0,
+      servingNote: ("Live monitor · " + suggestion.title + " · " + suggestion.evidence + " · Test client concurrency").slice(0, 240),
+    }
     const selected = servers[index] ?? servers[0]
     const target = selected ? { server: selected.id } : { computer: options.computers[0].name, port: 8000, model: "" }
     return { target, maxTokens: 64, temperature: 0 }
   }
   return { before: side(0), after: side(1), version: null, repeats: 1, concurrency: 1, warmup: 1, timeout: 60,
-    ...(optimize && { optimization: defaultPlan }) }
+    ...(optimize && { optimization: suggestion ? { ...defaultPlan, levels: proposedLevels(suggestion), goal: suggestion.goal,
+      stream: suggestion.goal === "latency" } : defaultPlan }) }
 }
 
-function Setup({ project, options, copy, optimize }: { project: string; options: Options; copy?: Config; optimize: boolean }) {
-  const [config, set] = useState<Config>(() => copy ?? initial(options, optimize))
+function Setup({ project, options, copy, optimize, suggestion }: {
+  project: string; options: Options; copy?: Config; optimize: boolean; suggestion?: SweepSuggestion
+}) {
+  const [config, set] = useState<Config>(() => copy ? { ...copy, confirmOf: undefined, refineOf: undefined, gpuReference: undefined, gpuHypothesis: undefined, gpuSignals: undefined } : initial(options, optimize, suggestion))
+  const tp = suggestion?.tp
+  const shared = !!suggestion && !tp
+  const fields = shared ? (["before"] as const) : sides
+  const label = (key: keyof typeof titles) => shared ? "Shared" : titles[key]
   const [preview, show] = useState<{ packet: Preview; config: Config }>()
   const action = useAction()
   const { before, after, version, repeats, warmup, concurrency, timeout, optimization: plan } = config
@@ -203,7 +250,8 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
   const needPrices = plan?.goal === "cost" && sides.some(k => config[k].hourlyPrice == null && config[k].inputPrice == null)
   const invalidPrice = [before.hourlyPrice, after.hourlyPrice].some(n => n != null && n <= 0)
   const invalidLevels = plan && (plan.levels.length < 2 || plan.levels.some(n => n > (samples ?? 0)))
-  const blocked = !!(missing || !samples || over || partial || needPrices || invalidPrice || invalidLevels ||
+  const duplicate = tp && !missing && destinationKey(before.target, options) === destinationKey(after.target, options)
+  const blocked = !!(duplicate || missing || !samples || over || partial || needPrices || invalidPrice || invalidLevels ||
     plan && (invalidLimit(plan) || plan.gpu && !hosts.length))
   const ssh = sides.some(k => "computer" in config[k].target)
   const same = JSON.stringify(before.target) === JSON.stringify(after.target) && before.maxTokens === after.maxTokens && before.temperature === after.temperature
@@ -212,12 +260,24 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
     set({ ...config, ...patch })
   }
   function changePlan(optimization: Plan) {
-    update({ optimization, concurrency: optimization.levels[0] ?? 1 })
+    const match = suggestion && observedEndpoint(suggestion, options)
+    const sameTarget = match && JSON.stringify(match) === JSON.stringify(before.target)
+    const gpuReference = optimization.gpu && sameTarget ? suggestion?.gpuReference : undefined
+    update({ optimization, concurrency: optimization.levels[0] ?? 1,
+      gpuReference, gpuSignals: gpuReference ? suggestion?.gpuSignals : undefined, gpuHypothesis: gpuReference ? suggestion?.gpuHypothesis : undefined })
   }
   function change(key: keyof typeof titles, patch: Partial<Side>) {
     // Consent to host-wide monitoring does not carry over to a different endpoint.
-    update({ [key]: { ...config[key], ...patch },
-      ...(plan?.gpu && patch.target && { optimization: { ...plan, gpu: false } }) })
+    const side = { ...config[key], ...patch }
+    if (tp && patch.target) side.servingNote = tpNote(tp[key])
+    const next = { before, after, [key]: side }
+    if (tp) {
+      // Only the deployment should vary across the two arms.
+      const other = key === "before" ? "after" : "before"
+      next[other] = { ...next[other], maxTokens: side.maxTokens, temperature: side.temperature, quantization: side.quantization }
+    }
+    update({ ...(shared ? { before: side, after: side } : next),
+      ...(plan?.gpu && patch.target && { optimization: { ...plan, gpu: false }, gpuReference: undefined, gpuHypothesis: undefined, gpuSignals: undefined }) })
   }
   function previewRequests() {
     if (blocked || action.going) return
@@ -229,7 +289,8 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
   }
   if (preview) return <Review project={project} config={preview.config} preview={preview.packet} edit={() => { show(undefined); window.scrollTo(0, 0) }} />
   return <>
-    <PageHeader title={plan ? "Inference optimization" : "Inference benchmark"} description={plan ?
+    <PageHeader title={plan ? "Inference optimization" : "Inference benchmark"} description={shared ?
+      "Run the same model twice at each load. Choose a workload that represents the observed traffic." : plan ?
       "Compare two endpoints at several concurrency levels." :
       "Compare two models or serving configurations on the same prompts."}
       actions={<>
@@ -237,12 +298,13 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
         <Button variant="outline" size="sm" asChild>{plan ? <a href={at("benchmark")}>Single benchmark</a> :
           <a href={at("benchmark", "optimize")}>Optimize</a>}</Button>
       </>} />
+    {suggestion && <SweepBrief suggestion={suggestion} />}
     <form onSubmit={e => { e.preventDefault(); previewRequests() }} autoComplete="off" className="grid min-w-0 grid-cols-1 gap-5">
       {plan && <fieldset className="grid min-w-0 gap-3" disabled={action.going}>
         <OptimizationSetup plan={plan} update={changePlan} hosts={hosts} />
       </fieldset>}
       <fieldset className={section} disabled={action.going}>
-        <SectionHeader title="Endpoints" actions={<Button variant="ghost" size="sm" type="button"
+        <SectionHeader title={shared ? "Shared endpoint" : "Endpoints"} actions={!suggestion && <Button variant="ghost" size="sm" type="button"
           onClick={() => update({ before: after, after: before })}><ArrowLeftRight />Swap endpoints</Button>} />
         <div className={"grid min-w-0 grid-cols-1 gap-4 @2xl:gap-y-2 " + (plan ?
           "@2xl:grid-cols-[6rem_minmax(0,2fr)_repeat(3,minmax(0,1fr))]" :
@@ -250,9 +312,14 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
           <div aria-hidden className="col-span-full hidden grid-cols-subgrid gap-4 text-xs text-muted-foreground @2xl:grid">
             <span className="col-start-2">Server</span><span>Output limit</span><span>Temperature</span>{plan && <span>Quantization</span>}
           </div>
-          {sides.map(k => <Endpoint key={k} title={titles[k]} options={options} side={config[k]} optimize={!!plan} update={patch => change(k, patch)} />)}
+          {fields.map(k => <Endpoint key={k} title={label(k)} options={options} side={config[k]} optimize={!!plan} update={patch => change(k, patch)} />)}
         </div>
-        {missing && <p className="text-warning">An endpoint is missing or unavailable. Choose a configured endpoint for each side.</p>}
+        {tp && <p className="text-xs text-muted-foreground">Baseline TP {tp.before} · Candidate TP {tp.after}. Output limit, temperature and quantization labels are linked across both endpoints.</p>}
+        {duplicate && <p className="text-warning">Select a separate endpoint for the candidate tensor parallel setting.</p>}
+        {missing && <p className="text-warning">{tp ?
+          "Choose two running endpoints. The candidate is never selected automatically." : suggestion ?
+          "Choose the monitored server or SSH computer. No unique ready profile matched the connection." :
+          "An endpoint is missing or unavailable. Choose a configured endpoint for each side."}</p>}
         {ssh && <p className="text-xs text-muted-foreground">Bluefold opens a temporary SSH tunnel to a running chat server on the remote computer. Enter only the name of a local key variable. Never paste a secret.</p>}
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <a className={link} href={at("agents")}>Add model server</a>
@@ -264,8 +331,8 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
           <details>
             <summary className="w-fit cursor-pointer rounded-sm focus-ring">Serving details</summary>
             <p className="my-2 text-xs text-muted-foreground">Optional notes stay in this project. Record the GPU, model revision or cache settings. Leave out credentials.</p>
-            <div className={columns}>{sides.map(k => <label key={k} className={field}>{titles[k]}
-              <Input size="sm" className="text-foreground" aria-label={titles[k] + " serving note"} maxLength={240}
+            <div className={columns}>{fields.map(k => <label key={k} className={field}>{label(k)}
+              <Input size="sm" className="text-foreground" aria-label={label(k) + " serving note"} maxLength={240}
                 value={config[k].servingNote ?? ""} onChange={e => change(k, { servingNote: e.target.value })} />
             </label>)}</div>
           </details>
@@ -274,14 +341,14 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
             <p className="my-2 text-xs text-muted-foreground">{plan ?
               "Enter USD per host hour or both prices per million tokens. Hourly estimates use active batch time. Clear a value to change pricing methods." :
               "Optional USD per million tokens. Enter both prices for an endpoint or leave both blank."} Changing a model or endpoint clears its prices.</p>
-            <div className={columns}>{sides.map(k => <div key={k} className={"grid items-end gap-3 " + (plan ? "grid-cols-3" : "grid-cols-2")}>
-              <h3 className="col-span-full font-medium">{titles[k]}</h3>
-              {plan && <Numeric prefix={titles[k]} label="Hourly price" step="any" max={1000000} optional value={config[k].hourlyPrice}
+            <div className={columns}>{fields.map(k => <div key={k} className={"grid items-end gap-3 " + (plan ? "grid-cols-3" : "grid-cols-2")}>
+              <h3 className="col-span-full font-medium">{label(k)}</h3>
+              {plan && <Numeric prefix={label(k)} label="Hourly price" step="any" max={1000000} optional value={config[k].hourlyPrice}
                 disabled={config[k].inputPrice != null || config[k].outputPrice != null}
                 set={n => change(k, { hourlyPrice: Number.isFinite(n) ? n : null })} />}
-              <Numeric prefix={titles[k]} label="Input price" disabled={config[k].hourlyPrice != null} step="any" max={1000000} optional value={config[k].inputPrice}
+              <Numeric prefix={label(k)} label="Input price" disabled={config[k].hourlyPrice != null} step="any" max={1000000} optional value={config[k].inputPrice}
                 set={n => change(k, { inputPrice: Number.isFinite(n) ? n : null })} />
-              <Numeric prefix={titles[k]} label="Output price" disabled={config[k].hourlyPrice != null} step="any" max={1000000} optional value={config[k].outputPrice}
+              <Numeric prefix={label(k)} label="Output price" disabled={config[k].hourlyPrice != null} step="any" max={1000000} optional value={config[k].outputPrice}
                 set={n => change(k, { outputPrice: Number.isFinite(n) ? n : null })} />
             </div>)}</div>
           </details>
@@ -316,7 +383,8 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
         <p className="text-xs text-muted-foreground">Repeats per case · Warmup per endpoint{plan && " and level"} · Timeout in seconds per request</p>
         {invalidLevels && <p className="text-warning">Choose at least two levels within the workload size. Each level needs that many distinct cases.</p>}
         {over && <p className="text-warning">Use at most 100 cases and 500 requests including warmups.</p>}
-        {same && <p>Both sides use the same settings. This tests repeatability.</p>}
+        {same && !suggestion && <p>Both sides use the same settings. This tests repeatability.</p>}
+        {suggestion && (version == null || selected?.sample) && <p className="text-xs text-muted-foreground">This sample tests the setup. Select a recorded workload to evaluate your own cases.</p>}
       </fieldset>
       <ProblemNote problem={action.problem} />
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
@@ -327,17 +395,41 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
   </>
 }
 
-function Create({ project, copyId, optimize }: { project: string; copyId?: string; optimize: boolean }) {
+function OfflineLinks() {
+  return <div className="flex flex-wrap gap-3 border-t pt-3">
+    <Button size="sm" variant="outline" asChild><a href={at("benchmark", "example")}>Explore example</a></Button>
+    <Button size="sm" variant="outline" asChild><a href={at("benchmark", "vllm")}>Analyze vLLM report</a></Button>
+  </div>
+}
+
+function Example() {
+  const windows = useNativeWindows()
+  const [view, setView] = useState<OptimizationView>({})
+  const { data, problem } = useCall<SweepExample>("benchmark_example")
+  return <>
+    <PageHeader title="Inference example" description="Simulated refund service · Eight tasks · No model requests or saved results."
+      actions={<>
+        <Button size="sm" variant="ghost" asChild><a href={at("inference")}>Back to inference</a></Button>
+        {!windows && <Button size="sm" variant="outline" asChild><a href={at("benchmark", "optimize")}>Optimize inference<ArrowRight /></a></Button>}
+      </>} />
+    <ProblemNote problem={problem} />
+    {data && <OptimizationResults view={view} setView={setView} busy={false} warmup={0} id="example" project=""
+      data={data.optimization} names={data.names} repeats={data.repeats} before={data.before} after={data.after} stale={false} />}
+  </>
+}
+
+function Create({ project, copyId, optimize, suggestion }: { project: string; copyId?: string; optimize: boolean; suggestion?: SweepSuggestion }) {
   const { data, problem, reload } = useCall<Options>("benchmark_options", { project })
   const copy = useCall<Result>(copyId ? "benchmark_result" : null, { project, id: copyId })
   if (problem || copy.problem) return <ProblemNote problem={problem ?? copy.problem}>
     <Button variant="outline" size="sm" onClick={() => { reload(); copy.reload() }}>Try again</Button>
   </ProblemNote>
   if (!data || (copyId && !copy.data)) return <p role="status">Loading benchmark settings…</p>
-  if (data.computers.length || data.servers.some(s => s.ready)) return <Setup project={project} options={data} copy={copy.data?.config} optimize={optimize} />
+  if (data.computers.length || data.servers.some(s => s.ready)) return <Setup project={project} options={data} copy={copy.data?.config} optimize={optimize} suggestion={suggestion} />
   return <>
     <PageHeader title={optimize || copy.data?.config.optimization ? "Inference optimization" : "Inference benchmark"}
       description="Choose how to reach an OpenAI-compatible chat server. You can use the same model on both sides." />
+    {suggestion && <SweepBrief suggestion={suggestion} />}
     {data.servers.length > 0 && <p className="text-warning">The saved servers need keys. Check their environment variables and restart Bluefold.</p>}
     <section className={section}>
       <SectionHeader title="Model server" description="Use an HTTPS endpoint or a local server on loopback."
@@ -348,6 +440,7 @@ function Create({ project, copyId, optimize }: { project: string; copyId?: strin
         actions={<Button asChild variant="outline"><a href={at("computers")}>Connect SSH computer<ArrowRight /></a></Button>} />
     </section>
     <p className="text-xs text-muted-foreground">Return here after setup to choose your endpoints and review the prompts.</p>
+    <OfflineLinks />
   </>
 }
 
@@ -357,9 +450,19 @@ function Saved({ project, id }: { project: string; id: string }) {
   const action = useAction()
   const [stopping, stop] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const [view, setView] = useState<OptimizationView>({})
+  const [review, preview] = useState<{ packet: Preview; config: Config }>()
   if (problem) return <ProblemNote problem={problem}><Button variant="outline" size="sm" onClick={reload}>Refresh</Button></ProblemNote>
   if (!data) return <p role="status">Loading benchmark…</p>
+  if (review) return <Review project={project} config={review.config} preview={review.packet} edit={() => preview(undefined)} />
   const active = !ended(data.state)
+  const reviewSweep = (optimization: Plan, refine = false) => {
+    const config = { ...data.config, optimization, confirmOf: refine ? undefined : id, refineOf: refine ? id : undefined }
+    void action.run(async () => {
+      const packet = await call<Preview>("benchmark_preview", { project, config })
+      preview({ packet, config })
+    })
+  }
   const optimizing = !!data.config.optimization
   function cancel() {
     void action.run(async () => {
@@ -403,7 +506,9 @@ function Saved({ project, id }: { project: string; id: string }) {
       {data.stale && <p className="text-warning">The source cases changed or are unavailable. These results describe the earlier workload. Run again to review current inputs.</p>}
       <div id="benchmark-settings" hidden={!showSettings}><Settings config={data.config} data={data} /></div>
       {!!data.warnings.length && <p className="text-xs leading-5 text-muted-foreground">{data.warnings.join(" ")}</p>}
-      {data.optimization ? <OptimizationResults project={project} id={id} data={data.optimization} names={data.names}
+      {data.verification && data.config.confirmOf && <VerificationResults check={data.verification}
+        source={data.config.confirmOf} names={data.names} reference={data.config.concurrency} />}
+      {data.optimization ? <OptimizationResults view={view} setView={setView} reviewSweep={windows ? undefined : reviewSweep} warmup={data.config.warmup} busy={action.going} project={project} id={id} data={data.optimization} names={data.names}
         repeats={data.config.repeats} before={data.before.model} after={data.after.model} stale={data.stale} /> :
         data.summary && <BenchmarkResults project={project} id={id} summary={data.summary} names={data.names}
         repeats={data.config.repeats} before={data.before.model} after={data.after.model} />}
@@ -427,14 +532,19 @@ function Saved({ project, id }: { project: string; id: string }) {
 export default function BenchmarkPage({ project, id, copyId, onProject, optimize = false }: Props) {
   const windows = useNativeWindows()
   const title = optimize ? "Inference optimization" : "Inference benchmark"
+  // Opening a first project remounts this page. Leave the handoff available
+  // until then, but never reuse it when switching between existing projects.
+  const [suggestion] = useState(() => optimize && !windows && !id && !copyId ? currentSweep() : undefined)
+  useEffect(() => { if (project && suggestion) clearSweep() }, [project, suggestion])
   return <div className="@container mx-auto grid w-full min-w-0 max-w-workspace grid-cols-1 gap-4 pb-6 text-xm [overflow-wrap:anywhere]">
-    {!project ? <PageHeader title={title} description="Open a project to keep benchmark settings, measurements and replies together."
+    {id === "example" ? <Example /> : id === "vllm" ? <VllmReport /> :
+      !project ? <><PageHeader title={title} description="Open a project to keep benchmark settings, measurements and replies together."
       actions={onProject && <>
         <Button onClick={() => onProject("new")}><FolderPlus />New project</Button>
         <Button variant="outline" onClick={() => onProject("open")}><FolderOpen />Open folder</Button>
-      </>} />
-      : id ? <Saved project={project} id={id} />
+      </>} />{suggestion && <SweepBrief suggestion={suggestion} />}<OfflineLinks /></>
+      : id ? <Saved key={project + "/" + id} project={project} id={id} />
       : windows ? <PageHeader title={title} description="Use WSL 2 to run new benchmarks on Windows. Open existing results in Experiments." />
-      : <Create project={project} copyId={copyId} optimize={optimize} />}
+      : <Create project={project} copyId={copyId} optimize={optimize} suggestion={suggestion} />}
   </div>
 }

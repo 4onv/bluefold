@@ -15,10 +15,11 @@ import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
+import { reports } from "@/lib/tool-reports"
 import { stageFor } from "@/parts/cycle"
 import { WorkspaceMemory } from "@/parts/workspace-memory"
 import { QuickOpen } from "@/parts/quick-open"
-import { useWorkspace, workspaceId, WorkspaceNav } from "@/parts/workspaces"
+import { codeRoute, useWorkspace, workspaceId, WorkspaceNav, type Workspace } from "@/parts/workspaces"
 import type { ResearchAction, ResearchLaunch } from "@/parts/assistance"
 import { CodeLaunch, type CodeIntent } from "@/parts/code-launch"
 import type { Handoff } from "@/pages/examples"
@@ -195,7 +196,7 @@ export function App() {
   const windows = platform === "windows"
   const [dialog, setDialog] = useState<"new" | "open" | null>(null)
   const [researchIntent, setResearchIntent] = useState<{ project: string | null; intent: ResearchLaunch }>()
-  const [editors, setEditors] = useState<{ project: string | null; intent: CodeIntent; session: number }[]>([])
+  const [editors, setEditors] = useState<{ project: string | null; workspace: Workspace; intent: CodeIntent; session: number }[]>([])
   const [visitedResearch, setVisitedResearch] = useState(false)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
   const [pending, setPending] = useState<{ folder: string; id?: string; from: string } | null>(null)
@@ -205,19 +206,23 @@ export function App() {
   const workspace = useWorkspace(page, route)
   const nextPage = page === "cycle" ? "home" : evalPages.includes(page) ? "eval"
     : ["home", "code", "research", "compare", "prepare", "new", "improve", "experiments", "inference", "benchmark", "training-compare", "training-review"].includes(page) ? page : "runs"
-  const next = page === "benchmark" && detail === "optimize" ? [nextPage, detail] : [nextPage]
+  const next = page === "code" ? codeRoute(workspace) : page === "benchmark" && detail === "optimize" ? [nextPage, detail] : [nextPage]
   const { data: projects, problem, reload } = useCall<Project[]>("projects")
   const project = projects?.[0]?.folder ?? null
   // Keep each project's in-memory tasks and undo handles private to its own workspace.
   function editCode(intent: CodeIntent) {
-    setEditors(rows => [...rows.filter(row => row.project !== project),
-      { project, intent, session: (rows.find(row => row.project === project)?.session ?? 0) + 1 }])
-    go("code")
+    const target = intent.experiment?.workspace ?? "agent"
+    setEditors(rows => {
+      const previous = rows.find(row => row.project === project && row.workspace === target)
+      return [...rows.filter(row => row !== previous),
+        { project, workspace: target, intent, session: (previous?.session ?? 0) + 1 }]
+    })
+    go(...codeRoute(target))
   }
   useEffect(() => {
-    if (page === "code" && projects) setEditors(rows => rows.some(row => row.project === project)
-      ? rows : [...rows, { project, intent: {}, session: 0 }])
-  }, [page, project, projects])
+    if (page === "code" && projects) setEditors(rows => rows.some(row => row.project === project && row.workspace === workspace)
+      ? rows : [...rows, { project, workspace, intent: {}, session: 0 }])
+  }, [page, project, projects, workspace])
   const research: ResearchAction = intent => {
     setResearchIntent({ project, intent })
     go("research")
@@ -240,7 +245,9 @@ export function App() {
     setPending({ folder, id, from: page })
     reload()
   }
-  const breadcrumb = page === "home" || page === "experiments" || page === "baseline" || page === "training-review" || page === "benchmark" ? undefined : page === "inference" && detail ? "Saved comparison" : page === "cycle" ? (detail === "workflow" ? "Workflow verification" : detail === "test" ? "Test prompt" : detail === "experiment" ? "Prompt experiment" : detail === "results" ? "Experiment results" : stageFor(detail).title) : page === "regression" && detail?.startsWith("case-") ? "Verify change" : page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : page === "improve" && detail === "from" ? route[2] : detail
+  const breadcrumb = page === "tools" ? reports.find(r => r.id === detail)?.title
+    : page === "code" ? { agent: undefined, training: "Post-training", inference: "Inference" }[workspace]
+    : page === "home" || page === "experiments" || page === "baseline" || page === "training-review" || page === "benchmark" ? undefined : page === "inference" && detail ? (detail === "live" ? "Live monitor" : "Saved comparison") : page === "cycle" ? (detail === "workflow" ? "Workflow verification" : detail === "test" ? "Test prompt" : detail === "experiment" ? "Prompt experiment" : detail === "results" ? "Experiment results" : stageFor(detail).title) : page === "regression" && detail?.startsWith("case-") ? "Verify change" : page === "eval" && detail ? "Trace" : fromEval ? "From Eval" : page === "improve" && detail === "from" ? route[2] : detail
   useEffect(() => { document.title = `${breadcrumb ?? pages[page] ?? "Bluefold"} · Bluefold` }, [page, route])
   useEffect(() => { window.scrollTo(0, 0) }, [page, route[1], route[2]])
 
@@ -261,7 +268,7 @@ export function App() {
           <ProjectMenu projects={projects} onChange={reload} onProject={setDialog} next={next} />
           {(breadcrumb || page === "new") && <nav aria-label="Where you are" className="hidden min-w-0 items-center gap-1 text-xm text-muted-foreground sm:flex">
             <ChevronRight aria-hidden="true" className="size-3 shrink-0" />
-            <a href={at(page === "new" ? "runs" : page)} className="min-w-0 truncate rounded-sm px-1 py-1.5 font-medium focus-ring hover:text-foreground">{pages[page === "new" ? "runs" : page]}</a>
+            <a href={page === "code" ? at(...codeRoute(workspace)) : at(page === "new" ? "runs" : page)} className="min-w-0 truncate rounded-sm px-1 py-1.5 font-medium focus-ring hover:text-foreground">{pages[page === "new" ? "runs" : page]}</a>
             <ChevronRight aria-hidden="true" className="hidden size-3 shrink-0 sm:block" />
             <span aria-current="page" className="hidden truncate px-1 sm:block">{breadcrumb ?? "New run"}</span>
           </nav>}
@@ -294,8 +301,8 @@ export function App() {
                 {(visitedResearch || page === "research") && <RetainedView mode={page === "research" ? "visible" : "hidden"}>
                   <ResearchPage project={project} intent={researchIntent?.project === project ? researchIntent.intent : undefined} />
                 </RetainedView>}
-                {editors.map(editor => <RetainedView key={JSON.stringify(editor.project)}
-                  mode={page === "code" && project === editor.project ? "visible" : "hidden"}>
+                {editors.map(editor => <RetainedView key={JSON.stringify([editor.project, editor.workspace])}
+                  mode={page === "code" && project === editor.project && workspace === editor.workspace ? "visible" : "hidden"}>
                   <CodePage {...editor} />
                 </RetainedView>)}
                 {page === "research" || page === "code" ? null
@@ -309,11 +316,11 @@ export function App() {
                   : page === "home" ? <HomePage research={research} key={project} project={project} onSample={openTraces} />
                   : page === "connect" ? <ConnectPage project={projects[0]} onSaved={openTraces} onCreated={reload} />
                   : evalPages.includes(page) ? <EvalPage research={research} key={project} project={project} page={page} detail={detail} runs={runs ?? []} refresh={reload} handoff={data => { setHandoff(data); go(windows ? "prepare" : "new", "eval") }} />
-                  : page === "tools" ? <ToolsPage />
+                  : page === "tools" ? <ToolsPage detail={detail} workspace={workspace} project={project} />
                   : page === "models" ? <ModelsPage />
                   : page === "agents" ? <AgentsPage />
                   : page === "computers" ? <ComputersPage />
-                  : page === "watch" ? <WatchPage project={project} path={detail} example={detail === "example" && route[2] === "sft"} />
+                  : page === "watch" ? <WatchPage project={project} path={detail} rollouts={detail === "inspect" && route[2] === "rollouts"} example={detail === "example" && route[2] === "sft"} />
                   : (page === "new" || windows && page === "prepare") && shared ? <NewRunPage key={project + (fromEval?.name ?? "")} {...shared} fromEval={fromEval} onChange={reloadRuns} />
                   : page === "compare" ? shared ? <ComparePage key={project} project={shared.project} training={workspace === "training" && runs?.some(r => r.state === "finished" && r.origin === "made here")} /> : <CompareStart onProject={setDialog} />
                   : page === "improve" ? <ImprovePage key={project} project={project} runs={runs ?? []} open={detail === "from" ? undefined : detail} from={detail === "from" ? route[2] : undefined} onChange={reloadRuns} />

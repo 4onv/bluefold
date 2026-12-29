@@ -1,5 +1,5 @@
 import { Activity, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
-import { ArrowRight, Bot, Bug, Check, ChevronDown, CodeXml, Files, FolderOpen, GitCompareArrows, LockKeyhole, MessageSquare, PanelRight, Plus, RotateCcw, TestTube2, X } from "lucide-react"
+import { ArrowRight, Bot, Check, ChevronDown, CodeXml, Files, FolderOpen, GitCompareArrows, LockKeyhole, MessageSquare, PanelRight, Plus, RotateCcw, X } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -17,8 +17,11 @@ import { CodeDiff, type Change } from "@/parts/code-diff"
 import { CodeExplorer } from "@/parts/code-explorer"
 import type { CodeIntent } from "@/parts/code-launch"
 import { CodePanes, LocalSource, ReviewRequest, type Preview } from "@/parts/code-panes"
+import { codeTasks, CodeSuggestions, VerifyExperiment, withSuggestion } from "@/parts/code-tasks"
+import type { Workspace as Domain } from "@/parts/workspaces"
 import { DraftChecks } from "@/parts/draft-checks"
 import { ProblemNote } from "@/parts/state"
+import { TestReports } from "@/parts/diagnostic-reports"
 import { at } from "@/route"
 
 type Folder = { root: string; files: string[]; truncated: boolean }
@@ -28,10 +31,12 @@ type Task = CodeIntent & { id: number; folder?: Folder; title?: string; waiting?
 const discard = (id: string) => call("discard_code", { id })
 const basename = (path: string) => path.split("/").pop() || path
 
-function Start({ initial, instruction, change, open, action }: {
+function Start({ workspace, experiment, initial, instruction, change, open, action }: {
+  workspace: Domain; experiment?: CodeIntent["experiment"]
   initial: string; instruction: string; change: (value: string) => void; open: (folder: Folder) => void; action: ReturnType<typeof useAction>
 }) {
   const [path, setPath] = useState(initial)
+  const profile = codeTasks[workspace]
   const pick = window.bluefoldChooseAgentFolder
   const load = async (path: string) => open(await call<Folder>("code_project", { path: path.trim() }))
   return <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5">
@@ -39,18 +44,21 @@ function Start({ initial, instruction, change, open, action }: {
       event.preventDefault()
       if (path.trim() && !action.going) void action.run(() => load(path))
     }}>
-      <div className="flex items-center gap-2.5">
-        <CodeXml className="size-6 text-muted-foreground" /><h1 className="text-xl font-semibold tracking-tight">What would you like to change?</h1>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <CodeXml className="size-6 text-muted-foreground" /><h1 className="text-xl font-semibold tracking-tight">{experiment?.name ?? profile.heading}</h1>
       </div>
+      {experiment?.workspace === "inference" && experiment.kernel && <p className="min-w-0 truncate text-xs text-muted-foreground" title={experiment.kernel.name}>
+        Local kernel · <code>{experiment.kernel.name}</code>
+      </p>}
       <div className="overflow-hidden rounded-2xl border border-outline-border bg-field-surface shadow-sm focus-within:border-input-focus">
         <Textarea aria-label="Describe a change" value={instruction} onChange={e => change(e.target.value)} maxLength={8000}
           className="max-h-[26dvh] min-h-28 resize-none rounded-none border-0 bg-transparent p-4 text-sm focus-visible:ring-0"
-          placeholder="Describe a bug, a refactor, or a test you want to add…" />
+          placeholder={profile.placeholder} />
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t bg-muted/30 p-2.5">
           <div className="relative min-w-40 flex-1">
             <FolderOpen className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input size="sm" aria-label="Source folder" className="pl-8 text-xm md:text-xm" value={path} disabled={action.going}
-              autoComplete="off" spellCheck={false} placeholder="~/work/my-agent" onChange={e => { action.clear(); setPath(e.target.value) }} />
+              autoComplete="off" spellCheck={false} placeholder={profile.folder} onChange={e => { action.clear(); setPath(e.target.value) }} />
           </div>
           {pick && <Button type="button" variant="ghost" size="sm" disabled={action.going} onClick={() => void action.run(async () => {
             const chosen = await pick()
@@ -59,13 +67,21 @@ function Start({ initial, instruction, change, open, action }: {
           <Button type="submit" size="sm" loading={action.going} disabled={!path.trim()}>Open folder<ArrowRight /></Button>
         </div>
       </div>
+      {workspace !== "agent" && !experiment && <>
+        <CodeSuggestions workspace={workspace} suggest={text => change(withSuggestion(workspace, instruction, text))} />
+        <p className="text-center text-xs text-muted-foreground">Want a baseline?{" "}
+          {workspace === "inference" ? <a className="text-action-ink hover:underline focus-ring" href={at("inference", "live")}>Start from a CUDA profile</a>
+            : <a className="text-action-ink hover:underline focus-ring" href={at("watch")}>Start from training logs</a>}
+        </p>
+      </>}
       <p className="flex items-start gap-2 text-xs leading-5 text-muted-foreground"><LockKeyhole className="mt-0.5 size-3.5 shrink-0" />
         Files stay local until you choose what to send. Review the diff before applying changes.</p>
     </form>
   </div>
 }
 
-function Conversation({ turns, pending, undo, reveal, suggest, attached }: {
+function Conversation({ workspace, experiment, turns, pending, undo, reveal, suggest, attached }: {
+  workspace: Domain; experiment?: CodeIntent["experiment"]
   turns: Turn[]; pending?: string; undo?: string; reveal: () => void; suggest: (value: string) => void; attached: number
 }) {
   const log = useRef<HTMLDivElement>(null)
@@ -73,17 +89,15 @@ function Conversation({ turns, pending, undo, reveal, suggest, attached }: {
     if (log.current && (turns.length || pending)) log.current.scrollTop = log.current.scrollHeight
   }, [turns.length, pending, undo])
   if (!turns.length && !pending) return <div className="flex min-h-0 flex-1 overflow-auto p-4">
-    <div className="m-auto grid max-w-sm justify-items-center gap-2 text-center">
+    <div className="m-auto grid min-w-0 max-w-sm justify-items-center gap-2 text-center">
       <CodeXml className="mb-1 size-7 text-muted-foreground" />
-      <h2 className="text-base font-semibold tracking-tight">Start a code task</h2>
+      <h2 className="text-base font-semibold tracking-tight">{experiment?.name ?? (workspace === "agent" ? "Start a code task" : codeTasks[workspace].heading)}</h2>
+      {experiment?.workspace === "inference" && experiment.kernel &&
+        <code className="w-full truncate text-xs" title={experiment.kernel.name}>{experiment.kernel.name}</code>}
       <p className="max-w-72 leading-5 text-muted-foreground">{attached
         ? "Describe the result you want. You’ll see the exact request before sending."
-        : "Attach files from the tree or type @ in your message. Click a filename to read it first."}</p>
-      <div className="mt-2 flex flex-wrap justify-center gap-1.5">
-        <Button size="sm" variant="outline" onClick={() => suggest("Fix the bug where ")}><Bug />Fix a bug</Button>
-        <Button size="sm" variant="outline" onClick={() => suggest("Add regression tests for ")}><TestTube2 />Add tests</Button>
-        <Button size="sm" variant="outline" onClick={() => suggest("Refactor the selected code without changing its behavior. Focus on ")}><CodeXml />Refactor</Button>
-      </div>
+        : codeTasks[workspace].hint}</p>
+      {!experiment && <div className="mt-2"><CodeSuggestions workspace={workspace} suggest={suggest} /></div>}
     </div>
   </div>
   const message = (text: string) => <p className="ml-auto w-fit max-w-[94%] rounded-2xl rounded-br-md bg-muted px-3.5 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
@@ -108,12 +122,13 @@ function Conversation({ turns, pending, undo, reveal, suggest, attached }: {
   </div>
 }
 
-function Workspace({ task, project, tabs, update, start, close }: {
+function Workspace({ workspace, task, project, tabs, update, start, close }: {
+  workspace: Domain
   task: Task; project: string | null; tabs: ReactNode; update: (patch: Partial<Task>) => void
   start: (next: CodeIntent) => void; close: () => void
 }) {
-  const { folder, plan } = task
-  const [instruction, setInstruction] = useState(plan?.instruction ?? "")
+  const { folder, plan, experiment } = task
+  const [instruction, setInstruction] = useState(experiment?.instruction ?? plan?.instruction ?? "")
   const [selected, select] = useState<string[]>([])
   const [feedback, setFeedback] = useState<Feedback[]>([])
   const [preview, setPreview] = useState<Preview>()
@@ -143,7 +158,7 @@ function Workspace({ task, project, tabs, update, start, close }: {
   }
   function reset(message: string) {
     update({ title: undefined })
-    setInstruction("")
+    setInstruction(experiment?.instruction ?? "")
     setFeedback([])
     setTurns([])
     setUndo(undefined)
@@ -171,14 +186,14 @@ function Workspace({ task, project, tabs, update, start, close }: {
         <DropdownMenuLabel className="break-all whitespace-normal">{folder.root}</DropdownMenuLabel>
         <DropdownMenuItem onSelect={() => start({ source: folder.root })}><Plus />New task in this folder</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => start({})}><FolderOpen />Open another folder</DropdownMenuItem>
-        {plan && <DropdownMenuItem onSelect={() => start({ plan })}><GitCompareArrows />Use plan in another folder</DropdownMenuItem>}
+        {(plan || experiment) && <DropdownMenuItem onSelect={() => start({ plan, experiment })}><GitCompareArrows />Use plan in another folder</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>}
-    {tabs ?? <div className="min-w-0 flex-1 truncate pl-1 text-xs text-muted-foreground">{folder ? task.title || "New task" : "Code"}</div>}
+    {tabs ?? <div className="min-w-0 flex-1 truncate pl-1 text-xs text-muted-foreground">{experiment?.name ?? (folder ? task.title || "New task" : "Code")}</div>}
     {folder && <Button size="icon-sm" variant="ghost" title="New task" aria-label="New task" onClick={() => start({ source: folder.root })}><Plus /></Button>}
     {plan && <Button size="xs" variant="outline" asChild className="max-w-[23%]"><a href={at("cycle", "improve", plan.id)}><span className="truncate">Plan · {plan.name}</span></a></Button>}
     {folder && !preview && <Button size="icon-sm" variant="ghost" title={visible ? "Hide panel" : "Show panel"} aria-label="Toggle code panel" aria-expanded={visible} onClick={() => show(!visible)}><PanelRight /></Button>}
-    {(folder || tabs) && <Button size="icon-sm" variant="ghost" aria-label="Close task" title="Close task" disabled={busy} onClick={() => {
+    {(folder || tabs || experiment) && <Button size="icon-sm" variant="ghost" aria-label="Close task" title="Close task" disabled={busy} onClick={() => {
       if (instruction.trim() || selected.length || draft || preview) setConfirm(true)
       else close()
     }}><X /></Button>}
@@ -191,7 +206,7 @@ function Workspace({ task, project, tabs, update, start, close }: {
       }} />}
     {!undo && <div className="flex max-h-[54%] shrink-0 flex-col border-t bg-background">
       {!!draft.changes.length && <div className="min-h-0 overflow-auto overscroll-contain px-3 pt-3">
-        <DraftChecks key={draft.id} id={draft.id} action={action} />
+        <DraftChecks key={draft.id} id={draft.id} action={action} cuda={selected.some(file => /\.cuh?$/i.test(file))} />
       </div>}
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 p-3">
         <span className="mr-auto text-xs text-muted-foreground">Nothing written yet</span>
@@ -217,7 +232,7 @@ function Workspace({ task, project, tabs, update, start, close }: {
         </Button>}
       </div>
       <Activity mode={pane === "files" ? "visible" : "hidden"}>
-        <CodeExplorer files={folder.files} selected={selected} active={source} open={view} toggle={toggle}
+        <CodeExplorer workspace={workspace} files={folder.files} selected={selected} active={source} open={view} toggle={toggle}
           truncated={folder.truncated} disabled={busy} locked={!!draft} refresh={() => void action.run(async () => {
             const refreshed = await call<Folder>("code_project", { path: folder.root })
             update({ folder: refreshed })
@@ -234,9 +249,9 @@ function Workspace({ task, project, tabs, update, start, close }: {
     </Activity>
   </>
   const conversation = folder && <>
-    <Conversation turns={turns} pending={preview && request} undo={undo} attached={selected.length} reveal={() => reveal("diff")}
+    <Conversation workspace={workspace} experiment={experiment} turns={turns} pending={preview && request} undo={undo} attached={selected.length} reveal={() => reveal("diff")}
       suggest={prefix => {
-        setInstruction(value => value ? value + "\n" + prefix : prefix)
+        setInstruction(value => withSuggestion(workspace, value, prefix))
         input.current?.focus()
       }} />
     <div className={cn("mx-auto w-full max-w-3xl shrink-0 px-3 pt-2 pb-4 sm:px-4", (preview || undo) && "max-h-[78%] overflow-y-auto")}>
@@ -272,9 +287,11 @@ function Workspace({ task, project, tabs, update, start, close }: {
             }
           })} />
       </div> : undo ? <div className="space-y-3 rounded-xl border p-3">
-        <p role="status" className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-success" />Changes saved. Run the same cases to check for regressions.</p>
+        <p role="status" className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-success" />{workspace === "agent" ? "Changes saved. Run the same cases to check for regressions." : "Changes saved locally. Verification pending."}</p>
+        {workspace !== "agent" && <VerifyExperiment workspace={workspace} experiment={experiment} />}
+        <details><summary className="mb-2 cursor-pointer text-xs font-medium focus-ring">Compare test reports</summary><TestReports /></details>
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" asChild><a href={verify}>Verify change<ArrowRight /></a></Button>
+          {workspace === "agent" && <Button size="sm" asChild><a href={verify}>Verify change<ArrowRight /></a></Button>}
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void action.run(async () => {
             await call("undo_code", { id: undo, approved: true })
             reset("Changes undone.")
@@ -289,7 +306,7 @@ function Workspace({ task, project, tabs, update, start, close }: {
           revision={!!draft} busy={busy} prepare={prepare} />
         <p className="mt-2 flex items-start gap-1.5 px-1 text-xs text-muted-foreground">
           <LockKeyhole className="mt-px size-3 shrink-0" />
-          {draft ? "Revisions use the same files with the proposed changes." : "Only attached files go to the agent, after approval."}
+          {draft ? "Revisions use the same files with the proposed changes." : "Only your request and attached files go to the agent, after approval."}
         </p>
       </>}
     </div>
@@ -298,7 +315,7 @@ function Workspace({ task, project, tabs, update, start, close }: {
     {header}
     {folder ? <CodePanes conversation={conversation} panel={panel} wide={!!preview || pane !== "files"} visible={visible} /> :
       task.source && !problem ? <p role="status" className="p-6">Listing files…</p> :
-        <Start initial={task.source ?? project ?? ""} instruction={instruction} change={setInstruction} action={action} open={opened => update({ folder: opened })} />}
+        <Start workspace={workspace} experiment={experiment} initial={task.source ?? (workspace === "agent" ? project ?? "" : "")} instruction={instruction} change={setInstruction} action={action} open={opened => update({ folder: opened })} />}
     {note && <p role="status" className="border-t px-4 py-2 text-muted-foreground">{note}</p>}
     {(problem || action.problem) && <div className="max-h-[30%] shrink-0 overflow-auto px-3 pb-2"><ProblemNote problem={action.problem ?? problem} /></div>}
     {confirm && <Dialog open onOpenChange={setConfirm}>
@@ -321,7 +338,7 @@ function Workspace({ task, project, tabs, update, start, close }: {
   </div>
 }
 
-export default function CodePage({ project, intent, session }: { project: string | null; intent: CodeIntent; session: number }) {
+export default function CodePage({ project, workspace, intent, session }: { project: string | null; workspace: Domain; intent: CodeIntent; session: number }) {
   const [tasks, setTasks] = useState<Task[]>([{ id: 0, ...intent }])
   const [current, setCurrent] = useState(0)
   const sequence = useRef(0)
@@ -344,7 +361,7 @@ export default function CodePage({ project, intent, session }: { project: string
   useLayoutEffect(() => { tab.current?.scrollIntoView({ block: "nearest", inline: "nearest" }) }, [current, tasks.length])
   const tabs = tasks.length > 1 ? <div role="group" aria-label="Code tasks" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
     {tasks.map(t => {
-      const name = t.plan?.name || t.title || "Task " + (t.id + 1)
+      const name = t.experiment?.name || t.plan?.name || t.title || "Task " + (t.id + 1)
       return <button key={t.id} ref={t.id === current ? tab : undefined} aria-pressed={t.id === current}
         title={[name, t.folder?.root].filter(Boolean).join(" · ")} onClick={() => setCurrent(t.id)}
         className={cn("flex max-w-44 shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-xs hover:bg-control-hover focus-ring-inset",
@@ -354,7 +371,7 @@ export default function CodePage({ project, intent, session }: { project: string
     })}
   </div> : null
   return tasks.map(t => <Activity key={t.id} mode={t.id === current ? "visible" : "hidden"}>
-    <Workspace task={t} project={project} tabs={t.id === current ? tabs : null}
+    <Workspace workspace={workspace} task={t} project={project} tabs={t.id === current ? tabs : null}
       update={patch => setTasks(all => all.map(row => row.id === t.id ? { ...row, ...patch } : row))}
       start={start} close={() => {
         const next = tasks.filter(row => row.id !== t.id).at(-1) ?? { id: ++sequence.current }

@@ -6,9 +6,16 @@ import { SectionHeader } from "@/components/ui/page-header"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
 import { ProblemNote } from "@/parts/state"
+import { InferenceMetrics, type Distributions } from "@/parts/inference-metrics"
 
 export type Measurements = {
-  p50TtftMs?: number | null; p95TtftMs?: number | null; ttftCount?: number; activeSeconds?: number; hourlyPrice?: number | null
+  distributions?: Distributions
+  inputTokens?: number | null; outputTokens?: number | null
+  inputTokensPerSecond?: number | null; totalTokensPerSecond?: number | null
+  p50TtftMs?: number | null; p95TtftMs?: number | null; p95TpotMs?: number | null; ttftCount?: number; activeSeconds?: number; hourlyPrice?: number | null
+  serverQueueCount?: number; serverTtftCount?: number; p95ServerQueueMs?: number | null; p95ServerTtftMs?: number | null
+  goodputPerSecond?: number | null; inBudgetPasses?: number | null; latePasses?: number | null
+  missedLatency?: number | null; missedTtft?: number | null; missedTpot?: number | null; p95MaxTextGapMs?: number | null; gapCount?: number
   count: number; passed: number; failed: number; capped: number; error: number; ungraded: number
   p50Ms: number | null; p95Ms: number | null; requestsPerSecond: number | null; outputTokensPerSecond: number | null
   totalTokens: number | null; tokensPerPass: number | null; totalCostUsd: number | null; costPerPass: number | null
@@ -19,11 +26,13 @@ export type Summary = {
   fixed: number; regressed: number; unstable: number; before: Measurements; after: Measurements; cases: Pair[]
 }
 type Answer = {
+  serverQueueMs?: number | null; serverTtftMs?: number | null
+  textChunks?: number; lastTextMs?: number | null; maxTextGapMs?: number | null
   response: string; ttftMs?: number | null; error: string | null; status: string; elapsedMs: number
   inputTokens: number | null; outputTokens: number | null; costUsd: number | null
 }
 type Detail = { prompt: string | null; expected: string | null; before: Answer | null; after: Answer | null }
-type Source = { project: string; id: string; repeats: number; level?: number }
+type Source = { project: string; id: string; repeats: number; level?: number; refined?: boolean }
 const states = { review: "Ready to review", attention: "Needs attention", incomplete: "Incomplete comparison" }
 
 export function number(n: number) {
@@ -38,7 +47,7 @@ export function latency(n: number) {
 
 function MeasurementsTable({ summary, before, after }: { summary: Summary; before: string; after: string }) {
   const { before: a, after: b, expected, paired } = summary
-  function row(label: string, key: keyof Measurements, format: (n: number, side: Measurements) => string = number, absolute = false) {
+  function row(label: string, key: Exclude<keyof Measurements, "distributions">, format: (n: number, side: Measurements) => string = number, absolute = false) {
     const left = a[key], right = b[key]
     let change = "—"
     if (paired === expected && left != null && right != null && (absolute || left > 0)) {
@@ -74,17 +83,38 @@ function MeasurementsTable({ summary, before, after }: { summary: Summary; befor
         {!!(a.ttftCount || b.ttftCount) && <>
           {row("P50 first token", "p50TtftMs", latency)}
           {row("P95 first token", "p95TtftMs", latency)}
+          {(a.p95TpotMs != null || b.p95TpotMs != null) && row("P95 time per output token", "p95TpotMs", latency)}
+        </>}
+        {!!(a.serverQueueCount || b.serverQueueCount) && <>
+          {row("Server queue readings", "serverQueueCount", n => n + " / " + expected, true)}
+          {row("P95 server queue", "p95ServerQueueMs", latency)}
+        </>}
+        {!!(a.serverTtftCount || b.serverTtftCount) && <>
+          {row("Server TTFT readings", "serverTtftCount", n => n + " / " + expected, true)}
+          {row("P95 server TTFT", "p95ServerTtftMs", latency)}
         </>}
         {row("P50 latency", "p50Ms", latency)}
         {row("P95 latency", "p95Ms", latency)}
         {row("Requests / s", "requestsPerSecond")}
+        {(a.goodputPerSecond != null || b.goodputPerSecond != null) && row("Goodput / s", "goodputPerSecond")}
+        {!!(a.gapCount || b.gapCount) && <>
+          {row("Streams with gaps", "gapCount", n => n + " / " + expected, true)}
+          {row("P95 longest pause", "p95MaxTextGapMs", latency)}
+        </>}
+        {(a.inputTokensPerSecond != null || b.inputTokensPerSecond != null) && row("Input tokens / s", "inputTokensPerSecond")}
         {row("Output tokens / s", "outputTokensPerSecond")}
+        {(a.totalTokensPerSecond != null || b.totalTokensPerSecond != null) && row("Total tokens / s", "totalTokensPerSecond")}
+        {(a.inputTokens != null || b.inputTokens != null) && row("Input tokens", "inputTokens")}
+        {(a.outputTokens != null || b.outputTokens != null) && row("Output tokens", "outputTokens")}
         {row("Total tokens", "totalTokens")}
         {row("Tokens per pass", "tokensPerPass")}
         {row("Estimated cost", "totalCostUsd", usd)}
         {row("Cost per pass", "costPerPass", usd)}
       </tbody>
     </table>
+    {!!(a.serverQueueCount || b.serverQueueCount || a.serverTtftCount || b.serverTtftCount) &&
+      <p className="mt-2 text-xs text-muted-foreground">Server timings come from the endpoint. Client first-token timing includes the network and waits for visible text. Server percentiles require a reading for every request.</p>}
+    {!!(a.gapCount || b.gapCount) && <p className="mt-2 text-xs text-muted-foreground">A pause is the gap between visible chunks. P95 uses the longest pause per request and requires at least two chunks in every reply.</p>}
     {paired < expected && <p className="mt-2 text-xs text-muted-foreground">Pass counts use graded replies only. Changes require every planned pair to be graded.</p>}
     <p className="mt-2 text-xs leading-relaxed text-muted-foreground">Latency and throughput include network time. {a.hourlyPrice || b.hourlyPrice ? "Hourly estimates use active batch time and exclude idle time. Token estimates use reported usage." : "Costs use reported tokens and your prices."} Warmups are excluded. A dash means unavailable.</p>
     {summary.notes.length > 0 && <details className="mt-2 text-xs">
@@ -104,15 +134,26 @@ function Reply({ title, answer }: { title: string; answer: Answer | null }) {
         {latency(answer.elapsedMs)} · {answer.inputTokens ?? "—"} in / {answer.outputTokens ?? "—"} out
         {answer.costUsd != null && " · " + usd(answer.costUsd)}
       </p>
+      {(answer.serverQueueMs != null || answer.serverTtftMs != null) && <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+        {[answer.serverQueueMs != null && "Server queue " + latency(answer.serverQueueMs),
+          answer.serverTtftMs != null && "Server TTFT " + latency(answer.serverTtftMs)].filter(Boolean).join(" · ")}
+      </p>}
+      {!!answer.textChunks && <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+        {count(answer.textChunks, "text chunk")}
+        {answer.lastTextMs != null && " · Last text at " + latency(answer.lastTextMs)}
+        {answer.maxTextGapMs != null && " · Longest pause " + latency(answer.maxTextGapMs)}
+      </p>}
       {answer.error && <p className="mt-2 text-destructive">{answer.error}</p>}
       {(text || !answer.error) && <p className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap">{text || "Empty reply"}</p>}
     </>}
   </div>
 }
 
-function Inspect({ project, id, repeats, row, level }: Source & { row: Pair }) {
+function Inspect({ project, id, repeats, row, level, refined }: Source & { row: Pair }) {
   const [attempt, select] = useState(row.firstRegression ?? 0)
-  const { data, problem } = useCall<Detail>("benchmark_case", { project, id, case: row.case, attempt, level })
+  const args = { case: row.case, attempt, level }
+  const { data, problem } = useCall<Detail>(id === "example" ? "benchmark_example" : "benchmark_case",
+    id === "example" ? { ...args, refine: refined } : { ...args, project, id })
   return <div className="grid min-w-0 grid-cols-1 gap-3 bg-muted/40 p-3">
     {repeats > 1 && <div className="flex flex-wrap gap-1">{Array.from({ length: repeats }, (_, i) =>
       <Button key={i} size="xs" variant={i === attempt ? "secondary" : "ghost"} aria-pressed={i === attempt} onClick={() => select(i)}>Attempt {i + 1}</Button>)}
@@ -143,7 +184,12 @@ export function BenchmarkResults({ summary, names, before, after, ...source }: S
   const rows = [...summary.cases].sort((a, b) => priority(a, source.repeats) - priority(b, source.repeats))
   return <>
     <section className="grid gap-2 border-t border-border pt-4">
-      <SectionHeader title={states[summary.status]} description={summary.nextStep} />
+      <SectionHeader title={states[summary.status]} description={summary.nextStep} actions={
+        <InferenceMetrics expected={summary.expected} samples={[
+          { name: "Baseline", measurements: summary.before.distributions ?? {} },
+          { name: "Candidate", measurements: summary.after.distributions ?? {} },
+        ]} />
+      } />
       <p className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
         <span>{summary.paired} of {summary.expected} attempts paired</span>
         <span className={cn(summary.regressed > 0 && "font-medium text-destructive")}>{count(summary.regressed, "regression")}</span>

@@ -46,7 +46,8 @@ export function ComputersPage() {
   const act = useAction()
   return (
     <div className="mx-auto grid min-w-0 max-w-workspace gap-6">
-      <PageHeader title="Computers" description={<>Train on a remote GPU over SSH. For inference, <a href={at("agents")} className="underline underline-offset-2 focus-ring">add a model server in Agents</a>.</>} />
+      <PageHeader title="Computers" description={<>Train on a remote GPU over SSH. For inference, <a href={at("agents")} className="underline underline-offset-2 focus-ring">add a model server in Agents</a>.</>}
+        actions={<Button asChild variant="outline" size="sm"><a href={at("tools", "jobs", "training")}>Remote jobs</a></Button>} />
       <ProblemNote problem={problem} />
       {!!computers?.length && <div className="grid min-w-0 gap-3">
         <ResourceSearch label="Find computers by name, host or GPU" query={query} search={search}>

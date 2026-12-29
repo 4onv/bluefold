@@ -8,6 +8,12 @@
 - [Check a change in CI](#catch-regressions-before-merging) and [test repeatability](#your-agent-passed-once-will-it-pass-again).
 - [Turn a paper into an experiment](#from-paper-to-experiment) or [choose a reviewer](#work-manually-or-with-your-own-agent).
 
+## Try the development build
+
+- **Post-training** · [Inspect rollouts](post-training.md#inspect-training-rollouts) to spot conflicting reward scores. [Review a follow-up](post-training.md#review-a-follow-up) when a shorter training schedule fixes some cases and breaks others.
+- **Inference** · [Explore a simulated sweep or inspect a vLLM report locally](remote-gpu.md#explore-inference-without-a-server). [Test an intermediate load](remote-gpu.md#test-an-intermediate-load) when latency limits throughput, then [verify the recommendation](remote-gpu.md#verify-a-recommendation) on the same workload.
+- **Agent** · [Test a Python function](connect.md#test-and-improve-a-python-function), review a proposed fix and rerun the same tasks before keeping the change.
+
 ## How it works
 
 **One project, three workspaces.** Use the switcher at the top of the sidebar to move between **Agent**, **Post-training** and **Inference**. Open [**Experiments**](desktop.md#experiments) from any workspace to find a plan, reopen a retest, review a training run or compare versions. Pinned and archived entries stay with the project.
@@ -21,6 +27,21 @@ Start in **Agent** to investigate a failure. **Home** brings back your planned c
 | **Improve** | [Compare two prompts](eval.md#compare-two-prompts) or [plan a change](eval.md#plan-and-verify-a-change) to a tool, memory, workflow, or model. Link a [research report](research.md#deep-research) or [fine-tune on separate examples](eval.md#send-corrections-to-train). |
 | **Verify** | Check for regressions and bring back results from your test environment. [Check a suite goal](eval.md#check-a-suite-goal) for pass rate, P95 duration, tokens per pass, or cost per pass. |
 
+## Metrics → Diagnosis → Experiment → Verification
+
+Open [Live monitor](remote-gpu.md#test-a-live-finding) or a [post-training report](post-training.md#investigate-a-training-pattern). Both use **Metric diagnosis**.
+
+1. **Metrics.** Start with the measurements your server, device or trainer actually reports. **Compare metrics** pairs two recorded series by exact poll time or training step. Select a point or choose **Show readings** to inspect the values. Each chart uses its own vertical scale.
+2. **Diagnosis.** Local checks surface up to six patterns. An association requires at least six matched readings with variation in both metrics and an absolute Pearson correlation of at least 0.75. After removing the largest joint deviation, the correlation must keep its sign and have magnitude at least 0.50. A spike or drop compares a reading with the previous 5–12 values. The change must exceed 40% of the absolute median, five median absolute deviations and any metric-specific minimum. These are exploration rules. A shared trend or a third variable can produce the same pattern.
+3. **Experiment.** Pick a hypothesis and change one setting. Keep cases, data splits and other settings fixed. A reviewed draft lets you inspect cost and scope before launching work.
+4. **Verification.** Repeat the inference sweep or compare paired practice answers. Look for individual regressions even when the headline metric improves. Use fresh held-out data for an independent check.
+
+### Investigate with your agent
+
+Select **Ask my agent to investigate** to inspect the exact summary before sending it. The agent receives standard metric labels, units, counts, selected numeric readings with ordinal positions and available correlations. The summary excludes prompts, paths, model and host names, raw tags, timestamps and held-out answers. The response cites evidence rows, considers two explanations and proposes a test with verification criteria. **View last review** keeps the reviewed snapshot available in this view.
+
+On a live source, **Watch with agent** authorizes one request to your chosen agent for the next new finding within 15 minutes. Existing patterns alone do not fire the watch. Choose **Cancel agent watch** to disarm it. Leaving the view, switching sources or GPUs, stopping monitoring or restarting the observation window ends the watch. A failed attempt also consumes it. Agent calls may incur charges. Training, benchmark traffic and verification each require a separate action.
+
 ## Optimize inference
 
 **How many samples do you need?** [Compare three, five, and seven samples](https://bluefold-ai.github.io/bluefold/labs/#voting) from the same Qwen recording. The first three samples per question used 10,273 tokens in total. The first five used 17,220. Both scored 8/16. When we reversed each vote’s sample order, the scores changed to 5/16 and 10/16 because the first tied answer wins. [Replay the votes locally](../examples/paper-to-experiment/).
@@ -31,6 +52,12 @@ With your own results, [compare P95 latency, tokens, and cost per pass](eval.md#
 
 ### Inference workspace
 
+**Monitor a running server.** [**Inference → Live monitor**](remote-gpu.md#monitor-a-running-server) detects the serving engine, compares queue and latency trends with per-device activity and reads saved Nsight profiles. Choose a local port, saved server or SSH computer. No benchmark traffic is generated.
+
+**Why is this model slow on this GPU?** [Inspect the GPU map](remote-gpu.md#inspect-gpu-architecture), follow a highlighted component to the recent readings and [test one change](remote-gpu.md#diagnose-a-slow-model). Repeat the sweep to verify service performance, check the host GPU and see whether the predicted pattern recurs at higher load.
+
+**Inspect GPU performance.** [Analyze a kernel and its roofline](kernel-profiling.md), [compare tensor parallel deployments](multi-gpu.md) or [review matched inference experiments](experiment-memory.md#inference).
+
 **Compare recorded results.** [Import two versions](desktop.md#compare-inference-results) to compare answers and timing without sending new requests. Choose **Save comparison** to keep the measurements alongside your experiment.
 
 **Test a serving change.** Choose [**Inference → New benchmark**](desktop.md#benchmark-a-model-server). [Benchmark two endpoints](https://bluefold-ai.github.io/bluefold/llm-inference-benchmark/) with identical prompts. You can also test a [remote GPU over SSH](remote-gpu.md#run-an-inference-benchmark). Review the prompts and request count before sending. Inspect newly failing answers alongside P95 latency, throughput, and estimated cost per pass.
@@ -38,6 +65,8 @@ With your own results, [compare P95 latency, tokens, and cost per pass](eval.md#
 **Find a serving configuration.** [**Inference → Optimize inference**](remote-gpu.md#optimize-inference) tests several concurrency levels against the same baseline. [Inspect the results](../site/assets/inference.png) for throughput, first-token latency, and new failures. Adjust your quality or latency limits locally to see which tested settings qualify without sending the requests again.
 
 ## Try fine-tuning
+
+**Use prior trials.** [Inspect training hardware](training-hardware.md) to compare VRAM, token rates and communication by step. [Experiment memory](experiment-memory.md) brings together earlier changes, failures and practice regressions before proposing a new value.
 
 **Inspect a run without a GPU.** Choose **Home → Analyze training → Explore example**. Start in **Post-training**. In this [simulated run](../site/assets/training.png), validation loss starts rising after step 60 while training loss keeps falling. [Check for overfitting](https://bluefold-ai.github.io/bluefold/llm-fine-tuning/) before deciding whether to try a shorter run.
 

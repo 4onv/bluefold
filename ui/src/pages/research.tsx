@@ -185,6 +185,21 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   }
 
   useEffect(() => {
+    if (page !== "research" || detail !== "arxiv" || !/^\d{4}\.\d{4,5}(v[1-9]\d{0,3})?$/.test(reportId ?? "") || action.going) return
+    // A local library selection only seeds the form. No public lookup or agent call until submission.
+    desk.browse()
+    setGuidedProject(undefined)
+    setProposal(undefined)
+    setGoal("")
+    setQuery(reportId)
+    setResults(undefined)
+    setReview(undefined)
+    setTab("discover")
+    action.clear()
+    location.replace(at("research"))
+  }, [page, detail, reportId, action.going, action.clear])
+
+  useEffect(() => {
     if (page !== "research" || !reportId || (detail !== "report" && detail !== "question")) return
     if (opened) {
       toast.info("Return from the reader to open the selected " + detail + ".")
@@ -313,7 +328,8 @@ export default function ResearchPage({ project, intent }: { project: string | nu
             <Search aria-hidden="true" />{guided ? lookup ? "Find & review" : "Search & review" : lookup ? "Look up" : "Search"}
           </Button>
         </div>
-        <p id="paper-search-help" className="text-xs leading-5 text-muted-foreground">Search sends {lookup ? "only the paper ID" : "keywords"} to arXiv, or to Hugging Face Papers if unavailable. {windows && "Use WSL 2 for agent reviews."}</p>
+        <p id="paper-search-help" className="text-xs leading-5 text-muted-foreground">Search sends {lookup ? "only the paper ID" : "keywords"} to arXiv, or to Hugging Face Papers if unavailable. {windows && "Use WSL 2 for agent reviews. "}
+          <a href={at("tools", "zotero", "agent")} className="underline underline-offset-2 focus-ring">Browse Zotero</a></p>
         {enabled && <div className="grid min-w-0 gap-3 border-y border-border py-4 text-xm">
           <ResearchNotice local={agent?.local} />
           <label htmlFor="research-goal" className="text-xm font-medium">Research question <span className="font-normal text-muted-foreground">· Optional, shared with your agent</span></label>

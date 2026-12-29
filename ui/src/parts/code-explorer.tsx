@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import {
   Braces, ChevronRight, ChevronsDownUp, ChevronsUpDown, CodeXml, Database, FileCode2, FileCog,
-  FileJson2, FileText, Folder, FolderOpen, Palette, RefreshCw, Search, SquareTerminal,
+  FileJson2, FileText, Folder, FolderOpen, Gpu, Palette, RefreshCw, Search, SquareTerminal,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
+import type { Workspace } from "@/parts/workspaces"
 
 type Props = {
+  workspace?: Workspace
   files: string[]; selected: string[]; toggle: (path: string) => void
   active?: string; open: (path: string) => void; truncated: boolean; disabled: boolean; locked: boolean; refresh: () => void
 }
@@ -17,14 +20,27 @@ type Directory = { children: Map<string, Directory>; files: string[]; size: numb
 type Entry = { name: string; path: string; parent: string; depth: number; size: number }
 const directory = (): Directory => ({ children: new Map(), files: [], size: 0 })
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
+const fileTypes = {
+  All: undefined,
+  "GPU sources": /\.cuh?$/,
+  Python: /\.pyi?$/,
+  Configs: /\.(?:ya?ml|toml|json)$/,
+  "Launch scripts": /\.(?:sh|bash)$/,
+}
+type FileType = keyof typeof fileTypes
+const filters: Record<Workspace, FileType[]> = {
+  agent: [],
+  inference: ["All", "GPU sources", "Python", "Configs"],
+  training: ["All", "Python", "Configs", "Launch scripts"],
+}
 
 // Paths come from the bounded, local catalog. Building and filtering the tree never reads file contents.
-function index(files: string[], query: string) {
+function index(files: string[], query: string, pattern?: RegExp) {
   const root = directory(), folders = new Set<string>()
   const words = query.split(/\s+/)
   for (const path of files) {
     const key = path.toLowerCase()
-    if (!words.every(word => key.includes(word))) continue
+    if ((pattern && !pattern.test(key)) || !words.every(word => key.includes(word))) continue
     const parts = path.split("/"), name = parts.pop()!
     let dir = root, parent = ""
     dir.size++
@@ -58,6 +74,7 @@ function entries(root: Directory, closed: Set<string>) {
 function FileIcon({ name }: { name: string }) {
   const ext = name.split(".").pop()?.toLowerCase()
   switch (ext) {
+    case "cu": case "cuh": return <Gpu className="text-success" />
     case "py": case "pyi": return <FileCode2 className="text-chart-primary" />
     case "ts": case "tsx": return <Braces className="text-chart-primary" />
     case "mjs": case "cjs": case "js": case "jsx": return <Braces className="text-warning" />
@@ -72,17 +89,19 @@ function FileIcon({ name }: { name: string }) {
   }
 }
 
-export function CodeExplorer({ files, selected, toggle, active, open, truncated, disabled, locked, refresh }: Props) {
+export function CodeExplorer({ workspace = "agent", files, selected, toggle, active, open, truncated, disabled, locked, refresh }: Props) {
   const [filter, setFilter] = useState("")
+  const [fileType, setFileType] = useState<FileType>("All")
   const [collapsed, setCollapsed] = useState(new Set<string>())
   const [filtered, setFiltered] = useState(new Set<string>())
   const [cursor, setCursor] = useState("")
   const list = useRef<HTMLUListElement>(null)
   const query = filter.trim().toLowerCase()
-  const { root, folders } = useMemo(() => index(files, query), [files, query])
+  const { root, folders } = useMemo(() => index(files, query, fileTypes[fileType]), [files, query, fileType])
   // A search reveals matches without erasing the folder layout from before the search.
-  const closed = query ? filtered : collapsed
-  const change = query ? setFiltered : setCollapsed
+  const filtering = query || fileType !== "All"
+  const closed = filtering ? filtered : collapsed
+  const change = filtering ? setFiltered : setCollapsed
   const rows = useMemo(() => entries(root, closed), [root, closed])
   const expand = folders.size > 0 && rows.every(row => !row.size || closed.has(row.path))
   const tabStop = rows.find(row => row.path === cursor) ?? rows.find(row => row.path === active) ?? rows[0]
@@ -92,8 +111,9 @@ export function CodeExplorer({ files, selected, toggle, active, open, truncated,
     else next.add(path)
     return next
   })
-  function search(value: string) {
+  function search(value: string, type = fileType) {
     setFilter(value)
+    setFileType(type)
     setFiltered(new Set())
     setCursor("")
     if (list.current) list.current.scrollTop = 0
@@ -142,6 +162,14 @@ export function CodeExplorer({ files, selected, toggle, active, open, truncated,
         <RefreshCw />
       </Button>
     </div>
+    {workspace !== "agent" && <div className="px-2.5 pt-2">
+      <SegmentedControl aria-label="File type" className="h-7 w-full" value={fileType} disabled={disabled}
+        onValueChange={value => search(filter, value as FileType)}>
+        {filters[workspace].map(type => <SegmentedControlItem key={type} value={type} className="grow px-1.5 text-xs">
+          {type}
+        </SegmentedControlItem>)}
+      </SegmentedControl>
+    </div>}
     <div className="flex flex-wrap items-center justify-between gap-1 px-3 py-2 text-xs text-muted-foreground tabular-nums">
       <span>{count(root.size, "file")}</span>
       <span role="status">{selected.length} of 8 attached · 128 KiB total limit</span>
@@ -179,7 +207,9 @@ export function CodeExplorer({ files, selected, toggle, active, open, truncated,
       })}
       {!rows.length && <li className="grid justify-items-start gap-1 px-2 py-4 text-muted-foreground">
         {files.length ? "No matching files." : "No supported files in this folder."}
-        {filter && <Button type="button" variant="link" size="xs" disabled={disabled} onClick={() => search("")}>Clear search</Button>}
+        {(filter || fileType !== "All") && <Button type="button" variant="link" size="xs" disabled={disabled} onClick={() => search("", "All")}>
+          {fileType === "All" ? "Clear search" : "Clear filters"}
+        </Button>}
       </li>}
     </ul>
   </section>

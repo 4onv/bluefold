@@ -3,9 +3,11 @@
 from .engine import Problem
 
 SIDES = ("before", "after")
-_OBJECTIVES = {"cost": "costPerPass", "throughput": "requestsPerSecond", "latency": "p95Ms"}
+OBJECTIVES = {"cost": "costPerPass", "throughput": "requestsPerSecond", "latency": "p95Ms", "goodput": "goodputPerSecond"}
+MAXIMIZE = ("throughput", "goodput")
 _LIMITS = {
     "maxP95Ms": ("P95 latency", "p95Ms", False),
+    "maxTpotMs": ("P95 time per output token", "p95TpotMs", False),
     "maxTtftMs": ("P95 first token", "p95TtftMs", False),
     "minRequestsPerSecond": ("Throughput", "requestsPerSecond", True),
 }
@@ -30,9 +32,11 @@ def settings(options, config):
         raise Problem("Choose whether to stream replies and sample GPUs.")
     if not stream and options.get("maxTtftMs") is not None:
         raise Problem("Enable streaming to set a first-token limit.")
+    if not stream and options.get("maxTpotMs") is not None:
+        raise Problem("Enable streaming to set a time per output token limit.")
     target = options.get("goal", "throughput")
-    if not isinstance(target, str) or target not in _OBJECTIVES:
-        raise Problem("Choose cost, latency or throughput.")
+    if not isinstance(target, str) or target not in OBJECTIVES:
+        raise Problem("Choose cost, latency, throughput or goodput.")
     rate = options.get("minPassRate", 90)
     if type(rate) not in (int, float) or not 0 <= rate <= 100:
         raise Problem("Choose a minimum pass rate from 0 to 100 percent.")
@@ -44,6 +48,8 @@ def settings(options, config):
         if target == "cost" and hourly is None and side["inputPrice"] is None:
             raise Problem("Supply prices for both endpoints to minimize cost per pass.")
     limits = {k: _positive(options.get(k), label) for k, (label, _, _) in _LIMITS.items()}
+    if limits["maxTpotMs"] is None:  # Preserve the approval digest for pre-TPOT runs.
+        del limits["maxTpotMs"]
     return dict(levels=levels, stream=stream, gpu=gpu, goal=target, minPassRate=rate, **limits)
 
 
@@ -58,9 +64,9 @@ def _reasons(metrics, expected, options):
     if metrics["lost"]:
         reasons.append("Lost baseline passes")
     for key, (label, metric, minimum) in _LIMITS.items():
-        bound = options[key]
+        bound = options.get(key)
         if bound is not None:
-            value = metrics[metric]
+            value = metrics.get(metric)
             if value is None:
                 reasons.append(f"{label} unavailable")
             elif (value < bound if minimum else value > bound):
@@ -76,13 +82,44 @@ def assess(options, results, complete):
     """
     levels = []
     reference = results[0]["passes"]["before"] if results else set()
-    for row in results:
+    for i, row in enumerate(results):
         level, summary = row["level"], row["summary"]
         levels.append(dict(level=level, summary=summary))
         for key in SIDES:
             metrics = summary[key]
-            metrics["lost"] = [dict(case=i, attempt=a) for i, a in sorted(reference & row["failures"][key])]
+            metrics["lost"] = [dict(case=c, attempt=a) for c, a in sorted(reference & row["failures"][key])]
+            if i:
+                # Retain this fact for local re-ranking. Equal pass counts can hide different failures.
+                metrics["preservesPrevious"] = results[i - 1]["passes"][key] <= row["passes"][key]
     return rank(options, levels, complete)
+
+
+def _refinement(options, levels, choice):
+    """Probe a gap only when timing limits alone disqualify the adjacent higher load."""
+    if options["goal"] not in MAXIMIZE or not any(options.get(key) is not None for key in ("maxP95Ms", "maxTtftMs", "maxTpotMs")):
+        return None
+    lower, side = choice["level"], choice["side"]
+    index = options["levels"].index(lower)
+    if index + 1 == len(levels) or (upper := levels[index + 1]["level"]) - lower < 2:
+        return None
+    expected = levels[0]["summary"]["expected"]
+    for row in levels:
+        summary = row["summary"]
+        if summary["expected"] != expected or summary["paired"] != expected:
+            return None
+        for key in SIDES:
+            point = summary[key]
+            if (point["passed"] + point["failed"] != expected or point["requestsPerSecond"] is None
+                    or options["maxP95Ms"] is not None and point["p95Ms"] is None
+                    or options.get("maxTpotMs") is not None and point.get("p95TpotMs") is None
+                    or options["maxTtftMs"] is not None and point["p95TtftMs"] is None):
+                return None
+    higher = levels[index + 1]["summary"][side]
+    if higher["passed"] != expected and not higher.get("preservesPrevious"):
+        return None
+    if not higher["reasons"] or _reasons(higher, expected, dict(options, maxP95Ms=None, maxTtftMs=None, maxTpotMs=None)):
+        return None
+    return dict(level=(lower + upper) // 2, lower=lower, upper=upper, side=side)
 
 
 def rank(options, levels, complete):
@@ -90,21 +127,23 @@ def rank(options, levels, complete):
     eligible = []
     unknown = False
     goal = options["goal"]
-    field = _OBJECTIVES[goal]
+    field = OBJECTIVES[goal]
     for row in levels:
         level, summary = row["level"], row["summary"]
         for key in SIDES:
             metrics = summary[key]
             reasons = _reasons(metrics, summary["expected"], options)
-            value = metrics[field]
+            value = metrics.get(field)
             if value is None:
-                if not reasons:
+                if not reasons or goal == "goodput":
                     unknown = True
                 reasons.append({"cost": "Cost unavailable", "latency": "Latency unavailable",
-                                "throughput": "Throughput unavailable"}[goal])
+                                "throughput": "Throughput unavailable", "goodput": "Goodput unavailable"}[goal])
+            elif goal == "goodput" and not value:
+                reasons.append("No passes within budget")
             metrics["reasons"] = reasons
             if not reasons:
-                eligible.append((-value if goal == "throughput" else value, level, key))
+                eligible.append((-value if goal in MAXIMIZE else value, level, key))
     choice = None
     expected = levels[0]["summary"]["expected"] if levels else 0
     baseline = levels[0]["summary"]["before"] if levels else None
@@ -112,6 +151,8 @@ def rank(options, levels, complete):
         reason = "The run stopped early. Finish all levels before choosing a configuration."
     elif baseline["passed"] + baseline["failed"] != expected:
         reason = "The first baseline has missing grades. Resolve errors or truncation and run again."
+    elif unknown and goal == "goodput":
+        reason = "Goodput needs complete grades, request timings and positive active time at every load."
     elif unknown:
         reason = "Some qualifying settings lack the measurement needed to rank them. Check usage and pricing."
     elif not eligible:
@@ -122,7 +163,10 @@ def rank(options, levels, complete):
         value, level, side = eligible[0]
         choice = dict(level=level, side=side)
         reason = {"cost": "Lowest estimated cost per pass", "latency": "Lowest P95 latency",
-                  "throughput": "Highest measured throughput"}[goal] + " among qualifying settings."
+                  "throughput": "Highest measured throughput", "goodput": "Most in-budget passes per second"}[goal] + " among qualifying settings."
         if len(eligible) > 1 and eligible[1][0] == value:
             reason += " Ties favor lower concurrency, then the baseline."
-    return dict(levels=levels, settings=options, complete=complete, recommendation=choice, reason=reason)
+    report = dict(levels=levels, settings=options, complete=complete, recommendation=choice, reason=reason)
+    if choice and (refinement := _refinement(options, levels, choice)):
+        report["refinement"] = refinement
+    return report

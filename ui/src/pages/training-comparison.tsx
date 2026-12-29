@@ -2,12 +2,14 @@ import { useEffect, useState } from "react"
 import { ArrowLeftRight, ChevronRight, RefreshCw } from "lucide-react"
 import { call, useAction, useCall, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/ui/copy-button"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
-import { count, loss, shortModel } from "@/lib/words"
+import { count, loss, number, settingNames, shortModel } from "@/lib/words"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
 import { at, go } from "@/route"
@@ -18,12 +20,18 @@ const outcomes = {
 }
 const order = Object.keys(outcomes) as (keyof typeof outcomes)[]
 const decisions = { advance: "Advance to held-out", revise: "Revise", keep_baseline: "Keep baseline" }
+const recommendations = {
+  incomplete: "More evidence needed", keep: "Keep the baseline",
+  revise: "Keep the baseline for now", verify: "Ready for independent checks"
+}
 const heldOut = "The built-in held-out check compares the candidate with its own base model."
 type Outcome = keyof typeof outcomes
 type Setting = string | number | boolean | null
 type Comparison = {
   example?: boolean; candidate: string; baseline: string | null; stamp: string; reviewId?: string; comparable: boolean
   reasons: string[]; notes: string[]; nextStep: string
+  recommendation?: { action: keyof typeof recommendations; detail: string; change?: { maxSteps?: number; learningRate?: number } }
+  followUp?: { setting: string; before: number; after: number; stamp: string } | null
   changes: { key: string; label: string; before: Setting; after: Setting }[]
   loss: { before: number; after: number; delta: number } | null
   practice: Record<Outcome, number> & { total: number; paired: number; before: number | null; after: number | null }
@@ -37,7 +45,7 @@ const route = (candidate: string, baseline?: string | null) => baseline ? ["trai
 const pair = ({ candidate, baseline, stamp }: Comparison) => ({ candidate, baseline, stamp })
 
 function PracticeCase({ project, data, id }: { project: string | null; data: Comparison; id: string }) {
-  const { data: row, problem } = useCall<Case>(data.example ? "training_comparison_example" : "training_comparison_case", data.example ? { id } : { project, ...pair(data), id })
+  const { data: row, problem } = useCall<Case>(data.example ? "training_comparison_example" : "training_comparison_case", data.example ? { id, steps: data.changes[0].after } : { project, ...pair(data), id })
   if (problem) return <ProblemNote problem={problem} />
   if (!row) return <p role="status">Checking saved answers…</p>
   return <dl className="grid min-w-0 gap-3 py-2 pl-5 sm:grid-cols-2 [&_dd]:mt-1 [&_dd]:max-h-40 [&_dd]:overflow-auto [&_dd]:whitespace-pre-wrap [&_dt]:text-xs [&_dt]:text-muted-foreground">
@@ -109,8 +117,14 @@ function Results({ data, review }: { data: Comparison; review?: Review }) {
         {delta != null && delta !== 0 && " (" + (delta > 0 ? "+" : "−") + loss(Math.abs(delta)) + ")"}
       </span>}
     </div>
+    {p.paired > 0 && <div role="img" aria-label={`Paired answers · ${p.regressed} regressed, ${p.fixed} fixed, ${p.failing} still failing, ${p.retained} stayed correct`}
+      className="flex h-2 overflow-hidden rounded-sm">
+      {(["regressed", "fixed", "failing", "retained"] as const).map(key =>
+        p[key] > 0 && <div key={key} title={outcomes[key] + " · " + p[key]} style={{ width: p[key] / p.paired * 100 + "%" }}
+          className={cn(key === "regressed" && "bg-destructive", key === "fixed" && "bg-success", key === "failing" && "bg-warning", key === "retained" && "bg-chart-4/60")} />)}
+    </div>}
     {p.paired > 0 && <p className="tabular-nums">
-      <span className={p.regressed ? "text-destructive" : undefined}>{count(p.regressed, "regression")}</span> · {p.fixed} fixed · {p.failing} still failing · {p.retained} stayed correct
+      <span className={p.regressed ? "text-destructive" : undefined}>{count(p.regressed, "regression")}</span> · <span className={p.fixed ? "text-success" : undefined}>{p.fixed} fixed</span> · <span className={p.failing ? "text-warning" : undefined}>{p.failing} still failing</span> · {p.retained} stayed correct
     </p>}
     {(p.capped > 0 || p.unverified > 0) && <p className="text-warning">
       {[p.capped > 0 && p.capped + " capped", p.unverified > 0 && p.unverified + " unverified"].filter(Boolean).join(" · ")}
@@ -126,11 +140,60 @@ function Results({ data, review }: { data: Comparison; review?: Review }) {
     </details>}
     {data.reasons.map(reason => <p key={reason} className="text-warning">{reason}</p>)}
     {data.notes.map(note => <p key={note} className="text-xs text-muted-foreground">{note}</p>)}
-    {!review && !data.reasons.includes(data.nextStep) && <p>{data.nextStep}</p>}
+    {!review && !data.recommendation && !data.reasons.includes(data.nextStep) && <p>{data.nextStep}</p>}
     {review && !review.stale && review.decision === "advance" && <p>{heldOut} Use fresh test questions.</p>}
-    {review && !review.stale && review.decision === "revise" && <p>{windows
+    {review && !review.stale && review.decision === "revise" && !data.followUp && <p>{windows
       ? "Use WSL 2 to plan a new trial."
       : "Open the candidate and choose Plan a trial or Review trial on supported local runs. Change one setting and repeat."}</p>}
+  </section>
+}
+
+function FollowUp({ project, data }: { project: string; data: Comparison }) {
+  const [open, setOpen] = useState(false)
+  const action = useAction()
+  const trial = data.followUp
+  if (!trial || !data.baseline) return null
+  function draft() {
+    const from = location.hash
+    void action.run(async () => {
+      const made = await call<{ run: string }>("draft_training_trial", {
+        project, run: data.baseline, candidate: data.candidate, stamp: trial!.stamp, approved: true
+      })
+      if (from === location.hash) go("runs", made.run)
+    })
+  }
+  return <>
+    <Button size="sm" variant="outline" onClick={() => { action.clear(); setOpen(true) }}>Review follow-up</Button>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Draft a follow-up from {data.baseline}</DialogTitle>
+          <DialogDescription>Keep the original model, data splits, seed and all other settings. Start training separately.</DialogDescription>
+        </DialogHeader>
+        <p className="text-sm font-medium tabular-nums">{settingNames[trial.setting]} {number(trial.before)} → {number(trial.after)}</p>
+        <p className="text-xm text-muted-foreground">Compare against {data.baseline} on all {data.practice.total} practice cases. Check the {count(data.practice.regressed, "regression")} from {data.candidate} first.</p>
+        <ProblemNote problem={action.problem} />
+        <Button className="justify-self-end" loading={action.going} onClick={draft}>Create draft</Button>
+      </DialogContent>
+    </Dialog>
+  </>
+}
+
+function Recommendation({ data, project, simulate }: { data: Comparison; project?: string; simulate?: (steps: number) => void }) {
+  const advice = data.recommendation
+  if (!advice) return null
+  const steps = advice.change?.maxSteps
+  return <section aria-label="Recommendation" className="flex min-w-0 flex-wrap items-center gap-3 border-l-2 border-chart-4 pl-3">
+    <div className="grid min-w-0 flex-1 basis-72 gap-1">
+      <h3 className="font-medium">{recommendations[advice.action]}</h3>
+      <p className="text-muted-foreground">{advice.detail}</p>
+    </div>
+    {simulate && <Button size="sm" variant={steps ? "default" : "outline"} onClick={() => simulate(steps ?? 60)}>
+      {steps ? "Try " + steps + " steps" : "Review 60 steps"}
+    </Button>}
+    {project && data.followUp && <FollowUp key={data.followUp.stamp} project={project} data={data} />}
+    {project && advice.change && !data.followUp && <CopyButton label="Copy follow-up plan"
+      value={advice.detail + " Keep the original model, data, seed and all other settings fixed."} />}
   </section>
 }
 
@@ -202,6 +265,7 @@ function Live({ project, runs, candidate, baseline }: { project: string; runs: R
     {!data && !problem && <p role="status">Checking practice answers…</p>}
     {data && <>
       <Results data={data} />
+      <Recommendation data={data} project={project} />
       {data.cases.length > 0 && <Cases key={data.stamp} data={data} project={project} />}
       <Decision key={data.stamp} data={data} project={project} refresh={reload} />
     </>}
@@ -226,22 +290,25 @@ function Saved({ project, id }: { project: string; id: string }) {
         : <p className="text-muted-foreground">This review records a practice decision only. Held-out results are separate.</p>}
     </section>
     <Results data={comparison} review={data} />
+    {!stale && comparison.followUp && <Recommendation data={comparison} project={project} />}
     {!stale && comparison.cases.length > 0 && <Cases key={id} data={comparison} project={project} />}
   </>
 }
 
 function Walkthrough() {
-  const { data, problem } = useCall<Comparison>("training_comparison_example")
+  const [steps, simulate] = useState(60)
+  const { data, problem } = useCall<Comparison>("training_comparison_example", { steps })
   return <>
-    <PageHeader title="Receipt assistant" description="Simulated SFT · 120 steps compared with 60 steps. This example stays out of your experiments."
+    <PageHeader title="Receipt assistant" description={"Simulated SFT · 120 steps compared with " + steps + " steps. This example stays out of your experiments."}
       actions={<Button variant="outline" size="sm" asChild><a href={at("watch", "example", "sft")}>View training log</a></Button>} />
     <ProblemNote problem={problem} />
     {data && <>
       <Results data={data} />
-      <Cases data={data} project={null} />
+      <Recommendation data={data} simulate={simulate} />
+      <Cases key={data.stamp} data={data} project={null} />
       <div className="grid justify-items-start gap-2 border-t border-border pt-4">
-        <h2 className="font-medium">What would you change?</h2>
-        <p>Keep the original run for now. Add more pending payments to training and check the same practice receipts again.</p>
+        <p>{steps === 60 ? "Open RF-030 to see why the higher score hides a payment error." :
+          "RF-030 stays correct at 90 steps. Three more receipts now match the reference than at 120 steps. Use fresh examples to check whether the improvement holds."}</p>
         <Button asChild size="sm"><a href={at("runs")}>Open your runs</a></Button>
       </div>
     </>}

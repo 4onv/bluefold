@@ -1,7 +1,9 @@
 """Describe two measured inference workloads without treating repeats as new cases."""
 
 import math
+import sys
 from collections import Counter
+from statistics import mean
 
 from .engine import Problem
 from .engine.evidence import ENOUGH
@@ -11,7 +13,64 @@ _STATUSES = (*_GRADED, "capped", "error", "ungraded")
 
 
 def _nonnegative(value):
-    return type(value) in (int, float) and value >= 0 and math.isfinite(value)
+    return type(value) in (int, float) and 0 <= value <= sys.float_info.max
+
+
+def tpot(row):
+    """Estimate ms per output token after first text when usage is reported."""
+    elapsed, first, tokens = row.get("elapsedMs"), row.get("ttftMs"), row.get("outputTokens")
+    if (_nonnegative(elapsed) and _nonnegative(first) and first <= elapsed
+            and type(tokens) is int and 1 < tokens <= 10**12):
+        return (elapsed - first) / (tokens - 1)
+    return None
+
+
+def goodput(rows, options, expected, seconds):
+    """Count exact matches within all individual budgets, including their overlap once."""
+    unknown = dict(goodputPerSecond=None, inBudgetPasses=None, latePasses=None, missedLatency=None, missedTtft=None)
+    token_limit = options.get("maxTpotMs")
+    if token_limit is not None:
+        unknown["missedTpot"] = None
+    if not expected or not _nonnegative(seconds) or not seconds:
+        return unknown
+    latency_limit, first_limit = options.get("maxP95Ms"), options.get("maxTtftMs")
+    seen = in_budget = late = missed_latency = missed_first = missed_token = 0
+    for row in rows:
+        if not isinstance(row, dict) or row.get("status") not in _GRADED:
+            return unknown
+        elapsed, first = row.get("elapsedMs"), row.get("ttftMs")
+        if (not _nonnegative(elapsed) or not elapsed or elapsed > seconds * 1000 + 1e-6
+                or first_limit is not None and first is None
+                or first is not None and (not _nonnegative(first) or first > elapsed)):
+            return unknown
+        token_time = tpot(row)
+        if token_limit is not None and token_time is None:
+            return unknown
+        seen += 1
+        if row["status"] == "passed":
+            slow = latency_limit is not None and elapsed > latency_limit
+            delayed = first_limit is not None and first > first_limit
+            missed_latency += slow
+            missed_first += delayed
+            over_token = token_limit is not None and token_time > token_limit
+            missed_token += over_token
+            late += slow or delayed or over_token
+            in_budget += not (slow or delayed or over_token)
+    if seen != expected or not math.isfinite(in_budget / seconds):
+        return unknown
+    return dict(goodputPerSecond=in_budget / seconds, inBudgetPasses=in_budget, latePasses=late,
+                missedLatency=missed_latency, missedTtft=missed_first,
+                **({"missedTpot": missed_token} if token_limit is not None else {}))
+
+
+def _gap(row):
+    """A single visible chunk provides no observation of a gap between chunks."""
+    chunks, first = row.get("textChunks"), row.get("ttftMs")
+    last, gap = row.get("lastTextMs"), row.get("maxTextGapMs")
+    if (type(chunks) is int and chunks >= 2 and _nonnegative(first) and _nonnegative(last)
+            and first <= last <= row["elapsedMs"] and _nonnegative(gap) and gap <= last - first + 1e-6):
+        return gap
+    return None
 
 
 def _index(rows, cases, repeats):
@@ -62,31 +121,65 @@ def _case(index, repeats, before, after):
                 unstable=any(len(observed) > 1 for observed in seen))
 
 
+def _distribution(readings):
+    """Nearest ranks over measured completions, with a denominator for every series."""
+    values = sorted(value for value in readings if value is not None)
+    count = len(values)
+
+    def percentile(percent):
+        return values[(count * percent - 1) // 100] if count else None
+
+    return dict(count=count, mean=mean(values) if count else None,
+                p50=percentile(50), p95=percentile(95), p99=percentile(99))
+
+
 def _side(records, seconds, expected, hourly):
     counts = Counter(row["status"] for row in records)
     completed = [row for row in records if row["status"] != "error"]
-    latency = sorted(row["elapsedMs"] for row in completed)
-    first = sorted(row["ttftMs"] for row in completed if row.get("ttftMs") is not None)
-    tokens = [r["inputTokens"] + r["outputTokens"] for r in completed
-              if r.get("inputTokens") is not None and r.get("outputTokens") is not None]
-    output = [r["outputTokens"] for r in completed if r.get("outputTokens") is not None]
+    inputs = [r["inputTokens"] for r in completed if r.get("inputTokens") is not None]
+    outputs = [r["outputTokens"] for r in completed if r.get("outputTokens") is not None]
+    token_count = sum(r.get("inputTokens") is not None and r.get("outputTokens") is not None for r in completed)
+    input_total = sum(inputs) if len(inputs) == expected else None
+    output_total = sum(outputs) if len(outputs) == expected else None
+    total = input_total + output_total if token_count == expected else None
+    # TPOT is a request-level estimate. Visible text chunks may each contain multiple tokens.
+    distributions = dict(
+        latencyMs=_distribution(r["elapsedMs"] for r in completed),
+        ttftMs=_distribution(r.get("ttftMs") for r in completed),
+        tpotMs=_distribution(tpot(r) for r in completed),
+        inputTokens=_distribution(inputs),
+        outputTokens=_distribution(outputs),
+        maxTextGapMs=_distribution(_gap(r) for r in completed),
+        serverQueueMs=_distribution(r["serverQueueMs"] for r in completed if _nonnegative(r.get("serverQueueMs"))),
+        serverTtftMs=_distribution(r["serverTtftMs"] for r in completed if _nonnegative(r.get("serverTtftMs"))),
+    )
     costs = [r["costUsd"] for r in completed if r.get("costUsd") is not None]
-    total = sum(tokens) if len(tokens) == expected else None
     cost = math.fsum(costs) if len(costs) == expected else None
     if hourly is not None:
         cost = seconds * hourly / 3600 if seconds and len(completed) == expected else None
     # Keep all failed grades in the numerator. Missing grades and zero passes
     # make the per-pass denominator unknown or undefined.
     passes = counts["passed"] if counts["passed"] + counts["failed"] == expected else 0
-    return dict(count=len(records), **{s: counts[s] for s in _STATUSES},
-                p50TtftMs=first[math.ceil(.5 * expected) - 1] if len(first) == expected else None,
-                p95TtftMs=first[math.ceil(.95 * expected) - 1] if len(first) == expected else None,
-                ttftCount=len(first), activeSeconds=seconds,
-                p50Ms=latency[math.ceil(.50 * len(latency)) - 1] if latency else None,
-                p95Ms=latency[math.ceil(.95 * len(latency)) - 1] if latency else None,
-                requestsPerSecond=len(completed) / seconds if seconds else None,
-                outputTokensPerSecond=sum(output) / seconds if seconds and len(output) == expected else None,
-                tokenCount=len(tokens), costCount=expected if hourly is not None and cost is not None else len(costs), totalTokens=total, totalCostUsd=cost,
+
+    def complete(key, percentile="p95"):
+        # Qualification and comparison still require every planned request to report this metric.
+        series = distributions[key]
+        return series[percentile] if series["count"] == expected else None
+
+    def rate(value):
+        return value / seconds if seconds and value is not None else None
+
+    return dict(count=len(records), **{s: counts[s] for s in _STATUSES}, distributions=distributions,
+                p50TtftMs=complete("ttftMs", "p50"), p95TtftMs=complete("ttftMs"), p95TpotMs=complete("tpotMs"),
+                ttftCount=distributions["ttftMs"]["count"], activeSeconds=seconds,
+                p95MaxTextGapMs=complete("maxTextGapMs"), gapCount=distributions["maxTextGapMs"]["count"],
+                p95ServerQueueMs=complete("serverQueueMs"), serverQueueCount=distributions["serverQueueMs"]["count"],
+                p95ServerTtftMs=complete("serverTtftMs"), serverTtftCount=distributions["serverTtftMs"]["count"],
+                p50Ms=distributions["latencyMs"]["p50"], p95Ms=distributions["latencyMs"]["p95"],
+                requestsPerSecond=rate(len(completed)), inputTokens=input_total, outputTokens=output_total,
+                inputTokensPerSecond=rate(input_total), outputTokensPerSecond=rate(output_total),
+                totalTokensPerSecond=rate(total), tokenCount=token_count, totalTokens=total,
+                costCount=expected if hourly is not None and cost is not None else len(costs), totalCostUsd=cost,
                 tokensPerPass=total / passes if total is not None and passes else None,
                 costPerPass=cost / passes if cost is not None and passes else None)
 
@@ -133,7 +226,7 @@ def _guidance(a, b, cases, repeats, paired, regressed, unstable):
     return "review", "Review task outcomes alongside latency, throughput and cost under the same load.", notes
 
 
-def summarize(rows, cases, repeats, before_seconds, after_seconds, *, before_hourly=None, after_hourly=None):
+def summarize(rows, cases, repeats, before_seconds, after_seconds, *, before_hourly=None, after_hourly=None, options=None):
     """Aggregate zero-based case and attempt pairs. Wall times exclude warmups.
 
     Latencies use nearest ranks among completed responses. Throughput uses the
@@ -148,6 +241,8 @@ def summarize(rows, cases, repeats, before_seconds, after_seconds, *, before_hou
     expected = cases * repeats
     a = _side(before.values(), before_seconds, expected, before_hourly)
     b = _side(after.values(), after_seconds, expected, after_hourly)
+    a.update(goodput(before.values(), options or {}, expected, before_seconds))
+    b.update(goodput(after.values(), options or {}, expected, after_seconds))
     details = [_case(index, repeats, before, after) for index in range(cases)]
     totals = {key: sum(row[key] for row in details) for key in ("paired", "fixed", "regressed", "unstable")}
     status, step, notes = _guidance(a, b, cases, repeats, totals["paired"], totals["regressed"], totals["unstable"])

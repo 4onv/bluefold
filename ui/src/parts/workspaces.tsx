@@ -11,6 +11,7 @@ import { useNativeWindows } from "@/platform"
 import { at, go } from "@/route"
 
 export type Workspace = Preferences["workspace"]
+export const codeRoute = (workspace: Workspace) => workspace === "agent" ? ["code"] : ["code", workspace]
 const workspaces = {
   agent: { title: "Agent", icon: Bot, description: "Diagnose failures and verify fixes" },
   training: { title: "Post-training", icon: Layers, description: "Train models and review runs" },
@@ -29,7 +30,9 @@ export function useWorkspace(page: string, route: string[]) {
   else if (page === "inference" || page === "benchmark") current = "inference"
   else if (["runs", "examples", "new", "watch", "improve", "prepare", "training-compare", "training-review"].includes(page)) current = "training"
   else if (page === "cycle") current = route[2]?.startsWith("run:") ? "training" : "agent"
-  else if (["connect", "code", "eval", "live", "import", "regression"].includes(page)) current = "agent"
+  else if (page === "tools") current = workspaceId(route[2]) ?? last
+  else if (page === "code") current = workspaceId(route[1]) ?? "agent"
+  else if (["connect", "eval", "live", "import", "regression"].includes(page)) current = "agent"
   else if (page === "baseline") current = route[1] === "inference" ? "inference" : "agent"
   useEffect(() => { setLast(current) }, [current])
   return current
@@ -80,8 +83,8 @@ export function WorkspaceNav({ workspace, page, detail, focus, runs }: Props) {
   return <SidebarNav aria-label="Workspace" className="-mx-2 gap-1 px-2 pt-0">
     <Switcher workspace={workspace} />
     <SidebarGroup>
-      <SidebarItem label="Home" href={at("home", workspace)} active={page === "home" || page === "inference"} icon={<House />} />
-      {workspace === "agent" && !windows && item("code", "Code", <CodeXml />)}
+      <SidebarItem label="Home" href={at("home", workspace)} active={page === "home" || page === "inference" && detail !== "live"} icon={<House />} />
+      {!windows && <SidebarItem label="Code" icon={<CodeXml />} href={at(...codeRoute(workspace))} active={page === "code"} />}
       {item("experiments", "Experiments", <FlaskConical />)}
       {workspace === "agent" && item("eval", "Monitor", <ChartNoAxesCombined />)}
       {item("research", "Research", <BookOpen />)}
@@ -105,6 +108,7 @@ export function WorkspaceNav({ workspace, page, detail, focus, runs }: Props) {
       {item("compare", "Compare", <GitCompareArrows />)}
     </SidebarGroup>}
     {workspace === "inference" && <SidebarGroup label="Inference">
+      <SidebarItem label="Live monitor" href={at("inference", "live")} icon={<Activity />} active={page === "inference" && detail === "live"} />
       {!windows && item("benchmark", "Benchmark", <Gauge />)}
       <SidebarItem label="Import results" href={at("baseline", "inference")} icon={<Upload />} active={page === "baseline"} />
       {item("compare", "Compare files", <GitCompareArrows />)}

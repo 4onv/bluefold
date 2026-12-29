@@ -9,6 +9,7 @@ import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Insights, type Comparison } from "@/parts/insights"
 import { ago, count } from "@/lib/words"
+import { splitOTLP, type TraceChoice } from "@/lib/otlp-batch"
 import { LivePage } from "@/pages/live"
 import { RegressionPage } from "@/pages/regression"
 import { TracePage } from "@/pages/trace"
@@ -26,15 +27,28 @@ type Connection = { project: string | null; ensureProject: () => Promise<string>
 
 function ImportPage({ project, ensureProject, onSaved }: Connection) {
   const [log, setLog] = useState<{ text: string; snapshot: Snapshot }>()
+  const [choices, setChoices] = useState<TraceChoice[]>()
+  const [index, select] = useState("")
   const [name, setName] = useState("")
   const [version, setVersion] = useState("")
   const action = useAction()
-  function open(file: File) {
+  function clear() {
     setLog(undefined)
+    setChoices(undefined)
+    select("")
+    action.clear()
+  }
+  async function preview(text: string) {
+    setLog({ text, snapshot: await call<Snapshot>("preview_trace", { text }) })
+  }
+  function open(file: File) {
+    clear()
     void action.run(async () => {
       if (file.size > 2 * 1024 * 1024) throw Error("Choose a file up to 2 MiB.")
       const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer())
-      setLog({ text, snapshot: await call<Snapshot>("preview_trace", { text }) })
+      const batch = splitOTLP(text)
+      if (batch) setChoices(batch)
+      else await preview(text)
     })
   }
   return <div className="mx-auto grid min-w-0 w-full max-w-3xl gap-5">
@@ -42,15 +56,33 @@ function ImportPage({ project, ensureProject, onSaved }: Connection) {
     <Dropzone inputLabel="Runtime log" disabled={action.going} onFiles={([file]) => open(file)}
       className="min-h-0 items-start gap-3 rounded-lg border border-border bg-transparent p-4 text-left sm:flex-row sm:items-center sm:justify-between">
       <DropzoneHeader className="items-start">
-        <DropzoneTitle>{log ? `${sourceName[log.snapshot.source]} · ${count(log.snapshot.events.length, "step")}` : "Drop a local log here"}</DropzoneTitle>
-        {!log && <DropzoneDescription className="text-xm">Codex JSONL, Claude Code stream-json or OpenTelemetry OTLP JSON.<br />Up to 2 MiB and 5,000 lines or spans.</DropzoneDescription>}
+        <DropzoneTitle>{choices ? "OpenTelemetry · " + count(choices.length, "trace") : log ? `${sourceName[log.snapshot.source]} · ${count(log.snapshot.events.length, "step")}` : "Drop a local log here"}</DropzoneTitle>
+        {!log && !choices && <DropzoneDescription className="text-xm">Codex JSONL, Claude Code stream-json or OpenTelemetry OTLP JSON.<br />Up to 2 MiB and 5,000 lines or spans.</DropzoneDescription>}
       </DropzoneHeader>
-      <DropzoneTrigger>{log ? "Change file" : "Choose file"}</DropzoneTrigger>
+      <DropzoneTrigger>{log || choices ? "Change file" : "Choose file"}</DropzoneTrigger>
     </Dropzone>
+    {choices && <div className="grid min-w-0 gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <select className="settings-select min-w-0 max-w-full truncate focus-ring" aria-label="Trace in batch"
+          value={index} disabled={action.going} onChange={e => {
+            const next = e.target.value
+            select(next)
+            setLog(undefined)
+            setName("")
+            action.clear()
+            if (next) void action.run(() => preview(choices[Number(next)].text))
+          }}>
+          <option value="">Choose a trace</option>
+          {choices.map((item, i) => <option key={i} value={i}>Trace {i + 1} · {count(item.steps, "span")} · {count(item.errors, "error")}</option>)}
+        </select>
+        {!log && <Button size="sm" variant="ghost" disabled={action.going} onClick={clear}>Clear batch</Button>}
+      </div>
+      <p className="text-xs text-muted-foreground">Traces follow their first appearance in the file. Only the selected trace is previewed and saved.</p>
+    </div>}
     {log && <div className="grid min-w-0 gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
         <Overview trace={log.snapshot} />
-        <Button variant="ghost" size="sm" disabled={action.going} onClick={() => { setLog(undefined); action.clear() }}>Clear preview</Button>
+        <Button variant="ghost" size="sm" disabled={action.going} onClick={clear}>Clear preview</Button>
       </div>
       <form className="grid gap-3" onSubmit={event => {
         event.preventDefault()
@@ -75,7 +107,7 @@ function ImportPage({ project, ensureProject, onSaved }: Connection) {
         <dl className="mt-3 grid gap-x-4 gap-y-1 text-muted-foreground [overflow-wrap:anywhere] sm:grid-cols-[7rem_1fr] sm:gap-y-3 max-sm:[&_dd]:mb-2">
           <dt className="font-medium text-foreground">Codex</dt><dd>Save the event stream from <code>codex exec --json</code> as JSON Lines.</dd>
           <dt className="font-medium text-foreground">Claude Code</dt><dd>Use <code>claude -p --verbose --output-format stream-json</code> for a task you authorize.</dd>
-          <dt className="font-medium text-foreground">OpenTelemetry</dt><dd>Export one trace with its resourceSpans, scopeSpans and spans as OTLP JSON.</dd>
+          <dt className="font-medium text-foreground">OpenTelemetry</dt><dd>Export up to 100 traces together as OTLP JSON with resourceSpans, scopeSpans and spans. Select one by its position, span count and errors.</dd>
         </dl>
       </details>
       <p className="text-xs text-muted-foreground">Keep source logs private. They can contain sensitive text.</p>

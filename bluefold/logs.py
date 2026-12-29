@@ -9,6 +9,7 @@ Trackio         <project>.db
 Lines of JSON   verl's file logger, trainer_log.jsonl of LlamaFactory, logging.jsonl of ms-swift, or any rows with a step and numbers
 A table         CSV with a step, such as a chart downloaded from Weights & Biases
 trainer_state.json   of every trainer built on Hugging Face's
+Trainer console      DeepSpeed or Megatron-LM .log and .txt progress reports
 """
 
 import contextlib
@@ -27,6 +28,7 @@ from pathlib import Path
 
 import yaml
 
+from . import trainer_console
 from .engine import Problem, metrics
 from .engine.api import import_run
 from .engine.files import lines, write
@@ -222,11 +224,22 @@ def database(path):
                 found.setdefault((name or id, id), {}).setdefault(tag, []).append((step, value, when / 1000))
             return "MLflow", named(found)
         if {"run_name", "step", "metrics"} <= columns:
-            for name, step, body in con.execute("SELECT run_name, step, metrics FROM metrics ORDER BY id"):
+            scoped = {"run_id", "timestamp"} <= columns
+            gpu = metrics.trackio_gpu(con) if scoped else {}
+            last = {}
+            query = ("SELECT run_name, step, metrics, run_id, timestamp FROM metrics ORDER BY id" if scoped else
+                     "SELECT run_name, step, metrics, NULL, NULL FROM metrics ORDER BY id")
+            for name, step, body, run_id, at in con.execute(query):
                 m = json.loads(body)
+                if run_id in gpu and "train/loss" in m:
+                    with contextlib.suppress(TypeError, ValueError, AttributeError, OverflowError):
+                        m = metrics.at_step(gpu, last, run_id, metrics.moment(at)) | m
+                logged = m.get("train/global_step")
+                index = int(step if logged in (None, "") else logged)
                 for tag, value in flat(m):
                     if tag not in STEP:
-                        found.setdefault((name, name), {}).setdefault(tag, []).append((int(m.get("train/global_step") or step), value, None))
+                        target = found.setdefault((name, run_id or name), {}).setdefault(tag, [])
+                        target.append((index, value, None))
             return "Trackio", named(found)
     except sqlite3.Error as e:
         raise Problem(f"{Path(path).name} could not be read", detail=str(e)) from None
@@ -251,7 +264,7 @@ def mlruns(folder):
     return run
 
 
-def one(path):
+def one(path, *, console_only=False):
     """(kind, {run: {tag: points}}) of a single file."""
     name = path.name
     if "tfevents" in name:
@@ -266,20 +279,27 @@ def one(path):
     if path.suffix in (".csv", ".tsv"):
         with path.open(encoding="utf-8-sig", newline="") as f:
             return "Table", {path.stem: rows(csv.DictReader(f, delimiter="\t" if path.suffix == ".tsv" else ","))}
+    if path.suffix.lower() in (".log", ".txt"):
+        reports = trainer_console.read(path)
+        if reports or console_only:
+            return ", ".join(sorted(reports)), {
+                path.stem if len(reports) == 1 else f"{path.stem} ({kind})": tags for kind, tags in reports.items()
+            }
     given = json_lines(path)
     kind = "verl" if any(isinstance(r.get("data"), dict) for r in given) else "LlamaFactory" if name == "trainer_log.jsonl" else "ms-swift" if any("global_step/max_steps" in r for r in given) else "Lines of JSON"
     return kind, {path.parent.name if name in FILES else path.stem: rows(given)}
 
 
-def kept(path):
+def kept(path, *, console_only=False):
     """`one`, again only when the file has changed."""
     if "tfevents" in path.name:
         return one(path)
     beside = path.with_name(path.name + "-wal")  # where SQLite writes first
     now = [(s.st_size, s.st_mtime_ns) for f in (path, beside) if f.exists() for s in [f.stat()]]
-    if path not in _read or _read[path][0] != now:
-        _read[path] = now, one(path)
-    return _read[path][1]
+    key = (path, "console") if console_only else path
+    if key not in _read or _read[key][0] != now:
+        _read[key] = now, one(path, console_only=console_only)
+    return _read[key][1]
 
 
 def places(folder):
@@ -304,6 +324,8 @@ def places(folder):
                 yield "events", at / name
             elif name in FILES or name in {"metrics.csv", "training_log.jsonl", "train_metrics.jsonl", "mlflow.db"} or name.endswith(".db") and at.name == "trackio":
                 yield "file", at / name
+            elif trainer_console.NAME.fullmatch(name) and (at / name).is_file():
+                yield "console", at / name
 
 
 def read(path, *, raw=False):
@@ -316,8 +338,20 @@ def read(path, *, raw=False):
             kind, runs = kept(path)
             kinds = {kind}
         else:
-            kinds, runs, best = set(), {}, {}
+            kinds, runs, best, consoles = set(), {}, {}, {}
             for what, place in places(path):
+                if what == "console":
+                    # Console captures must never overwrite a trainer state or event stream beside them.
+                    with contextlib.suppress(OSError):
+                        kind, found = kept(place, console_only=True)
+                        if found:
+                            folder = place.parent.relative_to(path).as_posix()
+                            group = consoles.setdefault(path.name if folder == "." else folder, {})
+                            for name, tags in found.items():
+                                suffix = name[len(place.stem):]
+                                group[place.relative_to(path).as_posix() + suffix] = tags
+                            kinds.update(kind.split(", "))
+                    continue
                 if what == "run":
                     about = yaml.safe_load((place / "meta.yaml").read_text(encoding="utf-8")) or {}
                     if about.get("lifecycle_stage", "active") == "active" and "run_id" in about | {"run_id": about.get("run_uuid")}:
@@ -338,6 +372,14 @@ def read(path, *, raw=False):
                         for tag, points in tags.items():  # one run can have several event files
                             runs.setdefault(key, {}).setdefault(tag, []).extend(points)
                         kinds.add(kind)
+            for folder, group in consoles.items():
+                if len(group) == 1 and folder not in runs:
+                    runs[folder] = next(iter(group.values()))
+                else:
+                    for name, tags in group.items():
+                        while name in runs:
+                            name += " (console)"
+                        runs[name] = tags
     except Problem:
         raise
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError, RecursionError, struct.error, yaml.YAMLError) as e:
@@ -347,7 +389,7 @@ def read(path, *, raw=False):
     runs = {name: {tag: good for tag, points in tags.items() if (good := clean(points))} for name, tags in runs.items()}
     runs = {name: tags for name, tags in runs.items() if tags}
     if not runs:
-        raise Problem(f"No numbers found in {path}. Bluefold reads TensorBoard, MLflow and Trackio logs, trainer_state.json, and lines of JSON or CSV with a step", "not_found")
+        raise Problem(f"No numbers found in {path}. Bluefold reads TensorBoard, MLflow, Trackio, DeepSpeed and Megatron-LM logs, trainer_state.json, and lines of JSON or CSV with a step", "not_found")
     return ", ".join(sorted(kinds)), runs
 
 
@@ -361,9 +403,10 @@ def fewer(points, most=MOST_POINTS):
     """A line that looks the same with less: the lowest and the highest of every stretch."""
     if len(points) <= most:
         return points
-    result, size = [points[0]], (len(points) - 2) / (most // 2 - 1)
-    for i in range(most // 2 - 1):
-        part = points[1 + int(i * size) : 1 + int((i + 1) * size)]
+    # Integer boundaries keep the penultimate observation inside the last bin.
+    result, size, bins = [points[0]], len(points) - 2, most // 2 - 1
+    for i in range(bins):
+        part = points[1 + i * size // bins : 1 + (i + 1) * size // bins]
         low, high = min(part, key=lambda p: p[1]), max(part, key=lambda p: p[1])
         result += sorted({low, high})
     return result + [points[-1]]
@@ -429,19 +472,32 @@ if brought not in metrics.MORE:
 
 def as_rows(tags):
     """One of these runs in Bluefold's own names, to keep it next to the runs made here."""
-    result = {}
-    for field, names in (("loss", LOSS), ("evalLoss", CHECK), ("learningRate", RATE), ("gradNorm", NORM)):
-        found = next((tags[n] for n in names if tags.get(n)), [])
-        for step, value, _ in found:
+    from .training_metrics import extra_readings
+
+    result, kept = {}, set()
+    for field, names in (("loss", LOSS), ("evalLoss", (*CHECK, "eval_metrics/eval_loss")), ("learningRate", RATE), ("gradNorm", NORM)):
+        source = next((n for n in (*names, field) if tags.get(n)), None)
+        if source is None:
+            continue
+        kept.add(source)
+        for step, value, _ in tags[source]:
             result.setdefault(step, dict(step=step))[field] = value
     if not any("loss" in r or "evalLoss" in r for r in result.values()):
         raise Problem("This log holds no loss, so it cannot be kept as a run. You can still watch it")
-    starts = min((p[2] for points in tags.values() for p in points if p[2]), default=None)
-    if starts:
-        for points in tags.values():
-            for step, _, when in points:
-                if when and step in result:
-                    result[step]["seconds"] = max(result[step].get("seconds", 0), round(when - starts, 2))
+    # Keep uncharted steps too. Sampling happens only when viewing this run.
+    for source, values in extra_readings({tag: points for tag, points in tags.items() if tag not in kept}):
+        kept.add(source)
+        for step, value in values:
+            result.setdefault(step, dict(step=step))[source] = value
+    # An unrelated test event must not change a run's elapsed time.
+    if not kept.intersection(("seconds", "elapsed_seconds")):
+        events = [tags[tag] for tag in kept if tag in tags]
+        starts = min((when for points in events for _, _, when in points if when), default=None)
+        if starts:
+            for points in events:
+                for step, _, when in points:
+                    if when and step in result:
+                        result[step]["seconds"] = max(result[step].get("seconds", 0), round(when - starts, 2))
     return [result[s] for s in sorted(result)]
 
 
