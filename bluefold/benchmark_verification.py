@@ -118,6 +118,8 @@ def source(db, original, config, targets, workload):
     options = config["optimization"]
     saved = original["config"]
     if (original["source"] != workload or not original.get("optimization")
+            or saved.get("gpuReference") != config.get("gpuReference")
+            or saved.get("gpuHypothesis") != config.get("gpuHypothesis")
             or any(original[k] != targets[k] for k in SIDES)
             or any(saved[k] != config[k] for k in (*SIDES, "version", "concurrency", "timeout", "warmup", "repeats"))
             or any(saved["optimization"][k] != options[k] for k in ("levels", "gpu", "stream"))):
@@ -158,8 +160,23 @@ def compare(db, original, repeat):
     lost = (baseline | selected | new_baseline) - retained
     result = dict(choice=choice, goal=options["goal"], original=first, repeat=second,
                   lost=[dict(case=i, attempt=a) for i, a in sorted(lost)])
+    if reference := config.get("gpuReference"):
+        from . import gpu_experiment
+
+        result["hardware"] = gpu_experiment.hardware(original, repeat, reference)
+        if code := config.get("gpuHypothesis"):
+            if result["hardware"]["status"] == "matched":
+                result["hypothesis"] = gpu_experiment.check(original, repeat, code, reference)
+            else:
+                result["hypothesis"] = dict(status="inconclusive", reason="First verify the same GPU at every load.")
     report = repeat["optimization"]
     point = report["levels"][options["levels"].index(choice["level"])]["summary"][choice["side"]]
+
+    # GPU hypothesis sweeps measure two repeats of the same endpoint at each load.
+    # A faster arm at the baseline load is timing variation, not a new operating point.
+    shared = bool(config.get("gpuHypothesis"))
+    same_load = shared and choice["level"] == options["levels"][0]
+    best = report["recommendation"]
 
     def advantage(sample):
         difference = sample["selected"] - sample["reference"]
@@ -173,13 +190,16 @@ def compare(db, original, repeat):
         status, reason = "inconclusive", "The baseline passed different attempts. Check response stability before comparing."
     elif any(row["reference"] is None or row["selected"] is None for row in (first, second)):
         status, reason = "inconclusive", "The selected goal could not be measured against both baselines."
-    elif advantage(first) > 0 and advantage(second) <= 0:
+    elif not same_load and advantage(first) > 0 and advantage(second) <= 0:
         status, reason = "regressed", "The setting no longer beats the baseline on the selected goal."
-    elif report["recommendation"] != choice:
+    elif best != choice and not (shared and best and best["level"] == choice["level"]):
         status, reason = "changed", "The setting still meets the limits. A different configuration now ranks first."
     else:
         status = "confirmed"
         reason = "The same setting ranked first again and retained every previous pass."
-        if advantage(first) > 0:
+        if same_load:
+            reason = ("Baseline concurrency ranked first in both sweeps. Both arms used the same settings. "
+                      "Their timing differences do not show a gain over baseline.")
+        elif advantage(first) > 0:
             reason += " It beat the baseline in both sweeps."
     return dict(result, status=status, reason=reason)

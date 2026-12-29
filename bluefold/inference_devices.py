@@ -137,14 +137,16 @@ def profile(snapshot, dcgm):
     seen = {}
     try:
         for metric, labels, value in prometheus_samples(dcgm):
-            field = _PROFILE.get(metric.upper())
-            if not field or not 0 <= value <= 1:
-                continue
-            # MIG metrics can share the parent GPU UUID. Never promote a slice to a whole device.
-            if any(v and k.lower().startswith(("gpu_i_", "gpu_instance_", "mig_")) for k, v in labels.items()):
-                continue
             ids = {v.lower() for k, v in labels.items() if k.lower() in ("uuid", "gpu_uuid")}
             if len(ids) != 1 or (uuid := ids.pop()) not in devices:
+                continue
+            # Even exporters without profiling enabled can report a slice on
+            # ordinary device gauges. Check that before filtering for ratios.
+            if any(v and k.lower().startswith(("gpu_i_", "gpu_instance_", "mig_")) for k, v in labels.items()):
+                devices[uuid]["partition"] = True
+                continue
+            field = _PROFILE.get(metric.upper())
+            if not field or not 0 <= value <= 1:
                 continue
             # Kubernetes may repeat a GPU per workload. Conflicting gauges have no unique reading.
             key = (uuid, field)

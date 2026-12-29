@@ -82,6 +82,7 @@ from .engine.api import call
 from .engine.models import find_model
 from .engine.project import Project
 from .experiments import experiment_preview, run_experiment
+from .gpu_hardware import gpu_architectures
 from .inference_experiments import (
     inference_comparison,
     inference_preview,
@@ -178,7 +179,7 @@ from .workflows import run_workflow, workflow_preview, workflow_stability, workf
 
 __all__ = [
     "project_experiments", "organize_experiment", "inference_versions", "inference_preview", "inference_comparison", "save_inference_comparison",
-    "review_metric_diagnosis", "inference_live_options", "inference_live_preview", "start_inference_live", "inference_live_sample", "stop_inference_live",
+    "gpu_architectures", "review_metric_diagnosis", "inference_live_options", "inference_live_preview", "start_inference_live", "inference_live_sample", "stop_inference_live",
     "benchmark_example", "benchmark_options", "benchmark_preview", "run_benchmark", "benchmark_result", "benchmark_case", "cancel_benchmark", "remove_benchmark", "recent_benchmarks", "review_optimization",
     "training_data_audit", "training_comparison", "training_comparison_case", "training_comparison_example", "record_training_review", "training_review",
     "training_log", "training_rollouts", "training_workflow", "review_training", "draft_training_trial",

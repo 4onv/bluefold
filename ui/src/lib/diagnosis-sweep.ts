@@ -9,6 +9,8 @@ export type SweepSuggestion = {
   guardrail: string
   target: { server?: string; computer?: string; port?: number; model?: string; keyEnv?: string; localPort?: number }
   reviewedHost?: string | null
+  gpuReference?: string
+  gpuHypothesis?: string
   running: number | null
   waiting: number | null
   goal: "latency" | "throughput"
@@ -16,7 +18,7 @@ export type SweepSuggestion = {
 
 // Client concurrency is a test variable. A queue is evidence to explore lower
 // loads, never a reason to add every waiting request to the next benchmark.
-export function proposedLevels({ running, waiting }: SweepSuggestion) {
+export function proposedLevels({ running, waiting }: Pick<SweepSuggestion, "running" | "waiting">) {
   if (running == null || !Number.isSafeInteger(running) || running < 1) return [1, 2, 4]
   const active = Math.min(8, running)
   const high = waiting && waiting > 0 ? Math.max(2, active) : Math.min(8, 2 * active)

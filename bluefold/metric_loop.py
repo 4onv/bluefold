@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-from . import metric_advisor, metric_relations
+from . import benchmark_gpu, gpu_diagnosis, metric_advisor, metric_relations
 from .engine import Problem
 from .engine.files import digest
 
@@ -27,8 +27,8 @@ def training(validated):
                 ambiguous=len(ambiguous), packet=None, device=None)
 
 
-def attach_packet(analysis, domain, identity):
-    if packet := metric_advisor.packet(domain, analysis["findings"]):
+def attach_packet(analysis, domain, identity, hardware=None):
+    if packet := metric_advisor.packet(domain, analysis["findings"], hardware=hardware):
         # Keep identifiers out of the message, but bind consent to a specific source and observation window.
         analysis["packet"] = dict(packet, stamp=digest([identity, packet["stamp"], analysis["findings"]]))
 
@@ -40,13 +40,19 @@ def observe(session, sample, device, previous_source, session_id):
     source = state.get("source")
     at = sample["at"]
     history = session.history
-    reset = bool(history) and (previous_source != source or state.get("counterReset", False)
+    devices = (sample.get("host") or {}).get("devices", [])
+    settings = (engine or {}).get("settings") or {}
+    inventory = digest([sorted((d["architecture"]["provider"], d["uuid"], d["name"], d.get("driver"), d.get("totalMemoryMiB"),
+                                d["architecture"]["status"]) for d in devices if d.get("architecture")),
+                        settings.get("tensorParallel"), settings.get("pipelineParallel")])
+    changed = session.hardware is not None and session.hardware != inventory
+    session.hardware = inventory
+    reset = bool(history) and (changed or previous_source != source or state.get("counterReset", False)
                                or not 0 < at - history[-1][0] <= 75_000)
     if reset:
         history.clear()
         session.packets.clear()
         device = None
-    devices = (sample.get("host") or {}).get("devices", [])
     selected = next((d for d in devices if d["uuid"] == device), None) if device else next(iter(devices), None)
     known = metric_relations.INFERENCE
 
@@ -62,9 +68,24 @@ def observe(session, sample, device, previous_source, session_id):
     findings = metric_relations.analyze("inference", values)
     tracks = [_track(key, *info, values[key]) for key, info in known.items() if key in values]
     analysis = dict(findings=findings, tracks=tracks, ambiguous=0, packet=None, device=uuid, reset=reset)
-    attach_packet(analysis, "inference", [session_id, source, uuid, at])
+    hardware = None
+    if selected and selected.get("architecture"):
+        board = selected["architecture"]
+        distributed = any((settings.get(k) or 1) != 1 for k in ("tensorParallel", "pipelineParallel"))
+        if (board["provider"] == "NVIDIA" and len(devices) == 1 and not distributed
+                and board["status"] not in {"partition", "capacity"}):
+            analysis["gpuReference"] = benchmark_gpu.reference(uuid)
+            analysis["bottleneck"] = diagnosis = gpu_diagnosis.analyze(history, uuid)
+            if evidence := gpu_diagnosis.evidence(diagnosis):
+                # The export has numeric reference limits only, no raw names or identifiers.
+                limits = board.get("profile") or {}
+                hardware = dict(evidence, publishedLimits={k: limits[k] for k in (
+                    "units", "memoryGB", "bandwidthGBs", "l2MB", "powerW"
+                ) if type(limits.get(k)) in (float, int)})
+    attach_packet(analysis, "inference", [session_id, source, uuid, at, inventory], hardware)
     if analysis["packet"]:
-        session.packets.append(analysis["packet"])
+        # The returned preview is mutable for direct Python callers.
+        session.packets.append(analysis["packet"].copy())
     return analysis
 
 

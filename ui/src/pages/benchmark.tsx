@@ -29,6 +29,8 @@ type Side = {
   inputPrice?: number | null; outputPrice?: number | null; hourlyPrice?: number | null
 }
 type Config = {
+  gpuReference?: string
+  gpuHypothesis?: string
   before: Side; after: Side; version: string | null; repeats: number; warmup: number
   concurrency: number; timeout: number; optimization?: Plan; confirmOf?: string; refineOf?: string
 }
@@ -182,6 +184,8 @@ function SweepBrief({ suggestion }: { suggestion: SweepSuggestion }) {
     <h2 className="font-medium">Live monitor · {suggestion.title}</h2>
     <p>{suggestion.evidence} · {suggestion.experiment}</p>
     <p className="text-xs text-muted-foreground">Check · {suggestion.guardrail}</p>
+    {suggestion.gpuReference && <p className="text-xs text-muted-foreground">Enable Sample NVIDIA GPUs on the matched endpoint to check the host GPU on a repeat. Sampling covers the entire device.
+      {suggestion.gpuHypothesis && " Bluefold will compare the lowest and highest loads in both sweeps to check whether the predicted pattern repeats."}</p>}
     <p className="text-xs text-muted-foreground">This sweep varies client concurrency only. Compare graded requests at each load, then use Verify recommendation to repeat the sweep. Server settings stay unchanged.</p>
   </section>
 }
@@ -205,7 +209,7 @@ function initial(options: Options, optimize: boolean, suggestion?: SweepSuggesti
 function Setup({ project, options, copy, optimize, suggestion }: {
   project: string; options: Options; copy?: Config; optimize: boolean; suggestion?: SweepSuggestion
 }) {
-  const [config, set] = useState<Config>(() => copy ? { ...copy, confirmOf: undefined, refineOf: undefined } : initial(options, optimize, suggestion))
+  const [config, set] = useState<Config>(() => copy ? { ...copy, confirmOf: undefined, refineOf: undefined, gpuReference: undefined, gpuHypothesis: undefined } : initial(options, optimize, suggestion))
   const fields = suggestion ? (["before"] as const) : sides
   const label = (key: keyof typeof titles) => suggestion ? "Shared" : titles[key]
   const [preview, show] = useState<{ packet: Preview; config: Config }>()
@@ -236,13 +240,17 @@ function Setup({ project, options, copy, optimize, suggestion }: {
     set({ ...config, ...patch })
   }
   function changePlan(optimization: Plan) {
-    update({ optimization, concurrency: optimization.levels[0] ?? 1 })
+    const match = suggestion && observedEndpoint(suggestion, options)
+    const sameTarget = match && JSON.stringify(match) === JSON.stringify(before.target)
+    const gpuReference = optimization.gpu && sameTarget ? suggestion?.gpuReference : undefined
+    update({ optimization, concurrency: optimization.levels[0] ?? 1,
+      gpuReference, gpuHypothesis: gpuReference ? suggestion?.gpuHypothesis : undefined })
   }
   function change(key: keyof typeof titles, patch: Partial<Side>) {
     // Consent to host-wide monitoring does not carry over to a different endpoint.
     const side = { ...config[key], ...patch }
     update({ ...(suggestion ? { before: side, after: side } : { [key]: side }),
-      ...(plan?.gpu && patch.target && { optimization: { ...plan, gpu: false } }) })
+      ...(plan?.gpu && patch.target && { optimization: { ...plan, gpu: false }, gpuReference: undefined, gpuHypothesis: undefined }) })
   }
   function previewRequests() {
     if (blocked || action.going) return

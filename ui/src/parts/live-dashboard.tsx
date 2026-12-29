@@ -4,21 +4,15 @@ import { Button } from "@/components/ui/button"
 import { SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { planSweep, type SweepSuggestion } from "@/lib/diagnosis-sweep"
+import { planSweep, proposedLevels, type SweepSuggestion } from "@/lib/diagnosis-sweep"
 import { MetricDiagnosis, type Analysis } from "./metric-diagnosis"
+import { GpuArchitecture, type GpuDevice as Device } from "./gpu-architecture"
 import { useNativeWindows } from "@/platform"
 import { at } from "@/route"
 
 export type Scope = {
   stamp: string; address: string | null; paths: string[]; host: string | null; model: string | null
   keyEnv: string | null; gpuQuery: string | null; dcgmPort: number | null
-}
-type Device = {
-  index: string; uuid: string; name: string; driver: string | null
-  usedMemoryMiB: number | null; totalMemoryMiB: number | null; utilization: number | null
-  memoryBusy: number | null; powerWatts: number | null; temperatureC: number | null
-  smClockMHz: number | null; memoryClockMHz: number | null
-  smOccupancy: number | null; smActive: number | null; tensorActive: number | null; dramActive: number | null
 }
 type Engine = {
   framework: string | null; version: string | null; evidence: string[]; notes: string[]
@@ -167,6 +161,17 @@ export function LiveDashboard({ samples, scope, interval, analysis, session, sto
   const latestGpu = [...samples].reverse().find(s => s.host?.devices.length)?.host?.devices[0]
   const track = gpu?.uuid ?? selected ?? latestGpu?.uuid
   const read = (s: LiveSample) => s.host?.devices.find(d => d.uuid === track)
+  const screen = !changingGpu && gpu && active?.uuid === gpu.uuid ? analysis?.bottleneck : undefined
+  const diagnosis = screen?.test === "concurrency" && latest ? {
+    ...screen,
+    experiment: screen.experiment + " Try client concurrency levels " +
+      proposedLevels({ running: latest.running, waiting: latest.waiting }).join(" → ") + ".",
+  } : screen
+  const destination = {
+    reviewedModel: scope.model, metricsURL: scope.address && scope.address + scope.paths[0],
+    target: { ...target, keyEnv: scope.keyEnv ?? undefined }, reviewedHost: scope.host,
+    gpuReference: analysis?.gpuReference,
+  }
   const m = engine?.metrics
   const settings = engine?.settings
   const time = (key: string) => show(m?.[key], " ms")
@@ -228,8 +233,16 @@ export function LiveDashboard({ samples, scope, interval, analysis, session, sto
         {engine && !windows && <Button variant="outline" size="sm" asChild><a href={at("benchmark", "optimize")}>Test a configuration <ArrowRight /></a></Button>}
       </aside>
     </section>
+    {gpu?.architecture && <GpuArchitecture key={"architecture:" + gpu.uuid} gpu={gpu} engine={m} time={clock(sample.at)}
+      historical={index !== samples.length - 1} diagnosis={diagnosis} dcgm={!!scope.dcgmPort}
+      plan={!windows && diagnosis && latest && last.engine?.framework ? () => planSweep({
+        ...destination, title: diagnosis.title, gpuHypothesis: diagnosis.code, evidence: diagnosis.n + " polls · " +
+          diagnosis.signals.map(s => s.label + " " + show(s.before, s.unit) + " → " + show(s.after, s.unit)).join(" · "),
+        experiment: diagnosis.experiment, guardrail: diagnosis.verification,
+        running: latest.running, waiting: latest.waiting, goal: "latency",
+      }) : undefined} />}
     {changingGpu ? <p className="text-xs text-muted-foreground">Updating diagnosis for this GPU on the next sample. Any previous agent watch ended.</p> :
-      analysis && <MetricDiagnosis key={analysis.device} live watchable={!stopped} device={active ? "GPU " + active.index : undefined} analysis={{ ...analysis, packet }}
+      analysis && <MetricDiagnosis key={"diagnosis:" + analysis.device} live watchable={!stopped} device={active ? "GPU " + active.index : undefined} analysis={{ ...analysis, packet }}
       source={{ session, stamp: packet?.stamp }} locate={ts => {
         if (active) select(active.uuid)
         setCursor(ts)
@@ -240,9 +253,7 @@ export function LiveDashboard({ samples, scope, interval, analysis, session, sto
         planSweep({
           title: finding.title,
           evidence: (finding.correlation == null ? "" : "r = " + finding.correlation.toFixed(2) + " · ") + finding.n + " samples",
-          reviewedModel: scope.model, metricsURL: scope.address && scope.address + scope.paths[0],
-          experiment: finding.experiment, guardrail: finding.guardrail,
-          target: { ...target, keyEnv: scope.keyEnv ?? undefined }, reviewedHost: scope.host,
+          ...destination, experiment: finding.experiment, guardrail: finding.guardrail,
           running: evidence.running, waiting: evidence.waiting,
           goal: finding.code.includes("throughput") || finding.code.includes("PerSecond") ? "throughput" : "latency",
         })

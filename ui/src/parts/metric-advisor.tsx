@@ -98,7 +98,7 @@ function Investigation({ source, packet, signals, watchable }: Props) {
           <DialogTitle>Investigate the next finding</DialogTitle>
           <DialogDescription>For the next 15 minutes in this view, send one summary automatically when a new pattern or anomaly appears. Leaving the view cancels the watch.</DialogDescription>
         </DialogHeader>
-        <p className="text-xm">That single request includes up to six findings with metric names, units, sample positions, selected values, counts and correlations. It excludes prompts, timestamps, file paths, host names and model IDs. No jobs will run.</p>
+        <p className="text-xm">That single request includes up to six findings with metric names, units, sample positions, selected values, counts and correlations. A GPU finding may include recent medians, a hypothesis code and numeric board limits. It excludes prompts, timestamps, file paths, host names and model IDs. No jobs will run.</p>
         <Approval label="Metric watch" action="Watch for one finding" description="Automatically send the next new metric summary once to"
           ready busy={false} send={choice => {
             action.clear()

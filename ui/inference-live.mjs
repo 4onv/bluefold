@@ -26,11 +26,36 @@ writeFileSync(join(home, "nvidia-smi"), [
 ].join("\n"), { mode: 0o700 })
 
 const errors = [], calls = [], requests = []
+let single = false, approvedRequests = 0, completions = 0
+const answers = ["settled", "pending", "unknown", "settled", "unknown", "pending", "settled", "unknown"]
+async function completion(req, res) {
+  let body = ""
+  for await (const part of req) body += part
+  const args = JSON.parse(body)
+  const index = Number(args.messages[0].content.match(/^Refund (\d+)/)?.[1]) - 1
+  if (!args.stream || args.model !== "tiny" || !answers[index] || req.headers.authorization ||
+      /gpuReference|gpuHypothesis|PRIVATE_|GPU-34319582/.test(body) || completions >= approvedRequests) {
+    errors.push("Unexpected inference request")
+    return res.writeHead(403).end()
+  }
+  // Each level replays eight prompts plus a warmup on both arms. Simulate queue delay at higher loads.
+  const queue = [5, 75, 240][Math.floor((completions++ % 54) / 18)]
+  res.writeHead(200, { "Content-Type": "text/event-stream" })
+  const send = message => res.write("data: " + JSON.stringify(message) + "\n\n")
+  send({ choices: [{ delta: { role: "assistant" } }] })
+  await delay(queue + 95)
+  send({ choices: [{ delta: { content: answers[index] } }] })
+  send({ choices: [{ delta: {}, finish_reason: "stop" }] })
+  send({ choices: [], usage: { prompt_tokens: 20, completion_tokens: 2 },
+    metrics: { queue_time_ms: queue, time_to_first_token_ms: 90 } })
+  res.end("data: [DONE]\n\n")
+}
 let tick = 0, phase = 0, unavailable = false, fast = 0, medium = 0
 const waiting = [0, 2, 3, 1, 4, 7, 5, 12, 6, 3, 2, 4]
 function fixture(source, routes) {
   return createServer((req, res) => {
     requests.push([source, req.url])
+    if (source === "engine" && req.method === "POST" && req.url === "/v1/chat/completions") return completion(req, res)
     if (req.method !== "GET" || req.headers.authorization || !Object.hasOwn(routes, req.url)) {
       errors.push("Unexpected " + source + " request to " + req.url)
       return res.writeHead(403).end()
@@ -49,7 +74,7 @@ const engine = fixture("engine", {
     vllm_config: {
       model_config: { dtype: "bfloat16", max_model_len: 8192 },
       scheduler_config: { max_num_seqs: 128, max_num_batched_tokens: 4096 },
-      parallel_config: { tensor_parallel_size: 2, pipeline_parallel_size: 1 },
+      parallel_config: { tensor_parallel_size: single ? 1 : 2, pipeline_parallel_size: 1 },
       cache_config: { enable_prefix_caching: true, block_size: 16 },
     },
     vllm_env: { token: "PRIVATE_config" },
@@ -57,7 +82,8 @@ const engine = fixture("engine", {
   "/get_server_info": () => null,
   "/metrics": () => {
     if (unavailable) return 503
-    const queue = waiting[(tick++ - phase) % waiting.length]
+    const poll = tick++ - phase
+    const queue = single ? (poll < 4 ? 2 : 10) : waiting[poll % waiting.length]
     fast += 12 - Math.min(10, queue)
     medium += 20 - Math.floor(queue / 2)
     return [
@@ -116,7 +142,7 @@ server.serve(None, 0, False)
     backend.once("exit", () => { clearTimeout(timeout); reject(Error("Test service exited")) })
   })
   const allowed = new Set(["platform", "version", "projects", "tasks", "agent_preference",
-    "client_preferences", "set_client_preferences", "inference_live_options", "inference_live_preview",
+    "client_preferences", "set_client_preferences", "gpu_architectures", "inference_live_options", "inference_live_preview",
     "start_inference_live", "inference_live_sample", "stop_inference_live"])
   browser = await chromium.launch()
   page = await browser.newPage({ viewport: { width: 1250, height: 850 } })
@@ -157,6 +183,25 @@ server.serve(None, 0, False)
   await role("link", "Open live monitor").click()
   await role("heading", "Live monitor").waitFor()
   await shot("live-setup")
+  await button("Explore GPU architectures").click()
+  const catalog = role("combobox", "Reference GPU")
+  await catalog.waitFor()
+  const component = role("region", "Component details")
+  const blocks = role("group", "GPU components")
+  await component.getByText("3,350 GB/s", { exact: true }).waitFor()
+  await blocks.getByRole("button", { name: /132 SMs/ }).click()
+  await component.getByText("16,896", { exact: true }).waitFor()
+  await shot("gpu-catalog")
+  await catalog.click()
+  await role("option", "NVIDIA GeForce RTX 4090").click()
+  await component.getByText("1,008 GB/s", { exact: true }).waitFor()
+  await blocks.getByRole("button", { name: /L2 cache/ }).click()
+  await component.getByText("72 MB", { exact: true }).waitFor()
+  await shot("gpu-catalog-narrow", 390)
+  await button("Explore GPU architectures").click()
+  await page.setViewportSize({width:1250,height:850})
+  assert.deepEqual(requests, [])
+  assert.ok(!existsSync(gpuLog))
   await role("spinbutton", "Server port").fill(String(engine.address().port))
   for (const name of ["GPU metrics", "DCGM profiling"]) {
     const choice = role("checkbox", name)
@@ -177,6 +222,8 @@ server.serve(None, 0, False)
   const initial = await (await first).json()
   assert.doesNotMatch(JSON.stringify(initial), /PRIVATE_/)
   assert.equal(initial.engine.framework, "vLLM")
+  assert.equal(initial.host.devices[0].architecture.status, "unknown")
+  assert.equal(initial.analysis.bottleneck, undefined)
   assert.equal(initial.engine.version, "0.11.1")
   assert.equal(initial.engine.settings.maxModelLen, 8192)
   assert.equal(initial.engine.settings.tensorParallel, 2)
@@ -339,10 +386,96 @@ server.serve(None, 0, False)
   assert.ok(await button("Run optimization").isDisabled())
   assert.equal(requests.length, beforePreview)
   assert.ok(!calls.includes("run_benchmark"))
+  // A fresh single-device engine with a known SKU. Simulate a sustained queue change.
+  single = true
+  phase = tick
+  writeFileSync(join(home, "nvidia-smi"), [
+    "#!/bin/sh",
+    'echo "0, ' + uuids[0] + ', NVIDIA H100 80GB HBM3, 570.86.10, 54912, 81559, 86, 57, 390, 71, 1830, 2619"',
+    "",
+  ].join("\n"))
+  await role("link", "Live monitor").click()
+  await role("combobox", "Connection").click()
+  await role("option", "Observed · Saved server").click()
+  await role("checkbox", "GPU metrics").check()
+  await role("checkbox", "DCGM profiling").check()
+  await role("spinbutton", "Exporter port").fill(String(dcgm.address().port))
+  await button("Review connection").click()
+  const start = response("inference_live_sample")
+  await button("Start monitoring").click()
+  const one = await (await start).json()
+  assert.equal(one.host.devices[0].architecture.profile.units,132)
+  assert.match(one.analysis.gpuReference,/^[a-f0-9]{64}$/)
+  const map = role("region", "GPU architecture")
+  await map.getByText("No clear bottleneck").waitFor()
+  await blocks.getByRole("button", {name:/Tensor Cores/}).click()
+  await component.getByText("35%",{exact:true}).waitFor()
+  await component.getByText("528",{exact:true}).waitFor()
+  let monitored
+  while (tick-phase<7) monitored=await (await response("inference_live_sample")).json()
+  assert.equal(monitored.analysis.bottleneck.code, "queue")
+  assert.match(monitored.analysis.packet.message,/gpuScreen/)
+  assert.doesNotMatch(monitored.analysis.packet.message,/PRIVATE_|NVIDIA|GPU-34319582|127\.0\.0\.1/)
+  await map.getByText("Possible queue pressure").waitFor()
+  await map.getByText(/Try client concurrency levels 1 → 4 → 7/).waitFor()
+  assert.equal(await map.count(), 1)
+  assert.equal(await blocks.getByRole("button", { name: /Tensor Cores/ }).getAttribute("aria-pressed"), "true")
+  await button("Show suspected bottleneck").click()
+  await component.getByText("First token P95",{exact:true}).waitFor()
+  await shot("gpu-diagnosis")
+  if(screens) await map.screenshot({path:join(screens, "gpu-architecture.png"),animations:"disabled"})
+  await shot("gpu-diagnosis-narrow",390)
+  await page.setViewportSize({width:1250,height:850})
+  await Promise.all([response("stop_inference_live"),button("Test GPU hypothesis").click()])
+  await plan.getByText(/Possible queue pressure/).waitFor()
+  await role("checkbox", "Sample NVIDIA GPUs").check()
+  const [gpuPreview] = await Promise.all([response("benchmark_preview"), button("Preview requests").click()])
+  const review = gpuPreview.request().postDataJSON().config
+  assert.equal(review.gpuReference, one.analysis.gpuReference)
+  assert.equal(review.gpuHypothesis, "queue")
+  assert.equal(review.optimization.gpu, true)
+  assert.deepEqual(review.before,review.after)
+  assert.doesNotMatch(JSON.stringify(review),/GPU-34319582|PRIVATE_/)
+  await main.getByText(/saves only a local fingerprint/).waitFor()
+  await shot("gpu-review")
+  assert.ok(await button("Run optimization").isDisabled())
+  assert.ok(!calls.includes("run_benchmark"))
+  assert.equal(completions, 0)
+  for (const api of ["run_benchmark", "benchmark_result", "benchmark_case"]) allowed.add(api)
+  // Only local test servers are reachable. Exercise both approvals and the real worker.
+  writeFileSync(join(home, "nvidia-smi"), [
+    "#!/bin/sh",
+    'echo "0, NVIDIA H100 80GB HBM3, 54912, 81559, 86, 57, 390, 71, 1830, ' + uuids[0] + '"',
+    "",
+  ].join("\n"))
+  const approval = page.getByRole("checkbox", { name: /I approve/ })
+  await approval.check()
+  approvedRequests = 54
+  await button("Run optimization").click()
+  await role("heading", "Optimization results").waitFor({ timeout: 30000 })
+  assert.equal(completions, 54)
+  await button("Verify recommendation").click()
+  await role("heading", "Review verification").waitFor()
+  assert.ok(await button("Run verification").isDisabled())
+  assert.equal(completions, 54)
+  await approval.check()
+  approvedRequests += 54
+  await button("Run verification").click()
+  await role("heading", "Recommendation check").waitFor({ timeout: 30000 })
+  assert.equal(completions, 108)
+  await role("heading", "Host GPU · matched").waitFor()
+  await role("heading", "Bottleneck pattern · Consistent").waitFor()
+  assert.match(await role("table", "Bottleneck measurements").innerText(), /Server queue P95\s+5 ms\s+240 ms/)
+  await shot("gpu-verification")
+  if (screens) await role("heading", "Recommendation check").locator("xpath=ancestor::section[1]").screenshot({
+    path: join(screens, "gpu-verdict.png"), animations: "disabled",
+  })
+  await shot("gpu-verification-narrow", 390)
   assert.deepEqual(errors, [])
+  console.log("GPU architecture, live overlays, suspected pressure, controlled GPU handoff and two approved sweeps passed.")
   console.log("Live inference passed. Checked approval, vLLM, two GPUs, DCGM, partial failure, stop, Nsight import, metric diagnosis and a reviewed concurrency draft.")
 } catch (error) {
-  if (page && !page.isClosed()) console.error((await page.locator("body").innerText()).slice(-2400))
+  if (page && !page.isClosed()) console.error((await page.locator("body").innerText()).slice(0,3200))
   if (errors.length) console.error(errors)
   throw error
 } finally {

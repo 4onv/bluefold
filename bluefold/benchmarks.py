@@ -23,6 +23,13 @@ from .engine.project import Project
 
 tasks.WORK["benchmark"] = "bluefold.benchmark_runner"
 _SIDES = ("before", "after")
+_GPU_HYPOTHESES = {
+    "queue": "queue pressure",
+    "prefill": "prefill delay",
+    "decode_traffic": "memory pressure during decoding",
+    "memory_capacity": "limited GPU memory headroom",
+    "thermal_clock": "falling SM clocks as the GPU warms",
+}
 _CHANGED = "The workload, settings or destination changed. Preview the requests again."
 _MISSING = "This benchmark is no longer in the project."
 
@@ -40,7 +47,8 @@ def _settings(config):
             raise Problem(f"Set {label} between {low} and {high}.")
         return value
 
-    if not isinstance(config, dict) or config.keys() - {*_SIDES, "version", "repeats", "warmup", "concurrency", "timeout", "optimization", "confirmOf", "refineOf"}:
+    if not isinstance(config, dict) or config.keys() - {*_SIDES, "version", "repeats", "warmup", "concurrency", "timeout",
+                                                      "optimization", "confirmOf", "refineOf", "gpuReference", "gpuHypothesis"}:
         raise Problem("Check the benchmark settings.")
     version = config.get("version")
     if version is not None:
@@ -70,6 +78,18 @@ def _settings(config):
         if "concurrency" in config and config["concurrency"] != options["levels"][0]:
             raise Problem("Start concurrency at the lowest selected level.")
         result["concurrency"] = options["levels"][0]
+    if "gpuReference" in config:
+        ref = config["gpuReference"]
+        if not extra or not result["optimization"]["gpu"] or not isinstance(ref, str) or not re.fullmatch("[0-9a-f]{64}", ref):
+            raise Problem("Choose a monitored GPU and enable GPU sampling for this optimization.")
+        result["gpuReference"] = ref
+    if "gpuHypothesis" in config:
+        code = config["gpuHypothesis"]
+        if not isinstance(code, str) or code not in _GPU_HYPOTHESES or "gpuReference" not in result:
+            raise Problem("Choose a GPU hypothesis from a monitored device and enable GPU sampling.")
+        if result["before"] != result["after"]:
+            raise Problem("A GPU hypothesis requires identical destinations and settings. Vary only client concurrency.")
+        result["gpuHypothesis"] = code
     if "confirmOf" in config and "refineOf" in config:
         raise Problem("Choose either verification or a new concurrency probe.")
     for field in ("confirmOf", "refineOf"):
@@ -138,6 +158,8 @@ def packet(project, config, stamp=None):
     platforms.require_training()
     config = _settings(config)
     targets = {key: benchmark_transport.describe(config[key]["target"]) for key in _SIDES}
+    if "gpuHypothesis" in config and targets["before"] != targets["after"]:
+        raise Problem(_CHANGED, "not_ready")
     verification = refinement = None
     with traces.store(project) as db:
         rows = _workload(db, config["version"])
@@ -163,18 +185,31 @@ def packet(project, config, stamp=None):
         warnings.append("Both sides use the same destination. Server caching may affect repeated requests.")
     if config["concurrency"] > len(rows):
         warnings.append("Concurrency is limited by the number of cases in one attempt.")
+    gpu_query = None
     if optimization and optimization["gpu"]:
-        from .benchmark_gpu import location
+        from .benchmark_gpu import fields, location, query
 
         hosts = {t["host"] if location(t) == "ssh" else "this computer" for t in targets.values() if location(t)}
         if not hosts:
             raise Problem("GPU sampling requires a saved SSH host or a loopback endpoint.")
         warnings.append("nvidia-smi measures all GPU workloads on " + ", ".join(sorted(hosts)) + ".")
+        identify = "gpuReference" in config
+        warnings.append("GPU fields include " + fields(identify).replace(",", ", ") + ".")
+        if identify:
+            # Bind the expanded command without changing approvals for the original eight fields.
+            gpu_query = query(identify)
+            warnings.append("Bluefold compares the GPU UUID with the monitored device and saves only a local fingerprint of the UUID. "
+                            "Host samples cannot identify which GPU handled a request.")
+    if code := config.get("gpuHypothesis"):
+        warnings.append(f"Test the hypothesis of {_GPU_HYPOTHESES[code]} by varying only client concurrency. "
+                        "A separate approved repeat checks whether the pattern recurs.")
     if stamp is not None and (not isinstance(stamp, str) or not re.fullmatch("[0-9a-f]{96}", stamp)):
         raise Problem(_CHANGED, "not_ready")
     # The nonce makes retries of one submission idempotent while allowing deliberate reruns.
     nonce = stamp[:32] if stamp is not None else uuid.uuid4().hex
     reviewed = [nonce, project, config, targets, rows]
+    if gpu_query:
+        reviewed.append(gpu_query)
     if verification:
         reviewed.append(verification)
     elif refinement:
@@ -187,6 +222,8 @@ def packet(project, config, stamp=None):
                    warnings=warnings)
     if optimization:
         preview["optimization"] = optimization
+    if code:
+        preview["gpuHypothesis"] = code
     if verification:
         preview["verification"] = verification
     elif refinement:
@@ -290,6 +327,8 @@ def _refinement_source(db, original, config, targets, workload):
     saved = original["config"]
     options = config["optimization"]
     if (not original.get("optimization") or original["source"] != workload
+            or saved.get("gpuReference") != config.get("gpuReference")
+            or saved.get("gpuHypothesis") != config.get("gpuHypothesis")
             or any(original[k] != targets[k] for k in _SIDES)
             or any(saved[k] != config[k] for k in (*_SIDES, "version", "concurrency", "timeout", "warmup", "repeats"))
             or any(saved["optimization"][k] != options[k] for k in ("stream", "gpu"))):
@@ -346,6 +385,10 @@ def benchmark_result(project, id):
             except Problem as exc:
                 reason = "The original sweep is no longer available." if exc.code == "not_found" else str(exc)
                 result["verification"] = dict(status="inconclusive", reason=reason, missingSource=exc.code == "not_found")
+                if result["config"].get("gpuReference"):
+                    result["verification"]["hardware"] = dict(status="inconclusive", reason="The paired sweeps could not be verified.")
+                if result["config"].get("gpuHypothesis"):
+                    result["verification"]["hypothesis"] = dict(status="inconclusive", reason="The paired sweeps could not be verified.")
     if stale and result.get("optimization"):
         result["optimization"].pop("refinement", None)
         result["optimization"].update(recommendation=None, reason="The workload changed. Review a fresh run.")

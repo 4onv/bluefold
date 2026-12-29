@@ -16,7 +16,7 @@ from . import (
     benchmark_gpu,
     benchmark_transport,
     computers,
-    inference_devices,
+    gpu_hardware,
     inference_engine,
     metric_loop,
     model_servers,
@@ -72,7 +72,7 @@ def _review(target, gpu, dcgmPort, gpuOnly, useKey):
     paths = [] if gpuOnly else [base + path for path in _PATHS]
     scope = dict(host=resolved["host"], address=None if gpuOnly else f"{url.scheme}://{url.netloc}",
                  paths=paths, model=None if gpuOnly else model, keyEnv=resolved.get("keyEnv") if useKey else None,
-                 gpuQuery=inference_devices.QUERY if gpu else None, dcgmPort=dcgmPort, location=where)
+                 gpuQuery=gpu_hardware.NVIDIA.query if gpu else None, dcgmPort=dcgmPort, location=where)
     return resolved, dict(scope, stamp=digest([resolved, scope]))
 
 
@@ -93,6 +93,7 @@ class _Session:
     measured: float = 0
     identity: dict | None = None
     refresh: float = 0
+    hardware: str | None = None
     history: deque = field(default_factory=lambda: deque(maxlen=120))
     packets: deque = field(default_factory=lambda: deque(maxlen=30))
 
@@ -257,13 +258,13 @@ def _sample(session):
     at = int(time.time() * 1000)
     engine, host, notes = None, None, []
     with ThreadPoolExecutor(max_workers=2) as pool:
-        devices = pool.submit(inference_devices.read_devices, target) if gpu else None
+        devices = pool.submit(gpu_hardware.NVIDIA.inventory, target) if gpu else None
         exporter = pool.submit(_exporter, target, port) if port else None
         if scope["paths"]:
             engine = _engine(session, target)
         if devices:
             dcgm, error = exporter.result() if exporter else (None, None)
-            host = inference_devices.profile(devices.result(), dcgm)
+            host = gpu_hardware.overlay(gpu_hardware.NVIDIA, devices.result(), dcgm)
             if error:
                 notes.append(error)
     return dict(at=at, engine=engine, host=host, notes=notes)

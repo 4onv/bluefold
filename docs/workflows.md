@@ -54,6 +54,8 @@ With your own results, [compare P95 latency, tokens, and cost per pass](eval.md#
 
 **Monitor a running server.** [**Inference → Live monitor**](remote-gpu.md#monitor-a-running-server) detects the serving engine, compares queue and latency trends with per-device activity and reads saved Nsight profiles. Choose a local port, saved server or SSH computer. No benchmark traffic is generated.
 
+**Why is this model slow on this GPU?** [Inspect the GPU map](remote-gpu.md#inspect-gpu-architecture), follow a highlighted component to the recent readings and [test one change](remote-gpu.md#diagnose-a-slow-model). Repeat the sweep to verify service performance, check the host GPU and see whether the predicted pattern recurs at higher load.
+
 **Compare recorded results.** [Import two versions](desktop.md#compare-inference-results) to compare answers and timing without sending new requests. Choose **Save comparison** to keep the measurements alongside your experiment.
 
 **Test a serving change.** Choose [**Inference → New benchmark**](desktop.md#benchmark-a-model-server). [Benchmark two endpoints](https://bluefold-ai.github.io/bluefold/llm-inference-benchmark/) with identical prompts. You can also test a [remote GPU over SSH](remote-gpu.md#run-an-inference-benchmark). Review the prompts and request count before sending. Inspect newly failing answers alongside P95 latency, throughput, and estimated cost per pass.

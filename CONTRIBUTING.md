@@ -79,7 +79,7 @@ Run these checks in `ui/` with the same Playwright setup. They use isolated proj
 | `node connect-app.mjs` | Local capture, live steps, saved run, responsive layout and OTLP. For the [LangGraph example](docs/connect.md), set `BLUEFOLD_TEST_ENV` to a test virtual environment with LangGraph, langchain-core, openinference-instrumentation-langchain and opentelemetry-sdk installed. |
 | `node workspaces.mjs` | Switch workspaces, inspect experiments, filter JSONL previews, import complete versions and save a comparison |
 | `node inference-benchmark.mjs` | SSH preview, approved streaming and non-streaming benchmarks, server timings, GPU sampling, goodput and local re-ranking |
-| `node inference-live.mjs` | Local vLLM and DCGM fixtures, two simulated GPUs, recovery, Nsight imports, metric diagnosis and a shared concurrency plan |
+| `node inference-live.mjs` | Local vLLM and DCGM fixtures, GPU catalog, single-device diagnosis, device switching, recovery, Nsight and two approved sweeps with verification |
 | `node --experimental-strip-types --test nsight.test.mjs` | Offline Nsight Compute and Systems CSV parsing |
 | `node inference-local.mjs` | Offline inference sweep, simulated regression and vLLM timing analysis without a project or provider |
 | `node --experimental-strip-types --test vllm.test.mjs` | vLLM result validation, missing server timings and sensitive text removal |

@@ -40,6 +40,11 @@ type Sample = { reference: number | null; selected: number | null; passed: numbe
 export type Verification = {
   status: "confirmed" | "regressed" | "changed" | "inconclusive"; reason: string
   choice?: NonNullable<Optimization["recommendation"]>; goal?: Plan["goal"]
+  hypothesis?: {
+    status: "consistent" | "not_reproduced" | "inconclusive"; reason: string
+    low?: number; high?: number; rows?: { label: string; unit: string; low: number; high: number }[]
+  }
+  hardware?: { status: "matched" | "changed" | "inconclusive"; reason: string }
   original?: Sample; repeat?: Sample; lost?: Point["lost"]; missingSource?: boolean
 }
 
@@ -55,7 +60,7 @@ type Metric = keyof typeof metrics
 export function VerificationResults({ check, source, names, reference }: {
   check: Verification; source: string; names: string[]; reference: number
 }) {
-  const { status, reason, choice, goal, original, repeat, lost } = check
+  const { status, reason, choice, goal, original, repeat, lost, hypothesis } = check
   const verdict = { confirmed: "Confirmed", regressed: "Regressed", changed: "Ranking changed", inconclusive: "Inconclusive" }
   const metric = goal && metrics[goal]
   const isReference = choice?.side === "before" && choice.level === reference
@@ -97,6 +102,28 @@ export function VerificationResults({ check, source, names, reference }: {
       <summary className="cursor-pointer">Lost {count(lost.length, "pass", "passes")}</summary>
       <p className="pt-1">{lost.map(item => names[item.case] + " #" + (item.attempt + 1)).join(", ")}</p>
     </details>}
+    {check.hardware && <div className="grid gap-1 border-l-2 border-border pl-3 text-xs leading-5">
+      <h3 className="font-medium">Host GPU · {check.hardware.status}</h3>
+      <p>{check.hardware.reason}</p>
+    </div>}
+    {hypothesis && <div className="grid min-w-0 gap-1.5 border-l-2 border-border pl-3 text-xs leading-5">
+      <h3 className="font-medium">Bottleneck pattern · {{ consistent: "Consistent", not_reproduced: "Not reproduced",
+        inconclusive: "Inconclusive" }[hypothesis.status]}</h3>
+      <p>{hypothesis.reason}</p>
+      {!!hypothesis.rows?.length && <div className="overflow-x-auto">
+        <table aria-label="Bottleneck measurements" className="w-full text-right tabular-nums">
+          <thead className="text-muted-foreground"><tr className="[&>th]:font-medium">
+            <th scope="col" className="text-left">Median across four pairs</th>
+            <th scope="col">Concurrency {hypothesis.low}</th><th scope="col">Concurrency {hypothesis.high}</th>
+          </tr></thead>
+          <tbody>{hypothesis.rows.map(r => <tr key={r.label} className="border-t border-border [&>td]:whitespace-nowrap [&>td]:pl-3">
+            <th scope="row" className="text-left font-normal">{r.label}</th>
+            <td>{number(r.low)} {r.unit}</td><td>{number(r.high)} {r.unit}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+      <p className="text-muted-foreground">The low and high loads are compared within each arm of both sweeps. Load order, caching and other jobs can affect the result. A repeated pattern cannot establish the cause.</p>
+    </div>}
     {choice && <p className="text-xs text-muted-foreground">Both sweeps use the reviewed goal and limits. Server traffic, caches and model weights may differ.</p>}
   </section>
 }

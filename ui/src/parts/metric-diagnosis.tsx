@@ -5,6 +5,7 @@ import { CopyButton } from "@/components/ui/copy-button"
 import { SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import type { Bottleneck } from "./gpu-architecture"
 import { MetricAdvisor } from "./metric-advisor"
 
 type Track = { key: string; label: string; unit: string; points: [number, number][] }
@@ -18,6 +19,7 @@ export type Finding = Pair & {
   hypothesis: string; experiment: string; guardrail: string; severity: "warning" | "info"; n: number
 }
 export type Analysis = {
+  bottleneck?: Bottleneck; gpuReference?: string
   findings: Finding[]; tracks: Track[]; ambiguous: number; device: string | null; reset?: boolean
   packet: { message: string; stamp: string } | null
 }
@@ -168,16 +170,18 @@ export function MetricDiagnosis({ analysis, source, live = false, watchable = fa
   const finding = explore ? undefined : current
   const pair = explore ? compare(first, second) : finding
   if (!tracks.length && !findings.length) return null
+  const gpuSignal = analysis.bottleneck?.signals.length ? ["gpu:" + analysis.bottleneck.code] : []
   return <section aria-label="Metric diagnosis" className="@container/diagnosis grid min-w-0 gap-3 border-t border-border pt-4 text-xm">
     <SectionHeader title="Metric diagnosis" description={(device ? device + " · " : "") + tracks.length + (tracks.length === 1 ? " metric · " : " metrics · ") +
       (findings.length ? findings.length + (findings.length === 1 ? " finding" : " findings") : "Checking for changes") +
+      (gpuSignal.length ? " · GPU hypothesis included" : "") +
       (ambiguous ? " · " + ambiguous + " ambiguous series excluded" : "")}
       actions={<>
         {second && <Button variant="outline" size="sm" onClick={() => toggle(!explore)}>{explore ? "Automatic findings" : "Compare metrics"}</Button>}
         <MetricAdvisor source={source} packet={packet} watchable={watchable}
-          signals={findings.map(f => f.correlation != null
+          signals={gpuSignal.concat(findings.slice(0, 6 - gpuSignal.length).map(f => f.correlation != null
             ? [f.code, f.primary, f.secondary, Math.sign(f.correlation)].join(":")
-            : f.code === "validation_divergence" ? f.code : f.code + ":" + f.at)} />
+            : f.code === "validation_divergence" ? f.code : f.code + ":" + f.at))} />
       </>} />
     {explore ? <div className="grid min-w-0 gap-2 @md/diagnosis:grid-cols-2">
       <Picker label="First metric" tracks={tracks} value={first} change={setLeft} />
@@ -203,7 +207,8 @@ export function MetricDiagnosis({ analysis, source, live = false, watchable = fa
           <CopyButton label="Copy diagnosis and test plan" value={[finding.title, finding.detail, finding.hypothesis, finding.experiment, finding.guardrail].join("\n")} />
         </div>
       </div>}
-    </div> : <p className="text-xs leading-5 text-muted-foreground">No supported anomaly or association yet. Automatic checks need repeated readings and matching {live ? "sample times" : "training steps"}. Missing values stay empty.</p>}
+    </div> : <p className="text-xs leading-5 text-muted-foreground">{gpuSignal.length ? "The GPU hypothesis above uses recent medians. No additional metric association yet." :
+      "No supported anomaly or association yet. Automatic checks need repeated readings and matching " + (live ? "sample times" : "training steps") + ". Missing values stay empty."}</p>}
     {explore && <p className="text-xs text-muted-foreground">Manual comparison · Up to 120 recent readings per metric. Only exact matches are plotted.</p>}
   </section>
 }

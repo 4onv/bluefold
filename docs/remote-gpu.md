@@ -39,6 +39,38 @@ Open **Inference → Live monitor**. No project or traffic generator is required
 4. Choose **Start monitoring**. Select a GPU, then use the sample arrows or point at the charts to examine the same time across panels. Samples start after the preceding read and the selected delay. An SSH sample uses temporary forwards. A slow connection increases the time between readings.
 5. **Stop monitoring** keeps the last 120 samples available until you start over or leave. Leaving the view also stops polling. Active reads can finish. Bluefold saves no history and sends no model prompts.
 
+### Inspect GPU architecture
+
+**Inference → Live monitor → Explore GPU architectures** opens the offline catalog. Select a compute array, matrix unit, on-chip storage, cache, device memory, link or power block to inspect its published limits and the measurements that would help diagnose a slowdown. Catalog entries include their vendor references. The diagram is a logical map. Each tile counts one compute unit and the arrangement is schematic.
+
+Enable **GPU metrics** on a reviewed local or SSH connection for automatic identification. Bluefold checks the exact reported name and visible memory against six NVIDIA board profiles. These cover H100 SXM and PCIe, A100 SXM and PCIe at 80 GB, H200 SXM and GeForce RTX 4090. An ambiguous name such as H100 stays unidentified. Readings are still available when the catalog lacks the board. Detected partition labels or a conflicting memory capacity suppress the full-board profile. A driver may expose only the physical parent, so verify the partition separately.
+
+The map follows the selected GPU and sample. Select a component to distinguish its sensor readings from published limits. Board-level polling cannot measure individual register spills, L2 hit rates or negotiated peer paths. The diagram leaves those unknown. Use a matched [kernel profile](#inspect-individual-cuda-kernels) to investigate further.
+
+### Diagnose a slow model
+
+Use one visible NVIDIA device and one serving replica. Enable DCGM if available. Start a repeatable workload separately. The monitor sends no inference requests. Select the latest sample. Automatic screening pauses if the engine reports tensor or pipeline parallelism above one, a second GPU appears, or the reported device conflicts with the reference.
+
+Bluefold compares medians of two consecutive groups of three to six polls. A trend needs simultaneous support in at least two thirds of the recent group. These are local screening rules. The highlighted block is a hypothesis. A workload change, cache state or another process may explain the same observation.
+
+| Pattern | First controlled test |
+| --- | --- |
+| Queue depth or queue time rises with first-token P95 | Lower the client concurrency cap on the same cases. |
+| Prefill and first-token P95 rise together | Fix input lengths and prefix cache warmup before comparing loads. |
+| Decode slows as memory activity rises | Match long outputs and check memory traffic per token separately. |
+| High VRAM allocation with rising memory or KV use | Vary overlap at fixed precision, cache settings and token limits. |
+| Clock speed falls as a busy GPU warms | Repeat from a comparable starting temperature and check throttle reasons. |
+
+**Ask my agent to investigate** previews a numeric summary including earlier and recent medians, a local hypothesis code and available numeric board limits. **Watch with agent** can trigger on a new GPU hypothesis under the same [single-request approval](workflows.md#investigate-with-your-agent). No UUID, model ID, hostname or prompt is included. The agent should propose a specific change and a competing explanation.
+
+**Test GPU hypothesis** prepares the shared-endpoint concurrency sweep. Confirm the target, choose representative inputs and set limits before approving requests. To check hardware continuity, explicitly enable **Sample NVIDIA GPUs** on the matched endpoint. This adds SM clock and UUID to the reviewed query and saves only a local fingerprint of the UUID. Choose **Verify recommendation** for a second approved sweep. Read the results separately.
+
+- **Recommendation check** asks whether the original setting still ranks first, meets the reviewed limits and retains previous passes. Both arms repeat the same configuration at each load. A difference between arms at the baseline load does not count as a speedup. Set a throughput floor when minimizing latency so a slow trickle of requests cannot qualify.
+- **Host GPU** checks both arms at every measured load of both sweeps, even when the baseline wins. Missing observations or a multi-device host leave this comparison inconclusive. A match cannot establish which GPU served a request.
+- **Bottleneck pattern** compares the lowest and highest concurrency within each arm of both sweeps. All four pairs must agree for a consistent result. These loads are fixed before ranking. The table shows the median of four values at each load. A mismatch at any load or missing required measurements leaves this check inconclusive. A repeatable pattern supports further investigation. It cannot prove a cause.
+
+For queue pressure, stream replies and use a server that reports per-request queue time. Both queue P95 and client first-text P95 must rise by at least 25% and 5 ms. For prefill, compare increases in server first-token and client first-text times while queue P95 increases by less than 5 ms. Inspect actual prefill timings separately. For decode, the sweep uses the longest gap between visible chunks and memory busy time as proxies. For memory headroom, it checks peak allocated memory against visible capacity. For clock changes, it requires similar sustained GPU activity. These three device checks need at least three samples per measured point. Leave enough time for sampling. Verify the relevant counters in Live monitor or a matched kernel profile before changing production settings.
+
 ### Interpret the measurements
 
 - **Engine** — Bluefold checks Prometheus series and available server metadata for [vLLM](https://docs.vllm.ai/en/latest/design/metrics/), [SGLang](https://docs.sglang.ai/references/production_metrics.html), [TGI](https://huggingface.co/docs/text-generation-inference/main/en/reference/metrics) and [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#metrics-get-server-metrics). SGLang may require `--enable-metrics` and llama.cpp may require `--metrics`. A generic OpenAI-compatible response alone cannot identify an engine. Point at one replica if several ranks or replicas share a scrape.

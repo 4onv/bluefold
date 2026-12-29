@@ -30,13 +30,14 @@ def _finite(value):
     return type(value) in (float, int) and -math.inf < value < math.inf
 
 
-def packet(domain, findings):
+def packet(domain, findings, *, hardware=None):
     """Build a compact preview. Bind every aligned point, including omitted ones, to the approval."""
     if domain not in ("inference", "training"):
         return None
     labels = metric_relations.INFERENCE if domain == "inference" else metric_relations._TRAINING
     rows, snapshots = [], []
-    for finding in findings[:6]:
+    offset = 1 if hardware else 0
+    for finding in findings[:6 - offset]:
         keys = [finding["primary"]]
         if finding.get("secondary") is not None:
             keys.append(finding["secondary"])
@@ -59,10 +60,10 @@ def packet(domain, findings):
         samples = [list(points[i][:len(keys) + 1]) for i in sorted(indices)]
         r = finding.get("correlation")
         correlation = round(r, 4) if len(keys) == 2 and _finite(r) and -1 <= r <= 1 else None
-        rows.append(dict(row=len(rows) + 1, metrics=metrics, count=len(points), r=correlation,
+        rows.append(dict(row=len(rows) + 1 + offset, metrics=metrics, count=len(points), r=correlation,
                          focus=points[focus][0], samples=samples))
         snapshots.append([keys, points])
-    if not rows:
+    if not rows and not hardware:
         return None
     # Replace times and steps with shared positions. A missing sample stays missing.
     timeline = sorted({p[0] for _, points in snapshots for p in points})
@@ -71,7 +72,17 @@ def packet(domain, findings):
         row["focus"] = ordinals[row["focus"]]
         for sample in row["samples"]:
             sample[0] = ordinals[sample[0]]
-    message = _GUIDE + "\n\n" + json.dumps(dict(domain=domain, findings=rows), allow_nan=False)
+    guide = _GUIDE
+    if hardware:
+        rows.insert(0, dict(row=1, gpuScreen=hardware))
+        guide += """
+Explain why generation may be slow on this GPU and which specific setting to test first.
+Row 1 compares earlier and recent medians of two equal halves of n consecutive polls.
+The code is a local hypothesis. Published limits are full-board references, not actual
+throughput. Device-wide activity does not establish worker placement, memory bandwidth
+or causality. Treat a missing counter as unknown. Address a competing explanation and
+specify how to verify the service outcome and the hardware explanation independently."""
+    message = guide + "\n\n" + json.dumps(dict(domain=domain, findings=rows), allow_nan=False)
     return dict(message=message, stamp=digest([message, snapshots]))
 
 

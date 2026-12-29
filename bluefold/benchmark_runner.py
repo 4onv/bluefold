@@ -131,7 +131,7 @@ def _run(task, project, preview, record, cases, results):
                 from . import benchmark_gpu
 
                 if benchmark_gpu.location(preview[side]):
-                    monitors[side] = stack.enter_context(benchmark_gpu.monitor(preview[side], True))
+                    monitors[side] = stack.enter_context(benchmark_gpu.monitor(preview[side], True, identify="gpuReference" in record["config"]))
         pool = stack.enter_context(ThreadPoolExecutor(max_workers=levels[-1] or record["config"]["concurrency"]))
         for level in levels:
             _level(task, project, preview, record, cases, clients, monitors, pool, level, results, errors)

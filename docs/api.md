@@ -289,11 +289,14 @@ Call `organize_experiment(project, id, stamp, action)` with the returned identif
 
 The [live monitor](remote-gpu.md#monitor-a-running-server) needs no project. Keep these calls in one Python process or one Bluefold window. The service never polls by itself.
 
+- `gpu_architectures()` returns a local list of published board profiles, including source URLs, vendor-specific unit names, per-unit resources, memory and link capabilities. Unpublished fields are null. Browsing requires no device access.
 - `inference_live_options()` lists saved servers and SSH computers without contacting them.
 - `inference_live_preview(target, gpu=False, dcgmPort=None, gpuOnly=False, useKey=False)` returns the destination, possible GET paths, optional key variable name, GPU query and approval stamp. Use `{"localPort": 8000}`, `{"server": "gpu-…"}` or `{"computer": "lab", "port": 8000}`. Local and SSH targets accept an optional `model` filter. SSH can specify a `keyEnv` name.
 - `start_inference_live(target, stamp, gpu=False, dcgmPort=None, gpuOnly=False, useKey=False, approved=False)` requires the reviewed options, matching stamp and explicit approval. It returns an in-memory session ID. No connection is made yet.
 - `inference_live_sample(id, device=None)` checks the approved destination again and returns one snapshot. `at` is the poll start time in Unix milliseconds. `engine` includes detection evidence, settings, current metrics and notes. `host` holds NVIDIA devices and an optional warning. Disabled sources and unavailable readings are null. Wait for each call before polling again.
 - `stop_inference_live(id)` revokes the ID and discards any pending result. Sessions expire after 90 idle seconds. Start a new session to reset counter baselines.
+
+For each visible GPU, `host.devices[].architecture` includes the provider, status (`matched`, `unknown`, `capacity` or `partition`) and optional published profile. Eligible single-device snapshots include `analysis.bottleneck` with a component, observation, competing explanation, proposed experiment, verification criteria and a list of earlier/recent medians. `analysis.gpuReference` is an opaque comparison key. Changes in visible hardware or reported parallelism reset the observation window. No collector reads a kernel trace or changes a running service.
 
 ### Metric diagnosis
 
@@ -307,6 +310,8 @@ Use [an existing model server or an SSH computer](remote-gpu.md#run-an-inference
 
 - `benchmark_example(limits=None, refine=False, case=None, level=None, attempt=0)` returns a simulated eight-case inference sweep without a project, storage or model calls. Set `refine=True` to include concurrency 3, pass local review limits, or supply a case index and a measured level for a paired reply.
 - `benchmark_options(project)` reads saved servers, SSH computers and eligible regression versions locally. A server's `ready` flag checks the key variable only.
+- Optional `config.gpuReference` accepts the monitored device fingerprint only for an optimization with `optimization.gpu` enabled. Keep it unchanged for a repeat. The approval covers the UUID and SM clock query. Check `verification.hardware.status` for `matched`, `changed` or `inconclusive` independently of the service verdict. A match only establishes the observed host device. See [GPU diagnosis](remote-gpu.md#diagnose-a-slow-model).
+- Optional `config.gpuHypothesis` accepts the monitored code (`queue`, `prefill`, `decode_traffic`, `memory_capacity` or `thermal_clock`) with `gpuReference` and identical settings on both sides. Preserve it across verification and refinement. The repeat returns `verification.hypothesis` with a status of `consistent`, `not_reproduced` or `inconclusive`, a reason and, when measurable, a low/high concurrency comparison.
 - `benchmark_preview(project, config)` returns the resolved destinations, prompt list, request count, output token ceiling, warnings and a fresh `stamp`. No model calls or SSH connections occur.
 - `run_benchmark(project, config, stamp, approved=False)` requires explicit approval of the exact preview. A changed input, setting or destination requires another review. Retrying the same approval returns the existing benchmark ID while the record exists.
 - `benchmark_result(project, id)` returns settings, progress, state, warnings and measured totals when available. Poll until `done`, `cancelled` or `failed`. The ID also works with `task(id)`.
