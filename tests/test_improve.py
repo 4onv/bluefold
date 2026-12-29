@@ -304,6 +304,23 @@ def session(planner, new, monkeypatch):
     return start
 
 
+def test_improvement_stops_before_starting_with_a_different_login(session, monkeypatch):
+    from bluefold import choices
+
+    monkeypatch.setattr(agents, "look", lambda id: dict(installed=True, signedIn=False, link=None))
+    with pytest.raises(Problem, match="Open Agents and choose Sign in") as error:
+        session()
+    assert error.value.code == "agent_signed_out"
+    work = api.add_agent_account("claude", "Work")["accounts"][-1]["id"]
+    api.set_agent_auto_switch("claude", True)
+    monkeypatch.setattr(choices.shutil, "which", lambda command: "claude")
+    monkeypatch.setitem(agents.known("claude"), "account", lambda path: (True, "Claude plan"))
+    with pytest.raises(Problem, match="Work") as error:
+        session()
+    assert error.value.code == "account_changed"
+    assert api.agent_accounts("claude")["active"] == work
+
+
 def test_improvement_keeps_the_approved_profile_across_rounds_and_resume(session, monkeypatch):
     work = api.add_agent_account("claude", "Work")["accounts"][-1]["id"]
     api.switch_agent_account("claude", work)

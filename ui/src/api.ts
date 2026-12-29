@@ -135,11 +135,12 @@ export type Verdict = {
   run: string; verdict: "better" | "worse" | "uncertain"; sentence: string; questions: number; better: number; worse: number; rightBefore: number; rightAfter: number; note: string; checkedAt: string
 }
 export type AgentAccountsState = {
-  agent: string; active: string; autoSwitch: boolean
+  agent: string; active: string; autoSwitch: boolean; switchedFrom?: string
   accounts: { id: string; name: string; managed: boolean; signIn: string; cooldownUntil: string | null; signedIn: boolean | null; account: string | null }[]
 }
 
 export type Agent = {
+  switchedFrom?: string
   profile?: { id: string; name: string; count: number; autoSwitch: boolean; signIn: string }
   managed?: boolean; address?: string; keyEnv?: string | null; customConfig?: boolean
   id: string; name: string; maker: string; kind: "plan" | "program" | "server"; installed: boolean; version: string | null; signedIn: boolean | null; account: string | null; tested: string | null

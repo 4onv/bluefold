@@ -353,7 +353,7 @@ try {
   assert.equal(await saved(),null)
   await page.waitForURL("**/#/agents")
   await settings.waitFor({ state: "detached" })
-  // Returning from Terminal checks only Claude Code. An inconclusive check can be retried without sending a prompt.
+  // Start browser authorization on a collapsed row. Focus must not kick off parallel checks.
   const checks = [], before = [asked.length, sent.length, writes.length]
   const claude = { ...agents.find(a => a.id === "claude"), signedIn: false, signIn: "claude auth login" }
   const providers = agents.map(a => a.id === "claude" ? claude : a)
@@ -363,9 +363,51 @@ try {
     return route.fulfill({ json: args.agent ? providers.filter(a => a.id === args.agent) : providers })
   })
   await button("Refresh agents").click()
-  await told("CLI sign-in required")
-  await button("How to sign in").click()
+  await told("Sign in required")
+  const requested = []
+  let result = { id: "test", account: "default", state: "waiting", message: "Finish signing in to Claude Code in your browser." }
+  await page.route("**/api/start_agent_login", route => {
+    requested.push(route.request().postDataJSON())
+    return route.fulfill({ json: result })
+  })
+  await page.route("**/api/agent_login_status", route => {
+    assert.deepEqual(route.request().postDataJSON(), { id: "test" })
+    return route.fulfill({ json: result })
+  })
+  assert.equal(await button("Claude Code details").getAttribute("aria-expanded"), "false")
+  await shot("claude-signed-out")
+  await button("Sign in").click()
+  await told(result.message)
+  await button("Claude Code details").click()
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")))
+  assert.equal(await button("Sign in").count(), 0)
+  await shot("claude-browser")
+  assert.deepEqual(checks, [{}])
+  result = { ...result, state: "failed", message: "Claude Code sign-in timed out." }
+  await told(result.message)
+  result = { ...result, state: "waiting", message: "Waiting for approval in your browser." }
+  await button("Sign in").click()
+  await told(result.message)
+  await menu("eval")
+  await page.waitForURL("**/#/eval")
+  await page.getByRole("link", {name:"RF-018 · 1.7 · fail"}).waitFor()
+  await page.goto(new URL("/#/agents", address).href)
+  await button("Cancel sign-in").waitFor()
+  claude.signedIn = true
+  result = { ...result, state: "done", message: "Claude Code is signed in." }
+  await button("Set Claude Code as default").waitFor()
+  assert.deepEqual(requested, Array(2).fill({ agent: "claude", account: "default" }))
+  assert.deepEqual(checks, [{}, { agent: "claude" }])
+  assert.deepEqual([asked.length, sent.length, writes.length], before)
+  // The manual fallback still works. An inconclusive result retries without a prompt.
+  checks.length = 0
+  claude.signedIn = false
+  await button("Refresh agents").click()
+  await told("Sign in required")
+  if (await button("Claude Code details").getAttribute("aria-expanded") !== "true") await button("Claude Code details").click()
   await told("Claude Desktop")
+  assert.equal(await button("Copy sign-in command").count(), 0)
+  await page.getByText("Use Terminal instead").click()
   await told("claude auth login")
   await shot("claude-sign-in")
   claude.signedIn = null
@@ -374,10 +416,10 @@ try {
     window.dispatchEvent(new Event("focus"))
   })
   await told("Sign-in unconfirmed")
+  assert.equal(await button("Sign in").count(), 0)
   assert.deepEqual(checks, [{}, { agent: "claude" }])
   claude.signedIn = true
-  await button("Check sign-in").click()
-  await page.getByText("Sign-in unconfirmed").waitFor({ state: "hidden" })
+  await page.getByText("Sign-in unconfirmed").waitFor({ state: "hidden", timeout: 8000 })
   assert.ok(await button("Set Claude Code as default").isEnabled())
   assert.deepEqual(checks, [{}, { agent: "claude" }, { agent: "claude" }])
   assert.deepEqual([asked.length, sent.length, writes.length], before)
@@ -406,12 +448,43 @@ try {
   await button("Load models and usage").waitFor()
   assert.equal(await page.getByText("CLI status timed out").count(), 0)
   assert.deepEqual([asked.length, sent.length, writes.length], before)
-  await page.unroute("**/api/agents")
-  // Failed persistence must leave the temporary selection usable for a retry.
+  // A task can reconnect its own selection without changing the default or sending the draft.
   await menu("eval")
   await page.getByRole("link", {name:"RF-018 · 1.7 · fail"}).click()
   await button("Agent review").click()
   await open("Review")
+  await pick(input("Review agent"), "Claude Code")
+  await pick(input("Review model"), /^Opus 5.6/)
+  claude.signedIn = false
+  await options("Review").getByRole("button", {name:"Refresh agents"}).click()
+  result = { ...result, state: "waiting", message: "Approve access in your browser." }
+  const reconnect = options("Review").getByRole("button", {name:"Sign in to Claude Code"})
+  // A slow status reply must not swallow a concurrent cancellation.
+  let releaseStatus
+  const waitForCancel = new Promise(resolve => { releaseStatus = resolve })
+  await page.route("**/api/agent_login_status", async route => {
+    await waitForCancel
+    return route.fulfill({ json: result })
+  }, { times: 1 })
+  await page.route("**/api/cancel_agent_login", route => {
+    assert.deepEqual(route.request().postDataJSON(), { id: "test" })
+    return route.fulfill({ json: { ...result, state: "cancelled", message: "Sign-in cancelled." } })
+  }, { times: 1 })
+  const pendingCheck = page.waitForRequest("**/api/agent_login_status")
+  await reconnect.click()
+  await pendingCheck
+  await options("Review").getByRole("button", {name:"Cancel sign-in"}).click()
+  releaseStatus()
+  await reconnect.click()
+  await options("Review").getByText(result.message).waitFor()
+  await shot("claude-task-sign-in")
+  claude.signedIn = true
+  result = { ...result, state: "done", message: "Claude Code is signed in." }
+  await input("Review model").filter({hasText:"Opus 5.6"}).waitFor()
+  assert.deepEqual(requested.at(-1), { agent: "claude", account: "default" })
+  assert.deepEqual([sent.length, writes.length], before.slice(1))
+  await page.unroute("**/api/agents")
+  // Failed persistence must leave the temporary selection usable for a retry.
   await pick(input("Review agent"), "Codex")
   await page.route("**/api/set_agent_preference", route => route.fulfill({
     status:400, json: {error:"Preference unavailable",code:"tool_failed",detail:null,link:null}

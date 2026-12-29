@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from bluefold import agents, api, choices
+from bluefold import agent_accounts, agent_login, agents, api, choices
 from bluefold.engine import Problem
 
 from .test_choices import CLAUDE, CODEX, say
@@ -29,7 +29,7 @@ if account != "Main":
 if args == ["--version"]:
     print("1.2.3")
 elif args[:2] == ["auth", "status"]:
-    ok = account != "Offline"
+    ok = account != "Offline" and not (root / (account + ".signed-out")).exists()
     print(json.dumps(dict(loggedIn=ok, authMethod="claude.ai" if ok else "none", email="confidential@example.com")))
     sys.exit(0 if ok else 1)
 elif args == ["login", "status"]:
@@ -172,3 +172,100 @@ def test_manual_switch_during_usage_refresh_never_shows_the_old_plan(local, monk
     assert error.value.code == "account_changed"
     assert (local / "usage-profile").read_text() == "Main"
     assert api.agent_choices("claude") is None
+
+
+@pytest.mark.parametrize("via", ["discovery", "accounts", "usage", "request"])
+def test_claude_sign_out_uses_an_authorized_backup_without_replaying(local, via):
+    say(local, **CLAUDE)
+    api.agent_choices("claude", "all")
+    add(local, "claude", "Offline")
+    work = add(local, "claude")
+    api.set_agent_auto_switch("claude", True)
+    (local / "Main.signed-out").touch()
+    if via == "discovery":
+        agent, = api.agents("claude")
+        assert agent["signedIn"] and agent["profile"]["id"] == work and agent["switchedFrom"] == "Default"
+        assert agent["account"] == "Claude plan" and "confidential" not in json.dumps(agent)
+    elif via == "accounts":
+        state = api.agent_accounts("claude", refresh=True)
+        assert state["active"] == work and state["switchedFrom"] == "Default"
+        assert [x["signedIn"] for x in state["accounts"]] == [False, False, True]
+    else:
+        with pytest.raises(Problem) as error:
+            if via == "usage":
+                api.agent_choices("claude", "usage")
+            else:
+                (local / "limited").write_text("Please log in")
+                agents.ask("claude", "First", agents.HELLO)
+        assert error.value.code == "account_changed" and "Work" in str(error.value)
+    state = api.agent_accounts("claude")
+    assert state["active"] == work and not any(x["cooldownUntil"] for x in state["accounts"])
+    assert api.agent_choices("claude") is None and not choices._stored()
+    if via == "request":
+        assert (local / "requests").read_text().splitlines() == ["Main"]
+        (local / "limited").unlink()
+    else:
+        assert not (local / "requests").exists()
+    with pytest.raises(Problem, match="recipient"):
+        with agents.account_scope("claude", expected="default"):
+            pytest.fail("stale approvals must be rejected")
+    agents.ask("claude", "Next", agents.HELLO)
+    assert (local / "requests").read_text().splitlines()[-1] == "Work"
+
+
+@pytest.mark.parametrize("reason", ["disabled", "pinned", "unknown", "pending", "backup_pending", "backup_unknown", "backup_signed_out", "backup_limited"])
+def test_claude_sign_out_keeps_current_profile_when_switching_is_unsafe(local, reason, monkeypatch):
+    work = add(local, "claude")
+    if reason != "disabled":
+        api.set_agent_auto_switch("claude", True)
+    if reason == "backup_limited":
+        future = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
+        response = deepcopy(CLAUDE)
+        windows = response["usage"]["response"]["response"]["rate_limits"]["limits"]
+        windows[0].update(percent=100, resets_at=future)
+        say(local, **response)
+        with agents.account_scope("claude", profile=agent_accounts.get("claude", work)):
+            choices.look("claude", "all")
+    if reason in ("pending", "backup_pending"):
+        monkeypatch.setattr(agent_login, "pending", lambda p: p.id == (work if reason == "backup_pending" else "default"))
+    if reason in ("unknown", "backup_unknown"):
+        status = agents._claude_status
+        unknown = work if reason == "backup_unknown" else "default"
+        monkeypatch.setattr(agents, "_claude_status", lambda path: (None, None) if agents.active_profile("claude").id == unknown else status(path))
+    if reason == "backup_signed_out":
+        (local / "Work.signed-out").touch()
+    (local / "Main.signed-out").touch()
+    before = agents.active_profile("claude")
+    if reason == "pinned":
+        with agents.account_scope("claude"):
+            agent, = api.agents("claude")
+    else:
+        agent, = api.agents("claude")
+    assert agent["signedIn"] is (None if reason == "unknown" else False)
+    assert agent["profile"]["id"] == "default" and "switchedFrom" not in agent
+    assert agents.active_profile("claude") == before and not (local / "requests").exists()
+
+
+def test_claude_manual_selection_wins_when_a_backup_is_being_checked(local, monkeypatch):
+    work = add(local, "claude")
+    api.set_agent_auto_switch("claude", True)
+    (local / "Main.signed-out").touch()
+    status = agents._claude_status
+
+    def check(path):
+        if agents.active_profile("claude").id == work:
+            api.switch_agent_account("claude", "default")
+        return status(path)
+
+    monkeypatch.setattr(agents, "_claude_status", check)
+    agent, = api.agents("claude")
+    assert "switchedFrom" not in agent and agent["signedIn"] is False
+    assert api.agent_accounts("claude")["active"] == "default"
+
+
+def test_claude_prompt_with_no_backup_points_to_browser_sign_in(local):
+    (local / "Main.signed-out").touch()
+    (local / "limited").write_text("Please log in")
+    with pytest.raises(Problem, match="Open Agents and choose Sign in") as error:
+        agents.ask("claude", "First", agents.HELLO)
+    assert error.value.code == "agent_signed_out" and error.value.detail is None

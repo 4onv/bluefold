@@ -66,7 +66,7 @@ export default function AgentsPage() {
         <ul className="min-w-0 divide-y divide-border border-y border-border">{available.map(row)}</ul>
       </section>}
       {setup.length > 0 && <section className="grid min-w-0 gap-2">
-        <SectionHeader title="Needs setup" description={!available.length && !saved && !remoteDefault ? "Sign in to an agent or start a model server, then refresh agents." : undefined} />
+        <SectionHeader title="Needs setup" description={!available.length && !saved && !remoteDefault ? "Sign in to an agent or start a model server to get started." : undefined} />
         <ul className="min-w-0 divide-y divide-border border-y border-border">{setup.map(row)}</ul>
       </section>}
       {!remoteDefault && remote}

@@ -262,6 +262,11 @@ def start(project, run, agent=agents.FIXED, runs=3, minutes=60, goal="", example
     if not a["installed"]:
         raise Problem(a["note"] or f"{a['name']} is not {'running' if a['kind'] == 'server' else 'installed on this computer'}", "agent_missing", link=a["link"])
     if a["signedIn"] is False:
+        if agent == "claude":
+            from . import choices
+
+            choices.switch_after_sign_out(profile)
+            raise Problem("Claude Code is not signed in. Open Agents and choose Sign in.", "agent_signed_out", link=a["link"])
         raise Problem(f"{a['name']} is not signed in. Sign in with: {a['signIn']}", "agent_signed_out", link=a["link"])
     if agent == agents.FIXED and (goal.strip() or examples or model or effort):
         raise Problem("The fixed plan reads no goal, no examples and has no model. Leave them out, or choose an agent")

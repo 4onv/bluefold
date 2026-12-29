@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import __version__
 from . import agent_accounts as _accounts
+from . import agent_login as _login
 from . import agents as _agents
 from . import begin as _begin
 from . import catalog as _catalog
@@ -182,6 +183,7 @@ __all__ = [
     "client_preferences", "set_client_preferences", "reading_view", "keep_reading_view", "dismiss_reading_item",
     "agent_preference", "set_agent_preference", "usage_overview", "add_model_server", "forget_model_server", "model_servers",
     "agent_accounts", "add_agent_account", "forget_agent_account", "switch_agent_account", "set_agent_auto_switch",
+    "start_agent_login", "agent_login_status", "cancel_agent_login",
     "steer_agent", "steering_status", "stop_agent_turn",
     "search_research", "research_answer_preview", "research_answer", "research_answers", "research_answer_detail", "remove_research_answer",
     "research_recommendations", "rate_research_source", "research_cases", "link_research_case",
@@ -542,6 +544,25 @@ def agent_accounts(agent, refresh=False):
 
 
 @call
+def start_agent_login(agent, account):
+    """Launch browser authorization for a saved Claude Code profile."""
+    _platforms.require_training()
+    return _login.start(agent, account)
+
+
+@call
+def agent_login_status(id):
+    """Check a browser sign-in operation, without exposing any CLI output."""
+    return _login.status(id)
+
+
+@call
+def cancel_agent_login(id):
+    """Stop waiting for browser authorization. This never signs out a user."""
+    return _login.status(id, cancel=True)
+
+
+@call
 def add_agent_account(agent, name, directory=None):
     _platforms.require_training()
     return _agents.accounts(_accounts.add(agent, name, directory))
@@ -557,6 +578,8 @@ def switch_agent_account(agent, account):
 def forget_agent_account(agent, account):
     _platforms.require_training()
     profile = _accounts.get(agent, account)
+    if _login.pending(profile):
+        raise Problem("Finish or cancel sign-in before forgetting this account.", "busy")
     state = _accounts.forget(agent, account)
     with _agents.account_scope(agent, profile=profile):
         _choices.forget(agent)

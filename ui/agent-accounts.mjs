@@ -26,6 +26,13 @@ if args[:1] == ["--config"]:
     args = args[2:]
 if args == ["--version"]:
     print("2.1.358" if program == "claude" else "0.180.0")
+elif args == ["auth", "login"]:
+    import time
+    assert program == "claude" and profile != home
+    (profile / "authorizing").touch()
+    while not (profile / "approved").exists():
+        time.sleep(0.05)
+    (profile / "signed-in").touch()
 elif args[:2] in (["auth", "status"], ["login", "status"]):
     signed = profile == home or (profile / "signed-in").exists()
     if program == "claude":
@@ -85,28 +92,37 @@ try {
   await button(page, "Claude Code details").click()
   await button(claude, "Add account").click()
   await claude.getByLabel("Account name").fill("default")
-  await button(claude, "Add").click()
+  await button(claude, "Add and sign in").click()
   await claude.getByText(/already has an account with that name/).waitFor()
   await claude.getByLabel("Account name").fill("Work")
-  await button(claude, "Add").click()
+  await button(claude, "Add and sign in").click()
   await active(claude, "Default")
   const work = row(claude, "Work")
-  await button(work, "Copy sign-in command for Work").waitFor()
+  await button(work, "Cancel sign-in").waitFor()
+  assert.ok(await button(work, "Switch to Work").isDisabled())
+  assert.equal(await work.locator("code").count(), 0)
   const profiles = join(place, ".bluefold-accounts")
   const folder = readdirSync(profiles).find(entry => entry.startsWith("claude-"))
   assert.ok(folder)
+  await button(work, "Cancel sign-in").click()
+  await button(work, "Sign in to Work").waitFor()
+  await work.getByText("Use Terminal instead").click()
+  await button(work, "Copy sign-in command for Work").waitFor()
   assert.match(await work.locator("code").innerText(), /CLAUDE_CONFIG_DIR=.*claude auth login/)
-  const auto = claude.getByRole("switch", { name: "Switch automatically at usage limits" })
+  const auto = claude.getByRole("switch", { name: "Switch accounts automatically" })
   assert.equal(await auto.isChecked(), false)
   await page.setViewportSize({ width: 375, height: 720 })
   await work.scrollIntoViewIfNeeded()
   assert.ok(await claude.evaluate(el => el.scrollWidth <= el.clientWidth), "Long sign-in commands fit a narrow panel")
-  await shot("sign-in")
+  await button(work, "Sign in to Work").click()
+  await work.getByText(/Finish signing in/).waitFor()
+  await shot("browser")
   await page.setViewportSize({ width: 1110, height: 830 })
-  // Simulate the CLI completing sign-in outside Bluefold. The window only rechecks status.
-  writeFileSync(join(profiles, folder, "signed-in"), "fixture")
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")))
+  // Simulate approval in a different app. No focus event or manual refresh is needed.
+  writeFileSync(join(profiles, folder, "approved"), "fixture")
   await work.getByText("Claude Max plan").waitFor()
+  assert.ok(existsSync(join(profiles, folder, "authorizing")))
+  assert.equal(await button(work, "Cancel sign-in").count(), 0)
   await active(claude, "Default")
   await button(work, "Switch to Work").click()
   await active(claude, "Work")
@@ -123,6 +139,19 @@ try {
   await work.getByText(/Auto-switch skips/).waitFor()
   assert.deepEqual(readFileSync(join(place, "questions"), "utf8").trim().split("\n"), [folder])
   await shot("switched")
+
+  // Selecting the limited account manually still allows recovery on a verified
+  // sign-out. No extra model request is sent.
+  await button(work, "Switch to Work").click()
+  await active(claude, "Work")
+  await button(page, "Claude Code details").getByText("Work · Claude Max plan").waitFor()
+  rmSync(join(profiles, folder, "signed-in"))
+  await button(claude, "Check accounts").click()
+  await active(claude, "Default")
+  await page.getByText("Claude Code switched from Work to Default for new requests.").waitFor()
+  await button(work, "Sign in to Work").waitFor()
+  assert.deepEqual(readFileSync(join(place, "questions"), "utf8").trim().split("\n"), [folder])
+  writeFileSync(join(profiles, folder, "signed-in"), "fixture")
 
   await page.reload()
   await button(page, "Claude Code details").click()

@@ -45,7 +45,7 @@ Write a prompt locally or [ask an agent for a draft](eval.md#compare-two-prompts
 | Agent | You need | Sign in with | Tested for training plans |
 | --- | --- | --- | --- |
 | Fixed plan | nothing | | yes |
-| Claude Code | a Claude Pro, Max or Team plan, or an API key | `claude auth login` | yes |
+| Claude Code | a Claude Pro, Max or Team plan, or an API key | **Agents → Claude Code → Sign in** or `claude auth login` | yes |
 | Codex | a ChatGPT plan, or an API key | `codex login` | yes |
 | Cursor | a Cursor plan | `cursor-agent login` | yes |
 | Antigravity | a Google account, Google AI Pro or Ultra | `agy login` | no |
@@ -56,7 +56,9 @@ Write a prompt locally or [ask an agent for a draft](eval.md#compare-two-prompts
 | Remote GPU server | [Add a model server](remote-gpu.md) in **Inference → Model servers** | Optional key from an environment variable | no |
 | Any other program or OpenAI-compatible server | a line in `~/.bluefold/agents.json` | | no |
 
-**Already signed in to Claude Desktop?** Bluefold runs Claude Code in the terminal. Desktop and other apps may use separate sign-ins. Run `claude auth status` in a regular terminal and check the configuration directory. Bluefold uses `~/.claude` unless it started with `CLAUDE_CONFIG_DIR` set. If that profile is signed out, run `claude auth login` in the same terminal. Leave **How to sign in** open in Agents and return to Bluefold to recheck, or select **Check sign-in**. This check sends no prompt. **Sign-in unconfirmed** means the check was inconclusive. Retry before signing in again.
+**Already signed in to Claude Desktop?** Bluefold uses Claude Code, which may have a separate sign-in. In **Agents**, choose **Sign in** beside Claude Code. Approve access in the browser within five minutes. You can keep working while Bluefold waits for the CLI to finish and verifies the same profile. **Cancel sign-in** stops waiting without signing you out.
+
+**Sign-in unconfirmed** means Bluefold could not verify the account. Bluefold retries automatically. Choose **Check sign-in** to check sooner. These checks send no prompts. If the browser fails to open, cancel the attempt and expand **Use Terminal instead**. The default profile uses `~/.claude` unless Bluefold started with `CLAUDE_CONFIG_DIR` set.
 
 ```sh
 bluefold agents                        # which ones are here, and who pays
@@ -79,11 +81,11 @@ Bluefold starts the program you installed, exactly as its maker ships it, and th
 
 ### Switch accounts
 
-In **Workspace → Agents**, expand **Claude Code** or **Codex** and choose **Add account**. Choose **New sign-in**, run the displayed command in Terminal and return to check the result. You can also choose **Existing folder** to register a trusted CLI configuration directory. A CLI profile can change provider settings. Use only folders you control.
+In **Workspace → Agents**, expand **Claude Code** or **Codex** and choose **Add account → New sign-in**. Name the account. For Claude Code, choose **Add and sign in** and approve access in your browser. For Codex, run the displayed command in Terminal and return to check the result. You can also choose **Existing folder** to register a trusted CLI configuration directory. A CLI profile can change provider settings. Use only folders you control.
 
 Choose **Switch** or use the account selector next to a request. The active login applies to new requests across Bluefold. Running requests and training plans keep their original profile. Reader history stays with the account that received it. Each profile has its own model list and plan usage.
 
-**Switch automatically at usage limits** is off by default. Enable it for an agent to move to another signed-in account when the provider confirms a usage limit or a refresh shows a full account-wide window with a future reset. Bluefold skips accounts still cooling down. It never automatically resends a failed request. Check the recipient before retrying.
+Automatic switching is off by default. For Claude Code, enable **Switch accounts automatically** to use another signed-in profile after a confirmed sign-out or usage limit. An inconclusive check does not trigger a switch. For Codex, **Switch automatically at usage limits** only covers limits. Bluefold skips accounts still cooling down and never automatically resends a failed request. Check the recipient before retrying.
 
 Your CLI manages the sign-in. Bluefold sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME` for the child process. New profiles live beside the Bluefold data directory, normally in `~/.bluefold-accounts`. Additional Codex profiles use the CLI’s file-based credential store. **Forget** leaves the CLI directory and its credentials on disk.
 

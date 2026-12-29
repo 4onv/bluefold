@@ -436,25 +436,46 @@ def exhausted(found):
     return None
 
 
-def rotate(profile, reset):
-    """Select a signed-in replacement for future requests only. Never resubmit the prompt."""
+def rotate(profile, reset=None, *, signed_out=False, checks=None):
+    """Select a signed-in replacement for future requests only. Never resubmit the prompt.
+
+    Discovery and account refresh can share their per-call sign-in results via
+    checks, so a selected backup's plan comes from the same check that chose it.
+    """
     id = profile.agent
     provider = agents.known(id)
     path = shutil.which(provider["program"])
     if not path:
         return None
+    if checks is None:
+        checks = {}
 
     def eligible(candidate):
         with contextlib.suppress(Problem), agents.account_scope(id, profile=candidate):
-            return not exhausted(cached(id)) and provider["account"](path)[0] is True
+            if exhausted(cached(id)):
+                return False
+            if candidate.id not in checks:
+                checks[candidate.id] = provider["account"](path)
+            return checks[candidate.id][0] is True
         return False
 
-    return agent_accounts.rotate(profile, eligible, reset=reset)
+    return agent_accounts.rotate(profile, eligible, reset=reset, signed_out=signed_out)
+
+
+def switch_after_sign_out(profile):
+    """Notify the caller to refresh the recipient before sending again."""
+    if profile and profile.agent == "claude" and (replacement := rotate(profile, signed_out=True)):
+        raise Problem(f"{profile.name} is signed out. Switched to {replacement.name} for new requests. No request was repeated.", "account_changed") from None
 
 
 def for_window(id, refresh=None):
     with agents.account_scope(id) as profile:
-        result = look(id, refresh)
+        try:
+            result = look(id, refresh)
+        except Problem as error:
+            if error.code == "agent_signed_out":
+                switch_after_sign_out(profile)
+            raise
         if profile and refresh and (reset := exhausted(result)):
             if replacement := rotate(profile, reset):
                 raise Problem(f"{profile.name} reached its limit. Switched to {replacement.name}.", "account_changed")

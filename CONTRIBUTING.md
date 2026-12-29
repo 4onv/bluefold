@@ -83,7 +83,8 @@ Run these checks in `ui/` with the same Playwright setup. They use isolated proj
 | `node training-workspace.mjs` | SFT and DPO checks, run comparisons, practice reviews and manual trials |
 | `node post-training.mjs` | SFT replay, live DPO metrics, agent review, trial drafts and planner selection |
 | `node eval.mjs` | Trace previews and redaction, paired answers, regression scoring, DPO handoff and responsive layouts |
-| `node switch-agent.mjs` | Agent, model and effort selection across Eval, Train, and Research, plan usage, saved preferences, and consent |
+| `node switch-agent.mjs` | Agent, model and effort selection across Eval, Train, and Research, browser sign-in recovery, plan usage, saved preferences, and consent |
+| `node agent-accounts.mjs` | Sign in with a disposable CLI, cancel authorization and check that switching accounts never repeats a request |
 | `node research.mjs` | Research search, review, and reading workflows |
 | `node research-search.mjs` | Local search, saved evidence, comparison consent, citations and answer history |
 | `node research-workflow.mjs` | Research handoff to a code change, a bounded prompt experiment and regression checks |

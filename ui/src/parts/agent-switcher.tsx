@@ -5,10 +5,12 @@ import { call, Problem, useAction, useCall, type Agent, type AgentAccountsState,
 import { Button } from "@/components/ui/button"
 import { menuPanel } from "@/components/ui/menu-styles"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { cn } from "@/lib/utils"
 import { chosen, closest, EffortPicker, modelOf, ModelPicker, named, Percent, sent, unread, UsageLine, useNow, usual, type Choice, type Reading } from "@/parts/agent-choice"
 import { ProblemNote } from "@/parts/state"
+import { signingIn, useClaudeLogin } from "@/parts/claude-login"
 import { useNativeWindows } from "@/platform"
 import { at } from "@/route"
 
@@ -24,6 +26,10 @@ export const agentLabel = (id: string) => Object.hasOwn(labels, id) ? labels[id]
 export const unconfirmed = (a: Agent) => (a.id === "claude" || !!a.profile) && a.installed && a.signedIn === null
 export const profileName = (a?: Agent) => a?.profile && a.profile.count > 1 ? a.profile.name : undefined
 export const readyAgent = (a: Agent) => a.kind !== "plan" && a.installed && a.signedIn !== false && !unconfirmed(a) && a.models?.length !== 0
+
+function notifySwitch(agent: Agent) {
+  if (agent.switchedFrom && agent.profile) toast.info(`${agent.name} switched from ${agent.switchedFrom} to ${agent.profile.name} for new requests.`)
+}
 
 /** Selecting an agent and testing its connection must use the same settings. */
 export function choiceFor(agent: Agent, preference?: Preference): Choice {
@@ -151,19 +157,22 @@ function useSelection() {
   const write = useAction(), writes = useRef(Promise.resolve())
   const { readings, peek, read, blocked, discard, restore, onChange, profiles } = useReadings()
   const checks = useRef(new Map<string, symbol>())
-  const accountsChanged = useCallback((agent: string) => {
+  const accountsChanged = useCallback((agent: string, signedIn?: string) => {
     const turn = Symbol()
     checks.current.set(agent, turn)
-    void call<Agent[]>("agents", { agent }).then(([next]) => {
-      if (!next?.profile || checks.current.get(agent) !== turn) return
-      const changed = profiles.current.get(agent) !== next.profile.id
-      profiles.current.set(agent, next.profile.id)
-      if (changed || (!readyAgent(next) && !unconfirmed(next))) discard(agent)
+    return call<Agent[]>("agents", { agent }).then(([next]) => {
+      if (!next || checks.current.get(agent) !== turn) return
+      const changed = profiles.current.get(agent) !== next.profile?.id
+      if (next.profile) profiles.current.set(agent, next.profile.id)
+      notifySwitch(next)
+      const renewed = signedIn === (next.profile?.id ?? "default")
+      if (changed || renewed || (!readyAgent(next) && !unconfirmed(next))) discard(agent)
       if (readyAgent(next) || unconfirmed(next)) restore(agent)
       setFound(old => old?.map(a => a.id === agent ? next : a))
-      if (changed && readyAgent(next)) void read(agent, "old")
+      if ((changed || renewed && id === agent) && readyAgent(next)) void read(agent, "old")
     }).catch(error => { if (checks.current.get(agent) === turn) toast.error(error.message) })
-  }, [discard, restore, read])
+  }, [discard, restore, read, id])
+  const login = useClaudeLogin(accountsChanged)
   useEffect(() => { onChange.current = accountsChanged }, [accountsChanged, onChange])
   // A failed request can tell us that an account is no longer available before the next discovery.
   const agents = found?.map(a => {
@@ -179,14 +188,20 @@ function useSelection() {
     if (windows || (requested.current && !refresh) || (only && checking.current)) return
     requested.current = true
     const turn = checking.current = Symbol()
+    const before = new Map(checks.current)
     const retry = new Set(blocked.current)
     // A focused sign-in check must never disable other agents or report a global failure.
     const runCheck = only ? check : run
     void runCheck(async () => {
-      const agents = await call<Agent[]>("agents", only ? { agent: only } : {})
+      const result = await call<Agent[]>("agents", only ? { agent: only } : {})
       if (turn !== checking.current) return
-      setFound(old => only ? old?.map(a => agents.find(next => next.id === a.id) ?? a) : agents)
+      // An older discovery must not replace the result of a switch or a completed login.
+      const current = (a: Agent) => before.get(a.id) === checks.current.get(a.id)
+      const agents = result.filter(current)
+      setFound(old => only ? old?.map(a => agents.find(next => next.id === a.id) ?? a)
+        : result.map(a => current(a) ? a : old?.find(previous => previous.id === a.id) ?? a))
       for (const agent of agents) {
+        notifySwitch(agent)
         if (agent.profile) {
           const previous = profiles.current.get(agent.id)
           profiles.current.set(agent.id, agent.profile.id)
@@ -202,12 +217,25 @@ function useSelection() {
           continue
         }
         restore(agent.id)
-        if (only && agent.signedIn) toast.success(agent.name + " is signed in")
+        if (only && agent.signedIn && !agent.switchedFrom) toast.success(agent.name + " is signed in")
         if (!only && retry.has(agent.id) && agent.id === id && agent.kind === "program" && readyAgent(agent)) void read(agent.id, "all")
       }
-      if (!only && id && !agents.some(a => a.id === id)) discard(id)
+      if (!only && id && !result.some(a => a.id === id)) discard(id)
     }).finally(() => { if (turn === checking.current) checking.current = null })
   }, [windows, run, check, blocked, discard, restore, id, read])
+
+  // A temporary CLI or Keychain failure is not a sign-out. Retry only the local
+  // status check, with a finite backoff. Never run a model or initiate a login.
+  const uncertain = agents?.find(a => a.id === "claude" && unconfirmed(a))
+  const retryAccount = uncertain && (uncertain.profile?.id ?? "default")
+  const authorizing = signingIn(login.claudeLogin)
+  useEffect(() => {
+    if (!retryAccount || authorizing) return
+    const timers = [4000, 16000, 46000].map(delay => setTimeout(() => {
+      if (!document.hidden && !checking.current) discover(true, "claude")
+    }, delay))
+    return () => timers.forEach(clearTimeout)
+  }, [retryAccount, authorizing, discover])
 
   // Only the preference and the last answers are read on startup. Discovery can contact configured providers.
   useEffect(() => { if (id) void peek(id) }, [id, peek])
@@ -260,7 +288,7 @@ function useSelection() {
       if (refresh && account === profiles.current.get(agent)) void read(agent, "usage")
     }
   }
-  return { agents, discover, accountsChanged, choose, ask, busy, looking, checkingSignIn, error, unavailable, readings, peek, read, saving: write.going, ...resolved }
+  return { agents, discover, accountsChanged, choose, ask, busy, looking, checkingSignIn, error, unavailable, readings, peek, read, saving: write.going, ...login, ...resolved }
 }
 
 const Context = createContext<ReturnType<typeof useSelection> | null>(null)
@@ -278,6 +306,19 @@ export function useAgentChoice(discoverNow = false) {
   return selection
 }
 
+export function ClaudeLoginNotice() {
+  const { claudeLogin, cancelClaudeLogin } = useAgentChoice()
+  if (!claudeLogin) return null
+  if (claudeLogin.state === "failed") return <p role="alert" className="text-xm text-warning">{claudeLogin.message}</p>
+  if (!signingIn(claudeLogin)) return null
+  return <div className="flex min-w-0 flex-wrap items-center gap-2 text-xm">
+    <span role="status" className="flex min-w-0 items-center gap-2 text-muted-foreground">
+      <Spinner aria-hidden="true" />{claudeLogin.message}
+    </span>
+    <Button type="button" size="sm" variant="outline" onClick={cancelClaudeLogin}>Cancel sign-in</Button>
+  </div>
+}
+
 /** Why a saved choice cannot be used. Discovery may not know the account status. */
 export function unavailable(a?: Agent) {
   if (!a) return "Unavailable"
@@ -288,7 +329,7 @@ export function unavailable(a?: Agent) {
   }
   if (!a.installed) return "Not installed"
   if (unconfirmed(a)) return "Sign-in unconfirmed"
-  if (a.signedIn === false) return a.id === "claude" ? "CLI sign-in required" : "Sign in required"
+  if (a.signedIn === false) return "Sign in required"
   return "Unavailable"
 }
 
@@ -358,7 +399,11 @@ export function AgentFields({ task, label, disabled, defer = false, triggerRef }
   const model = modelOf(choice, reading.data?.models ?? [])
   const limit = closest(reading.data, preference?.model ?? null, useNow())
   const pendingLogin = agents?.some(a => a.id === preference?.agent && unconfirmed(a))
-  const display = pendingLogin ? "Sign-in unconfirmed" : stale ? "Unavailable" : preference ? title : looking ? "Checking agents…" : "Choose agent"
+  const signedOut = preference?.agent === "claude" && agents?.find(a => a.id === "claude" && a.installed && a.signedIn === false)
+  const account = signedOut && (signedOut.profile?.id ?? "default")
+  const waiting = signingIn(task.claudeLogin)
+  const display = pendingLogin ? "Sign-in unconfirmed" : signedOut ? (waiting ? "Signing in…" : "Sign in to Claude Code")
+    : stale ? "Unavailable" : preference ? title : looking ? "Checking agents…" : "Choose agent"
   const detail = [profileName(selected), names.model ?? reading.data?.usual, names.effort].filter(Boolean).join(" · ")
   const description = [title, detail, stale ? "Unavailable" : limit && `${limit.name} · ${Math.round(limit.used)}% used`].filter(Boolean).join(" · ")
   return <Popover.Root onOpenChange={open => { if (open) setOpened(true) }}>
@@ -385,7 +430,7 @@ export function AgentFields({ task, label, disabled, defer = false, triggerRef }
             const next = ready.find(a => a.id === id)
             if (next) choose(next)
           }}>
-            <SelectTrigger aria-label={label + " agent"} className="min-w-0"><SelectValue placeholder="Choose an agent" /></SelectTrigger>
+            <SelectTrigger aria-label={label + " agent"} className="min-w-0"><SelectValue placeholder={signedOut ? title : "Choose an agent"} /></SelectTrigger>
             <SelectContent>{ready.map(a => <SelectItem key={a.id} value={a.id}>{a.name}{a.offline ? " · local" : ""}</SelectItem>)}</SelectContent>
           </Select>
           {selected && profileName(selected) && <>
@@ -403,12 +448,20 @@ export function AgentFields({ task, label, disabled, defer = false, triggerRef }
           </>}
         </div>}
         {looking ? <p role="status" className={hint}>Checking availability…</p>
-          : pendingLogin ? <p role="status" className={hint}>Could not confirm the {title} sign-in. Refresh to check again.</p>
+          : signedOut && account ? <div className="grid min-w-0 gap-2">
+            {task.claudeLogin?.account === account && <ClaudeLoginNotice />}
+            {waiting && task.claudeLogin?.account !== account && <p role="status" className={hint}>Finish signing in to the other account in Agents.</p>}
+            {!waiting && <>
+              {profileName(signedOut) && <p className={hint}>Account · {profileName(signedOut)}</p>}
+              <Button type="button" size="sm" disabled={disabled || busy || task.checkingSignIn} onClick={() => task.loginClaude(account)}>Sign in to Claude Code</Button>
+            </>}
+          </div>
+          : pendingLogin ? <p role="status" className={hint}>Could not confirm the {title} sign-in. {preference?.agent === "claude" ? "Bluefold will retry automatically." : "Refresh to check again."}</p>
           : stale ? <p role="status" className={hint}>{title}{names.model && " · " + names.model} is unavailable. Refresh or choose another agent or model.</p>
           : agents && !ready.length ? <p className={hint}>Sign in to an agent or start a model server, then refresh.</p>
           : selected?.offline ? <p className={hint}>Local model</p>
           : selected && <UsageLine agent={title} choices={reading.data} model={preference?.model ?? null} />}
-        <ProblemNote problem={error ?? reading.problem} />
+        <ProblemNote problem={error ?? (signedOut ? null : reading.problem)} />
         <div className="flex flex-wrap items-center justify-between gap-1 border-t border-border pt-2">
           <div className="flex items-center gap-1.5">
             <Button size="icon-sm" type="button" variant="ghost" aria-label="Refresh agents" title="Refresh agents" disabled={disabled || busy || reading.asking}

@@ -7,8 +7,9 @@ import { CopyButton } from "@/components/ui/copy-button"
 import { cn } from "@/lib/utils"
 import { ago, count, moment } from "@/lib/words"
 import { closest, EffortPicker, modelOf, ModelPicker, named, PlanUsage, unread, useNow, type Choice } from "@/parts/agent-choice"
-import { AgentAccounts } from "@/parts/agent-accounts"
-import { choiceFor, profileName, readyAgent, unavailable, unconfirmed, useAgentChoice } from "@/parts/agent-switcher"
+import { AgentAccounts, TerminalFallback } from "@/parts/agent-accounts"
+import { signingIn } from "@/parts/claude-login"
+import { ClaudeLoginNotice, choiceFor, profileName, readyAgent, unavailable, unconfirmed, useAgentChoice } from "@/parts/agent-switcher"
 import { ProblemNote } from "@/parts/state"
 
 type Answer = { seconds: number; model: string | null }
@@ -44,35 +45,37 @@ function TestAgent({ agent, choice, onAsked }: { agent: Agent; choice: Choice; o
   </div>
 }
 
-function SignIn({ agent, command }: { agent: Agent; command: string }) {
-  const { discover, busy, checkingSignIn } = useAgentChoice()
-  const claude = agent.id === "claude"
+function SignIn({ command }: { command: string }) {
+  const { discover, busy } = useAgentChoice()
   return <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xm">
-    {claude && <p className="w-full text-xs leading-5 text-muted-foreground">
-      {agent.customConfig ? "Bluefold uses the Claude Code profile set by CLAUDE_CONFIG_DIR. Use the same setting in Terminal."
-        : "Bluefold uses the default Claude Code profile (~/.claude). Claude Desktop and other profiles can be signed in separately."}
-    </p>}
     <span>Run in Terminal</span>
     <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-gray-alpha-100 py-0.5 pr-0.5 pl-2">
       <code className="min-w-0 select-text font-mono text-xs">{command}</code>
       <CopyButton value={command} label="Copy sign-in command" size="icon-xs" />
     </span>
-    <Button size="sm" variant="link" onClick={() => discover(true, claude ? agent.id : undefined)} loading={claude && checkingSignIn} disabled={busy}>{claude ? "Check sign-in" : "Refresh after signing in"}</Button>
+    <Button size="sm" variant="link" onClick={() => discover(true)} disabled={busy}>Refresh after signing in</Button>
   </div>
 }
 
 export function AgentRow({ a, onAsked, open, setOpen }: { a: Agent; onAsked: () => void; open: boolean; setOpen: (open: boolean) => void }) {
-  const { choose, discover, busy, checkingSignIn, preference, stale, readings, peek, read, choice, reading: current } = useAgentChoice()
+  const { choose, discover, busy, checkingSignIn, preference, stale, readings, peek, read, choice, reading: current, claudeLogin, loginClaude } = useAgentChoice()
   const details = useId(), now = useNow()
   const isDefault = a.id === preference?.agent
   const ready = readyAgent(a)
   const program = ready && a.kind === "program" ? a.id : null
   const namedProfile = a.profile && a.profile.id !== "default"
-  const signIn = a.kind === "program" && a.installed && a.signedIn === false && !namedProfile && a.signIn
+  const signedOut = a.kind === "program" && a.installed && a.signedIn === false
+  const browser = signedOut && a.id === "claude"
+  const signIn = signedOut && !browser && !namedProfile && a.signIn
+  const account = a.profile?.id ?? "default"
+  const auth = a.id === "claude" ? claudeLogin : null
+  const pending = signingIn(auth)
+  const activeLogin = auth?.account === account
+  const showNotice = pending && (!open || activeLogin) || activeLogin && auth.state === "failed" && browser
   const accounts = a.profile && a.installed
   const uncertain = unconfirmed(a)
-  const awaitingLogin = a.id === "claude" && (signIn || uncertain) && (open || isDefault)
-  // Only while the sign-in instructions are visible. No polling or test prompts.
+  const awaitingLogin = !pending && (browser || uncertain && a.id === "claude") && (open || isDefault)
+  // Browser login already tracks completion. A manual sign-in can finish in another window.
   useEffect(() => {
     if (!awaitingLogin) return
     const check = () => discover(true, "claude")
@@ -91,14 +94,14 @@ export function AgentRow({ a, onAsked, open, setOpen }: { a: Agent; onAsked: () 
 
   const subtitle = a.kind === "server" ? [a.offline ? "Local" : "Server", ready && a.models && count(a.models.length, "model")]
     : [ready && (a.account || (a.signedIn === null ? "Installed" : "Ready")), !isDefault && ready && (names.model ?? data?.usual), !isDefault && ready && names.effort]
-  const info = [profileName(a), issue, ...subtitle].filter(Boolean).join(" · ")
+  const info = [profileName(a), activeLogin && pending ? "Signing in…" : issue, ...subtitle].filter(Boolean).join(" · ")
   const showModel = isDefault && ready && data?.takesModel !== false
   const load = program && !data && !reading.problem && <Button size="sm" variant="outline" loading={asking} className="justify-self-start" onClick={() => void read(program, "all")}>Load models and usage</Button>
-  const setup = !ready && !signIn && !uncertain && !accounts && a.link
-  const hint = uncertain ? a.name + " didn’t return a clear sign-in status. Check again in Agents."
+  const setup = !ready && !browser && !signIn && !uncertain && !accounts && a.link
+  const hint = uncertain ? a.id === "claude" ? "Bluefold couldn’t confirm your sign-in. It will check again automatically." : a.name + " didn’t return a clear sign-in status. Check again in Agents."
     : a.kind === "server" && !ready && !a.note ? "Start the server with a model, then refresh agents." : a.note
   const facts = [a.version && `Version ${a.version}`, models.length > 0 && program && count(models.length, "model"), a.kind === "program" && (!ready || !a.account) && a.plans, hint].filter(Boolean)
-  const canExpand = accounts || ready || !!facts.length || !!signIn && !isDefault
+  const canExpand = accounts || browser || ready || !!facts.length || !!signIn && !isDefault
   const Chevron = open ? ChevronDown : ChevronRight
   return <li className={cn("min-w-0 text-xm [overflow-wrap:anywhere]", isDefault && "rounded-(--radius-panel) border border-border bg-card px-4 py-1")}>
     <div className="flex min-w-0 items-center gap-2 py-2.5">
@@ -120,15 +123,18 @@ export function AgentRow({ a, onAsked, open, setOpen }: { a: Agent; onAsked: () 
         {!open && program && !limit && !!data?.usage?.windows.length && data.usageAt && <span className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex"><Gauge aria-hidden="true" className="size-3.5" />Usage · {ago(data.usageAt, now)}</span>}
         {canExpand && <Chevron aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />}
       </button>
-      {uncertain && <Button size="sm" variant="outline" loading={checkingSignIn} disabled={busy} onClick={() => discover(true, a.id)}>Check sign-in</Button>}
+      {uncertain && !pending && <Button size="sm" variant="outline" loading={checkingSignIn} disabled={busy} onClick={() => discover(true, a.id)}>Check sign-in</Button>}
+      {browser && !pending && <Button size="sm" disabled={busy || checkingSignIn} onClick={() => loginClaude(account)}>Sign in</Button>}
       {isDefault ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => choose(null)}>Clear default</Button>
         : ready ? <Button size="sm" variant="outline" aria-label={`Set ${a.name} as default`} disabled={busy} onClick={() => choose(a)}>Set default</Button>
+        : browser || uncertain && a.id === "claude" || pending ? null
         : signIn || accounts ? <Button size="sm" variant="outline" aria-expanded={open} aria-controls={details} onClick={() => setOpen(!open)}>{signIn ? "How to sign in" : "Accounts"}</Button>
         : null}
       {setup && !isDefault && <Button asChild size="sm" variant="outline"><a href={setup} target="_blank" rel="noreferrer" aria-label={`Set up ${a.name}`}>Set up<ExternalLink aria-hidden="true" /></a></Button>}
     </div>
-    {isDefault && (showModel || signIn || issue) && <div className="grid min-w-0 gap-2 pb-3 sm:pl-8">
-      {signIn ? <SignIn agent={a} command={signIn} /> : issue && <p className="flex items-start gap-1.5 text-xs text-warning"><TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+    {showNotice && <div className="pb-3 sm:pl-8"><ClaudeLoginNotice /></div>}
+    {isDefault && (showModel || signIn || issue && !browser) && <div className="grid min-w-0 gap-2 pb-3 sm:pl-8">
+      {signIn ? <SignIn command={signIn} /> : issue && <p className="flex items-start gap-1.5 text-xs text-warning"><TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
         {showModel ? `Choose a model to replace ${preference.model ?? "the missing model"}.` : hint || "Finish setup and refresh agents, or choose another default."}</p>}
       {setup && <Button asChild size="sm" variant="outline" className="justify-self-start"><a href={setup} target="_blank" rel="noreferrer">Set up {a.name}<ExternalLink aria-hidden="true" /></a></Button>}
       {showModel && <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -139,7 +145,12 @@ export function AgentRow({ a, onAsked, open, setOpen }: { a: Agent; onAsked: () 
       {program && !open && reading.problem && <ProblemNote problem={reading.problem} />}
     </div>}
     <div id={details} hidden={!open} className="grid min-w-0 gap-3 pb-3 sm:pl-8">
-      {!isDefault && signIn && <SignIn agent={a} command={signIn} />}
+      {!isDefault && signIn && <SignIn command={signIn} />}
+      {browser && !pending && <div className="grid min-w-0 gap-1.5">
+        <p className="text-xs leading-5 text-muted-foreground">Claude Code signs in separately from Claude Desktop. Approve access in your browser and Bluefold will reconnect automatically.</p>
+        {a.signIn && <TerminalFallback command={a.signIn} label="Copy sign-in command" customConfig={a.customConfig && !namedProfile}
+          busy={busy || checkingSignIn} check={() => discover(true, a.id)} />}
+      </div>}
       {open && accounts && <AgentAccounts agent={a} />}
       {!!facts.length && <p className="text-xs leading-5 text-muted-foreground">{facts.join(" · ")}</p>}
       {a.models && !!a.models.length && <p className="text-xs text-muted-foreground">{a.models.join(", ")}</p>}

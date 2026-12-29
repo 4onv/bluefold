@@ -172,12 +172,12 @@ Choose **Agent → Evidence → Regression**. Select the baseline and candidate,
 
 ### Switch agents
 
-1. Sign in through your agent’s own program. On Windows, [restart with WSL 2](#train-with-wsl-2) first.
+1. On Windows, [restart with WSL 2](#train-with-wsl-2) first. For Claude Code, choose **Agents → Claude Code → Sign in** and approve access in your browser. Bluefold verifies the sign-in automatically. For other agents, sign in through the agent’s own program.
 2. In **Settings → Agents**, choose a default program or model server, model and reasoning effort. A program can also accept a typed model ID. Choose **No agent** to clear the saved choice.
 3. Open a task such as **Agent review**. Select the assistant beside **Send for review**. You can change the model and reasoning effort here without changing the default for other tasks.
 4. Use **Set as default** to save the current choice for new tasks. Running jobs keep their original settings. Review the message and the recipient before sending.
 
-If an agent is missing, choose **Manage agents** to check setup. After signing in, choose **Refresh agents**. If your saved agent is unavailable, choose another explicitly.
+If an agent is missing, choose **Manage agents** to check setup. If Claude Code signs out while selected, open the task’s agent menu and choose **Sign in to Claude Code**. Your draft stays in place. You can also [add a backup account](reference.md#switch-accounts) and enable automatic switching for new requests.
 
 For example, ask Codex to review a trace, then switch to Claude Code to study a paper. **Post-training → Plan runs** starts with **Fixed plan**. Choose **Use agent** if you want the selected agent to propose settings. See [agent setup](../README.md#your-agent-your-own-sign-in).
 

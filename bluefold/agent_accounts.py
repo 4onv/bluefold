@@ -249,8 +249,8 @@ def _cooldown(reset):
     return math.ceil(min(reset, now + 7 * 86400))
 
 
-def rotate(profile, eligible, reset=None, exclude=()):
-    """Only after a confirmed limit. Never hold the settings lock while probing a CLI.
+def rotate(profile, eligible, reset=None, exclude=(), *, signed_out=False):
+    """After a confirmed limit or sign-out. Never hold the settings lock while probing a CLI.
 
     A late request must not override a manual switch, a settings change or a
     concurrent rotation. Only the winning caller can return the new profile.
@@ -258,6 +258,16 @@ def rotate(profile, eligible, reset=None, exclude=()):
     agent = profile.agent
     state = _load(agent)
     if not state["autoSwitch"] or _profile(agent, state, state["active"]) != profile:
+        return None
+
+    def signing_in(account):
+        if agent != "claude":
+            return False
+        from . import agent_login
+
+        return agent_login.pending(account)
+
+    if signing_in(profile):
         return None
     ids = ["default", *state["accounts"]]
     start = ids.index(profile.id)
@@ -270,14 +280,19 @@ def rotate(profile, eligible, reset=None, exclude=()):
             continue
         if candidate.id != "default" and (not Path(candidate.directory).is_dir() or Path(candidate.directory).is_symlink()):
             continue
-        if eligible(candidate) is True:
+        if not signing_in(candidate) and eligible(candidate) is True:
             next_id = key
             break
+    if signed_out and not next_id:
+        return None
     with locked(_path(agent).with_suffix(".lock")):
         state = _load(agent)
         if not state["autoSwitch"] or _profile(agent, state, state["active"]) != profile:
             return None
-        state["limits"][profile.id] = _cooldown(reset)
+        if signing_in(profile) or (next_id and signing_in(_profile(agent, state, next_id))):
+            return None
+        if not signed_out:  # A reauthorized account is immediately eligible again.
+            state["limits"][profile.id] = _cooldown(reset)
         if next_id:
             state["active"] = next_id
         _save(agent, state)

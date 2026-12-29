@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import agents, api, endpoint, papers, reading
+from . import agent_login, agents, api, endpoint, papers, reading
 from .engine import Problem
 from .engine.files import home, read_json
 
@@ -266,5 +266,6 @@ def serve(project=None, port=None, browser=True, tools=False, *, desktop=None):
         print("\nClosed. Runs go on.", file=sys.stderr)
     finally:
         window.server_close()
+        agent_login.shutdown()
         if (read_json(mark) or {}).get("key") == window.key:
             mark.unlink(missing_ok=True)

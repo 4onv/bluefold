@@ -165,6 +165,7 @@ def test_check_only_claude_without_revealing_the_profile(programs, monkeypatch):
     (1, b'{"loggedIn":true}', None),
     (1, b'{"loggedIn":"false"}', None),
     (1, b'{"loggedIn":', None),
+    (1, b'{"loggedIn":false,"error":"unavailable"}', None),
     (1, b'{"loggedIn":false}', False),
     (0, b'{"loggedIn":true,"authMethod":"claude.ai"}', True),
 ])
@@ -172,6 +173,14 @@ def test_claude_confirms_a_negative_with_a_complete_status(monkeypatch, code, re
     # The first check missed the login. Never parse diagnostics on stderr as an account.
     responses = iter([(1, b'{"loggedIn":false}', b''), (code, result, b'{"loggedIn":false}')])
     monkeypatch.setattr(agents.programs, "run", lambda *a, **kw: next(responses))
+    assert agents.claude_account("claude")[0] is expected
+    assert not list(responses)
+
+
+@pytest.mark.parametrize("retry, expected", [(True, True), (False, None), (None, None)])
+def test_claude_retries_an_inconclusive_status_without_forcing_login(monkeypatch, retry, expected):
+    responses = iter([(None, None), (retry, "Claude Max plan" if retry else None)])
+    monkeypatch.setattr(agents, "_claude_status", lambda _: next(responses))
     assert agents.claude_account("claude")[0] is expected
     assert not list(responses)
 
