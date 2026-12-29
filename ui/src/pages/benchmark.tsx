@@ -11,6 +11,7 @@ import { clearSweep, currentSweep, observedEndpoint, proposedLevels, type SweepS
 import { count } from "@/lib/words"
 import { BenchmarkResults, type Summary } from "@/parts/benchmark-results"
 import { VllmReport } from "@/parts/vllm-report"
+import { InferenceWalkthrough } from "@/parts/inference-walkthrough"
 import { type SweepExample, OptimizationResults, VerificationResults, type Optimization, type OptimizationView, type Verification } from "@/parts/optimization-results"
 import { defaultPlan, invalidLimit, LevelButtons, Numeric, OptimizationSetup, PlanSummary, sampleHosts, type Plan } from "@/parts/optimization-setup"
 import { ProblemNote } from "@/parts/state"
@@ -405,11 +406,17 @@ function OfflineLinks() {
 function Example() {
   const windows = useNativeWindows()
   const [view, setView] = useState<OptimizationView>({})
-  const { data, problem } = useCall<SweepExample>("benchmark_example")
+  const [playing, play] = useState(false)
+  const { data, problem } = useCall<SweepExample>("benchmark_example", { limits: { goal: "goodput" } })
+  if (playing && data) return <>
+    <PageHeader title="Inference investigation" description="Offline walkthrough · Simulated traffic · Receipt 8B" />
+    <InferenceWalkthrough sample={data} close={() => play(false)} />
+  </>
   return <>
     <PageHeader title="Inference example" description="Simulated refund service · Eight tasks · No model requests or saved results."
       actions={<>
         <Button size="sm" variant="ghost" asChild><a href={at("inference")}>Back to inference</a></Button>
+        <Button size="sm" disabled={!data} onClick={() => play(true)}>Watch investigation</Button>
         {!windows && <Button size="sm" variant="outline" asChild><a href={at("benchmark", "optimize")}>Optimize inference<ArrowRight /></a></Button>}
       </>} />
     <ProblemNote problem={problem} />
