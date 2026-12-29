@@ -144,7 +144,7 @@ Tabs, unsaved drafts and conversations stay in the current window. Save notes or
 Select a result or saved paper and choose **Open reader**. The top bar keeps **Overview**, **Text** and **PDF** within reach. The first time you choose Text or PDF, Bluefold saves the paper and requests that format from arXiv. Once downloaded, both copies work offline. Switching views preserves draft notes.
 
 - **Overview** shows the abstract first. Expand long author lists, review an optional agent guide or write private notes.
-- **Text** gives you a single column with adjustable type. Open **Contents** to jump to a section. The footer shows your section, scroll progress and estimated reading time remaining. Bluefold typesets supported formulas and keeps unrecognized expressions as plain text. Click a figure to enlarge it, then choose **Zoom in** or **Fit image**. Use **PDF** if arXiv has no HTML version or a diagram is missing.
+- **Text** gives you a single column with adjustable type. Open **Contents** to jump to a section. The footer shows your section, scroll progress and estimated reading time remaining. Bluefold typesets supported formulas and keeps unrecognized expressions as plain text. Click a figure to enlarge it. Press **+** or **−** to zoom, drag to pan and press **0** to fit. Use **PDF** if arXiv has no HTML version or a diagram is missing.
 - **PDF** shows the original pages. Jump by page number or use **Contents** when the file includes an outline. Follow an internal citation and choose **Back to page** to return. Open **Zoom options** to fit the width, fit a page or use actual size. Click the percentage to reset. Trackpad pinch also works.
 
 On an older text copy, choose **Load figures from arXiv** below the title. Bluefold checks that the article still matches your saved text before adding figures. Your notes, highlights and passages stay in place.
@@ -168,7 +168,7 @@ Select a post and choose **Open reader** to read it in the window. Bluefold down
 - Jump between headings with **Contents**. After following an internal reference, choose **Back to passage** to continue reading. Saved posts remember your approximate scroll position.
 - **Original** opens the post in your browser. Use it for paid posts, where a blog only sends the free part. A video, an interactive page or a chart that only the blog itself can draw leaves a link in its place.
 - Figures fit the reading column and tall images fit within the reading area. Small icons stay in line with the text. Use **Aa** to adjust the font, size, spacing or column width.
-- Click a standalone image or focus it and press Enter to enlarge it. **Zoom in** starts at the top of a long screenshot so you can scroll down through it. Choose **Fit image** to see the whole figure and press Escape to return. The viewer uses the downloaded image and shows a still frame for animations. Linked images keep their original links.
+- Click an image or focus it and press Enter to enlarge it. Zoom in and out with **+** and **−**, then drag to inspect a detail. Long screenshots start at the top when you zoom in. Choose **Fit image** or press **0** to see the whole figure. Escape returns to your reading position. The viewer uses the downloaded image and shows a still frame for animations. When a thumbnail links to an image file, **Open original image** opens that link separately.
 - A post you save from the list is available offline once you have opened it. The library then shows **Offline page**.
 - A post that you read but did not save is deleted at the first refresh after a day.
 
@@ -186,11 +186,11 @@ Use the arrows to move between paragraphs. The panel keeps up to 100 translation
 
 ## Ask about a paper or post
 
-Open **Ask agent** in a preview or the full reader and ask your question. **Summarize paper** or **Summarize post** fills in a draft. By default, the assistant includes the title and the available abstract or post summary. Expand the row above the question to review exactly which parts of the document will be shared. Choose **Remove document** to chat without it. **Include paper** or **Include post** restores it.
+Open **Ask agent** in a preview or the full reader and ask your question. **Summarize paper** or **Summarize post** fills in a draft. By default, the assistant includes the title and the available abstract or post summary. In a full blog post, a summary question also draws on excerpts from the beginning, middle and end when available. Expand the row above the question to review exactly which parts of the document will be shared. Choose **Remove document** to chat without it. **Include paper** or **Include post** restores it.
 
-For more specific questions, Bluefold searches the open text, PDF or post on this computer. Ask about a term or a page, such as *What did the authors measure on page 4?* It can include up to three matching passages of 1,200 characters each, along with the title and up to 4,000 characters of summary. Without a summary, it can use the opening passage. The page buttons under a reply jump to the PDF pages shared with the agent.
+For more specific questions, Bluefold searches the open text, PDF or post on this computer. Ask about a term, a numbered page or *this page*. In a PDF the preview follows the current page until you send. It can include up to three matching passages of 1,200 characters each, along with the title and up to 4,000 characters of summary. Without a summary, it can use the opening passage. The page buttons under a reply jump to the PDF pages shared with the agent.
 
-Search uses keywords and a small set of Chinese and English research terms. It can miss matches, especially in scans or long documents. It reads up to 300 PDF pages and about two million characters. If only the title or abstract is available, select a passage to ask about details.
+Search uses keywords and a small set of Chinese and English research terms. It can miss matches, especially in scans or long documents. A general search covers up to 300 PDF pages and about two million characters. A specific page request goes directly to that page. If only the title or abstract is available, select a passage to ask about details.
 
 Selecting text opens **Reading assistant** beside the source or below it in a narrow window. Your Notes draft stays intact. In **Bilingual reading**, selections stay in the translation panel until you choose **Ask agent**. You can quote text across PDF pages for chat. For a highlight, saved evidence or an experiment, select text on a single page.
 

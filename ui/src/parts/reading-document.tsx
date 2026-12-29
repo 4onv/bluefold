@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type RefObject } from "react"
+import { useEffect, useMemo, useState, useSyncExternalStore, type RefObject } from "react"
 import { ChevronDown, FileText, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { needsPassages, rankPassages, type ReadingPassage } from "@/lib/reading-context"
+import { needsPassages, pageQuestion, query, rankPassages, type ReadingPassage } from "@/lib/reading-context"
 import type { ExcerptInput } from "@/parts/excerpt"
 import type { ReaderPdf } from "@/parts/pdf"
 import type { Paper, Post } from "@/parts/research"
@@ -42,26 +42,37 @@ function articleText(root: Element, post: boolean) {
   return parts
 }
 
-// Read once per open view, never fetch a different rendition on behalf of chat.
+const noPage = () => undefined
+const noSubscription = () => noPage
+
+// Never fetch a different rendition on behalf of chat.
 // The Assistant is keyed by project, document and view.
 export function useReaderDocument({ source, mode, container, pdf }: ReaderSource, enabled: boolean, question: string, previous?: string) {
   const paper = "ref" in source
   const title = clip(source.title, 500)
   const summary = clip(paper ? source.abstract : source.summary, 4000)
-  const [index, setIndex] = useState<{ pdf?: ReaderPdf; parts: ReadingPassage[] }>()
+  const [index, setIndex] = useState<{ pdf?: ReaderPdf; page?: number; parts: ReadingPassage[] }>()
   const [timedOut, setTimedOut] = useState(false)
   const full = mode === "pdf" || mode === "text" || mode === "post"
+  const fullPost = mode === "post"
+  const active = enabled && question ? pdf : undefined
+  const current = useSyncExternalStore(active?.subscribe ?? noSubscription, active?.currentPage ?? noPage)
+  const lookup = pageQuestion(question, current)
+  const page = active ? query(lookup, previous).page ?? undefined : undefined
+  const needed = enabled && full && needsPassages(lookup, summary, previous, fullPost)
+  const parts = index && index.pdf === pdf && (index.page === page ||
+    (index.page === undefined && index.parts.some(p => p.page === page))) ? index.parts : undefined
   useEffect(() => {
-    if (!enabled || !full || (index && index.pdf === pdf)) return
+    if (!enabled || !full || parts || (mode === "pdf" && !needed)) return
     setTimedOut(false)
     const controller = new AbortController()
     let closed = false
     const done = (parts: ReadingPassage[]) => {
-      if (!closed) setIndex({ pdf, parts })
+      if (!closed) setIndex({ pdf, page, parts })
     }
     let observer: MutationObserver | undefined
     if (mode === "pdf") {
-      if (pdf) void pdf.read(controller.signal).then(done, () => done([]))
+      if (pdf) void pdf.read(controller.signal, page).then(done, () => done([]))
     } else {
       const view = container.current
       const check = () => {
@@ -88,15 +99,19 @@ export function useReaderDocument({ source, mode, container, pdf }: ReaderSource
       observer?.disconnect()
       controller.abort()
     }
-  }, [enabled, full, index, mode, container, pdf])
+  }, [enabled, full, needed, parts, mode, container, pdf, page])
 
-  const parts = index?.pdf === pdf ? index?.parts : undefined
-  const passages = useMemo(() => enabled && parts ? rankPassages(parts, question, summary, previous) : [],
-    [enabled, parts, question, summary, previous])
+  const passages = useMemo(() => enabled && parts ? rankPassages(parts, lookup, summary, previous, fullPost) : [],
+    [enabled, parts, lookup, summary, previous, fullPost])
   const context: SharedDocument | undefined = enabled && title
     ? { kind: paper ? "paper" : "post", title, summary, passages } : undefined
-  const searching = !!context && full && !parts && !timedOut && needsPassages(question, summary, previous)
-  return { context, searching }
+  const searching = !!context && needed && !parts && !timedOut
+  let notice = ""
+  if (context && needed && !searching && !parts?.length) {
+    const missing = page !== undefined ? `No readable text on page ${page}.` : fullPost ? "Post text unavailable." : "Paper text unavailable."
+    notice = missing + " " + (!summary ? "Using the title only." : fullPost ? "Using the title and feed summary." : "Using the title and abstract.")
+  }
+  return { context, searching, notice }
 }
 
 function summaryLabel(doc: SharedDocument) {
@@ -137,7 +152,7 @@ export function DocumentControl({ context, paper, searching, toggle }: {
         </div>)}
       </div>
     </details>
-    {searching && <span role="status" className="py-1 text-muted-foreground">Searching…</span>}
+    {searching && <span role="status" className="py-1 text-muted-foreground">{paper ? "Searching…" : "Reading post…"}</span>}
     <Button variant="ghost" size="icon-xs" aria-label="Remove document" title="Ask without sharing this document" onClick={toggle}><X /></Button>
   </div>
 }

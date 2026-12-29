@@ -354,7 +354,7 @@ function Assistant(props: Source & {
     history.unshift({ question: turn.question, answer: turn.answer })
   }
   const question = draft.trim()
-  const { context, searching } = useReaderDocument(props, open && share, question, history.at(-1)?.question)
+  const { context, searching, notice } = useReaderDocument(props, open && share, question, history.at(-1)?.question)
   if (!open) return null
 
   const tooLong = !!excerpt && excerpt.quote.length > limit
@@ -519,6 +519,7 @@ function Assistant(props: Source & {
       <TurnInput turn={live} limit={1500} steerLimit={1500 - question.length} />
     </div> : <div className="assistant-footer">
       {!excerpt && <DocumentControl context={context} paper={paper} searching={searching} toggle={toggleDocument} />}
+      {notice && <p role="status" className="mb-2 text-xs text-muted-foreground">{notice}</p>}
       {question.length > 1500 && <p role="alert" className="mb-1 text-xs text-destructive">Shorten your question to 1,500 characters.</p>}
       <div className="assistant-compose">
         <Textarea ref={input} aria-label={excerpt ? "Ask about this passage" : "Ask a question"} dir="auto"

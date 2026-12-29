@@ -109,7 +109,12 @@ export default function Post({ html, id, url, failed, offline = false }: { html:
   const text = useMemo(() => {
     try {
       const found = article(html, id, url, offline)
-      return (inert(found).body.textContent ?? "").trim().length < 200 ? null : found
+      const { body } = inert(found)
+      if ((body.textContent ?? "").trim().length >= 200) return found
+      // A chart and its caption can be the entire post. Still reject empty
+      // shells and menus with a logo but no body copy.
+      return body.querySelector("img[src]") && [...body.querySelectorAll("p, figcaption")].some(part =>
+        !part.closest("a") && part.textContent?.trim()) ? found : null
     } catch { return null }
   }, [html, id, url, offline])
 
@@ -123,8 +128,18 @@ export default function Post({ html, id, url, failed, offline = false }: { html:
         target.setAttribute("data-inline", "")
         return
       }
-      if (target.closest("a[href], summary")) return
+      if (target.closest("summary")) return
       if (!target.closest("figure") && Math.max(target.naturalWidth, target.naturalHeight) < 48) return
+      const link = target.closest<HTMLAnchorElement>("a[href]")
+      if (link) {
+        // Keep ordinary links intact. For a linked thumbnail, the local viewer
+        // only uses the decoded image. Opening the source stays a separate action.
+        if (link.protocol !== "https:" || !/\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(link.pathname) ||
+          link.textContent?.trim() || link.querySelectorAll("img").length !== 1) return
+        link.before(...link.childNodes)
+        link.setAttribute("data-image-source", "")
+        link.setAttribute("aria-label", "Open original image")
+      }
       target.tabIndex = 0
       target.setAttribute("role", "button")
       target.setAttribute("aria-haspopup", "dialog")

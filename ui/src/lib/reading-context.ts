@@ -27,8 +27,17 @@ function clipped(text: string, length: number) {
   return text.slice(0, length).replace(/[\uD800-\uDBFF]$/, "").trim()
 }
 
-function query(question: string, previous = "") {
-  const page = question.match(/(?:\bpage\s*|\bp\.\s*)(\d{1,5})\b|第\s*(\d{1,5})\s*页/i)
+const numberedPage = /(?:\bpage\s*|\bp\.\s*)(\d{1,5})\b|第\s*(\d{1,5})\s*页/i
+
+// Resolve relative references only for local retrieval. Keep the user's
+// original wording in the message and the conversation history.
+export function pageQuestion(question: string, current?: number) {
+  if (!current || numberedPage.test(question)) return question
+  return question.replace(/\b(?:this|current) page\b|这(?:一)?页|当前页|本页/i, " page " + current + " ")
+}
+
+export function query(question: string, previous = "") {
+  const page = question.match(numberedPage)
   const terms = new Set<string>()
   const topic = page ? question.replace(page[0], " ") : question
   for (const { segment } of words.segment(topic.toLowerCase())) {
@@ -42,16 +51,47 @@ function query(question: string, previous = "") {
   return { terms: [...terms], page: page ? Number(page[1] ?? page[2]) : null }
 }
 
-export function needsPassages(question: string, summary: string, previousQuestion?: string) {
+// A feed description is usually a teaser. For a full post, draw from across
+// the article while retaining the section of each excerpt in the preview.
+const overviewWords = new Set("brief concise short whole full entire summarise tl dr 博文 全文 要点 大意 简要 简单 总结一下 写的 讲述".split(" "))
+
+function postOverview(parts: ReadingPassage[], summary: string): ReadingPassage[] {
+  const chunks: ReadingPassage[] = []
+  const seen = new Set<string>()
+  for (const part of parts) {
+    const section = clipped(clean(part.section), 200)
+    const body = clean(part.text)
+    // Pack consecutive short paragraphs from the same section. A post may
+    // also arrive as one unbroken block, so retain its middle and ending.
+    for (let offset = 0; offset < body.length;) {
+      const end = offset + limit
+      const next = /[\uDC00-\uDFFF]/.test(body[end]) ? end - 1 : end
+      const text = body.slice(offset, next).trim()
+      offset = next
+      const key = text.toLowerCase()
+      if (!text || summary.includes(key) || seen.has(key)) continue
+      seen.add(key)
+      const last = chunks.at(-1)
+      if (last && last.section === section && last.text.length + 1 + text.length <= limit) last.text += "\n" + text
+      else chunks.push({ page: null, section, text })
+    }
+  }
+  if (chunks.length <= 3) return chunks
+  return [chunks[0], chunks[Math.floor(chunks.length / 2)], chunks[chunks.length - 1]]
+}
+
+export function needsPassages(question: string, summary: string, previousQuestion?: string, fullPost = false) {
   if (!question.trim()) return false
+  if (fullPost) return true
   const { terms, page } = query(question, previousQuestion)
   return !clean(summary) || !!terms.length || page !== null
 }
 
-export function rankPassages(parts: ReadingPassage[], question: string, summary: string, previousQuestion?: string): ReadingPassage[] {
+export function rankPassages(parts: ReadingPassage[], question: string, summary: string, previousQuestion?: string, fullPost = false): ReadingPassage[] {
   if (!question.trim()) return []
   const { terms, page } = query(question, previousQuestion)
   const overview = clean(summary).toLowerCase()
+  if (fullPost && page === null && terms.every(word => overviewWords.has(word))) return postOverview(parts, overview)
   if (overview && !terms.length && page === null) return []
   const patterns = terms.map(term => {
     // The term filter admits only letters and numbers, never regex syntax.

@@ -113,5 +113,14 @@
 }
 .post img[tabindex="0"] { cursor: zoom-in; }
 .post img[tabindex="0"]:focus-visible { outline: 2px solid var(--action); outline-offset: 3px; }
+.post :is(img, picture):has(+ a[data-image-source]) { margin-bottom: 0; }
+.post a[data-image-source] {
+  display: block;
+  width: fit-content;
+  margin: .35em auto 0;
+  font-size: .84em;
+}
+/* Keep the viewer action out of the article text, search and annotations. */
+.post a[data-image-source]::after { content: attr(aria-label) " ↗"; }
 /* Transparent diagrams often use dark strokes. Keep the backing off inline icons. */
 .dark .post img:not([data-inline]) { background: #fafafa; }

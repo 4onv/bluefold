@@ -24,16 +24,23 @@ type Item = { title: string; dest: string | unknown[] | null; items: Item[] }
 type Entry = { title: string; dest: string | unknown[]; depth: number }
 type Spot = { pageNumber: number; left: number; top: number }
 type ReaderPage = { text: string; page: number; section: string }
-export type ReaderPdf = { read: (signal: AbortSignal) => Promise<ReaderPage[]>; goTo: (page: number) => void }
+export type ReaderPdf = {
+  read: (signal: AbortSignal, onlyPage?: number) => Promise<ReaderPage[]>
+  goTo: (page: number) => void
+  currentPage: () => number
+  subscribe: (changed: () => void) => () => void
+}
 
 // Read only on demand. Keep the text with the open document so follow-ups
 // can reuse it without starting a second PDF.js job or touching rendered pages.
 function pageReader(pdf: PDFDocumentProxy, closed: AbortSignal): ReaderPdf["read"] {
   const cache = new Map<number, string>()
-  return async signal => {
+  return async (signal, onlyPage) => {
     const pages: ReaderPage[] = []
     let remaining = 2_000_000
-    for (let page = 1; page <= Math.min(pdf.numPages, 300) && remaining > 0; page++) {
+    if (onlyPage !== undefined && (onlyPage < 1 || onlyPage > pdf.numPages)) return []
+    const last = onlyPage ?? Math.min(pdf.numPages, 300)
+    for (let page = onlyPage ?? 1; page <= last && remaining > 0; page++) {
       if (closed.aborted || signal.aborted) break
       let text = cache.get(page)
       if (text === undefined) {
@@ -51,7 +58,7 @@ function pageReader(pdf: PDFDocumentProxy, closed: AbortSignal): ReaderPdf["read
             if (text.length >= limit) break
           }
           text = text.slice(0, limit).trim()
-          cache.set(page, text)
+          if (page <= 300 && onlyPage === undefined) cache.set(page, text)
         } catch { continue } // A damaged page shouldn't hide the rest of the paper.
       }
       if (text) {
@@ -190,6 +197,11 @@ export default function Pdf({ url, title, page: start, onPage, onReaderPdf, lead
       setOpen({ viewer, links, bus, pages: viewer.pagesCount })
       onReaderPdf?.({
         read: pageReader(pdf, over.signal),
+        currentPage: () => viewer.currentPageNumber,
+        subscribe(changed) {
+          bus.on("pagechanging", changed)
+          return () => bus.off("pagechanging", changed)
+        },
         goTo(page) {
           if (over.signal.aborted || !Number.isInteger(page) || page < 1 || page > pdf.numPages) return
           links.goToPage(page)

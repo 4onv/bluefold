@@ -106,6 +106,10 @@ page = """<html><head><title>How we measure agents</title><script>MathJax = {tex
 """ + "<p>Each run starts from the same state, and each answer is kept with the version of the agent that gave it.</p>" * 12 + """<h2>Notes</h2><p id="note">The first note.</p></article></body></html>"""
 read = []
 def once(url, source):
+    if url == "https://lab.example/2":
+        return """<article><figure><a href="/full.PNG?size=large"><img src="/detail.png" alt="各版本的准确率"></a>
+            <figcaption>在相同任务上比较各版本的表现。</figcaption></figure>
+            <p><a href="/report?file=graph.png"><img src="/wide.png" alt="Read report"></a></p></article>"""
     assert not read, "A page is downloaded once"
     read.append(url)
     return page
@@ -417,8 +421,27 @@ try {
     await button("For you").click()
     await page.getByText(/^Save papers and posts that interest you/).waitFor()
 
-    // A post is read in the window, with all its text and pictures. Its page can neither run anything nor change the window.
     await button("Evaluation").click()
+    // A captioned chart is enough for a short post. Only a link to an image
+    // gets a separate local viewer, even if another URL mentions a .png.
+    await page.getByRole("button", { name: /^Measuring agents twice/ }).click()
+    await button("Open reader").click()
+    await see("在相同任务上比较各版本的表现。")
+    const linked = button("Enlarge 各版本的准确率")
+    await linked.press("Space")
+    const chartPreview = page.getByRole("dialog", { name: "各版本的准确率" })
+    await chartPreview.waitFor()
+    await page.keyboard.press("Escape")
+    await chartPreview.waitFor({ state: "hidden" })
+    await page.waitForFunction(el => document.activeElement === el, await linked.elementHandle())
+    await page.keyboard.press("Tab")
+    const originalImage = page.getByRole("link", { name: "Open original image" })
+    assert.ok(await originalImage.evaluate(el => document.activeElement === el))
+    assert.deepEqual(await leads(originalImage), ["https://lab.example/full.PNG?size=large", "_blank", "noreferrer"])
+    assert.deepEqual(await leads(page.getByRole("link", { name: "Read report" })), ["https://lab.example/report?file=graph.png", "_blank", "noreferrer"])
+    await button("Back").click()
+
+    // A post is read in the window, with all its text and pictures. Its page can neither run anything nor change the window.
     await page.getByRole("button", { name: /^How we measure agents/ }).click()
     await button("Open reader").click()
     const post = page.locator(".post"), sideways = () => page.getByRole("region", { name: "How we measure agents" }).evaluate(box => box.scrollWidth - box.clientWidth)
@@ -435,8 +458,9 @@ try {
     await button("Summarize post").click()
     assert.ok(await chat.inputValue())
     assert.equal(documents.length, 0, "Suggested questions only fill the draft")
-    await chat.fill("What does the judge know?")
     await assistant.locator("summary").filter({ hasText: "Title & summary" }).click()
+    await assistant.locator('[aria-label="Document preview"]').getByText(/Agents are measured on the same tasks/).waitFor()
+    await chat.fill("What does the judge know?")
     await assistant.locator('[aria-label="Document preview"]').getByText(/The judge does not know/).waitFor()
     await chooseReviewer("Reading")
     await chat.press("Enter")
@@ -492,8 +516,31 @@ try {
     const initial = await imageWidth()
     assert.ok(initial > 0)
     await button("Zoom in").click()
-    assert.ok(await imageWidth() > initial)
+    const firstZoom = await imageWidth()
+    assert.ok(firstZoom > initial)
+    const view = enlarged.locator(".reading-image-view")
+    const frame = await view.boundingBox()
+    const left = () => view.evaluate(el => el.scrollLeft)
+    const start = await left()
+    await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(frame.x + frame.width / 2 + 80, frame.y + frame.height / 2)
+    await page.mouse.up()
+    assert.ok(await left() < start - 60, "Drag an enlarged chart to inspect the left axis")
+    const focalPoint = () => view.evaluate(el => (el.scrollLeft + el.clientWidth / 2) / el.scrollWidth)
+    const focus = await focalPoint()
+    await view.press("+")
+    assert.ok(await imageWidth() > firstZoom)
+    assert.ok(Math.abs(await focalPoint() - focus) < .01, "Keep the inspected detail in view")
+    await view.press("-")
+    assert.equal(await imageWidth(), firstZoom)
     await button("Fit image").click()
+    assert.equal(await imageWidth(), initial)
+    await page.setViewportSize({ width: 390, height: 844 })
+    for (let i = 0; i < 4; i++) await view.press("+")
+    assert.ok(await imageWidth() >= 1600, "Reach full chart resolution in a narrow window")
+    await view.press("0")
+    assert.ok(await imageWidth() < 390)
     await page.keyboard.press("Escape")
     await enlarged.waitFor({ state: "hidden" })
     await page.waitForFunction(el => document.activeElement === el, await picture.elementHandle())
@@ -1004,8 +1051,14 @@ try {
     assert.deepEqual(documents[2].document.passages, [{ page: 2, section: "", text: "Reliability results." }])
     await assistant.getByRole("button", { name: "Page 2", exact: true }).click()
     await at(2)
+    await chat.fill("这页讲什么？")
+    await assistant.locator("summary").filter({ hasText: "Page 2" }).waitFor()
     await button("Back to page 1").click()
     await at(1)
+    await assistant.locator("summary").filter({ hasText: "Page 1" }).waitFor()
+    await chat.fill("What is on page 99?")
+    await assistant.getByText(/No readable text on page 99/).waitFor()
+    await chat.fill("")
     await clearChat()
     await closeAssistant()
   }

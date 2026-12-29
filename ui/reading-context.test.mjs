@@ -1,19 +1,63 @@
 // Run with node --experimental-strip-types --test ui/reading-context.test.mjs
 import assert from "node:assert/strict"
 import test from "node:test"
-import { needsPassages, rankPassages } from "./src/lib/reading-context.ts"
+import { needsPassages, pageQuestion, rankPassages } from "./src/lib/reading-context.ts"
 
 const summary = "A method for merging experts."
 const page = (page, text) => ({ page, text, section: "" })
 const section = (section, text) => ({ page: null, text, section })
 
-test("overview questions need just the available summary, even after a specific question", () => {
+test("a relative PDF question follows the visible page unless the reader names a page", () => {
+  const parts = [page(1, "Introduction"), page(2, "Measurements")]
+  for (const question of ["这页讲什么？", "这一页的结果？", "总结当前页", "Explain this page", "Summarize the current page"]) {
+    assert.deepEqual(rankPassages(parts, pageQuestion(question, 2), summary), [parts[1]])
+  }
+  assert.deepEqual(rankPassages(parts, pageQuestion("Compare this page with page 1", 2), summary), [parts[0]])
+  assert.equal(pageQuestion("Explain this page"), "Explain this page")
+})
+
+test("in paper and summary views, overview questions need just the available summary", () => {
   for (const question of ["这篇论文讲什么", "请概括一下这篇文章的主要内容", "What is this paper about?", "Summarize this post"]) {
     assert.equal(needsPassages(question, summary, "Why ablation?"), false)
     assert.deepEqual(rankPassages([page(1, "Not needed")], question, summary, "Why ablation?"), [])
   }
   assert.equal(needsPassages(" ", ""), false)
   assert.deepEqual(rankPassages([page(1, "Not needed")], " ", ""), [])
+})
+
+test("full post overviews wait for the body and sample distinct sections beyond the feed teaser", () => {
+  const teaser = "Notes from our agent evaluation."
+  const article = [
+    section("Lead", teaser), section("Intro", "We compare two agents."),
+    section("Setup", "Each task is repeated."), section("Results", "Latency fell by 30%."),
+    section("Results", "Latency fell by 30%."), section("Limitations", "One platform only."),
+    section("Conclusion", "We chose the faster agent."),
+  ]
+  for (const question of ["What is this post about?", "Summarize this post", "这篇文章讲什么？", "请用中文总结一下这篇博文", "请概括全文"]) {
+    assert.equal(needsPassages(question, teaser, "Latency?", true), true)
+    assert.deepEqual(rankPassages(article, question, teaser, "Latency?", true), [article[1], article[3], article[6]])
+    assert.deepEqual(rankPassages([], question, teaser, "", true), [])
+  }
+  assert.equal(needsPassages(" ", teaser, "", true), false)
+  assert.deepEqual(rankPassages(article, "Latency?", teaser, "", true), [article[3]])
+  assert.deepEqual(rankPassages(article, "Why?", teaser, "Latency?", true), [article[3]])
+})
+
+test("post excerpts group related text, preserve Unicode and respect the document limits", () => {
+  const summarize = article => rankPassages(article, "Summarize", "", undefined, true)
+  assert.deepEqual(summarize([section("A", "One."), section("A", "Two."), section("B", "Three.")]),
+    [section("A", "One.\nTwo."), section("B", "Three.")])
+  const long = section("π".repeat(199) + "😀", "你".repeat(1199) + "😀" + "中".repeat(1198) + "Last finding.\0")
+  const hits = summarize([long])
+  assert.equal(hits.length, 3)
+  assert.ok(hits[1].text.startsWith("😀"))
+  assert.equal(hits[2].text, "Last finding.")
+  for (const hit of hits) {
+    assert.ok(hit.text.length <= 1200)
+    assert.equal(hit.section, "π".repeat(199))
+    assert.equal(hit.page, null)
+    assert.doesNotMatch(hit.text, /[\p{Cc}\p{Cs}]/u)
+  }
 })
 
 test("without a summary use a readable opening, but never guess an unavailable page", () => {
