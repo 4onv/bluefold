@@ -32,6 +32,12 @@ function fitPage(viewer: PDFViewer, mode: string) {
   if (mode === "page-fit" || viewer.currentPageNumber !== page) viewer.currentPageNumber = page
 }
 
+function zoomStep(viewer: PDFViewer, steps: 1 | -1) {
+  // A jump scrolls immediately, but PDF.js refreshes its zoom anchor on the next frame.
+  viewer.update()
+  viewer.updateScale({ steps })
+}
+
 /** The pages of a PDF on this computer, with contents, search and zoom. PDF.js draws them. */
 export default function Pdf({ url, title, page: start, onPage, lead, actions, evidence, children }: {
   url: string; title: string; page: number; onPage: (page: number) => void; lead: ReactNode; actions: ReactNode; evidence?: ExcerptInput; children?: ReactNode
@@ -181,8 +187,8 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
         const page = viewer.currentPageNumber + (event.key === "PageDown" ? 1 : -1)
         viewer.currentPageNumber = Math.max(1, Math.min(page, viewer.pagesCount))
       } else if (command || reading) {
-        if (event.key === "+" || event.key === "=") viewer.increaseScale()
-        else if (event.key === "-") viewer.decreaseScale()
+        if (event.key === "+" || event.key === "=") zoomStep(viewer, 1)
+        else if (event.key === "-") zoomStep(viewer, -1)
         else if (event.key === "0") fitPage(viewer, "auto")
         else return
         event.preventDefault()
@@ -240,7 +246,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
           <span>of {open?.pages ?? "…"}</span>
         </form>
         <div className="flex items-center" role="group" aria-label="Zoom">
-          {tool("Zoom out", <Minus />, () => open?.viewer.decreaseScale(), undefined, "−")}
+          {tool("Zoom out", <Minus />, () => open && zoomStep(open.viewer, -1), undefined, "−")}
           <Button type="button" variant="ghost" size="sm" className="min-w-12 px-1 tabular-nums" title={`Fit to the window (${modifier}0)`} aria-label={`Zoom ${percent}%. Fit to the window`} disabled={!open}
             onClick={() => { if (open) fitPage(open.viewer, "auto") }}>{percent}%</Button>
           <DropdownMenu>
@@ -255,7 +261,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-          {tool("Zoom in", <Plus />, () => open?.viewer.increaseScale(), undefined, "+")}
+          {tool("Zoom in", <Plus />, () => open && zoomStep(open.viewer, 1), undefined, "+")}
         </div>
       </div>
       <div className="flex items-center gap-1">{actions}</div>
