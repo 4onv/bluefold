@@ -7,6 +7,7 @@ import secrets
 import socket
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
@@ -17,6 +18,7 @@ from . import (
     computers,
     inference_devices,
     inference_engine,
+    metric_loop,
     model_servers,
     platforms,
 )
@@ -91,6 +93,8 @@ class _Session:
     measured: float = 0
     identity: dict | None = None
     refresh: float = 0
+    history: deque = field(default_factory=lambda: deque(maxlen=120))
+    packets: deque = field(default_factory=lambda: deque(maxlen=30))
 
 
 _sessions: dict[str, _Session] = {}
@@ -265,9 +269,19 @@ def _sample(session):
     return dict(at=at, engine=engine, host=host, notes=notes)
 
 
+def review_packet(id, stamp):
+    with _guard:
+        _expire()
+        if session := _sessions.get(id):
+            return next((p.copy() for p in session.packets.copy() if p["stamp"] == stamp), None)
+    return None
+
+
 @call
-def inference_live_sample(id):
+def inference_live_sample(id, device=None):
     """Read one snapshot, rejecting concurrent requests and changed destinations."""
+    if device is not None and (not isinstance(device, str) or len(device) > 80):
+        raise Problem("Choose a GPU in the current sample.")
     with _guard:
         _expire()
         session = _sessions.get(id) if isinstance(id, str) else None
@@ -277,7 +291,9 @@ def inference_live_sample(id):
             raise Problem("A sample is already in progress.", "busy")
         session.touched = time.monotonic()
     try:
+        before = (session.previous or {}).get("source")
         data = _sample(session)
+        data["analysis"] = metric_loop.observe(session, data, device, before, id)
         if session.stopped.is_set():
             raise Problem(_STOPPED, "not_found")
         session.touched = time.monotonic()

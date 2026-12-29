@@ -5,13 +5,13 @@ import math
 from collections import defaultdict
 from pathlib import Path
 
-from . import computers, diagnosis, logs, traces
+from . import computers, diagnosis, logs, metric_loop, traces
 from .engine import Problem, tasks
 from .engine.api import call, shown
 from .engine.files import digest, read_json, read_lines
 from .engine.project import Project
 from .training_discovery import inspect_recipe, recipe_file
-from .training_metrics import metric_series
+from .training_metrics import chart_series, readings
 from .training_signals import analyze
 
 _TOOLS = {"trl": "TRL", "mlx-lm": "MLX-LM", "axolotl": "Axolotl", "llamafactory": "LlamaFactory",
@@ -52,12 +52,14 @@ def _experiment(findings, settings):
 def _report(recipe, series, row=None):
     row = row or {}
     result = analyze(series, recipe["method"], recipe["settings"], row.get("endedBy"))
-    charts = metric_series(series)
+    validated = list(readings(series))
+    charts = chart_series(validated)
     if result["step"] is None and charts:
         result["step"] = max(chart["lastStep"] for chart in charts)
     data = _numbers(row.get("rows"), ("train", "practice"))
     practice = _practice(row)
     return dict(**result, recipe=recipe, data=data, practice=practice, state=row.get("state"), metricSeries=charts,
+                analysis=metric_loop.training(validated),
                 remote=bool(row.get("computer")), experiment=_experiment(result["findings"], recipe["settings"]),
                 trial=None, comparison=None, review=None)
 
@@ -65,6 +67,7 @@ def _report(recipe, series, row=None):
 def _preview(report, identity):
     # Build a new object. Neither raw tag names, file paths, free text, prompts
     # nor externally supplied trainer names belong in the agent request.
+    metric_loop.attach_packet(report["analysis"], "training", identity)
     recipe = report["recipe"]
     facts = dict(method=recipe["method"], tuning=recipe["tuning"], settings=recipe["settings"],
                  rows=report["data"], practice=report["practice"], metrics=report["metrics"],

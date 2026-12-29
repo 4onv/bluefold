@@ -14,6 +14,7 @@ import { at, go } from "@/route"
 import { Approval } from "./agent-approval"
 import { useAgentChoice } from "./agent-switcher"
 import { ProblemNote } from "./state"
+import { MetricDiagnosis, type Analysis, type Finding as Pattern } from "./metric-diagnosis"
 import { TrainingMetrics, type MetricSeries } from "./training-metrics"
 
 const stages = [
@@ -29,6 +30,7 @@ type Score = { rows?: number; matches?: number; practiceLossAfter?: number }
 type Packet = { message: string; stamp: string }
 type Source = { project?: string; run: string | null; path?: string }
 export type TrainingReport = {
+  analysis?: Analysis; state?: string | null
   metricSeries?: MetricSeries[]
   trialOptions?: TrialOptions | null
   experiment?: Change & { code: string; fixed: Record<string, number>; check: string } | null
@@ -72,10 +74,11 @@ function Coach({ source, packet, close }: { source: Source; packet: Packet; clos
   </Dialog>
 }
 
-function NewTrial({ source, trial, options }: { source: Source; trial: TrainingReport["trial"]; options: TrialOptions }) {
+function NewTrial({ source, trial, options, preset }: { source: Source; trial: TrainingReport["trial"]; options: TrialOptions; preset?: Change }) {
   const [open, setOpen] = useState(false)
-  const [key, pick] = useState(trial?.setting ?? "maxSteps")
-  const [text, edit] = useState(trial ? String(trial.after) : "")
+  const initial = preset ?? trial
+  const [key, pick] = useState(initial?.setting ?? "maxSteps")
+  const [text, edit] = useState(initial ? String(initial.after) : "")
   const action = useAction()
   const before = options.values[key], after = Number(text)
   const suggested = trial && key === trial.setting && after === trial.after
@@ -87,7 +90,7 @@ function NewTrial({ source, trial, options }: { source: Source; trial: TrainingR
   })
   return <>
     <Button size="sm" variant={trial ? "default" : "outline"} onClick={() => { action.clear(); setOpen(true) }}>
-      <FlaskConical />{trial ? "Review trial" : "Plan a trial"}
+      <FlaskConical />{preset ? "Review suggested change" : trial ? "Review trial" : "Plan a trial"}
     </Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent>
@@ -116,6 +119,32 @@ function NewTrial({ source, trial, options }: { source: Source; trial: TrainingR
       </DialogContent>
     </Dialog>
   </>
+}
+
+function diagnosisAction(report: TrainingReport, source: Source, example: boolean, windows: boolean, finding: Pattern) {
+  if (report.comparison && source.run) return <Button asChild size="sm">
+    <a href={at("training-compare", source.run, report.comparison.run)}>Check practice results</a>
+  </Button>
+  if (finding.code === "validation_divergence" && report.experiment?.code === "validation_rise") return null
+  if (example) return <Button asChild size="sm"><a href={at("training-compare", "example")}>Verify on example cases</a></Button>
+  const options = report.trialOptions
+  if (!options || windows) return <span className="text-muted-foreground">Copy the plan to your trainer.</span>
+  let preset: Change | undefined
+  if (!report.findings.some(f => f.level === "critical")) {
+    const batch = ["training_throughput", "rollout_time"].includes(finding.code) ||
+      finding.code.startsWith("drop_") || finding.code.startsWith("spike_train_timing") || finding.primary.endsWith("step_time") ||
+      finding.primary.endsWith("time_per_step")
+    const rate = ["gradient_loss", "preference_gap", "reward_kl", "policy_clipping"].includes(finding.code) ||
+      finding.code.startsWith("spike_")
+    const setting = batch ? "batch" : rate ? "learningRate" : undefined
+    if (setting) {
+      const before = options.values[setting]
+      const after = batch ? Math.floor(before / 2) : before / 2
+      if (after > 0) preset = { setting, before, after }
+    }
+  }
+  if (!preset) return <span className="text-muted-foreground">Review the plan in your trainer.</span>
+  return <NewTrial key={options.stamp + finding.code} source={source} trial={report.trial} options={options} preset={preset} />
 }
 
 function Measurements({ metrics }: { metrics: Summary[] }) {
@@ -172,6 +201,8 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
   const hasRollouts = ["GRPO", "RL", "RLHF", "PPO", "RLOO"].includes(recipe.method ?? "") ||
     metrics.some(m => ["reward", "zeroRewardSpread", "completionTruncation", "responseAtLimit"].includes(m.key))
   const finding = findings.find(f => f.code === experiment?.code)
+  const combined = experiment?.code === "validation_rise" && report.analysis?.findings.length === 1 &&
+    report.analysis.findings[0].code === "validation_divergence"
   const plan = experiment && finding ? [
     finding.title, finding.detail, "Change only " + experiment.setting + " from " + experiment.before + " to " + experiment.after + ".",
     ...Object.entries(experiment.fixed).map(([key, value]) => "Keep " + key + " = " + value), experiment.check
@@ -204,15 +235,20 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
       })}
     </div>
     <div className="min-w-0 leading-5"><StageDetail report={report} stage={active} /></div>
+    {report.analysis && <MetricDiagnosis analysis={report.analysis} source={source}
+      watchable={!example && !!source.run && (!!source.path || report.state === "running")}
+      actions={item => diagnosisAction(report, source, example, windows, item)} />}
     {experiment && finding && <section aria-label="Recommended trial" className="grid min-w-0 gap-2 border-t border-border pt-3 leading-5">
-      <h3 className="flex items-center gap-2 font-medium"><TriangleAlert aria-hidden className={cn("size-4 shrink-0", finding.level === "critical" ? "text-destructive" : "text-warning")} />{finding.title}</h3>
-      <p className="text-muted-foreground">{finding.detail}</p>
+      {!combined && <>
+        <h3 className="flex items-center gap-2 font-medium"><TriangleAlert aria-hidden className={cn("size-4 shrink-0", finding.level === "critical" ? "text-destructive" : "text-warning")} />{finding.title}</h3>
+        <p className="text-muted-foreground">{finding.detail}</p>
+      </>}
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 border-l-2 border-chart-4 pl-3">
         <div className="grid min-w-0 flex-1 basis-72 gap-1">
           <p className="font-medium tabular-nums">{changeText(experiment)}
             {experiment.setting === "maxSteps" && <span className="font-normal text-muted-foreground"> · {count(experiment.before - experiment.after, "fewer step", "fewer steps")}</span>}
           </p>
-          <p>{experiment.check}</p>
+          {!combined && <p>{experiment.check}</p>}
           {!trial && !example && <p className="text-xs text-muted-foreground">Copy this plan to your trainer. Keep the model, splits, seed and other settings fixed.</p>}
         </div>
         <div className="flex flex-wrap items-center gap-1">

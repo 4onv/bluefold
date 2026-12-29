@@ -27,6 +27,21 @@ Start in **Agent** to investigate a failure. **Home** brings back your planned c
 | **Improve** | [Compare two prompts](eval.md#compare-two-prompts) or [plan a change](eval.md#plan-and-verify-a-change) to a tool, memory, workflow, or model. Link a [research report](research.md#deep-research) or [fine-tune on separate examples](eval.md#send-corrections-to-train). |
 | **Verify** | Check for regressions and bring back results from your test environment. [Check a suite goal](eval.md#check-a-suite-goal) for pass rate, P95 duration, tokens per pass, or cost per pass. |
 
+## Metrics → Diagnosis → Experiment → Verification
+
+Open [Live monitor](remote-gpu.md#test-a-live-finding) or a [post-training report](post-training.md#investigate-a-training-pattern). Both use **Metric diagnosis**.
+
+1. **Metrics.** Start with the measurements your server, device or trainer actually reports. **Compare metrics** pairs two recorded series by exact poll time or training step. Select a point or choose **Show readings** to inspect the values. Each chart uses its own vertical scale.
+2. **Diagnosis.** Local checks surface up to six patterns. An association requires at least six matched readings with variation in both metrics and an absolute Pearson correlation of at least 0.75. After removing the largest joint deviation, the correlation must keep its sign and have magnitude at least 0.50. A spike or drop compares a reading with the previous 5–12 values. The change must exceed 40% of the absolute median, five median absolute deviations and any metric-specific minimum. These are exploration rules. A shared trend or a third variable can produce the same pattern.
+3. **Experiment.** Pick a hypothesis and change one setting. Keep cases, data splits and other settings fixed. A reviewed draft lets you inspect cost and scope before launching work.
+4. **Verification.** Repeat the inference sweep or compare paired practice answers. Look for individual regressions even when the headline metric improves. Use fresh held-out data for an independent check.
+
+### Investigate with your agent
+
+Select **Ask my agent to investigate** to inspect the exact summary before sending it. The agent receives standard metric labels, units, counts, selected numeric readings with ordinal positions and available correlations. The summary excludes prompts, paths, model and host names, raw tags, timestamps and held-out answers. The response cites evidence rows, considers two explanations and proposes a test with verification criteria. **View last review** keeps the reviewed snapshot available in this view.
+
+On a live source, **Watch with agent** authorizes one request to your chosen agent for the next new finding within 15 minutes. Existing patterns alone do not fire the watch. Choose **Cancel agent watch** to disarm it. Leaving the view, switching sources or GPUs, stopping monitoring or restarting the observation window ends the watch. A failed attempt also consumes it. Agent calls may incur charges. Training, benchmark traffic and verification each require a separate action.
+
 ## Optimize inference
 
 **How many samples do you need?** [Compare three, five, and seven samples](https://bluefold-ai.github.io/bluefold/labs/#voting) from the same Qwen recording. The first three samples per question used 10,273 tokens in total. The first five used 17,220. Both scored 8/16. When we reversed each vote’s sample order, the scores changed to 5/16 and 10/16 because the first tied answer wins. [Replay the votes locally](../examples/paper-to-experiment/).

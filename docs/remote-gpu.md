@@ -46,6 +46,14 @@ Open **Inference → Live monitor**. No project or traffic generator is required
 - **GPU** — [NVIDIA SMI](https://docs.nvidia.com/deploy/nvidia-smi/) reports device-wide utilization, memory, power, temperature, clocks and driver version where supported. These readings include unrelated workloads. They cannot establish which GPU handled a request or the CUDA runtime loaded by a worker.
 - **Profiling** — [DCGM profiling](https://docs.nvidia.com/datacenter/dcgm/latest/learn/modules/profiling.html) adds SM activity, occupancy, tensor activity and DRAM activity when the corresponding [exporter fields](https://docs.nvidia.com/datacenter/dcgm/latest/reference/dcgm-exporter-metrics.html) are enabled. Match by full GPU UUID. Missing, conflicting and MIG slice readings stay blank. GPU busy time is independent of achieved occupancy.
 
+### Test a live finding
+
+**Metric diagnosis** checks queue depth and first-token latency, prefill and decode timing, cache pressure, batch size and throughput, and available device activity. The monitor holds up to 120 polls in memory and matches each GPU by UUID. An interruption, changed engine identity, counter reset or gap over 75 seconds starts a fresh window. The engine must expose a change for Bluefold to detect it. Select **Locate sample** to inspect the corresponding load and device readings, or [ask your agent to investigate](workflows.md#investigate-with-your-agent).
+
+For example, if first-token P95 rises with the number of waiting requests, choose **Plan concurrency test**. The draft uses one shared endpoint and varies client concurrency. With seven running requests and a queue, it proposes 1, 4 and 7. Choose a saved profile if there is no unique match. The editable serving note records the finding and sample count. No prompts leave the computer until you review and approve the benchmark.
+
+Choose representative cases and quality limits. A latency test enables streaming so you can check first-token time separately from end-to-end latency. Enable GPU sampling separately if needed. Check goodput and lost passes, then [verify the recommendation](#verify-a-recommendation) on the same workload. The comparison bars share one scale across the original and repeat sweeps.
+
 ### Inspect individual CUDA kernels
 
 Use **CUDA kernel profile** in the same view, even without a server. Export a previously captured [Nsight Compute](https://docs.nvidia.com/nsight-compute/NsightComputeCli/index.html) report or a [Nsight Systems](https://docs.nvidia.com/nsight-systems/AnalysisGuide/index.html) kernel summary on the GPU host.

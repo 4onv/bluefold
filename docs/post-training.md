@@ -105,6 +105,14 @@ Checks run locally. Each split accepts up to 20,000 rows and 500 MB, with a 4 Mi
 
 For external logs, keep the recipe in the run folder. Bluefold checks common files such as `train.py`, `config.yaml`, `training_args.json` and `adapter_config.json`. It reads literal settings without executing scripts. It skips recipe detection for MLflow and Trackio logs. The recipe scan checks up to 2,048 directory entries and reads up to 16 files (256 KiB each, 1 MiB total). Open one recipe directly if hints conflict. A recipe in the project root is shown separately when it cannot be linked to a nested log. Its settings stay out of the recommendations.
 
+## Investigate a training pattern
+
+In **Metric diagnosis**, select a finding and inspect the aligned steps. For example, the receipt assistant reports five validation checks. The two checks after its minimum exceed that low by more than 2% as training loss falls. The divergence check can flag that pattern without computing a correlation on five points.
+
+Bluefold also checks supported combinations such as gradient norm and loss, preference accuracy and margin, reward and KL divergence, completion length and reward, and step time and throughput. Missing readings stay empty. Automatic checks match steps before reducing the data for display. Conflicting aliases for one field are excluded from automatic checks. Use **Compare metrics** for other pairs within the most recent 120 readings per series.
+
+[Ask your agent to investigate](workflows.md#investigate-with-your-agent) or watch for the next new finding. On a supported local run, use **Review suggested change** or **Review trial**. You can edit the value before creating a draft. For an external trainer, copy the proposed change and verification criteria. The outcome bar in **Practice results** separates regressions, fixes, remaining failures and retained successes among paired cases. Capped and unverified responses appear separately.
+
 ## Pick one experiment
 
 | Observed pattern | What to check |

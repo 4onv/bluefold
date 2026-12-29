@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button"
 import { SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { planSweep, type SweepSuggestion } from "@/lib/diagnosis-sweep"
+import { MetricDiagnosis, type Analysis } from "./metric-diagnosis"
 import { useNativeWindows } from "@/platform"
 import { at } from "@/route"
 
@@ -139,9 +141,21 @@ function Devices({ devices, uuid, select }: { devices: Device[]; uuid?: string; 
   </section>
 }
 
-export function LiveDashboard({ samples, scope, interval }: { samples: LiveSample[]; scope: Scope; interval: number }) {
+export function LiveDashboard({ samples, scope, interval, analysis, session, stopped, target, selectDevice }: {
+  samples: LiveSample[]; scope: Scope; interval: number; analysis?: Analysis; session: string; stopped: boolean
+  target: SweepSuggestion["target"]; selectDevice: (uuid: string) => void
+}) {
   const windows = useNativeWindows()
-  const [selected, select] = useState<string>()
+  const [selected, setSelected] = useState<string>()
+  function select(uuid: string) {
+    setSelected(uuid)
+    selectDevice(uuid)
+  }
+  const last = samples.at(-1)!
+  const latest = last.engine?.metrics
+  const packet = !stopped && analysis?.packet || null
+  const active = last.host?.devices.find(d => d.uuid === analysis?.device)
+  const changingGpu = !stopped && selected && selected !== analysis?.device && last.host?.devices.some(d => d.uuid === selected)
   const [cursor, setCursor] = useState<number>()
   const [hover, setHover] = useState<number>()
   const focused = samples.findIndex(s => s.at === (hover ?? cursor))
@@ -214,6 +228,25 @@ export function LiveDashboard({ samples, scope, interval }: { samples: LiveSampl
         {engine && !windows && <Button variant="outline" size="sm" asChild><a href={at("benchmark", "optimize")}>Test a configuration <ArrowRight /></a></Button>}
       </aside>
     </section>
+    {changingGpu ? <p className="text-xs text-muted-foreground">Updating diagnosis for this GPU on the next sample. Any previous agent watch ended.</p> :
+      analysis && <MetricDiagnosis key={analysis.device} live watchable={!stopped} device={active ? "GPU " + active.index : undefined} analysis={{ ...analysis, packet }}
+      source={{ session, stamp: packet?.stamp }} locate={ts => {
+        if (active) select(active.uuid)
+        setCursor(ts)
+        document.querySelector('[aria-label="Sources"]')?.scrollIntoView({block: "start"})
+      }}
+      actions={finding => !windows && latest && last.engine?.framework && <Button size="sm" onClick={() => {
+        const evidence = samples.find(s => s.at === finding.at)?.engine?.metrics ?? latest
+        planSweep({
+          title: finding.title,
+          evidence: (finding.correlation == null ? "" : "r = " + finding.correlation.toFixed(2) + " · ") + finding.n + " samples",
+          reviewedModel: scope.model, metricsURL: scope.address && scope.address + scope.paths[0],
+          experiment: finding.experiment, guardrail: finding.guardrail,
+          target: { ...target, keyEnv: scope.keyEnv ?? undefined }, reviewedHost: scope.host,
+          running: evidence.running, waiting: evidence.waiting,
+          goal: finding.code.includes("throughput") || finding.code.includes("PerSecond") ? "throughput" : "latency",
+        })
+      }}>Plan concurrency test <ArrowRight /></Button>} />}
     <div className="grid min-w-0 gap-5 border-t border-border pt-4 @xl/results:grid-cols-2 @3xl/results:grid-cols-3">
       {m && <Readings title="Workload" rows={[
         ["Input tokens · total", show(m.inputTokens)], ["Output tokens · total", show(m.outputTokens)],

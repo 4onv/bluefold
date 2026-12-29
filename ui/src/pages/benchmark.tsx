@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { ArrowLeftRight, ArrowRight, ChevronRight, FolderOpen, FolderPlus, Square, Trash2 } from "lucide-react"
 import { call, ended, useAction, useCall } from "@/api"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { clearSweep, currentSweep, observedEndpoint, proposedLevels, type SweepSuggestion } from "@/lib/diagnosis-sweep"
 import { count } from "@/lib/words"
 import { BenchmarkResults, type Summary } from "@/parts/benchmark-results"
 import { VllmReport } from "@/parts/vllm-report"
@@ -176,19 +177,37 @@ function Review({ project, config, preview, edit }: { project: string; config: C
   </>
 }
 
-function initial(options: Options, optimize: boolean): Config {
+function SweepBrief({ suggestion }: { suggestion: SweepSuggestion }) {
+  return <section aria-label="Experiment from Live monitor" className="grid min-w-0 gap-1.5 border-l-2 border-chart-4 pl-3 leading-5">
+    <h2 className="font-medium">Live monitor · {suggestion.title}</h2>
+    <p>{suggestion.evidence} · {suggestion.experiment}</p>
+    <p className="text-xs text-muted-foreground">Check · {suggestion.guardrail}</p>
+    <p className="text-xs text-muted-foreground">This sweep varies client concurrency only. Compare graded requests at each load, then use Verify recommendation to repeat the sweep. Server settings stay unchanged.</p>
+  </section>
+}
+
+function initial(options: Options, optimize: boolean, suggestion?: SweepSuggestion): Config {
   const servers = options.servers.filter(s => s.ready)
   const side = (index: number): Side => {
+    if (suggestion) return {
+      target: observedEndpoint(suggestion, options), maxTokens: 64, temperature: 0,
+      servingNote: ("Live monitor · " + suggestion.title + " · " + suggestion.evidence + " · Test client concurrency").slice(0, 240),
+    }
     const selected = servers[index] ?? servers[0]
     const target = selected ? { server: selected.id } : { computer: options.computers[0].name, port: 8000, model: "" }
     return { target, maxTokens: 64, temperature: 0 }
   }
   return { before: side(0), after: side(1), version: null, repeats: 1, concurrency: 1, warmup: 1, timeout: 60,
-    ...(optimize && { optimization: defaultPlan }) }
+    ...(optimize && { optimization: suggestion ? { ...defaultPlan, levels: proposedLevels(suggestion), goal: suggestion.goal,
+      stream: suggestion.goal === "latency" } : defaultPlan }) }
 }
 
-function Setup({ project, options, copy, optimize }: { project: string; options: Options; copy?: Config; optimize: boolean }) {
-  const [config, set] = useState<Config>(() => copy ? { ...copy, confirmOf: undefined, refineOf: undefined } : initial(options, optimize))
+function Setup({ project, options, copy, optimize, suggestion }: {
+  project: string; options: Options; copy?: Config; optimize: boolean; suggestion?: SweepSuggestion
+}) {
+  const [config, set] = useState<Config>(() => copy ? { ...copy, confirmOf: undefined, refineOf: undefined } : initial(options, optimize, suggestion))
+  const fields = suggestion ? (["before"] as const) : sides
+  const label = (key: keyof typeof titles) => suggestion ? "Shared" : titles[key]
   const [preview, show] = useState<{ packet: Preview; config: Config }>()
   const action = useAction()
   const { before, after, version, repeats, warmup, concurrency, timeout, optimization: plan } = config
@@ -221,7 +240,8 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
   }
   function change(key: keyof typeof titles, patch: Partial<Side>) {
     // Consent to host-wide monitoring does not carry over to a different endpoint.
-    update({ [key]: { ...config[key], ...patch },
+    const side = { ...config[key], ...patch }
+    update({ ...(suggestion ? { before: side, after: side } : { [key]: side }),
       ...(plan?.gpu && patch.target && { optimization: { ...plan, gpu: false } }) })
   }
   function previewRequests() {
@@ -234,7 +254,8 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
   }
   if (preview) return <Review project={project} config={preview.config} preview={preview.packet} edit={() => { show(undefined); window.scrollTo(0, 0) }} />
   return <>
-    <PageHeader title={plan ? "Inference optimization" : "Inference benchmark"} description={plan ?
+    <PageHeader title={plan ? "Inference optimization" : "Inference benchmark"} description={suggestion ?
+      "Run the same model twice at each load. Choose a workload that represents the observed traffic." : plan ?
       "Compare two endpoints at several concurrency levels." :
       "Compare two models or serving configurations on the same prompts."}
       actions={<>
@@ -242,12 +263,13 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
         <Button variant="outline" size="sm" asChild>{plan ? <a href={at("benchmark")}>Single benchmark</a> :
           <a href={at("benchmark", "optimize")}>Optimize</a>}</Button>
       </>} />
+    {suggestion && <SweepBrief suggestion={suggestion} />}
     <form onSubmit={e => { e.preventDefault(); previewRequests() }} autoComplete="off" className="grid min-w-0 grid-cols-1 gap-5">
       {plan && <fieldset className="grid min-w-0 gap-3" disabled={action.going}>
         <OptimizationSetup plan={plan} update={changePlan} hosts={hosts} />
       </fieldset>}
       <fieldset className={section} disabled={action.going}>
-        <SectionHeader title="Endpoints" actions={<Button variant="ghost" size="sm" type="button"
+        <SectionHeader title={suggestion ? "Shared endpoint" : "Endpoints"} actions={!suggestion && <Button variant="ghost" size="sm" type="button"
           onClick={() => update({ before: after, after: before })}><ArrowLeftRight />Swap endpoints</Button>} />
         <div className={"grid min-w-0 grid-cols-1 gap-4 @2xl:gap-y-2 " + (plan ?
           "@2xl:grid-cols-[6rem_minmax(0,2fr)_repeat(3,minmax(0,1fr))]" :
@@ -255,9 +277,11 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
           <div aria-hidden className="col-span-full hidden grid-cols-subgrid gap-4 text-xs text-muted-foreground @2xl:grid">
             <span className="col-start-2">Server</span><span>Output limit</span><span>Temperature</span>{plan && <span>Quantization</span>}
           </div>
-          {sides.map(k => <Endpoint key={k} title={titles[k]} options={options} side={config[k]} optimize={!!plan} update={patch => change(k, patch)} />)}
+          {fields.map(k => <Endpoint key={k} title={label(k)} options={options} side={config[k]} optimize={!!plan} update={patch => change(k, patch)} />)}
         </div>
-        {missing && <p className="text-warning">An endpoint is missing or unavailable. Choose a configured endpoint for each side.</p>}
+        {missing && <p className="text-warning">{suggestion ?
+          "Choose the monitored server or SSH computer. No unique ready profile matched the connection." :
+          "An endpoint is missing or unavailable. Choose a configured endpoint for each side."}</p>}
         {ssh && <p className="text-xs text-muted-foreground">Bluefold opens a temporary SSH tunnel to a running chat server on the remote computer. Enter only the name of a local key variable. Never paste a secret.</p>}
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <a className={link} href={at("agents")}>Add model server</a>
@@ -269,8 +293,8 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
           <details>
             <summary className="w-fit cursor-pointer rounded-sm focus-ring">Serving details</summary>
             <p className="my-2 text-xs text-muted-foreground">Optional notes stay in this project. Record the GPU, model revision or cache settings. Leave out credentials.</p>
-            <div className={columns}>{sides.map(k => <label key={k} className={field}>{titles[k]}
-              <Input size="sm" className="text-foreground" aria-label={titles[k] + " serving note"} maxLength={240}
+            <div className={columns}>{fields.map(k => <label key={k} className={field}>{label(k)}
+              <Input size="sm" className="text-foreground" aria-label={label(k) + " serving note"} maxLength={240}
                 value={config[k].servingNote ?? ""} onChange={e => change(k, { servingNote: e.target.value })} />
             </label>)}</div>
           </details>
@@ -279,14 +303,14 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
             <p className="my-2 text-xs text-muted-foreground">{plan ?
               "Enter USD per host hour or both prices per million tokens. Hourly estimates use active batch time. Clear a value to change pricing methods." :
               "Optional USD per million tokens. Enter both prices for an endpoint or leave both blank."} Changing a model or endpoint clears its prices.</p>
-            <div className={columns}>{sides.map(k => <div key={k} className={"grid items-end gap-3 " + (plan ? "grid-cols-3" : "grid-cols-2")}>
-              <h3 className="col-span-full font-medium">{titles[k]}</h3>
-              {plan && <Numeric prefix={titles[k]} label="Hourly price" step="any" max={1000000} optional value={config[k].hourlyPrice}
+            <div className={columns}>{fields.map(k => <div key={k} className={"grid items-end gap-3 " + (plan ? "grid-cols-3" : "grid-cols-2")}>
+              <h3 className="col-span-full font-medium">{label(k)}</h3>
+              {plan && <Numeric prefix={label(k)} label="Hourly price" step="any" max={1000000} optional value={config[k].hourlyPrice}
                 disabled={config[k].inputPrice != null || config[k].outputPrice != null}
                 set={n => change(k, { hourlyPrice: Number.isFinite(n) ? n : null })} />}
-              <Numeric prefix={titles[k]} label="Input price" disabled={config[k].hourlyPrice != null} step="any" max={1000000} optional value={config[k].inputPrice}
+              <Numeric prefix={label(k)} label="Input price" disabled={config[k].hourlyPrice != null} step="any" max={1000000} optional value={config[k].inputPrice}
                 set={n => change(k, { inputPrice: Number.isFinite(n) ? n : null })} />
-              <Numeric prefix={titles[k]} label="Output price" disabled={config[k].hourlyPrice != null} step="any" max={1000000} optional value={config[k].outputPrice}
+              <Numeric prefix={label(k)} label="Output price" disabled={config[k].hourlyPrice != null} step="any" max={1000000} optional value={config[k].outputPrice}
                 set={n => change(k, { outputPrice: Number.isFinite(n) ? n : null })} />
             </div>)}</div>
           </details>
@@ -321,7 +345,8 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
         <p className="text-xs text-muted-foreground">Repeats per case · Warmup per endpoint{plan && " and level"} · Timeout in seconds per request</p>
         {invalidLevels && <p className="text-warning">Choose at least two levels within the workload size. Each level needs that many distinct cases.</p>}
         {over && <p className="text-warning">Use at most 100 cases and 500 requests including warmups.</p>}
-        {same && <p>Both sides use the same settings. This tests repeatability.</p>}
+        {same && !suggestion && <p>Both sides use the same settings. This tests repeatability.</p>}
+        {suggestion && (version == null || selected?.sample) && <p className="text-xs text-muted-foreground">This sample tests the setup. Select a recorded workload to evaluate your own cases.</p>}
       </fieldset>
       <ProblemNote problem={action.problem} />
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
@@ -355,17 +380,18 @@ function Example() {
   </>
 }
 
-function Create({ project, copyId, optimize }: { project: string; copyId?: string; optimize: boolean }) {
+function Create({ project, copyId, optimize, suggestion }: { project: string; copyId?: string; optimize: boolean; suggestion?: SweepSuggestion }) {
   const { data, problem, reload } = useCall<Options>("benchmark_options", { project })
   const copy = useCall<Result>(copyId ? "benchmark_result" : null, { project, id: copyId })
   if (problem || copy.problem) return <ProblemNote problem={problem ?? copy.problem}>
     <Button variant="outline" size="sm" onClick={() => { reload(); copy.reload() }}>Try again</Button>
   </ProblemNote>
   if (!data || (copyId && !copy.data)) return <p role="status">Loading benchmark settings…</p>
-  if (data.computers.length || data.servers.some(s => s.ready)) return <Setup project={project} options={data} copy={copy.data?.config} optimize={optimize} />
+  if (data.computers.length || data.servers.some(s => s.ready)) return <Setup project={project} options={data} copy={copy.data?.config} optimize={optimize} suggestion={suggestion} />
   return <>
     <PageHeader title={optimize || copy.data?.config.optimization ? "Inference optimization" : "Inference benchmark"}
       description="Choose how to reach an OpenAI-compatible chat server. You can use the same model on both sides." />
+    {suggestion && <SweepBrief suggestion={suggestion} />}
     {data.servers.length > 0 && <p className="text-warning">The saved servers need keys. Check their environment variables and restart Bluefold.</p>}
     <section className={section}>
       <SectionHeader title="Model server" description="Use an HTTPS endpoint or a local server on loopback."
@@ -468,15 +494,19 @@ function Saved({ project, id }: { project: string; id: string }) {
 export default function BenchmarkPage({ project, id, copyId, onProject, optimize = false }: Props) {
   const windows = useNativeWindows()
   const title = optimize ? "Inference optimization" : "Inference benchmark"
+  // Opening a first project remounts this page. Leave the handoff available
+  // until then, but never reuse it when switching between existing projects.
+  const [suggestion] = useState(() => optimize && !windows && !id && !copyId ? currentSweep() : undefined)
+  useEffect(() => { if (project && suggestion) clearSweep() }, [project, suggestion])
   return <div className="@container mx-auto grid w-full min-w-0 max-w-workspace grid-cols-1 gap-4 pb-6 text-xm [overflow-wrap:anywhere]">
     {id === "example" ? <Example /> : id === "vllm" ? <VllmReport /> :
       !project ? <><PageHeader title={title} description="Open a project to keep benchmark settings, measurements and replies together."
       actions={onProject && <>
         <Button onClick={() => onProject("new")}><FolderPlus />New project</Button>
         <Button variant="outline" onClick={() => onProject("open")}><FolderOpen />Open folder</Button>
-      </>} /><OfflineLinks /></>
+      </>} />{suggestion && <SweepBrief suggestion={suggestion} />}<OfflineLinks /></>
       : id ? <Saved key={project + "/" + id} project={project} id={id} />
       : windows ? <PageHeader title={title} description="Use WSL 2 to run new benchmarks on Windows. Open existing results in Experiments." />
-      : <Create project={project} copyId={copyId} optimize={optimize} />}
+      : <Create project={project} copyId={copyId} optimize={optimize} suggestion={suggestion} />}
   </div>
 }

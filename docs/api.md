@@ -292,8 +292,14 @@ The [live monitor](remote-gpu.md#monitor-a-running-server) needs no project. Kee
 - `inference_live_options()` lists saved servers and SSH computers without contacting them.
 - `inference_live_preview(target, gpu=False, dcgmPort=None, gpuOnly=False, useKey=False)` returns the destination, possible GET paths, optional key variable name, GPU query and approval stamp. Use `{"localPort": 8000}`, `{"server": "gpu-…"}` or `{"computer": "lab", "port": 8000}`. Local and SSH targets accept an optional `model` filter. SSH can specify a `keyEnv` name.
 - `start_inference_live(target, stamp, gpu=False, dcgmPort=None, gpuOnly=False, useKey=False, approved=False)` requires the reviewed options, matching stamp and explicit approval. It returns an in-memory session ID. No connection is made yet.
-- `inference_live_sample(id)` checks the approved destination again and returns one snapshot. `at` is the poll start time in Unix milliseconds. `engine` includes detection evidence, settings, current metrics and notes. `host` holds NVIDIA devices and an optional warning. Disabled sources and unavailable readings are null. Wait for each call before polling again.
+- `inference_live_sample(id, device=None)` checks the approved destination again and returns one snapshot. `at` is the poll start time in Unix milliseconds. `engine` includes detection evidence, settings, current metrics and notes. `host` holds NVIDIA devices and an optional warning. Disabled sources and unavailable readings are null. Wait for each call before polling again.
 - `stop_inference_live(id)` revokes the ID and discards any pending result. Sessions expire after 90 idle seconds. Start a new session to reset counter baselines.
+
+### Metric diagnosis
+
+`training_workflow`, the workflow in `training_log`, and `inference_live_sample` include `analysis`. The latest 120 numeric values per track are available locally for manual comparisons. Each automatic finding includes the aligned observations, metric names and units, strength of association if available, a hypothesis, one experiment and verification criteria. For inference use a device UUID from the current host to select one GPU. A source change, counter reset, non-increasing timestamp or gap over 75 seconds sets `analysis.reset` and clears the previous samples and review packets. Reset any corresponding client history and watch.
+
+`review_metric_diagnosis(source, stamp, preview, agent, model=None, effort=None, approved=False)` asks the selected agent to investigate an approved summary. Pass the displayed `analysis.packet.stamp` and its exact `message` as `preview`. Use `{"project": folder, "run": run}`, `{"path": log, "run": focus}` or `{"session": id, "stamp": stamp}`. Training evidence is recomputed and the live session retains its last 30 reviewable packets. A changed or expired packet needs fresh approval before sending. Once sent, citation checks use that exact snapshot even if more samples arrive. The optional [one-shot watch](workflows.md#investigate-with-your-agent) runs in the current UI view. This endpoint returns advice and cannot start an experiment.
 
 ### Paired inference benchmarks
 

@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { type SweepSuggestion } from "@/lib/diagnosis-sweep"
+import { type Analysis } from "@/parts/metric-diagnosis"
 import { CudaProfile } from "@/parts/cuda-profile"
 import { LiveDashboard, type LiveSample, type Scope } from "@/parts/live-dashboard"
 import { ProblemNote } from "@/parts/state"
@@ -15,7 +17,7 @@ type Options = {
   servers: { id: string; name: string; address: string; model: string; keyEnv: string | null; local: boolean }[]
   computers: { name: string; host: string }[]
 }
-type Review = { scope: Scope; args: object; interval: number }
+type Review = { scope: Scope; args: {target: SweepSuggestion["target"]}; interval: number }
 type Monitor = Review & { id: string }
 const closeSession = (id: string) => { void call("stop_inference_live", { id }).catch(() => {}) }
 
@@ -157,6 +159,9 @@ function Connect({ start }: { start: (monitor: Monitor) => void }) {
 function Monitoring({ monitor, edit }: { monitor: Monitor; edit: () => void }) {
   const { id, scope, interval } = monitor
   const [samples, setSamples] = useState<LiveSample[]>([])
+  const [analysis, setAnalysis] = useState<Analysis>()
+  const [windowId, newWindow] = useState(0)
+  const selected = useRef<string | undefined>(undefined)
   const [stopped, setStopped] = useState(false)
   const [error, setError] = useState("")
   useEffect(() => {
@@ -165,9 +170,14 @@ function Monitoring({ monitor, edit }: { monitor: Monitor; edit: () => void }) {
     let timer: ReturnType<typeof setTimeout>
     async function tick() {
       try {
-        const sample = await call<LiveSample>("inference_live_sample", { id })
+        const { analysis, ...sample } = await call<LiveSample & { analysis: Analysis }>("inference_live_sample", { id, device: selected.current })
         if (cancelled) return
-        setSamples(rows => [...rows.slice(-119), sample])
+        if (analysis.reset) {
+          selected.current = undefined
+          newWindow(n => n + 1)
+        }
+        setSamples(rows => analysis.reset ? [sample] : [...rows.slice(-119), sample])
+        setAnalysis(analysis)
         timer = setTimeout(tick, interval * 1000)
       } catch (e) {
         if (cancelled) return
@@ -192,7 +202,9 @@ function Monitoring({ monitor, edit }: { monitor: Monitor; edit: () => void }) {
     </span>} actions={stopped ? <Button size="sm" variant="outline" onClick={edit}>New connection</Button> :
       <Button size="sm" variant="outline" onClick={() => setStopped(true)}><Square />Stop monitoring</Button>} />
     {error && <p role="alert" className="text-warning">{error}</p>}
-    {last && <LiveDashboard scope={scope} samples={samples} interval={interval} />}
+    {windowId > 0 && !stopped && <p className="text-xs text-muted-foreground">The source changed or readings were interrupted. Charts restarted and any agent watch ended.</p>}
+    {last && <LiveDashboard key={windowId} scope={scope} samples={samples} interval={interval} analysis={analysis}
+      session={id} stopped={stopped} target={monitor.args.target} selectDevice={uuid => { selected.current = uuid }} />}
   </>
 }
 

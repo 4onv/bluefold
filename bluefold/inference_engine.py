@@ -304,7 +304,7 @@ def _deltas(current, prior, notes):
         change = {key: {b: v - before[key][b] for b, v in series.items()} for key, series in group.items()}
         if any(v < 0 for series in change.values() for v in series.values()):
             notes.append("The engine counters reset. Waiting for another sample.")
-            return {}
+            return None
         delta[field] = change
     return delta
 
@@ -362,6 +362,9 @@ def inspect_metrics(text: str, model: str | None = None, *, previous: dict | Non
     result["state"] = dict(source=source, series=series)
     if previous and previous.get("source") == source and seconds and 0 < seconds < math.inf:
         delta = _deltas(series, previous["series"], notes)
+        if delta is None:
+            result["state"]["counterReset"] = True
+            delta = {}
         for key in ("inputTokens", "outputTokens", "requests"):
             count = _total(delta, key)
             if count is None and key == "requests":

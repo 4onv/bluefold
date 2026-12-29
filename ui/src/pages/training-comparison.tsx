@@ -117,8 +117,14 @@ function Results({ data, review }: { data: Comparison; review?: Review }) {
         {delta != null && delta !== 0 && " (" + (delta > 0 ? "+" : "−") + loss(Math.abs(delta)) + ")"}
       </span>}
     </div>
+    {p.paired > 0 && <div role="img" aria-label={`Paired answers · ${p.regressed} regressed, ${p.fixed} fixed, ${p.failing} still failing, ${p.retained} stayed correct`}
+      className="flex h-2 overflow-hidden rounded-sm">
+      {(["regressed", "fixed", "failing", "retained"] as const).map(key =>
+        p[key] > 0 && <div key={key} title={outcomes[key] + " · " + p[key]} style={{ width: p[key] / p.paired * 100 + "%" }}
+          className={cn(key === "regressed" && "bg-destructive", key === "fixed" && "bg-success", key === "failing" && "bg-warning", key === "retained" && "bg-chart-4/60")} />)}
+    </div>}
     {p.paired > 0 && <p className="tabular-nums">
-      <span className={p.regressed ? "text-destructive" : undefined}>{count(p.regressed, "regression")}</span> · {p.fixed} fixed · {p.failing} still failing · {p.retained} stayed correct
+      <span className={p.regressed ? "text-destructive" : undefined}>{count(p.regressed, "regression")}</span> · <span className={p.fixed ? "text-success" : undefined}>{p.fixed} fixed</span> · <span className={p.failing ? "text-warning" : undefined}>{p.failing} still failing</span> · {p.retained} stayed correct
     </p>}
     {(p.capped > 0 || p.unverified > 0) && <p className="text-warning">
       {[p.capped > 0 && p.capped + " capped", p.unverified > 0 && p.unverified + " unverified"].filter(Boolean).join(" · ")}

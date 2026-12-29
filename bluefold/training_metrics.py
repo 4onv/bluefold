@@ -152,7 +152,7 @@ def _values(points, name, unit):
     return sorted(by_step.items())
 
 
-def _readings(series):
+def readings(series):
     """Share validated full-resolution readings between the explorer and Keep as a run."""
     for source, points in series.items():
         if not isinstance(source, str) or not source.isascii() or not isinstance(points, (tuple, list)):
@@ -169,7 +169,7 @@ def _readings(series):
 
 def extra_readings(series):
     """Keep the original tag except where logs.as_rows already selected a canonical field."""
-    for source, phase, name, _, values in _readings(series):
+    for source, phase, name, _, values in readings(series):
         if name in ("loss", "gpt_loss", "eval gpt_loss", "loss_mean"):
             continue
         if phase == "train" and name in ("learning_rate", "grad_norm"):
@@ -179,8 +179,12 @@ def extra_readings(series):
 
 def metric_series(series):
     """Allowlisted scalar sources only. Keep run summaries separate from per-step traces."""
+    return chart_series(readings(series))
+
+
+def chart_series(validated):
     result = {}
-    for source, phase, _, (group, label, unit), values in _readings(series):
+    for source, phase, _, (group, label, unit), values in validated:
         key = source.lower()
         result[key] = dict(key=key, label=label, source=source, group=group, phase=phase, unit=unit,
                            count=len(values), firstStep=values[0][0], first=values[0][1], lastStep=values[-1][0],

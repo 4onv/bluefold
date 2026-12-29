@@ -26,7 +26,7 @@ writeFileSync(join(home, "nvidia-smi"), [
 ].join("\n"), { mode: 0o700 })
 
 const errors = [], calls = [], requests = []
-let tick = 0, unavailable = false, fast = 0, medium = 0
+let tick = 0, phase = 0, unavailable = false, fast = 0, medium = 0
 const waiting = [0, 2, 3, 1, 4, 7, 5, 12, 6, 3, 2, 4]
 function fixture(source, routes) {
   return createServer((req, res) => {
@@ -57,7 +57,7 @@ const engine = fixture("engine", {
   "/get_server_info": () => null,
   "/metrics": () => {
     if (unavailable) return 503
-    const queue = waiting[tick++ % waiting.length]
+    const queue = waiting[(tick++ - phase) % waiting.length]
     fast += 12 - Math.min(10, queue)
     medium += 20 - Math.floor(queue / 2)
     return [
@@ -98,7 +98,12 @@ try {
     server.listen(0, "127.0.0.1")
     await once(server, "listening")
   }
-  backend = spawn(join(root, ".venv/bin/bluefold"), ["open", "--no-browser", "--port", "0"], { cwd: home, env })
+  // No project yet. The saved profile is used only for the diagnosis-to-sweep handoff.
+  backend = spawn(join(root, ".venv/bin/python"), ["-I", "-c", `
+from bluefold import api, server
+api.add_model_server("Observed", "http://127.0.0.1:${engine.address().port}/v1", "tiny")
+server.serve(None, 0, False)
+`], { cwd: home, env })
   const address = await new Promise((resolve, reject) => {
     let text = ""
     const timeout = setTimeout(() => reject(Error("Test service did not start")), 15000)
@@ -141,6 +146,8 @@ try {
     if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: true, animations: "disabled" })
   }
   const response = name => page.waitForResponse(r => r.url().endsWith("/api/" + name))
+  const diagnosis = role("region", "Metric diagnosis")
+  const relationship = diagnosis.getByRole("heading", { name: /First token P95 and waiting requests/i })
   const projects = response("projects")
   await page.goto(address)
   assert.deepEqual(await (await projects).json(), [])
@@ -193,7 +200,8 @@ try {
   await main.getByText("100 ms", { exact: true }).first().waitFor()
   if (screens) {
     while (tick < waiting.length) await response("inference_live_sample")
-    await main.getByText("12 samples", { exact: true }).waitFor()
+    await main.getByText("12 samples", { exact: true }).first().waitFor()
+    await relationship.waitFor()
   }
   await shot("live-readings")
   await role("combobox", "Active GPU").click()
@@ -213,6 +221,9 @@ try {
   const recovery = await (await response("inference_live_sample")).json()
   assert.equal(recovery.engine.metrics.inputTokensPerSecond, null)
   assert.equal(recovery.engine.metrics.ttftP95Ms, null)
+  assert.equal(recovery.analysis.reset, true)
+  await main.getByText(/Charts restarted/).waitFor()
+  await relationship.waitFor({ state: "detached" })
   await main.getByText(/HTTP 503/).waitFor({ state: "detached" })
   const stopped = response("stop_inference_live")
   await button("Stop monitoring").click()
@@ -265,8 +276,71 @@ try {
   await page.setViewportSize({ width: 1250, height: 850 })
   const [leave] = await Promise.all([response("stop_inference_live"), role("link", "Home").click()])
   assert.ok(leave.ok())
+  const afterGpuOnly = readFileSync(gpuLog, "utf8")
+  assert.ok(afterGpuOnly.length > queries.length)
+  // Reconnect after the 503 and GPU-only session. Only readings from this window
+  // may support the finding. Keep the original fixture counters monotone.
+  await role("link", "Open live monitor").click()
+  await role("combobox", "Connection").click()
+  await role("option", "Observed · Saved server").click()
+  await button("Review connection").click()
+  phase = tick
+  await button("Start monitoring").click()
+  while (tick - phase < 8) await response("inference_live_sample")
+  await relationship.waitFor()
+  assert.match(await diagnosis.innerText(), /Pearson/)
+  assert.doesNotMatch(await diagnosis.innerText(), /PRIVATE_/)
+  await diagnosis.getByRole("button", { name: "Compare metrics", exact: true }).click()
+  for (const [name, label] of [["First metric", "Output rate"], ["Second metric", "Input rate"]]) {
+    const field = diagnosis.getByRole("combobox", { name, exact: true })
+    await field.click()
+    await role("option", label).click()
+    assert.match(await field.innerText(), new RegExp(label))
+  }
+  await diagnosis.getByRole("button", { name: "Show readings", exact: true }).click()
+  const readings = diagnosis.getByRole("table", { name: "Diagnosis readings" })
+  await readings.getByRole("columnheader", { name: "Output rate" }).waitFor()
+  await readings.getByRole("columnheader", { name: "Input rate" }).waitFor()
+  assert.ok(await readings.getByRole("row").count() >= 7)
+  await shot("live-metric-pair")
+  await diagnosis.getByRole("button", { name: "Automatic findings", exact: true }).click()
+  await relationship.waitFor()
+  const [end] = await Promise.all([
+    response("stop_inference_live"),
+    diagnosis.getByRole("button", { name: "Plan concurrency test", exact: true }).click(),
+  ])
+  assert.ok(end.ok())
+  await role("heading", "Inference optimization").waitFor()
+  const plan = role("region", "Experiment from Live monitor")
+  await plan.getByText(/First token P95 and waiting requests/i).waitFor()
+  assert.equal(new URL(page.url()).hash, "#/benchmark/optimize")
+  assert.ok(!calls.includes("benchmark_options"))
+  assert.equal(readFileSync(gpuLog, "utf8"), afterGpuOnly)
+  const beforePreview = requests.length
+  for (const api of ["make_project", "runs", "benchmark_options", "benchmark_preview"]) allowed.add(api)
+  await button("New project").click()
+  await role("textbox", "Name").fill("Monitor experiments")
+  await button("Create").click()
+  await role("combobox", "Shared endpoint").waitFor()
+  assert.match(await role("combobox", "Shared endpoint").innerText(), /Observed/)
+  assert.equal(await role("checkbox", "Sample NVIDIA GPUs").isChecked(), false)
+  await role("spinbutton", "Shared output limit").fill("128")
+  await shot("live-concurrency-plan")
+  const [preview] = await Promise.all([response("benchmark_preview"), button("Preview requests").click()])
+  assert.ok(preview.ok())
+  const { config } = preview.request().postDataJSON()
+  assert.deepEqual(config.before, config.after)
+  assert.equal(config.after.maxTokens, 128)
+  assert.match(config.after.servingNote, /First token P95 and waiting requests.*r = .*samples.*Test client concurrency/)
+  assert.ok(!config.after.servingNote.includes("127.0.0.1"))
+  assert.deepEqual(config.optimization.levels, [1, 4, 7])
+  assert.equal(config.optimization.gpu, false)
+  await role("heading", "Review requests").waitFor()
+  assert.ok(await button("Run optimization").isDisabled())
+  assert.equal(requests.length, beforePreview)
+  assert.ok(!calls.includes("run_benchmark"))
   assert.deepEqual(errors, [])
-  console.log("Live inference passed. Checked approval, vLLM, two GPUs, DCGM, partial failure, stop and local Nsight import.")
+  console.log("Live inference passed. Checked approval, vLLM, two GPUs, DCGM, partial failure, stop, Nsight import, metric diagnosis and a reviewed concurrency draft.")
 } catch (error) {
   if (page && !page.isClosed()) console.error((await page.locator("body").innerText()).slice(-2400))
   if (errors.length) console.error(errors)

@@ -60,6 +60,17 @@ export function VerificationResults({ check, source, names, reference }: {
   const metric = goal && metrics[goal]
   const isReference = choice?.side === "before" && choice.level === reference
   const format = (n: number | null) => n == null ? "—" : metric?.format(n)
+  const peak = Math.max(0, original?.reference ?? 0, repeat?.reference ?? 0, original?.selected ?? 0, repeat?.selected ?? 0)
+  function cell(value: number | null, selected = false) {
+    return <td className="pl-4">
+      <div className="ml-auto flex max-w-64 items-center justify-end gap-3">
+        {peak > 0 && value != null && <span aria-hidden className="h-1.5 min-w-8 flex-1 overflow-hidden rounded-sm bg-muted">
+          <span className={"block h-full " + (selected ? "bg-chart-4" : "bg-muted-foreground/60")} style={{ width: value / peak * 100 + "%" }} />
+        </span>}
+        <span className="min-w-16 whitespace-nowrap">{format(value)}</span>
+      </div>
+    </td>
+  }
   return <section className="grid min-w-0 gap-2 border-b border-border pb-4">
     <SectionHeader title="Recommendation check" actions={!check.missingSource &&
       <Button asChild size="sm" variant="outline"><a href={at("benchmark", source)}>Original sweep</a></Button>
@@ -77,7 +88,7 @@ export function VerificationResults({ check, source, names, reference }: {
         <tbody>{[original, repeat].map((sample, i) =>
           <tr key={i} className="border-t border-border [&>td]:py-1.5">
             <th scope="row" className="text-left font-normal">{i ? "Verification" : "Original"}</th>
-            {!isReference && <td>{format(sample.reference)}</td>}<td>{format(sample.selected)}</td>
+            {!isReference && cell(sample.reference)}{cell(sample.selected, true)}
             <td>{sample.passed} / {sample.expected}</td>
           </tr>)}</tbody>
       </table>
