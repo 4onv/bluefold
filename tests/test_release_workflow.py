@@ -156,10 +156,14 @@ def test_patch_metadata_must_match_both_versions(offline, monkeypatch, filename,
 
 
 @requires_hash
-@pytest.mark.parametrize("version", [DESKTOP, PATCH])
-def test_promotion_rehashes_exact_packages_and_stages_only_those_files(offline, monkeypatch, version):
+@pytest.mark.parametrize("version, flat", [(DESKTOP, False), (PATCH, False), (PATCH, True)])
+def test_promotion_rehashes_exact_packages_and_stages_only_those_files(offline, monkeypatch, version, flat):
     prepare(version)
     paths = packages(version)
+    if flat:
+        folder = paths[0].parent
+        paths[0] = paths[0].rename(folder.parent / paths[0].name)
+        folder.rmdir()
     run("checksums")
     sums = Path("SHA256SUMS")
     assert sums.read_text().splitlines() == [hashlib.sha256(p.read_bytes()).hexdigest() + "  " + p.name for p in paths]
@@ -179,6 +183,15 @@ def test_promotion_rehashes_exact_packages_and_stages_only_those_files(offline, 
     paths[-1].write_bytes(b"replaced")
     assert "Packages differ" in run("verify", fail=True)
     assert "Packages differ" in run("draft", fail=True)
+
+
+@requires_hash
+def test_patch_rejects_duplicate_flat_and_nested_wheel(offline):
+    prepare(PATCH)
+    wheel, = packages(PATCH)
+    shutil.copy(wheel, "incoming")
+    assert "duplicate package" in run("checksums", fail=True)
+    assert not Path("SHA256SUMS").exists()
 
 
 @requires_hash

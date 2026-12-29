@@ -81,6 +81,13 @@ function collect(draft) {
   const paths = new Map()
   for (const dir of fs.readdirSync("incoming")) {
     if (draft && dir === "release-checksums") continue
+    // download-artifact extracts a single matching artifact directly into incoming.
+    // Only a patch has exactly one package. fileInfo checks the file before hashing.
+    if (patch && dir === packages[0]) {
+      assert.ok(!paths.has(dir), "Unexpected or duplicate package")
+      paths.set(dir, "incoming/" + dir)
+      continue
+    }
     assert.ok(dir.startsWith("client-") || dir === "release-wheel")
     const folder = "incoming/" + dir
     assert.ok(fs.lstatSync(folder).isDirectory())
