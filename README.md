@@ -8,9 +8,9 @@
   <a href="docs/desktop.md"><img src="https://img.shields.io/badge/macOS_%C2%B7_Windows_%C2%B7_Linux-334760" alt="macOS, Windows and Linux"></a>
 </p>
 
-<h2 align="center">Build better inference, models, and agents.</h2>
+<h2 align="center">AI builds it. Loopomi makes it better.</h2>
 
-<p align="center">An open-source desktop agent to optimize inference, fine-tune models, and verify agent changes.</p>
+<p align="center">An open-source agent for inference optimization, model improvement, and agent evaluation.</p>
 
 <h3 align="center">
   <a href="https://bluefold-ai.github.io/bluefold/#download">Download</a>
@@ -19,9 +19,9 @@
 
 [![Loopomi investigates a simulated inference workload. It compares BF16 and INT4 replies, traces two late requests and tests concurrency 3.](docs/pictures/inference-debug.gif)](https://bluefold-ai.github.io/bluefold/#inference)
 
-## Can we handle more requests under 250 ms without losing a correct answer?
+## Can we serve more requests under 250 ms without getting an answer wrong?
 
-[Watch Loopomi investigate](https://bluefold-ai.github.io/bluefold/#inference) eight simulated refund requests in the desktop app.
+Your coding agent suggests switching from BF16 to INT4. Would you deploy it? [Watch Loopomi compare the two](https://bluefold-ai.github.io/bluefold/#inference) on eight simulated refund requests.
 
 1. **Which answer changed?** Loopomi pairs the replies for RF-001. The refund cleared. BF16 says `settled`, but the faster INT4 endpoint says `pending`.
 2. **Where did BF16 slow down?** At concurrency 4, Loopomi flags two correct but late replies. RF-004 took 255 ms and RF-006 took 251 ms.
@@ -30,7 +30,7 @@
 
 [Reproduce the benchmark in Loopomi](https://bluefold-ai.github.io/bluefold/llm-inference-benchmark/) · [Inspect a local prefix-cache experiment](https://bluefold-ai.github.io/bluefold/#prefix-cache)
 
-This offline demo was recorded before Bluefold became Loopomi. On macOS and Linux, **Ask my agent** lets you review your own benchmark metrics with [Codex, Claude Code, or a local model](docs/reference.md#your-agent-your-own-sign-in). Loopomi shows the exact message before you approve it.
+This recording uses the Loopomi development build and simulated traffic. On macOS and Linux, **Ask my agent** lets you review your own benchmark metrics with [Codex, Claude Code, or a local model](docs/reference.md#your-agent-your-own-sign-in). Loopomi shows the exact message before you approve it.
 
 <table>
 <tr>
@@ -38,7 +38,7 @@ This offline demo was recorded before Bluefold became Loopomi. On macOS and Linu
 
 ### Optimize inference
 
-Benchmark two endpoints locally or over SSH. Adjust the P95 latency limit, compare cost per correct answer, and rerun the sweep to see if the same configuration wins.
+Compare two endpoints locally or over SSH, or [import vLLM, SGLang or AIPerf reports](docs/serving-results.md). Check whether the faster configuration still meets your quality and latency targets.
 
 [Benchmark a server](docs/remote-gpu.md#run-an-inference-benchmark) · [Inspect GPU metrics](docs/remote-gpu.md#monitor-a-running-server)
 

@@ -7,7 +7,17 @@ The [update index](../site/updates.json) has two version fields. `version` ident
 | Full desktop | 0.2.1 | 0.2.1 | Five installers, wheel, checksums and signed manifest | Moves to this release |
 | Application patch | 0.2.123 | 0.2.1 | Wheel, checksums and signed manifest | Stays on the full desktop |
 
-**First deployment requires a full release.** Desktop 0.2.0 only understands manifests that include five installers. The first runtime 5 desktop adds patch discovery. Publish and verify that desktop before preparing a patch. The example versions here are illustrative.
+The example versions above are illustrative.
+
+## First Loopomi desktop release
+
+Bluefold 0.2.3 and its 0.2.4 patch use runtime 5. The Loopomi source tree changes the Python distribution, installer names and updater, and uses runtime 6. These changes require a full desktop release. The old updater requests `Bluefold-update.json` and expects Bluefold asset names. It cannot install a release that supplies `Loopomi-update.json` and Loopomi packages.
+
+Before tagging the first Loopomi release, follow the full desktop steps below and check the transition.
+
+1. Choose a version newer than 0.2.4. Set both update index fields to it. Leave the published Bluefold assets and tags intact.
+2. Include the manual installation steps in the changelog, website and [desktop guide](desktop.md#updating-loopomi). Point existing users to the full installers in the new release. Explain how to keep their project folders and how to [replace a separate CLI](desktop.md#command-line).
+3. Test the candidate installer with a disposable Bluefold profile and a project created in Bluefold. Quit the old app, install the candidate manually, then check the running version, reopen the project and restart offline. For subsequent patches, use this first full Loopomi release as the base until a newer full desktop ships.
 
 ## Choose the release type
 
@@ -80,7 +90,7 @@ The tool reads the checkout's desktop version and runtime by default. Use `--ver
 
 Transfer only the signed manifest back to the release machine. Confirm the release is still a draft and upload `Loopomi-update.json` beside the five installers, wheel and `SHA256SUMS`. Compare the uploaded manifest with the signed copy and check the six package digests again. Publish as the latest stable release.
 
-Download the public manifest and packages into a fresh directory and run `node desktop/sign-update.cjs --dir /path/to/downloads --verify` from the matching checkout. For 0.0.1, test the manual installation with a disposable profile containing a runtime 1 update. For subsequent releases, test **Check for Updates** from a previous desktop in this series. Verify the version after restarting and the ability to start again offline.
+Download the public manifest and packages into a fresh directory and run `node desktop/sign-update.cjs --dir /path/to/downloads --verify` from the matching checkout. For the first Loopomi release, repeat the [manual upgrade check](#first-loopomi-desktop-release) with the public installer. For later releases, test **Check for Updates** from a previous Loopomi desktop. Verify the version after restarting and the ability to start again offline.
 
 ## Refresh the website
 
