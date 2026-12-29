@@ -42,6 +42,7 @@ from .agent_checks import (
 )
 from .agent_discovery import inspect_agent_project, setup_preview, suggest_setup
 from .automatic_diagnosis import automatic_diagnosis, diagnosis_groups
+from .benchmark_example import benchmark_example
 from .benchmarks import (
     benchmark_case,
     benchmark_options,
@@ -169,7 +170,7 @@ from .workflows import run_workflow, workflow_preview, workflow_stability, workf
 
 __all__ = [
     "project_experiments", "organize_experiment", "inference_versions", "inference_preview", "inference_comparison", "save_inference_comparison",
-    "benchmark_options", "benchmark_preview", "run_benchmark", "benchmark_result", "benchmark_case", "cancel_benchmark", "remove_benchmark", "recent_benchmarks", "review_optimization",
+    "benchmark_example", "benchmark_options", "benchmark_preview", "run_benchmark", "benchmark_result", "benchmark_case", "cancel_benchmark", "remove_benchmark", "recent_benchmarks", "review_optimization",
     "training_data_audit", "training_comparison", "training_comparison_case", "training_comparison_example", "record_training_review", "training_review",
     "training_log", "training_rollouts", "training_workflow", "review_training", "draft_training_trial",
     "agent_check_options", "agent_check_preview", "run_agent_check", "stop_agent_check",

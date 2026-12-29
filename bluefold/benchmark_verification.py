@@ -1,14 +1,17 @@
 """Verify a saved operating point against a second approved sweep."""
 
 import json
+import math
 import sqlite3
+from copy import deepcopy
 
-from .benchmark_optimization import OBJECTIVES, SIDES, rank
+from .benchmark_metrics import goodput
+from .benchmark_optimization import MAXIMIZE, OBJECTIVES, SIDES, rank
 from .engine import Problem
 from .engine.files import digest
 
 
-def _grades(db, record, cases, repeats, levels):
+def _requests(db, record, cases, repeats, levels):
     """Read the entire sweep once. Each load occupies a contiguous block of attempts."""
     problem = "Some saved grades are missing or inconsistent. Run a fresh optimization."
     grades = {(i, side): {} for i in range(len(levels)) for side in SIDES}
@@ -21,23 +24,68 @@ def _grades(db, record, cases, repeats, levels):
             index, attempt = divmod(slot, repeats)
             answer = json.loads(raw)
             point = grades[index, side]
-            if (not isinstance(answer, dict) or answer.get("status") not in ("passed", "failed")
-                    or (item, attempt) in point):
+            if not isinstance(answer, dict) or (item, attempt) in point:
                 raise Problem(problem)
-            point[item, attempt] = answer["status"]
+            point[item, attempt] = {k: answer.get(k) for k in ("status", "elapsedMs", "ttftMs")}
     except (sqlite3.DatabaseError, ValueError, TypeError, RecursionError):
         raise Problem(problem) from None
+    return grades
+
+
+def _grades(db, record, cases, repeats, levels, observations=None):
+    problem = "Some saved grades are missing or inconsistent. Run a fresh optimization."
     passes = {}
-    for key, outcomes in grades.items():
+    if observations is None:
+        observations = _requests(db, record, cases, repeats, levels)
+    for key, outcomes in observations.items():
         index, side = key
-        passed = {pair for pair, status in outcomes.items() if status == "passed"}
+        if any(row["status"] not in ("passed", "failed") for row in outcomes.values()):
+            raise Problem(problem)
+        passed = {pair for pair, row in outcomes.items() if row["status"] == "passed"}
         if len(outcomes) != cases * repeats or len(passed) != levels[index]["summary"][side]["passed"]:
             raise Problem(problem)
         passes[key] = passed
     return passes
 
 
-def _measure(db, record, choice, options):
+def review(db, record, options, *, stale=False, observations=None):
+    """Recompute individual timing budgets from saved requests on a private copy of the report."""
+    saved = record["optimization"]
+    levels = deepcopy(saved["levels"])
+    repeats, cases = record["config"]["repeats"], len(record["names"])
+    expected = cases * repeats
+    complete = saved["complete"] and record["state"] == "done" and record["done"] == record["total"]
+    rows = {}
+    if complete and not stale and [row["level"] for row in levels] == options["levels"]:
+        try:
+            rows = observations if observations is not None else _requests(db, record, cases, repeats, levels)
+        except Problem:
+            # Other goals can still display their original aggregate measurements.
+            pass
+    reference = {k for k, r in rows.get((0, "before"), {}).items() if r["status"] == "passed"}
+    for index, level in enumerate(levels):
+        summary = level["summary"]
+        for side in SIDES:
+            point = summary[side]
+            observed = rows.get((index, side), {})
+            passed = {k for k, r in observed.items() if r["status"] == "passed"}
+            if (summary["expected"] != expected or len(passed) != point["passed"]
+                    or expected - len(passed) != point["failed"]
+                    or reference - passed != {(r["case"], r["attempt"]) for r in point["lost"]}):
+                observed = {}
+            values = goodput(observed.values(), options, expected, point.get("activeSeconds"))
+            if values["goodputPerSecond"] is not None and point.get("requestsPerSecond") != expected / point["activeSeconds"]:
+                values = goodput([], options, expected, None)
+            point.update(values)
+            if options["goal"] == "goodput" and values["goodputPerSecond"] is not None:
+                # Apply aggregate eligibility to the same set of requests as the per-request budgets.
+                for key, field in (("elapsedMs", "p95Ms"), ("ttftMs", "p95TtftMs")):
+                    times = sorted(r[key] for r in observed.values() if r[key] is not None)
+                    point[field] = times[math.ceil(.95 * expected) - 1] if len(times) == expected else None
+    return rank(options, levels, complete)
+
+
+def _measure(db, record, choice, options, observations=None):
     """Match grades by case and local attempt, even when the selected load changes."""
     report = record.get("optimization")
     if (record["state"] != "done" or record["done"] != record["total"] or not report or not report["complete"]
@@ -52,12 +100,12 @@ def _measure(db, record, choice, options):
             point = row["summary"][side]
             if point["passed"] + point["failed"] != expected:
                 raise Problem("Every measured request needs a grade. Check request errors and output limits.")
-            if point["passed"] and point[field] is None:
+            if (point["passed"] or options["goal"] == "goodput") and point[field] is None:
                 raise Problem("The goal measurement is missing. Check request timing, usage and prices.")
             if options["maxTtftMs"] is not None and point["p95TtftMs"] is None:
                 raise Problem("Some first-token times are missing. Check the streaming responses.")
 
-    passes = _grades(db, record, cases, repeats, report["levels"])
+    passes = _grades(db, record, cases, repeats, report["levels"], observations)
     index = options["levels"].index(choice["level"])
     selected = report["levels"][index]["summary"][choice["side"]]
     reference = report["levels"][0]["summary"]["before"]
@@ -75,16 +123,27 @@ def source(db, original, config, targets, workload):
             or any(saved["optimization"][k] != options[k] for k in ("levels", "gpu", "stream"))):
         raise Problem("The workload, destinations, prices or run settings changed. Start a new optimization.")
     report = original["optimization"]
-    reviewed = rank(options, report["levels"], report["complete"])
+    observations = None
+    if options["goal"] == "goodput":
+        observations = _requests(db, original, len(original["names"]), saved["repeats"], report["levels"])
+        reviewed = review(db, original, options, observations=observations)
+    else:
+        # Retain the original proof format for existing saved verifications.
+        reviewed = rank(options, deepcopy(report["levels"]), report["complete"])
+    original = dict(original, optimization=dict(report, levels=reviewed["levels"]))
     choice = reviewed["recommendation"]
     if not choice:
         raise Problem("Choose a completed optimization with a recommendation under these limits.")
-    sample, baseline, selected = _measure(db, original, choice, options)
+    sample, baseline, selected = _measure(db, original, choice, options, observations)
     if not baseline <= selected:
         raise Problem("The original recommendation lost baseline passes. Run a fresh optimization.")
     if sample["reference"] is None:
         raise Problem("The original baseline lacks the measurement needed to verify this goal.")
-    proof = digest([original, sorted(baseline), sorted(selected)])
+    evidence = [original, sorted(baseline), sorted(selected)]
+    if observations is not None:
+        # Equal percentiles and totals can conceal a different set of late replies.
+        evidence.append([sorted(point.items()) for point in observations.values()])
+    proof = digest(evidence)
     return dict(choice=choice, proof=proof), (sample, baseline, selected)
 
 
@@ -104,7 +163,7 @@ def compare(db, original, repeat):
 
     def advantage(sample):
         difference = sample["selected"] - sample["reference"]
-        return difference if options["goal"] == "throughput" else -difference
+        return difference if options["goal"] in MAXIMIZE else -difference
 
     if lost:
         status, reason = "regressed", "The setting lost passes from the original recommendation or one of the baselines."

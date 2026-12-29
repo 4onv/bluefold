@@ -51,7 +51,9 @@ def _measured(task, project, record, level, attempt, start, replies, side, obser
                        (task.id, i, slot, side, json.dumps(answer, allow_nan=False)))
             observations.append(dict(case=i, attempt=attempt, side=side,
                                      **{k: answer.get(k) for k in ("status", "elapsedMs", "ttftMs", "inputTokens",
-                                                                  "outputTokens", "costUsd")}))
+                                                                  "outputTokens", "costUsd", "textChunks",
+                                                                  "lastTextMs", "maxTextGapMs", "serverQueueMs",
+                                                                  "serverTtftMs")}))
             errors[side] = errors[side] + 1 if answer["error"] else 0
             if errors[side] == 3:
                 failure = answer["error"]
@@ -98,7 +100,8 @@ def _level(task, project, preview, record, cases, clients, monitors, pool, level
     finally:
         if observations:
             summary = summarize(observations, len(cases), config["repeats"], seconds["before"], seconds["after"],
-                                before_hourly=config["before"].get("hourlyPrice"), after_hourly=config["after"].get("hourlyPrice"))
+                                before_hourly=config["before"].get("hourlyPrice"), after_hourly=config["after"].get("hourlyPrice"),
+                                options=config.get("optimization"))
             if level is None:
                 record["summary"] = summary
             else:

@@ -1,7 +1,7 @@
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
-const goals = { throughput: "Highest throughput", latency: "Lowest P95 latency", cost: "Lowest cost per pass" }
+const goals = { throughput: "Highest throughput", goodput: "Highest goodput", latency: "Lowest P95 latency", cost: "Lowest cost per pass" }
 
 export type Plan = {
   levels: number[]; goal: keyof typeof goals; minPassRate: number; maxP95Ms: number | null
@@ -79,7 +79,7 @@ export function OptimizationSetup({ plan, hosts = [], update, reviewOnly = false
       {limit("Minimum requests / s", "minRequestsPerSecond")}
       {plan.stream && limit("Maximum P95 TTFT (ms)", "maxTtftMs")}
     </div>
-    <p className="text-xs text-muted-foreground">Each configuration must keep every pass from the lowest baseline load.</p>
+    <p className="text-xs text-muted-foreground">{plan.goal === "goodput" ? "Count correct answers per second within each selected timing limit. Keep every baseline pass." : "Each configuration must keep every pass from the lowest baseline load."}</p>
     {invalidLimit(plan) && <p className="text-warning">Enter positive limits or leave them blank.</p>}
     {!reviewOnly && <div className="grid min-w-0 gap-x-7 gap-y-3 sm:grid-cols-2">
       <label className="flex min-w-0 items-start gap-2">
@@ -106,6 +106,7 @@ export function PlanSummary({ plan, hosts }: { plan: Plan; hosts: string[] }) {
       {plan.minRequestsPerSecond != null && " · ≥ " + plan.minRequestsPerSecond + " requests/s"}
       {plan.maxTtftMs != null && " · P95 TTFT ≤ " + plan.maxTtftMs + " ms"}
     </p>
+    {plan.goal === "goodput" && <p>Goodput counts correct answers per second within the selected time limits. These limits also apply to each request.</p>}
     <p>Each configuration must retain every baseline pass at concurrency {plan.levels[0]}.</p>
     <p>{plan.stream ? "Streaming on · Measure time to first token" : "Streaming off"} · {plan.gpu ?
       "Run nvidia-smi on " + hosts.join(" and ") + " for host-wide GPU samples" : "GPU sampling off"}</p>

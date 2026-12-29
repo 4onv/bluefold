@@ -295,24 +295,30 @@ def _refinement_source(db, original, config, targets, workload):
             or any(saved["optimization"][k] != options[k] for k in ("stream", "gpu"))):
         raise Problem("The workload, destinations, prices or run settings changed. Start a new optimization.")
     levels = saved["optimization"]["levels"]
-    previous = original["optimization"]
-    report = benchmark_optimization.rank(dict(options, levels=levels), previous["levels"], previous["complete"])
-    grades = _check_refinement(db, original, report)
+    observations = None
+    if options["goal"] == "goodput":
+        observations = benchmark_verification._requests(db, original, len(original["names"]), saved["repeats"], levels)
+    report = benchmark_verification.review(db, original, dict(options, levels=levels), observations=observations)
+    grades = _check_refinement(db, original, report, observations)
     if not (probe := report.get("refinement")):
         raise Problem("This optimization no longer supports a probe under the reviewed limits.", "not_ready")
     if options["levels"] != sorted({levels[0], probe["lower"], probe["level"], probe["upper"]}):
         raise Problem("Use the original baseline, recommended load, midpoint and adjacent higher load.")
-    return probe, digest([original, grades])
+    evidence = [original, grades]
+    if observations is not None:
+        evidence.append([sorted(point.items()) for point in observations.values()])
+    return probe, digest(evidence)
 
 
-def _check_refinement(db, record, report):
+def _check_refinement(db, record, report, observations=None):
     """A missing or edited saved answer must never become a new trial proposal."""
     proposal = report.get("refinement")
     if not proposal:
         return
     if record["state"] == "done" and record["done"] == record["total"] and report["complete"]:
         try:
-            passes = benchmark_verification._grades(db, record, len(record["names"]), record["config"]["repeats"], report["levels"])
+            passes = benchmark_verification._grades(db, record, len(record["names"]), record["config"]["repeats"],
+                                                    report["levels"], observations)
             index = report["settings"]["levels"].index(proposal["lower"])
             side = proposal["side"]
             if passes[0, "before"] <= passes[index, side] <= passes[index + 1, side]:
@@ -328,8 +334,10 @@ def benchmark_result(project, id):
     with traces.store(project) as db:
         result = _live(get(db, id), project)
         stale = _current(db, result) is None
-        if not stale and (report := result.get("optimization")):
-            _check_refinement(db, result, report)
+        if result.get("optimization"):
+            report = result["optimization"] = benchmark_verification.review(db, result, result["config"]["optimization"], stale=stale)
+            if not stale:
+                _check_refinement(db, result, report)
         if (key := result["config"].get("confirmOf")) and result["state"] in tasks.ENDED:
             try:
                 if stale:
@@ -356,7 +364,7 @@ def review_optimization(project, id, limits):
             raise Problem("Choose a completed optimization with unchanged cases.", "not_ready")
         config = record["config"]
         options = benchmark_optimization.settings({**config["optimization"], **limits}, config)
-        report = benchmark_optimization.rank(options, record["optimization"]["levels"], record["optimization"]["complete"])
+        report = benchmark_verification.review(db, record, options)
         _check_refinement(db, record, report)
         return report
 
@@ -434,6 +442,9 @@ def entries(db, project):
         if state == "done" and (report := entry.get("optimization")):
             if _current(db, entry) is None:
                 status, detail = "stale", "The workload changed · Review a fresh run"
+            elif report["settings"]["goal"] == "goodput" and report["recommendation"]:
+                # Avoid claiming a winner before inspecting individual saved timings in the full view.
+                status, detail = "review", f"Review goodput · {len(report['levels'])} levels tested"
             elif best := report["recommendation"]:
                 status = "review"
                 label = "Baseline" if best["side"] == "before" else "Candidate"

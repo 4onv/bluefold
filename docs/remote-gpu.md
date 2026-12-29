@@ -12,6 +12,22 @@ You can keep Bluefold on a laptop and run inference or training on hardware you 
 
 On Windows, [switch to WSL 2](desktop.md#train-with-wsl-2) to run benchmarks, call agents or train models. The native app can open saved benchmark results. The [CLI](desktop.md#command-line) includes `bluefold servers`. The paper recorder runs separately with Python 3.11+.
 
+## Explore inference without a server
+
+Open **Inference → Explore example** to compare two simulated deployments on eight refund questions. Select **Goodput** and inspect the baseline at concurrency 4. With a 250 ms limit, two correct replies arrive late. The service processes 15.81 requests/s but delivers only 11.86 correct replies/s on time. Choose **Try concurrency 3** to see 14.29 on-time passes/s. Inspect RF-001 to see why the faster candidate loses a baseline pass. These measurements are synthetic. The example uses no model, project or GPU and saves no runs.
+
+### Analyze a vLLM report
+
+Try the [simulated report](../examples/inference/vllm-simulated.json) in **Inference → Analyze vLLM report**. Set **Total time** to 400 ms and **Time per output token** to 70 ms. Only request 1 meets both limits. Request 2 is late, request 3 failed, and request 4 has one output token so TPOT is unavailable. Select **Server queue** to see where request 4 spent 280 ms.
+
+Add `--save-result --save-detailed` to a [vLLM serving benchmark](https://docs.vllm.ai/en/stable/cli/bench/serve/). Copy the resulting single JSON file from your GPU host and open **Inference → Analyze vLLM report**. Bluefold reads up to 32 MiB and 100,000 requests locally. Keep the file private since [detailed results](https://github.com/vllm-project/vllm/blob/main/vllm/benchmarks/serve.py) can include generated text. The view retains only numeric data.
+
+Set limits for total duration, time to first token (TTFT) or average time per subsequent output token (TPOT). TPOT needs a measured first token and at least two output tokens. The confirmed rate divides completions meeting all selected limits by the full run duration. Failed requests and completions missing a required measurement cannot qualify. This report has no correctness labels. Use a graded benchmark to check answer quality.
+
+If present, **Client queue** shows time waiting at the load generator before dispatch. **Server queue** and **Server TTFT** use [optional server arrays in the detailed result](https://github.com/vllm-project/vllm/blob/main/vllm/benchmarks/serve.py#L429-L441). Each column shows the number of readings and a P95 over that measured subset. Use the sort control to find requests with the longest waits.
+
+Sort by **TTFT** or **TPOT** to inspect the slowest requests by original number. Compare similar prompt and output lengths. Check [server metrics](https://docs.vllm.ai/en/latest/design/metrics/) for queueing, prefill, decoding and cache pressure before attributing a delay to one cause.
+
 ## Run an inference benchmark
 
 Open a project and choose **Inference → Benchmark**. The server must already accept OpenAI-compatible, non-streaming chat requests with `max_tokens` and `temperature`. Choose a **Baseline** and a **Candidate**. To isolate one setting, use the same model on both sides and change only the output limit or temperature.
@@ -36,15 +52,17 @@ Latency and throughput include network time. Cost estimates use reported token c
 
 Open **Inference → Optimize inference** in the development build. Start with one change, for example a BF16 baseline and an INT4 deployment of the same model revision. Choose two endpoints that already serve these variants. **Quantization** records your label. It cannot convert weights, switch a model on the server or verify what the server loaded.
 
-1. Choose **Lowest cost per pass**, **Highest throughput** or **Lowest P95 latency**. Set a minimum pass rate and any limits on P95 latency, first-token latency or requests per second. Start with a workload you already understand.
+1. Choose **Highest goodput**, **Lowest cost per pass**, **Highest throughput** or **Lowest P95 latency**. Set a minimum pass rate and any limits on P95 latency, first-token latency or requests per second. Start with a workload you already understand.
 2. Under **Pricing**, enter the price per host hour or both token rates per million for each side. A cost goal requires rates for both endpoints. Record the actual model revision, server version, GPU allocation and caching policy under **Serving details**.
 3. Pick at least two concurrency levels. For example, levels 1, 2 and 4 with eight cases, one repeat and one warmup per endpoint at each level use 54 requests, including six warmups. The preview counts all requests against the 500-request limit. Each level must fit the number of cases.
 4. Review the prompts, limits, destinations and optional GPU query. **Run optimization** starts a single experiment. Bluefold measures one side at a time, alternating batches. It steps up concurrency in ascending order. The last batch may be smaller. This measures batches of concurrent requests from the client. Production traffic and server queues can behave differently.
-5. Use the curve to compare throughput, P95 latency, P95 time to first token (TTFT) or cost per pass. Select a concurrency level to see the paired replies and individual GPU samples summarized by device. The curve connects measured points. Only tested settings are eligible for a recommendation.
+5. Use the curve to compare throughput, goodput, P95 latency, P95 time to first token (TTFT) or cost per pass. Select a concurrency level to see the paired replies and individual GPU samples summarized by device. The curve connects measured points. Only tested settings are eligible for a recommendation.
 
 ### Timing and hardware
 
-**Stream replies** requests OpenAI-compatible chat completions over server-sent events, including usage when supplied. Both endpoints must accept streaming with `stream_options.include_usage`. The client measures through the first nonempty text delta. Connection setup, network transit and server queues contribute to TTFT. A text chunk can contain several tokens. Role messages, comments and reasoning events do not stop the clock. A malformed or incomplete stream fails without an automatic retry. A missing reading leaves that configuration's TTFT percentiles unavailable.
+**Stream replies** requests OpenAI-compatible chat completions over server-sent events, including usage when supplied. Both endpoints must accept streaming with `stream_options.include_usage`. The client measures through the first nonempty text delta. Connection setup, network transit and server queues contribute to TTFT. The longest text gap measures the largest pause between consecutive visible chunks in a reply. It needs at least two chunks. A text chunk can contain several tokens. Role messages, comments and reasoning events do not stop the clock. A malformed or incomplete stream fails without an automatic retry. A missing reading leaves that configuration's TTFT percentiles unavailable.
+
+For [vLLM versions with per-request metrics](https://github.com/vllm-project/vllm/blob/main/docs/features/per_request_metrics.md), the server operator can enable `--enable-per-request-metrics`. This can add overhead. Keep the setting consistent across runs. Bluefold reads queue time and server TTFT when the endpoint provides them, including on the final streaming usage event. Server TTFT measures time from scheduling to the first output token, which can be a reasoning token. Client first-text time can also include transport and buffering. Compare them separately. For live benchmarks, a server P95 requires every planned request to report that metric.
 
 **Sample NVIDIA GPUs** runs a fixed `nvidia-smi` query on the SSH computer or this computer for a loopback profile. An SSH target needs permission to run the query in addition to port forwarding. For a manual tunnel saved as localhost, readings describe the client machine. Use a saved SSH computer to measure the remote host. Hosted HTTPS endpoints do not expose hardware through the model API.
 
@@ -54,13 +72,15 @@ Only samples that start and finish inside an active measurement batch count. The
 
 The reference is the baseline at the lowest selected concurrency. Every candidate, including a higher-load baseline, must preserve each reference pass on the same case and repeat. A configuration needs full grades, at least one pass and all requested limits. An extra fix cannot offset a lost reference pass. The selected level's paired comparison also shows what changed between the endpoints at that particular load.
 
+**Highest goodput** adapts [AIPerf's timing-based goodput](https://docs.nvidia.com/aiperf/tutorials/metrics-analysis/benchmark-goodput-with-ai-perf) to graded cases. Bluefold counts correct answers that meet every selected timing limit, then divides by active batch seconds. The selected P95 limits also act as per-answer deadlines for this count. Missing both deadlines counts as one late answer. Without deadlines, every correct answer counts. The configuration must still satisfy the aggregate P95 and minimum pass rate requirements. The minimum requests per second applies to raw throughput.
+
 Hourly estimates multiply the configured host rate by measured batch seconds divided by 3,600. Token estimates use reported usage and rates. Cost per pass divides measured cost, including failed grades, by the number of passes. Warmup, idle capacity, provisioning, storage and other provider charges are outside this estimate. Check that the price bases are comparable. If a qualifying setting lacks cost evidence, Bluefold withholds the cost recommendation.
 
 **Adjust limits → Recalculate** ranks saved results locally. No requests are sent and the original settings stay intact. A cancelled run, changed source cases or an incomplete reference cannot produce a recommendation. When results are close, repeat the experiment under comparable load and inspect failures before making a deployment change. Bluefold leaves the deployment unchanged.
 
 ### Test an intermediate load
 
-When optimizing throughput, Bluefold can suggest a load between two measurements. For example, concurrency 2 meets your targets and concurrency 4 preserves the passing answers but misses a latency limit. **Test concurrency 3** opens a preview for a fresh sweep at the lowest original load and the three loads around the gap. Each distinct level runs once per configured sweep, including its repeats and warmup.
+When optimizing throughput or goodput, Bluefold can suggest a load between two measurements. For example, concurrency 2 meets your targets and concurrency 4 preserves the passing answers but misses a latency limit. **Test concurrency 3** opens a preview for a fresh sweep at the lowest original load and the three loads around the gap. Each distinct level runs once per configured sweep, including its repeats and warmup.
 
 The suggestion needs complete evidence, a qualifying lower setting and a higher neighbor ruled out by P95 latency or first-token latency alone. Bluefold checks the workload, prices, destinations and original grades again. The action appears only if the proposed sweep fits the 500-request limit. An intermediate load is a hypothesis. Inspect the measured outcome before changing any deployment.
 

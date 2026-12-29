@@ -9,7 +9,8 @@ import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { count } from "@/lib/words"
 import { BenchmarkResults, type Summary } from "@/parts/benchmark-results"
-import { OptimizationResults, VerificationResults, type Optimization, type OptimizationView, type Verification } from "@/parts/optimization-results"
+import { VllmReport } from "@/parts/vllm-report"
+import { type SweepExample, OptimizationResults, VerificationResults, type Optimization, type OptimizationView, type Verification } from "@/parts/optimization-results"
 import { defaultPlan, invalidLimit, LevelButtons, Numeric, OptimizationSetup, PlanSummary, sampleHosts, type Plan } from "@/parts/optimization-setup"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
@@ -331,6 +332,29 @@ function Setup({ project, options, copy, optimize }: { project: string; options:
   </>
 }
 
+function OfflineLinks() {
+  return <div className="flex flex-wrap gap-3 border-t pt-3">
+    <Button size="sm" variant="outline" asChild><a href={at("benchmark", "example")}>Explore example</a></Button>
+    <Button size="sm" variant="outline" asChild><a href={at("benchmark", "vllm")}>Analyze vLLM report</a></Button>
+  </div>
+}
+
+function Example() {
+  const windows = useNativeWindows()
+  const [view, setView] = useState<OptimizationView>({})
+  const { data, problem } = useCall<SweepExample>("benchmark_example")
+  return <>
+    <PageHeader title="Inference example" description="Simulated refund service · Eight tasks · No model requests or saved results."
+      actions={<>
+        <Button size="sm" variant="ghost" asChild><a href={at("inference")}>Back to inference</a></Button>
+        {!windows && <Button size="sm" variant="outline" asChild><a href={at("benchmark", "optimize")}>Optimize inference<ArrowRight /></a></Button>}
+      </>} />
+    <ProblemNote problem={problem} />
+    {data && <OptimizationResults view={view} setView={setView} busy={false} warmup={0} id="example" project=""
+      data={data.optimization} names={data.names} repeats={data.repeats} before={data.before} after={data.after} stale={false} />}
+  </>
+}
+
 function Create({ project, copyId, optimize }: { project: string; copyId?: string; optimize: boolean }) {
   const { data, problem, reload } = useCall<Options>("benchmark_options", { project })
   const copy = useCall<Result>(copyId ? "benchmark_result" : null, { project, id: copyId })
@@ -352,6 +376,7 @@ function Create({ project, copyId, optimize }: { project: string; copyId?: strin
         actions={<Button asChild variant="outline"><a href={at("computers")}>Connect SSH computer<ArrowRight /></a></Button>} />
     </section>
     <p className="text-xs text-muted-foreground">Return here after setup to choose your endpoints and review the prompts.</p>
+    <OfflineLinks />
   </>
 }
 
@@ -444,11 +469,12 @@ export default function BenchmarkPage({ project, id, copyId, onProject, optimize
   const windows = useNativeWindows()
   const title = optimize ? "Inference optimization" : "Inference benchmark"
   return <div className="@container mx-auto grid w-full min-w-0 max-w-workspace grid-cols-1 gap-4 pb-6 text-xm [overflow-wrap:anywhere]">
-    {!project ? <PageHeader title={title} description="Open a project to keep benchmark settings, measurements and replies together."
+    {id === "example" ? <Example /> : id === "vllm" ? <VllmReport /> :
+      !project ? <><PageHeader title={title} description="Open a project to keep benchmark settings, measurements and replies together."
       actions={onProject && <>
         <Button onClick={() => onProject("new")}><FolderPlus />New project</Button>
         <Button variant="outline" onClick={() => onProject("open")}><FolderOpen />Open folder</Button>
-      </>} />
+      </>} /><OfflineLinks /></>
       : id ? <Saved key={project + "/" + id} project={project} id={id} />
       : windows ? <PageHeader title={title} description="Use WSL 2 to run new benchmarks on Windows. Open existing results in Experiments." />
       : <Create project={project} copyId={copyId} optimize={optimize} />}

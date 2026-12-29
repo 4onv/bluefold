@@ -1,0 +1,148 @@
+// Run after npm run build. A fresh home has no project, endpoint or provider keys.
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { chromium } from "playwright"
+
+const root = fileURLToPath(new URL("../", import.meta.url))
+const home = realpathSync(mkdtempSync(join(tmpdir(), "bluefold-inference-local-")))
+const screens = process.argv[2]
+if (screens) mkdirSync(screens, { recursive: true })
+const env = { HOME: home, BLUEFOLD_HOME: join(home, ".bluefold"), PATH: "/usr/bin:/bin", UV_OFFLINE: "1" }
+const backend = spawn(join(root, ".venv/bin/bluefold"), ["open", "--no-browser", "--port", "0"], { cwd: home, env })
+let browser, page
+try {
+  const address = await new Promise((resolve, reject) => {
+    let text = ""
+    backend.stdout.on("data", chunk => {
+      text += chunk
+      const found = text.match(/open at (http:\S+)/)
+      if (found) resolve(found[1])
+    })
+    backend.on("error", reject)
+    backend.on("exit", () => reject(Error("Test service exited")))
+  })
+  const errors = [], calls = []
+  const allowed = new Set(["platform", "version", "projects", "tasks", "agent_preference",
+    "client_preferences", "set_client_preferences", "benchmark_example"])
+  browser = await chromium.launch()
+  page = await browser.newPage({ viewport: { width: 1250, height: 850 } })
+  page.setDefaultTimeout(13000)
+  page.on("pageerror", error => errors.push(error.message))
+  await page.route("**/*", route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const api = url.pathname.startsWith("/api/") && url.pathname.slice(5)
+    if (url.origin !== new URL(address).origin || (api ? !allowed.has(api) : request.method() !== "GET") ||
+        request.postData()?.includes("PRIVATE_")) {
+      errors.push("Unexpected request to " + url.pathname)
+      return route.abort()
+    }
+    if (api) calls.push(api)
+    return route.continue()
+  })
+  const role = (kind, name) => page.getByRole(kind, { name, exact: true })
+  const link = name => role("link", name)
+  const button = name => role("button", name)
+  const heading = name => role("heading", name).waitFor()
+  const main = page.locator("main")
+  const shot = async (name, width = 1250) => {
+    await page.setViewportSize({ width, height: 850 })
+    await page.mouse.move(0, 0)
+    await page.evaluate(() => document.fonts.ready)
+    assert.ok(await main.evaluate(el => el.scrollWidth <= el.clientWidth + 1), name)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), name)
+    if (screens) await page.screenshot({ path: join(screens, name + ".png"), fullPage: true, animations: "disabled" })
+  }
+
+  const projects = page.waitForResponse(response => response.url().endsWith("/api/projects"))
+  await page.goto(address)
+  assert.deepEqual(await (await projects).json(), [])
+  await button("Switch workspace").click()
+  await role("menuitemradio", "Inference").click()
+  await heading("Inference")
+  await link("Explore example").click()
+  await heading("Inference example")
+  await heading("Baseline at concurrency 2")
+  await button("Try concurrency 3").waitFor()
+  assert.equal(await button("Verify recommendation").count(), 0)
+  await shot("example")
+  await button("Inspect Baseline at concurrency 4").click()
+  await heading("Concurrency 4 · Paired results")
+  await role("radio", "Goodput").click()
+  await role("region", "Load curve").getByText("Baseline · 11.86 / s", { exact: true }).waitFor()
+  await main.getByText(/2 correct but late/).waitFor()
+  await button("Case 1 · RF-001 · Regression").click()
+  await heading("Candidate · failed")
+  await main.getByText("pending", { exact: true }).waitFor()
+  assert.equal(await main.getByText("settled", { exact: true }).count(), 2)
+  await shot("regression")
+  await button("Try concurrency 3").click()
+  await heading("Baseline at concurrency 3")
+  await heading("Concurrency 3 · Paired results")
+  await role("region", "Load curve").getByText("Baseline · 14.29 / s", { exact: true }).waitFor()
+  await shot("refined")
+  await button("Adjust limits").click()
+  await role("combobox", "Optimization goal").click()
+  await role("option", "Highest goodput").click()
+  await role("spinbutton", "Maximum P95 (ms)").fill("100")
+  await button("Recalculate").click()
+  await heading("No recommendation")
+  await button("Restore original").click()
+  await heading("Baseline at concurrency 2")
+  await button("Try concurrency 3").waitFor()
+  await shot("example-narrow", 390)
+  await page.setViewportSize({ width: 1250, height: 850 })
+  await link("Back to inference").click()
+  await heading("Inference")
+  await link("Analyze vLLM report").click()
+  const exampleCalls = calls.filter(name => name === "benchmark_example").length
+  assert.ok(exampleCalls >= 4)
+  const report = {
+    ...JSON.parse(readFileSync(join(root, "examples/inference/vllm-simulated.json"), "utf8")),
+    errors: ["", "", "PRIVATE_provider_error", ""],
+    prompts: ["PRIVATE_prompt", "", "", ""], generated_texts: ["PRIVATE_generation", "", "", ""],
+  }
+  await page.getByLabel("vLLM report JSON", { exact: true }).setInputFiles({
+    name: "offline.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(report))
+  })
+  await heading("Request timings")
+  assert.doesNotMatch(await main.textContent(), /PRIVATE_/)
+  await role("spinbutton", "Total time limit (ms)").fill("400")
+  await main.getByText("2 of 4 requests met all selected limits · 1 confirmed/s").waitFor()
+  await role("spinbutton", "Time per output token limit (ms)").fill("70")
+  await main.getByText("1 of 4 requests met all selected limits · 0.5 confirmed/s").waitFor()
+  await main.getByText("1 over limit · 1 missing timing · 1 failed").waitFor()
+  await role("radio", "TTFT").click()
+  await main.getByText(/Request 4 · 350 ms first token/).waitFor()
+  await main.getByText("Server queue P95 280 ms · 2/3 measured").waitFor()
+  await role("radio", "Client queue").click()
+  await main.getByText(/Request 2 · 200 ms load generator queue/).waitFor()
+  await role("radio", "Server queue").click()
+  await main.getByText(/Request 4 · 280 ms server queue/).waitFor()
+  await shot("vllm")
+  await shot("vllm-narrow", 390)
+  await page.getByLabel("vLLM report JSON", { exact: true }).setInputFiles({
+    name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("PRIVATE_invalid")
+  })
+  await main.getByText(/Choose a single JSON result/).waitFor()
+  assert.doesNotMatch(await main.textContent(), /Request timings|confirmed\/s|PRIVATE_/)
+  assert.equal(calls.filter(name => name === "benchmark_example").length, exampleCalls)
+  assert.ok(!existsSync(join(env.BLUEFOLD_HOME, "projects.json")))
+  assert.deepEqual(errors, [])
+  console.log("Offline inference passed. Checked goodput, a regression, a refined load, limits and local vLLM timings.")
+} catch (error) {
+  if (page) console.error((await page.locator("body").innerText()).slice(-1400))
+  throw error
+} finally {
+  await browser?.close()
+  if (backend.exitCode === null && backend.pid) {
+    const end = new Promise(resolve => backend.once("exit", resolve))
+    backend.kill("SIGINT")
+    await end
+  }
+  rmSync(home, { recursive: true, force: true })
+}

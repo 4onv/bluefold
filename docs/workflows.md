@@ -11,7 +11,7 @@
 ## Try the development build
 
 - **Post-training** · [Inspect rollouts](post-training.md#inspect-training-rollouts) to spot conflicting reward scores. [Review a follow-up](post-training.md#review-a-follow-up) when a shorter training schedule fixes some cases and breaks others.
-- **Inference** · [Test an intermediate load](remote-gpu.md#test-an-intermediate-load) when latency limits throughput, then [verify the recommendation](remote-gpu.md#verify-a-recommendation) on the same workload.
+- **Inference** · [Explore a simulated sweep or inspect a vLLM report locally](remote-gpu.md#explore-inference-without-a-server). [Test an intermediate load](remote-gpu.md#test-an-intermediate-load) when latency limits throughput, then [verify the recommendation](remote-gpu.md#verify-a-recommendation) on the same workload.
 - **Agent** · [Test a Python function](connect.md#test-and-improve-a-python-function), review a proposed fix and rerun the same tasks before keeping the change.
 
 ## How it works

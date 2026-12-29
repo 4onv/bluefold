@@ -139,3 +139,30 @@ def test_probe_rechecks_limits_loads_and_approval_against_the_original_sweep(pla
     with pytest.raises(Problem, match="changed"):
         api.run_benchmark(place, proposal, preview["stamp"], approved=True)
     assert len(server.calls) == 40
+
+
+@pytest.mark.skipif(platforms.WINDOWS, reason="The worker requires local training support.")
+def test_goodput_probe_uses_request_times_and_binds_them_to_approval(place, measured, server):  # noqa: F811
+    key, proposal = measured
+    proposal["optimization"]["goal"] = "goodput"
+    with traces.store(place, writing=True) as db:
+        record = benchmarks.get(db, key)
+        for row in record["optimization"]["levels"]:
+            for side in ("before", "after"):
+                row["summary"][side].update(activeSeconds=1, requestsPerSecond=4)
+        benchmarks.update(db, record)
+        db.execute("""UPDATE benchmark_answers SET answer=json_set(answer, '$.elapsedMs',
+                      CASE WHEN attempt=0 THEN 80 ELSE 120 END) WHERE benchmark=?""", (key,))
+    preview = api.benchmark_preview(place, proposal)
+    assert preview["refinement"] == dict(level=2, lower=1, upper=4, side="before")
+    with traces.store(place, writing=True) as db:
+        db.execute("""UPDATE benchmark_answers SET answer=json_set(answer, '$.elapsedMs', 70)
+                      WHERE benchmark=? AND attempt=0 AND item=0""", (key,))
+    with pytest.raises(Problem, match="changed"):
+        api.run_benchmark(place, proposal, preview["stamp"], approved=True)
+    with traces.store(place, writing=True) as db:
+        record = benchmarks.get(db, key)
+        record["optimization"]["levels"][0]["summary"]["before"]["activeSeconds"] = 0.9
+        benchmarks.update(db, record)
+    assert api.review_optimization(place, key, dict(goal="goodput"))["recommendation"] is None
+    assert len(server.calls) == 16

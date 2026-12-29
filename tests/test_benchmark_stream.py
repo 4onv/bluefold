@@ -4,6 +4,8 @@ import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
@@ -86,7 +88,10 @@ def test_first_text_timing_precedes_finish_and_excludes_metadata(server):
     start = time.monotonic()
     reply = request(server)
     elapsed = (time.monotonic() - start) * 1000
-    assert 65 <= reply.pop("ttftMs") <= elapsed - 50
+    first, last = reply.pop("ttftMs"), reply.pop("lastTextMs")
+    assert 65 <= first <= elapsed - 50
+    assert first <= last <= elapsed and reply.pop("textChunks") == 3
+    assert 0 <= reply.pop("maxTextGapMs") <= last - first
     assert reply == dict(response="Café costs €2", inputTokens=12, outputTokens=4, capped=False)
     assert server.calls == [("/v1/chat/completions", dict(model="lab/stream", messages=MESSAGES, stream=True,
                                                          stream_options={"include_usage": True}, max_tokens=32,
@@ -95,7 +100,8 @@ def test_first_text_timing_precedes_finish_and_excludes_metadata(server):
 
 def test_length_without_text_cannot_claim_first_token(server):
     server.parts = [(0, chunk("", "length") + DONE)]
-    assert request(server) == dict(response="", ttftMs=None, inputTokens=None, outputTokens=None, capped=True)
+    assert request(server) == dict(response="", ttftMs=None, inputTokens=None, outputTokens=None, capped=True,
+                                   textChunks=0, lastTextMs=None, maxTextGapMs=None)
 
 
 def test_final_usage_in_finish_event_and_multiline_sse(server):
@@ -103,8 +109,26 @@ def test_final_usage_in_finish_event_and_multiline_sse(server):
                  usage=dict(prompt_tokens=0, completion_tokens=1))
     server.parts = [(0, b"event: message\n" + part.replace(b', "usage":', b',\ndata: "usage":') + DONE)]
     reply = request(server)
-    assert reply.pop("ttftMs") > 0
-    assert reply == dict(response="answer", inputTokens=0, outputTokens=1, capped=True)
+    assert reply.pop("ttftMs") == reply.pop("lastTextMs") > 0
+    assert reply == dict(response="answer", inputTokens=0, outputTokens=1, capped=True, textChunks=1, maxTextGapMs=None)
+
+
+@pytest.mark.parametrize("moments, last, gap", [
+    ([10, 10.25, 11, 11], 3000, 750),
+    ([10, 10, 10, 10], 2000, 0),
+])
+def test_visible_gaps_exclude_metadata_first_wait_and_usage_tail(monkeypatch, moments, last, gap):
+    usage = event([], usage=dict(prompt_tokens=7, completion_tokens=19))
+    response = BytesIO(chunk("", role="assistant") + chunk("Several words") + chunk(reasoning_content="hidden")
+                       + chunk(" in") + chunk("") + chunk(" one") + chunk(" event") + chunk("", "stop") + usage + DONE)
+    response.headers = SimpleNamespace(get_content_type=lambda: "text/event-stream")
+    # Only the four visible deltas may sample the clock. The last two arrive together.
+    times = iter(moments)
+    monkeypatch.setattr(transport, "time", SimpleNamespace(monotonic=lambda: next(times)))
+    assert transport._stream_reply(response, None, started=8) == dict(
+        response="Several words in one event", inputTokens=7, outputTokens=19, capped=False,
+        ttftMs=2000, textChunks=4, lastTextMs=last, maxTextGapMs=gap,
+    )
 
 
 @pytest.mark.parametrize("raw", [

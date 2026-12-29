@@ -1,0 +1,81 @@
+export type VllmResult = {
+  duration: number
+  failed: number
+  rows: {
+    index: number; input: number; output: number; ttft: number | null; elapsed: number; tpot: number | null
+    clientQueue: number | null; serverQueue: number | null; serverTtft: number | null
+  }[]
+}
+
+const detailed = "Choose a single JSON result from vllm bench serve with --save-result --save-detailed."
+const failures = "The errors array must identify every failed request and match the saved totals."
+
+function count(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1_000_000_000
+}
+
+function seconds(value: unknown, limit: number): value is number {
+  return typeof value === "number" && value >= 0 && value <= limit
+}
+
+function measurements(value: unknown, total: number): unknown[] {
+  if (!Array.isArray(value)) throw new Error(detailed)
+  if (value.length !== total) throw new Error("The request arrays must match the sum of completed and failed requests.")
+  return value
+}
+
+/** Keep duration in seconds and individual timings in ms. Discard all text, including error details. */
+export function parseVllm(text: string): VllmResult {
+  if (typeof text !== "string") throw new Error(detailed)
+  if (text.length > 32 * 1024 * 1024) throw new Error("Choose a vLLM file of at most 32 MiB.")
+  let parsed: unknown
+  try { parsed = JSON.parse(text) } catch { throw new Error(detailed) }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(detailed)
+  const result = parsed as Record<string, unknown>
+  const { duration, completed, failed, errors } = result
+  if (!seconds(duration, Number.MAX_SAFE_INTEGER / 1000) || duration < 1e-9)
+    throw new Error("Check the benchmark duration in seconds.")
+  if (!count(completed) || !count(failed) || !completed || completed + failed > 100_000)
+    throw new Error("Choose a benchmark with at least one completed request and up to 100,000 total requests.")
+
+  const total = completed + failed
+  const inputs = measurements(result.input_lens, total)
+  const outputs = measurements(result.output_lens, total)
+  const firsts = measurements(result.ttfts, total)
+  const times = measurements(result.latencies, total)
+  // vLLM writes these arrays in seconds. A missing server reading is different from a measured zero.
+  const runSeconds = duration
+  function optional(values: unknown) {
+    if (values === undefined) return () => null
+    const series = measurements(values, total)
+    return (index: number) => {
+      const value = series[index]
+      if (value == null) return null
+      if (!seconds(value, runSeconds)) throw new Error("Check the queue and server timings in seconds.")
+      return value * 1000
+    }
+  }
+  const clientQueue = optional(result.queue_times), serverQueue = optional(result.server_queue_times)
+  const serverTtft = optional(result.server_ttfts)
+  if (errors !== undefined || failed > 0) {
+    if (!Array.isArray(errors) || errors.length !== total || errors.some(error => typeof error !== "string"))
+      throw new Error(failures)
+  }
+  const rows: VllmResult["rows"] = []
+  for (let i = 0; i < total; i++) {
+    const input = inputs[i], output = outputs[i], first = firsts[i], time = times[i]
+    if (!count(input) || !count(output)) throw new Error("Check the input and output token counts.")
+    if (!seconds(first, duration) || !seconds(time, duration))
+      throw new Error("Each request time must fall within the benchmark duration.")
+    // An interrupted stream may have a first token but no completion time.
+    if (errors?.[i]) continue
+    if (time === 0 || first > time) throw new Error("Check first-token and completion times for successful requests.")
+    const elapsed = time * 1000
+    const ttft = first === 0 ? null : first * 1000
+    const tpot = ttft !== null && output > 1 ? (elapsed - ttft) / (output - 1) : null
+    rows.push({ index: i + 1, input, output, ttft, elapsed, tpot,
+      clientQueue: clientQueue(i), serverQueue: serverQueue(i), serverTtft: serverTtft(i) })
+  }
+  if (rows.length !== completed) throw new Error(failures)
+  return { duration, failed, rows }
+}

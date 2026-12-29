@@ -43,6 +43,7 @@ export type Verification = {
 
 const metrics = {
   throughput: { title: "Throughput", field: "requestsPerSecond", format: (n: number) => number(n) + " req/s" },
+  goodput: { title: "Goodput", field: "goodputPerSecond", format: (n: number) => number(n) + " / s" },
   latency: { title: "P95", field: "p95Ms", format: latency },
   first: { title: "TTFT", field: "p95TtftMs", format: latency },
   cost: { title: "Cost / pass", field: "costPerPass", format: usd },
@@ -92,6 +93,8 @@ function Curve({ data, current, select }: { data: Optimization; current: number;
   const { levels, settings } = data
   const { field, format } = metrics[metric]
   const values = levels.flatMap(row => sides.map(side => row.summary[side][field])).filter((n): n is number => n != null)
+  const threshold = metric === "latency" ? settings.maxP95Ms : metric === "first" ? settings.maxTtftMs :
+    metric === "throughput" ? settings.minRequestsPerSecond : null
   const peak = Math.max(0, ...values)
   const low = levels[0].level
   const high = levels[levels.length - 1].level
@@ -99,7 +102,7 @@ function Curve({ data, current, select }: { data: Optimization; current: number;
   const y = (n: number) => peak === 0 ? 100 : 100 * (1 - n / peak)
   return <section aria-label="Load curve" className="grid min-w-0 gap-2 border-t border-border pt-3">
     <SectionHeader title="Concurrency" actions={
-      <SegmentedControl aria-label="Curve metric" value={metric} onValueChange={v => choose(v as Metric)}>
+      <SegmentedControl className="h-auto flex-wrap" aria-label="Curve metric" value={metric} onValueChange={v => choose(v as Metric)}>
         {(Object.keys(metrics) as Metric[]).map(k => (k !== "first" || settings.stream) &&
           <SegmentedControlItem className="px-2 text-xs" key={k} value={k}>{metrics[k].title}</SegmentedControlItem>)}
       </SegmentedControl>
@@ -112,7 +115,12 @@ function Curve({ data, current, select }: { data: Optimization; current: number;
           {labels[key]} · {value == null ? "—" : format(value)}
         </span>
       })}
+      {metric === "goodput" && <span className="text-muted-foreground">Correct, on-time answers per active second</span>}
       {metric === "first" && <span className="text-muted-foreground">P95 time to first text</span>}
+      {threshold != null && <span className="inline-flex items-center gap-1.5 text-warning">
+        {threshold <= peak && <span aria-hidden className="w-4 border-t border-dashed border-warning" />}
+        {metric === "throughput" ? "Minimum" : "Limit"} · {format(threshold)}
+      </span>}
     </div>
     {!values.length ? <p className="py-3 text-muted-foreground">No complete measurements for this metric.</p> :
       <div className="relative mt-3 mb-7 ml-24 mr-5 h-32 text-xs tabular-nums">
@@ -120,6 +128,7 @@ function Curve({ data, current, select }: { data: Optimization; current: number;
           <div key={t} className="absolute inset-x-0 border-t border-border" style={{ top: t + "%" }}>
             <span className="absolute right-full -top-px mr-3 -translate-y-1/2 whitespace-nowrap text-muted-foreground">{format(peak * (1 - t / 100))}</span>
           </div>)}
+        {threshold != null && threshold <= peak && <div aria-hidden className="absolute inset-x-0 border-t border-dashed border-warning" style={{ top: y(threshold) + "%" }} />}
         <div className="absolute inset-y-0 border-l border-foreground/40" style={{ left: x(current) + "%" }} />
         <svg aria-hidden="true" className="absolute inset-0 size-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
           {sides.map(key => levels.slice(1).map((row, i) => {
@@ -145,6 +154,36 @@ function Curve({ data, current, select }: { data: Optimization; current: number;
             <span className={cn("absolute inset-x-0 top-full pt-2", current === level ? "font-semibold text-foreground" : "text-muted-foreground")}>{level}</span>
           </button>)}
       </div>}
+  </section>
+}
+
+function RequestBudget({ point, plan }: { point: Level; plan: Plan }) {
+  const { expected } = point.summary
+  const deadlines = plan.maxP95Ms != null || plan.maxTtftMs != null
+  if (!sides.some(s => point.summary[s].inBudgetPasses !== undefined)) return null
+  return <section aria-label="Request outcomes" className="grid min-w-0 gap-3">
+    <SectionHeader title="Goodput" description={deadlines ?
+      "Each correct answer must also meet the selected P95 limits individually. A late answer counts once, even if it missed both limits." :
+      "All correct answers count. Set timing limits to exclude slow replies."} />
+    {sides.map(side => {
+      const m = point.summary[side]
+      const passed = m.inBudgetPasses
+      if (passed == null || m.latePasses == null || m.goodputPerSecond == null) return <p key={side} className="text-muted-foreground">{labels[side]} · Missing grades, timings or active batch duration.</p>
+      const missed = [m.missedTtft && m.missedTtft + " over first-token limit", m.missedLatency && m.missedLatency + " over total time"].filter(Boolean)
+      return <div className="grid min-w-0 gap-1.5 tabular-nums" key={side}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <span className="font-medium">{labels[side]} · {number(m.goodputPerSecond)} / s</span>
+          <span>{passed}/{expected} correct{deadlines && " on time"}</span>
+          {m.latePasses > 0 && <span className="text-warning">{m.latePasses} correct but late · {missed.join(" · ")}</span>}
+          {m.failed > 0 && <span className="text-destructive">{m.failed} incorrect</span>}
+        </div>
+        <div aria-hidden className="flex h-2 overflow-hidden rounded-sm bg-muted">
+          <div className="bg-chart-4" style={{width: passed / expected * 100 + "%"}} />
+          <div className="bg-warning" style={{width: m.latePasses / expected * 100 + "%"}} />
+          <div className="bg-destructive" style={{width: m.failed / expected * 100 + "%"}} />
+        </div>
+      </div>
+    })}
   </section>
 }
 
@@ -185,6 +224,13 @@ function outcome(row: Point, names: string[]) {
     "Lost " + losses.slice(0, 2).join(", ") + (losses.length > 2 ? " +" + (losses.length - 2) : "") : reason).join(" · ")
 }
 
+export type SweepExample = { optimization: Optimization; names: string[]; repeats: number; before: string; after: string }
+
+function reviewExample(plan: Plan, refine: boolean) {
+  const { goal, minPassRate, maxP95Ms, maxTtftMs, minRequestsPerSecond } = plan
+  return call<SweepExample>("benchmark_example", { limits: {goal, minPassRate, maxP95Ms, maxTtftMs, minRequestsPerSecond}, refine })
+}
+
 function ReviewLimits({ plan, project, id, apply, close }: {
   plan: Plan; project: string; id: string; apply: (data: Optimization) => void; close: () => void
 }) {
@@ -195,7 +241,8 @@ function ReviewLimits({ plan, project, id, apply, close }: {
     event.preventDefault()
     void action.run(async () => {
       const limits = { goal, minPassRate, maxP95Ms, maxTtftMs, minRequestsPerSecond }
-      apply(await call<Optimization>("review_optimization", { project, id, limits }))
+      apply(id === "example" ? (await reviewExample(draft, plan.levels.includes(3))).optimization :
+        await call<Optimization>("review_optimization", { project, id, limits }))
     })
   }}>
     <p className="text-xs text-muted-foreground">Use the saved measurements. No new requests or changes to the original run.</p>
@@ -209,6 +256,8 @@ function ReviewLimits({ plan, project, id, apply, close }: {
 }
 
 export function OptimizationResults({ data: original, names, stale, reviewSweep, busy, warmup, view, setView, ...props }: Props) {
+  const example = props.id === "example"
+  const simulate = useAction()
   const { review } = view
   const [editing, edit] = useState(false)
   const data = review ?? original
@@ -248,13 +297,19 @@ export function OptimizationResults({ data: original, names, stale, reviewSweep,
           {data.reason}
         </>} />
       <p className="text-xs text-muted-foreground">{limits} · Retain all baseline passes at concurrency {settings.levels[0]}.</p>
-      {probe && !editing && reviewSweep && requests <= 500 && <div className="mt-1 flex flex-wrap items-center gap-2 border-l-2 border-chart-4 pl-3 text-xm">
+      {probe && !editing && (reviewSweep || example) && requests <= 500 && <div className="mt-1 flex flex-wrap items-center gap-2 border-l-2 border-chart-4 pl-3 text-xm">
         <p className="min-w-0 flex-1 basis-72">{labels[probe.side]} met the limits at {probe.lower} concurrent requests but exceeded a latency limit at {probe.upper}.
-          Try {probe.level} to check whether throughput can improve within budget.</p>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => reviewSweep({...settings, levels: next}, true)}>Test concurrency {probe.level}</Button>
-        <span className="text-xs text-muted-foreground">{count(requests, "request")}</span>
+          Try {probe.level} to check whether {settings.goal} can improve within budget.</p>
+        {example ? <Button size="sm" variant="outline" loading={simulate.going} onClick={() => void simulate.run(async () => {
+          apply((await reviewExample(settings, true)).optimization)
+        })}>Try concurrency {probe.level}</Button> : <>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => reviewSweep?.({...settings, levels: next}, true)}>Test concurrency {probe.level}</Button>
+          <span className="text-xs text-muted-foreground">{count(requests, "request")}</span>
+        </>}
       </div>}
-      {review && <p className="text-xs text-muted-foreground">Recalculated locally · The saved limits are unchanged.</p>}
+      <ProblemNote problem={simulate.problem} />
+      {example && !probe && <p className="text-xs text-muted-foreground">Choose a concurrency level and open RF-001 to see why the faster model lost a pass.</p>}
+      {review && !example && <p className="text-xs text-muted-foreground">Recalculated locally · The saved limits are unchanged.</p>}
       {editing && <ReviewLimits project={props.project} id={props.id} plan={settings} apply={apply} close={() => edit(false)} />}
       {(names.length < 30 || props.repeats === 1) && <p className="text-xs text-warning">Limited evidence. Retest on representative traffic before deployment.</p>}
     </section>
@@ -268,7 +323,7 @@ export function OptimizationResults({ data: original, names, stale, reviewSweep,
             <thead className="text-muted-foreground"><tr className="border-b border-border [&>th]:pb-2 [&>th]:font-medium">
               <th scope="col" className="text-left">Endpoint · Load</th>
               <th scope="col">Passed</th><th scope="col">P95</th>{settings.stream && <th scope="col">P95 TTFT</th>}
-              <th scope="col">Req/s</th><th scope="col">Cost / pass</th>
+              <th scope="col">Req/s</th><th scope="col">Goodput/s</th><th scope="col">Cost / pass</th>
               <th scope="col" className="w-1/4 pl-3 text-left">Limits</th>
             </tr></thead>
             <tbody>{levels.flatMap(row => sides.map(side => {
@@ -293,6 +348,7 @@ export function OptimizationResults({ data: original, names, stale, reviewSweep,
                 <td>{m.p95Ms == null ? "—" : latency(m.p95Ms)}</td>
                 {settings.stream && <td>{m.p95TtftMs == null ? "—" : latency(m.p95TtftMs)}</td>}
                 <td>{m.requestsPerSecond == null ? "—" : number(m.requestsPerSecond)}</td>
+                <td>{m.goodputPerSecond == null ? "—" : number(m.goodputPerSecond)}</td>
                 <td>{m.costPerPass == null ? "—" : usd(m.costPerPass)}</td>
                 <td className={cn("pl-3 text-left", reason && "text-warning")}>
                   {chosen ? <span className="inline-flex items-center gap-1 font-medium text-success"><Check className="size-3.5" aria-hidden />Recommended</span> : reason || "Meets limits"}
@@ -304,8 +360,9 @@ export function OptimizationResults({ data: original, names, stale, reviewSweep,
         <p className="text-xs text-muted-foreground">Only graded attempts count. Lost passes refer to the baseline at concurrency {reference}. The comparison below uses the selected load.</p>
       </section>
       <SectionHeader title={"Concurrency " + level + " · Paired results"} />
+      <RequestBudget point={point} plan={settings} />
       {settings.gpu && <GpuReadings point={point} />}
-      <BenchmarkResults key={level} level={level} names={names} summary={point.summary} {...props} />
+      <BenchmarkResults key={level} level={level} refined={levels.length > original.levels.length} names={names} summary={point.summary} {...props} />
     </>}
   </>
 }

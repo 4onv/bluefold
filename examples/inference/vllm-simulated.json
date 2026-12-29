@@ -1,0 +1,14 @@
+{
+  "description": "Simulated vLLM serving report for Bluefold. All times are synthetic and expressed in seconds.",
+  "duration": 2,
+  "completed": 3,
+  "failed": 1,
+  "input_lens": [40, 50, 60, 70],
+  "output_lens": [3, 5, 0, 1],
+  "ttfts": [0.05, 0.1, 0.08, 0.35],
+  "latencies": [0.15, 0.5, 0, 0.37],
+  "queue_times": [0, 0.2, 0, 0.05],
+  "server_queue_times": [null, 0.003, null, 0.28],
+  "server_ttfts": [0.024, 0.09, null, 0.05],
+  "errors": ["", "", "Simulated interrupted response", ""]
+}

@@ -247,6 +247,14 @@ function Choose({ project }: { project: string | null }) {
       {!windows && <Button size="sm" variant="outline" asChild><a href={at("benchmark")}>New benchmark</a></Button>}
     </>} />
     {project && prefs.showRecent && <RecentBenchmarks project={project} />}
+    {(!project || !!data) && <section className="grid min-w-0 gap-3 border-y border-border py-4">
+      <SectionHeader title="How many correct answers arrive on time?"
+        description="Test a 250 ms deadline on eight simulated refunds. One model responds faster but gets a previously correct answer wrong."
+        actions={<Button variant="outline" size="sm" asChild><a href={at("benchmark", "example")}>Explore example<ChevronRight /></a></Button>} />
+      <SectionHeader title="Already running vLLM?"
+        description="Inspect a detailed benchmark JSON locally. Find slow requests and test timing limits without another GPU run."
+        actions={<Button variant="outline" size="sm" asChild><a href={at("benchmark", "vllm")}>Analyze vLLM report<ChevronRight /></a></Button>} />
+    </section>}
     {project && versions.length > 0 && <SectionHeader title="Recorded results" />}
     <ProblemNote problem={problem} />
     {project && !data && !problem && <p role="status">Loading recorded versions…</p>}
