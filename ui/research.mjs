@@ -6,6 +6,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
+import { checkAnnotations } from "./annotations-check.mjs"
+import { checkBilingual } from "./bilingual-check.mjs"
+import { checkReaderTabs } from "./reader-tabs-check.mjs"
 
 const place = realpathSync(mkdtempSync(join(tmpdir(), "bluefold-research-")))
 const root = fileURLToPath(new URL("../", import.meta.url))
@@ -96,9 +99,10 @@ def article(id):
     if id != "2402.03300v3":
         return [dict(heading="Introduction",paragraphs=["Example article body."])]
     paragraph = "<p>We measure success on the same tasks to see which problems were fixed and which answers regressed.</p>"
-    return paper_reader._parse(("<article><h2>Introduction</h2>" + paragraph * 25 +
+    return paper_reader._parse(('<article><h2>Introduction</h2><p>As reported by <cite><a href="#bib.bib1">[1]</a></cite>.</p>' + paragraph * 25 +
         '<h2>Evaluation method</h2><p>Check the paired observations and consider <math alttext="x^2">x</math>.</p>' +
-        paragraph * 30 + "<h2>Limitations</h2><p>Check the paired observations.</p></article>").encode())
+        paragraph * 30 + "<h2>Limitations</h2><p>Check the paired observations.</p>" +
+        '<h2>References</h2><ul><li id="bib.bib1" class="ltx_bibitem">[1] Agent performance. <a href="https://arxiv.org/abs/2505.00001">arXiv</a></li></ul></article>').encode())
 paper_reader.fetch_text = article
 paper_reader.fetch_pdf = lambda id: pdf()
 `
@@ -301,9 +305,26 @@ try {
     assert.equal(await post.getByText("Scores rise in Figure").locator("a").first().getAttribute("href"), "#fig-1")
     assert.ok(await post.locator("img").evaluate(async picture => { await picture.decode(); return picture.naturalWidth === 1 && picture.getAttribute("src").startsWith("/posts/") }))
     assert.deepEqual(await post.locator("math").evaluateAll(all => all.map(m => m.childElementCount > 0 && m.getBoundingClientRect().width > 2)), Array(5).fill(true))
-    for (const [name, href] of [["the other post", "https://lab.example/other"], ["the paper", "https://paper.example/a"], ["Open the chart “Score by step” at the original site", "https://lab.example/3"], ["Open the embedded media at the original site", "https://video.example/1"]]) assert.deepEqual(await leads(post.getByText(name, { exact: true })), [href, "_blank", "noreferrer"])
+    for (const [name, href] of [["the other post", "https://lab.example/other"], ["the paper", "https://paper.example/a"], ["Chart · Score by step", "https://lab.example/3"], ["Open media", "https://video.example/1"]]) assert.deepEqual(await leads(post.getByText(name, { exact: true })), [href, "_blank", "noreferrer"])
     assert.equal(await post.locator('a:not([href^="https://"]):not([href^="#"])').count(), 0)
     assert.equal(await post.getByText("the note", { exact: true }).getAttribute("href"), "#note")
+    // A diagram opens in place without fetching the page or the image again.
+    const pictureCalls = () => calls.filter(path => path.startsWith("/posts/")).length
+    const fetched = pictureCalls()
+    const picture = post.getByRole("button", { name: "Enlarge Scores" })
+    await picture.press("Enter")
+    const enlarged = page.getByRole("dialog", { name: "Scores" })
+    const imageWidth = () => enlarged.locator("canvas").evaluate(el => el.clientWidth)
+    const initial = await imageWidth()
+    assert.ok(initial > 0)
+    await button("Zoom in").click()
+    assert.ok(await imageWidth() > initial)
+    await button("Fit image").click()
+    await page.keyboard.press("Escape")
+    await enlarged.waitFor({ state: "hidden" })
+    await page.waitForFunction(el => document.activeElement === el, await picture.elementHandle())
+    assert.equal(pictureCalls(), fetched)
+    await page.locator(".reading-scroll").evaluate(el => { el.scrollTop = 0 })
     // Width changes affect the prose itself, including posts styled by the typography plugin.
     await page.setViewportSize({ width: 1440, height: 900 })
     const measure = () => post.evaluate(el => el.clientWidth)
@@ -320,8 +341,32 @@ try {
     assert.ok(await chooseWidth("Compact") < wide - 100)
     assert.ok(await chooseWidth("Full") > wide + 100)
     assert.equal(await chooseWidth("Wide"), wide)
+    const spacing = page.getByRole("radiogroup", { name: "Line spacing" })
+    const leading = () => post.evaluate(el => parseFloat(getComputedStyle(el).lineHeight))
+    const normal = await leading()
+    await spacing.getByRole("radio", { name: "Relaxed" }).click()
+    assert.ok(await leading() > normal)
+    await spacing.getByRole("radio", { name: "Tight" }).click()
+    assert.ok(await leading() < normal)
+    await spacing.getByRole("radio", { name: "Normal" }).click()
+    const auto = page.getByRole("switch", { name: "Open assistant on selection" })
+    assert.ok(await auto.isChecked())
+    await auto.click()
     await page.keyboard.press("Escape")
     await widths.waitFor({ state: "hidden" })
+    await post.locator("li").first().selectText()
+    await button("Add as evidence").waitFor()
+    await page.waitForTimeout(280)
+    assert.equal(await assistant.count(), 0)
+    await button("Ask agent").click()
+    await assistant.locator("blockquote").filter({ hasText: "Every task" }).waitFor()
+    await button("Assistant options").click()
+    const onSelection = page.getByRole("menuitemcheckbox", { name: "Open assistant on selection" })
+    assert.equal(await onSelection.isChecked(), false)
+    await onSelection.click()
+    await closeAssistant()
+    await page.evaluate(() => document.getSelection().removeAllRanges())
+    await page.waitForFunction(() => document.querySelector(".reading-scroll").scrollTop === 0)
     if (screens) await page.screenshot({ path: join(screens, "post-wide.png"), animations: "disabled" })
 
     // Drag the first sentence. Merely reading or copying a passage must not invoke a provider.
@@ -371,14 +416,28 @@ try {
     await page.emulateMedia({ colorScheme: "dark" })
     await page.waitForSelector("html.dark")
     await readerShot("post-assistant-dark")
+    await checkAnnotations(page, screens)
+    await checkBilingual(page, screens)
     await page.emulateMedia({ colorScheme: "light" })
     await page.waitForSelector("html:not(.dark)")
     await closeAssistant()
     await button("Ask agent").press("Enter")
     await assistant.getByText(followUp).waitFor()
-    await post.locator("li").filter({ hasText: "Every task" }).selectText()
+    // Copying a different paragraph must not jump back to a previous question.
+    const note = post.locator("#user-content-note")
+    await note.scrollIntoViewIfNeeded()
+    await note.selectText()
     await button("Keep current").click()
     await assistant.getByText(followUp).waitFor()
+    const readingBottom = () => page.locator(".reading-scroll").evaluate(el => el.scrollTop > 500)
+    await page.waitForFunction(() => CSS.highlights.has("reader-passage"))
+    assert.ok(await readingBottom())
+    await closeAssistant()
+    await button("Ask agent").click()
+    await page.waitForFunction(() => CSS.highlights.has("reader-passage"))
+    assert.ok(await readingBottom())
+    await button("Show in source").click()
+    await page.waitForFunction(() => document.querySelector(".reading-scroll").scrollTop < 100)
 
     // A fresh selection cannot redirect a draft or share a previous exchange about another passage.
     const draft = "How would you test that?"
@@ -535,6 +594,13 @@ try {
     await button("Read text").click()
     const area = page.locator(".reading-scroll")
     await area.locator("math msup").waitFor({ state: "attached" })
+    const preview = page.getByRole("dialog", { name: "Citation preview" })
+    await area.locator("[data-paper-citation]").first().hover()
+    await preview.getByText(/In your library/).waitFor()
+    await preview.getByText(/A paper about evaluation/).waitFor()
+    if (screens) await page.screenshot({ path: join(screens, "citation-text.png") })
+    await page.keyboard.press("Escape")
+    await preview.waitFor({ state: "hidden" })
     assert.ok(await area.locator("p.reading-copy").first().evaluate(p => p.clientWidth > 740))
     await button("Contents").click()
     await page.getByRole("menuitem", { name: "Evaluation method" }).click()
@@ -561,6 +627,15 @@ try {
     await page.keyboard.press("Shift+Enter")
     await see("1 of 2")
     await page.keyboard.press("Escape")
+    // Every match in one find session shares a single return point.
+    await button("Back to passage").click()
+    await page.waitForFunction(({ el, offset }) => Math.abs(el.getBoundingClientRect().top - offset) < 6,
+      { el: await section.elementHandle(), offset })
+    await button("Back to passage").click()
+    await page.waitForFunction(() => document.querySelector(".reading-scroll").scrollTop === 0)
+    await button("Back to passage").waitFor({ state: "hidden" })
+    await button("Contents").click()
+    await page.getByRole("menuitem", { name: "Evaluation method" }).click()
     await area.locator("p").filter({ hasText: "Check the paired" }).first().evaluate(el => {
       const range = document.createRange()
       range.setStart(el.firstChild, 0)
@@ -617,6 +692,11 @@ try {
   if (!live) {
     await see("of 3")
     // A citation leads to its reference, and one button leads back.
+    await page.locator(".annotationLayer a").hover()
+    const preview = page.getByRole("dialog", { name: "Citation preview" })
+    await preview.getByText(/Example reference/).waitFor()
+    if (screens) await page.screenshot({ path: join(screens, "citation-pdf.png") })
+    await page.keyboard.press("Escape")
     await page.locator(".annotationLayer a").click()
     await at(3)
     await page.waitForFunction(() => {
@@ -628,6 +708,11 @@ try {
       return String(pen.getImageData(122, 242, 1, 1).data) === "255,0,0,255"
     })
     assert.ok(calls.includes("/pdfjs/standard_fonts/FoxitDingbats.pfb"))
+    await button("Contents").click()
+    await page.getByRole("menuitem", { name: "Results", exact: true }).click()
+    await at(2)
+    await button("Back to page 3").click()
+    await at(3)
     await button("Back to page 1").click()
     await at(1)
     await page.keyboard.press("ControlOrMeta+f")
@@ -694,10 +779,35 @@ try {
     await chooseReviewer("Reading")
     await send.click()
     await assistant.getByText(pdfAnswer).waitFor()
+    await assistant.getByRole("button", { name: "Plan experiment" }).click()
+    const experiment = page.getByRole("dialog", { name: "Plan an experiment" })
+    await experiment.getByText(/Open a project from the Projects menu/).waitFor()
+    await experiment.getByText("Reliability results.", { exact: true }).waitFor()
+    await experiment.getByRole("button", { name: "Back to reading" }).click()
+    await button("Highlight passage").click()
+    await field("Private annotation").fill("Recheck the measurement on this page.")
+    await button("Save highlight").click()
+    await page.waitForFunction(() => CSS.highlights.get("reader-highlights")?.size)
     assert.deepEqual(questions[2], { agent: "reviewer", model: null, effort: null,
       quote: "Reliability results.", question: summary.trim(), history: [] })
     assert.doesNotMatch(JSON.stringify(questions), /Beside the paper|Try the same tasks|PRIVATE|lab.example/)
-    await closeAssistant()
+    const writes = () => calls.filter(path => path === "/api/update_paper").length
+    const saved = writes()
+    await button("Add exchange to notes").click()
+    const notes = field("Private notes")
+    const text = await notes.inputValue()
+    assert.ok(text.startsWith("Beside the paper\n\nPage 2\n“Reliability results.”"))
+    assert.ok(text.includes(summary.trim()) && text.includes("Agent response · Test reviewer") && text.includes(pdfAnswer))
+    assert.equal(writes(), saved)
+    await notes.fill("z".repeat(20000))
+    await button("Ask agent").click()
+    await button("Add passage to notes").click()
+    await see("This would exceed the 20,000 character limit. Your notes are unchanged.")
+    assert.ok(await assistant.isVisible())
+    await button("Notes").click()
+    assert.equal((await notes.inputValue()).length, 20000)
+    await notes.fill("Beside the paper")
+    await button("Close notes").click()
     await fitted(2, true)
     await capture(pdfText)
     await button("Zoom options").click()
@@ -734,6 +844,10 @@ try {
     await button("Back").click()
     await reopen("PDF · Page 2", "Reliability results")
     await at(2)
+    await page.waitForFunction(() => [...(CSS.highlights.get("reader-highlights") ?? [])].some(r => r.toString() === "Reliability results."))
+    await button("Highlights").click()
+    await see("Recheck the measurement on this page.")
+    await button("Show highlight").click()
     releaseText()
     await savedPdf
     await button("Back").click()
@@ -807,8 +921,10 @@ try {
   await at(2)
   assert.equal(calls.filter(path => path === "/api/download_pdf").length, 1)
   if (!live) {
+    await page.waitForFunction(() => [...(CSS.highlights.get("reader-highlights") ?? [])].some(r => r.toString() === "Reliability results."))
     await button("Read offline text").click()
     await page.waitForFunction(() => document.querySelector(".reading-scroll")?.scrollTop > 1000)
+    await checkReaderTabs(page, screens, older)
     await button("Read PDF").click()
     await drawn()
     await at(2)
@@ -850,7 +966,7 @@ try {
   }
   assert.deepEqual(errors, [])
   if (!live) assert.equal(questions.length, 3, "no other reader actions should send a question")
-  console.log("Research passed", live ? "(public indexes, stand-in agent)" : "(offline)", "latest papers and posts, reading a post, what is close to the library, keywords, recommendations, save, PDF reading, notes, filters, dismissal, five types of evidence, local passage links, report handoff, restart, removal and responsive layouts")
+  console.log("Research passed", live ? "(public indexes, stand-in agent)" : "(offline, including highlights, citation previews, bilingual reading, focus and split view)", "latest papers and posts, reading a post, what is close to the library, keywords, recommendations, save, PDF reading, notes, filters, dismissal, five types of evidence, local passage links, report handoff, restart, removal and responsive layouts")
 } catch (e) {
   if (page) console.error((await page.locator("body").innerText()).slice(0, 950))
   throw e

@@ -1,20 +1,24 @@
 import "@/styles/reading.css"
-import { useEffect, useRef } from "react"
+import { useEffect, useId, useRef } from "react"
 import { Minus, Plus } from "lucide-react"
 import { Popover } from "radix-ui"
 import { call } from "@/api"
 import { Button } from "@/components/ui/button"
 import { menuPanel } from "@/components/ui/menu-styles"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
+import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 import { usePreferences } from "@/parts/preferences"
+import { useNativeWindows } from "@/platform"
 
 export type ReadingPlace = { mode: "text" | "pdf" | "overview"; position: number }
 export const progressLabel = (place?: ReadingPlace | null) => place && place.position > 0
   ? Math.round(place.position / 100) + "% through text" : ""
 
-export function ReadingOptions({ showWidth = true }: { showWidth?: boolean }) {
-  const { prefs: { readingSize: size, readingFont, readingWidth }, update } = usePreferences()
+export function ReadingOptions({ showWidth = true, assistant = false }: { showWidth?: boolean; assistant?: boolean }) {
+  const { prefs: { readingSize: size, readingFont, readingWidth, readingSpacing, openReadingAssistant }, update } = usePreferences()
+  const windows = useNativeWindows()
+  const id = useId()
   return <Popover.Root>
     <Popover.Trigger asChild>
       <Button type="button" size="icon-sm" variant="ghost" title="Reading appearance" aria-label="Reading appearance">
@@ -23,7 +27,7 @@ export function ReadingOptions({ showWidth = true }: { showWidth?: boolean }) {
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content align="end" sideOffset={6} collisionPadding={8} aria-label="Reading appearance"
-        className={menuPanel + " grid w-64 max-w-[calc(100vw-1rem)] max-h-(--radix-popover-content-available-height) gap-3 overflow-y-auto bg-popover p-3 text-xm"}>
+        className={menuPanel + " grid w-68 max-w-[calc(100vw-1rem)] max-h-(--radix-popover-content-available-height) gap-3 overflow-y-auto bg-popover p-3 text-xm"}>
         <div className="flex items-center justify-between">
           <span className="font-medium">Text size</span>
           <div className="flex items-center gap-1">
@@ -44,6 +48,19 @@ export function ReadingOptions({ showWidth = true }: { showWidth?: boolean }) {
             <SegmentedControlItem className="flex-auto px-1.5" value="wide">Wide</SegmentedControlItem>
             <SegmentedControlItem className="flex-auto px-1.5" value="full">Full</SegmentedControlItem>
           </SegmentedControl>
+        </div>}
+        <div className="grid gap-2">
+          <span className="font-medium">Line spacing</span>
+          <SegmentedControl className="w-full" aria-label="Line spacing" value={readingSpacing}
+            onValueChange={value => update({ readingSpacing: value as typeof readingSpacing })}>
+            <SegmentedControlItem className="flex-auto px-1.5" value="tight">Tight</SegmentedControlItem>
+            <SegmentedControlItem className="flex-auto px-1.5" value="normal">Normal</SegmentedControlItem>
+            <SegmentedControlItem className="flex-auto px-1.5" value="relaxed">Relaxed</SegmentedControlItem>
+          </SegmentedControl>
+        </div>
+        {assistant && !windows && <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
+          <label htmlFor={id} className="cursor-pointer font-medium">Open assistant on selection</label>
+          <Switch id={id} checked={openReadingAssistant} onCheckedChange={checked => update({ openReadingAssistant: checked })} />
         </div>}
       </Popover.Content>
     </Popover.Portal>

@@ -23,6 +23,7 @@ import { IterationCheckpoint, IterationSaved } from "@/parts/iteration-checkpoin
 import { Panel, ProblemNote, TaskLine } from "@/parts/state"
 import { EfficiencySummary, EvidenceSummary, SuiteSummary } from "@/parts/suite-result"
 import { changeKinds, taskOutcome, type Trace, type TraceSummary } from "@/parts/trace"
+import { ReadingMethod } from "@/parts/reading-source"
 import { CheckGuide, ComparisonEvidence } from "@/parts/verification-evidence"
 import { WorkflowStability } from "@/parts/workflow-stability"
 import { useNativeWindows } from "@/platform"
@@ -107,6 +108,7 @@ function Verification({ project, source, report, baseline, restore, saved, pendi
       <div className="grid min-w-0 content-start gap-1.5">
         {data?.changeNote && <p className="max-h-32 overflow-auto whitespace-pre-wrap">{data.changeNote}</p>}
         {data?.changeTarget && <p className="text-xs whitespace-pre-wrap text-muted-foreground">Target · {data.changeTarget}</p>}
+        {data?.changeReading && <ReadingMethod source={data.changeReading} />}
         {reviewing && trial && <div className="grid gap-1 text-xs text-muted-foreground">
           {linked ? <span>{trial.promptTrial ? "Prompt simulation" : trial.samplePolicy ? "Sample workflow" : "Workflow"} · Plan revision {source.revision}</span>
             : <strong className="font-medium text-foreground">Recorded comparison · Plan unverified</strong>}
@@ -327,10 +329,17 @@ export function RegressionPage({ project, changeId, selectedRun, runs, traces, r
   const alternatives = source ? cases.filter(t => t.name === source.name && t.version !== source.version && t.example === source.example) : []
   const matching = alternatives.find(t => t.version === requested) ??
     alternatives.find(t => t.trialSource === source?.id && t.trialRevision === source?.revision && !t.trialEdited && t.experimentArm !== "control") ??
+    // A recorded version is a better comparison than a simulation for a different plan.
+    alternatives.find(t => source?.changeKind && !t.trialSource && taskOutcome(t) !== "unknown") ??
     alternatives.find(t => t.experimentArm !== "control" && taskOutcome(t) !== "unknown") ?? alternatives[0]
   const [recorded, setRecorded] = useState<Iteration | null>(null)
-  const saved = (entry: Iteration) => { setRecorded(entry); reload() }
   const [selection, setSelection] = useState<string[]>([])
+  function saved(entry: Iteration) {
+    // Closing a plan changes its revision. Keep the reviewed pair and history link visible.
+    setSelection([entry.source.version, entry.candidate.version])
+    setRecorded(entry)
+    reload()
+  }
   const [baseline, setBaseline] = useState("")
   const [score, setScore] = useState<Score | null>(null)
   const before = versions.includes(selection[0]) ? selection[0] : source?.version ?? versions[1] ?? versions[0]

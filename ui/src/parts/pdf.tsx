@@ -8,6 +8,8 @@ import { EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer } fr
 import workerFile from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { activePane } from "@/parts/reading-desk"
+import { PdfCitationPreview } from "@/parts/citation-preview"
 import { clearEvidence, revealEvidence, type ExcerptInput } from "@/parts/excerpt"
 import { Input } from "@/components/ui/input"
 
@@ -39,6 +41,8 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
   const words = useRef<HTMLInputElement>(null)
   // Where reading goes on when this part of the window is hidden and shown again.
   const last = useRef<{ page: number; zoom: string; spot?: Spot }>({ page: start, zoom: "auto" })
+  const destination = useRef(evidence)
+  const revealed = useRef<ExcerptInput>(undefined)
   const tell = useRef(onPage)
   tell.current = onPage
   const [open, setOpen] = useState<{ viewer: PDFViewer; links: PDFLinkService; bus: EventBus; pages: number }>()
@@ -48,7 +52,8 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
   const [typed, setTyped] = useState<string>()
   const [percent, setPercent] = useState(100)
   const [mode, setMode] = useState("auto")
-  const [before, setBefore] = useState<Spot>()
+  const [trail, setTrail] = useState<Spot[]>([])
+  const before = trail.at(-1)
   const [finding, setFinding] = useState(false)
   const [query, setQuery] = useState("")
   const [found, setFound] = useState({ current: 0, total: 0 })
@@ -61,6 +66,11 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
 
   useEffect(() => {
     const container = box.current!
+    if (evidence?.page && destination.current !== evidence) {
+      last.current = { page: evidence.page, zoom: last.current.zoom }
+      setPage(evidence.page)
+    }
+    destination.current = evidence
     const over = new AbortController()
     const bus = new EventBus()
     const links = new PDFLinkService({ eventBus: bus, externalLinkTarget: LinkTarget.BLANK, externalLinkRel: "noreferrer", ignoreDestinationZoom: true })
@@ -72,8 +82,15 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
     // The desktop window opens secure addresses only, and older papers still say http.
     const address = links.addLinkAttributes.bind(links)
     links.addLinkAttributes = (link, url, ...more) => address(link, desktop ? url.replace(/^http:/i, "https:") : url, ...more)
-    // Called before a citation or a section is opened, which is the only history this window needs.
-    links.setHistory({ pushCurrentPosition: () => setBefore(last.current.spot), push() {}, pushPage() {} })
+    // PDF.js calls this before navigating to a citation, outline entry or page.
+    // Returning with goToXY bypasses the history hook.
+    links.setHistory({
+      pushCurrentPosition() {
+        const spot = last.current.spot
+        if (spot) setTrail(old => [...old.slice(-19), spot])
+      },
+      push() {}, pushPage() {},
+    })
     bus.on("updateviewarea", ({ location }: { location: Spot }) => { last.current.spot = location })
     let ready = false
     let frame = 0
@@ -97,7 +114,8 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
       if (located || over.signal.aborted || pageNumber !== evidence.page) return
       located = true
       const layer = sheets.current!.querySelector(`[data-page-number="${pageNumber}"] .textLayer`)
-      revealEvidence(layer, container, evidence)
+      revealEvidence(layer, container, evidence, revealed.current !== evidence)
+      revealed.current = evidence
     })
     bus.on("pagesinit", () => {
       const { page, zoom, spot } = last.current
@@ -107,12 +125,11 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
       if (spot && zoom !== "page-fit") links.goToXY(spot.pageNumber, spot.left, spot.top)
       else viewer.currentPageNumber = Math.min(page, viewer.pagesCount)
       setOpen({ viewer, links, bus, pages: viewer.pagesCount })
-      container.focus({ preventScroll: true })
+      if (activePane(container)) container.focus({ preventScroll: true })
     })
     bus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
       last.current.page = pageNumber
       setPage(pageNumber)
-      setBefore(old => old?.pageNumber === pageNumber ? undefined : old)
       tell.current(pageNumber)
       cancelAnimationFrame(frame)
       // Auto follows the window, not each page. Re-scaling a landscape page
@@ -153,7 +170,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
       pinch = 1
     }, { passive: false, signal: over.signal })
     addEventListener("keydown", event => {
-      if (!ready || event.defaultPrevented || event.isComposing || event.altKey || event.target instanceof HTMLTextAreaElement || document.querySelector('[role="dialog"],[role="menu"]')) return
+      if (!ready || !activePane(container) || event.defaultPrevented || event.isComposing || event.altKey || event.target instanceof HTMLTextAreaElement || document.querySelector('[role="dialog"],[role="menu"]')) return
       const command = mac ? event.metaKey : event.ctrlKey
       const reading = container.contains(document.activeElement)
       if (command && !event.shiftKey && event.key.toLowerCase() === "f") {
@@ -173,7 +190,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
     }, { signal: over.signal })
     return () => {
       ready = false
-      if (evidence) clearEvidence()
+      if (evidence) clearEvidence(container)
       cancelAnimationFrame(frame)
       fit.disconnect()
       viewer.setDocument(null)
@@ -211,8 +228,8 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
           event.preventDefault()
           const wanted = Number(typed)
           if (open && Number.isInteger(wanted) && wanted >= 1) {
-            setBefore(undefined)
-            open.viewer.currentPageNumber = Math.min(wanted, open.pages)
+            const destination = Math.min(wanted, open.pages)
+            if (destination !== page) open.links.goToPage(destination)
           }
           setTyped(undefined)
           box.current?.focus({ preventScroll: true })
@@ -247,6 +264,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
       <div className="relative min-w-0 flex-1 bg-muted">
         <div ref={box} tabIndex={0} role="region" aria-label={title} className="peer absolute inset-0 overflow-auto overscroll-contain outline-hidden [overflow-anchor:none]">
           <div ref={sheets} className="pdfViewer" />
+          {open && <PdfCitationPreview sheets={sheets} viewer={open.viewer} />}
         </div>
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 inset-ring-ring/50 peer-focus-visible:inset-ring" />
         {!open && <p role="status" className="absolute inset-x-0 top-8 px-5 text-center text-xm text-muted-foreground">
@@ -265,7 +283,11 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
           {tool("Close search", <X />, close)}
         </form>}
         {before && <Button type="button" size="sm" variant="outline" className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 shadow-dialog"
-          onClick={() => { open?.links.goToXY(before.pageNumber, before.left, before.top); setBefore(undefined) }}><Undo2 />Back to page {before.pageNumber}</Button>}
+          disabled={!open} onClick={() => {
+            setTrail(trail.slice(0, -1))
+            open?.links.goToXY(before.pageNumber, before.left, before.top)
+            box.current?.focus({ preventScroll: true })
+          }}><Undo2 />Back to page {before.pageNumber}</Button>}
       </div>
       {children}
     </div>

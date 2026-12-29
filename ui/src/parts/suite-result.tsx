@@ -15,6 +15,7 @@ const why = {
   stale: "The plan or linked runs changed. Recheck the comparison.",
   regression: "A previously passing case failed.",
   threshold: "The result fell short of the target.",
+  unresolved: "The selected case still fails.",
   met: "",
 }
 

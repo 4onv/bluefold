@@ -6,6 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
+import { checkReadingExperiments } from "./reading-experiments-check.mjs"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 const screens = process.argv[2] === "--docker" ? null : process.argv[2]
@@ -46,10 +47,19 @@ from bluefold import agents, api, server, blogs, paper_sources
 paper_sources.daily = lambda: []
 blogs.fetch = lambda: ([dict(title=title, url=f"https://lab.example/{i}", source="Systems", published="2026-01-01", summary=title + " in production.", topics=["agents"])
     for i, title in enumerate(["Recovering from tool failures", "Managing tool failures", "Agent evaluation"])], [])
+blogs.page = lambda *args: """<html><body><article><h1>Recovering from tool failures</h1>
+<p>When an agent calls an external service, a successful response may confirm only that the request arrived. It does not always mean the action has finished.</p>
+<h2>Confirm the outcome</h2>
+<p>Report the state shown on the latest receipt. If the receipt is missing, report the outcome as unknown.</p>
+<p>For example, a refund can remain pending even after the service accepts a request. Include this case in regression tests alongside completed refunds and failed lookups.</p>
+</article></body></html>"""
 
 def ask(id, prompt, *args, **kwargs):
     with open("requests.jsonl", "a") as log:
         print(json.dumps([id, prompt]), file=log)
+    if "Adapt one method" in prompt:
+        return {"answer":dict(kind="prompt", metric="correctness", note="Report pending when the receipt says pending. If there is no receipt, answer unknown.",
+                              target="On the same tasks, fix the pending case and keep all previous passes.")}
     if "Simulate each case" in prompt:
         message = json.loads(prompt.split("\\n\\n")[-1])
         if message["instruction"] == "Wait for cancellation":
@@ -96,7 +106,7 @@ try {
   const sidebar = name => page.locator("aside").getByRole("link", { name, exact: true }).click()
   const shot = async name => {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name)
-    if (screens) await page.screenshot({path:join(screens,name + ".png"),fullPage:true,animations:"disabled"})
+    if (screens) await page.screenshot({path:join(screens,name + ".png"),fullPage:!name.startsWith("reading-"),animations:"disabled"})
   }
   const tab = name => page.getByRole("tab", { name }).click()
   const cases = page.getByRole("region", {name:"Project cases"})
@@ -217,15 +227,16 @@ try {
   assert.match(await history.innerText(),/0\/2 trials · 1\/4 requests/)
   assert.equal(requests().length,4)
   await button("Hide experiments").click()
+  await checkReadingExperiments(page, shot, requests)
   await page.getByTitle("Switch project").click()
   await page.getByRole("menuitem",{name:"New project"}).click()
   await page.getByLabel("Name",{exact:true}).fill("Separate review")
   await button("Create").click()
   await page.getByTitle("Switch project").filter({hasText:"Separate review"}).waitFor()
   await cases.getByText("RF-018 · 1.7").waitFor({state:"detached"})
-  assert.doesNotMatch(await page.locator("main").innerText(),/RF-018|receipts #1/)
+  assert.doesNotMatch(await page.locator("main").innerText(),/RF-018|receipts #1|RF-014|Private reading draft/)
   assert.deepEqual(errors,[])
-  console.log("Passed failure, question, recommendations, feedback, private plan, reviewed draft, trial budget, regression stop, manual stop, history and project isolation.")
+  console.log("Passed failure, question, recommendations, feedback, private plan, reviewed draft, trial budget, regression stop, manual stop, reading experiments, history and project isolation.")
 } catch (error) {
   if (page) console.error((await page.locator("body").innerText()).slice(-1250))
   throw error

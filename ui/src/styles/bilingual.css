@@ -1,0 +1,11 @@
+.bilingual-panel { width: 38%; }
+.bilingual-panel .bilingual-text {
+  font-family: var(--reading-font);
+  line-height: var(--reading-line-height, 1.7);
+  font-size: clamp(15px, var(--reading-size, 17px), 20px);
+}
+.bilingual-panel .bilingual-text :is(button, section > div) { font-family: var(--font-body); }
+.reading-surface [data-bilingual-current] {
+  background: color-mix(in srgb, var(--action) 9%, transparent);
+  box-shadow: -2px 0 0 var(--action);
+}

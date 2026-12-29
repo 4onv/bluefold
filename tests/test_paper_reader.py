@@ -88,6 +88,61 @@ def test_math_offsets_follow_normalized_text_in_javascript_units():
             assert encoded[formula["start"] * 2:].decode("utf-16-le").startswith(formula["text"])
 
 
+def test_citations_follow_local_bibliography_after_normalization(monkeypatch):
+    body = """<article>
+        <h2>Study</h2>
+        <p>😀  See <cite><a href="#bib.bib1"><span>Smith</span> et al. (2024)</a></cite>
+           and <math alttext="x"/> <a href="https://arxiv.org/html/2402.03300v3#ref">[2]</a>.</p>
+        <h2>References</h2>
+        <ul><li id="bib.bib1" class="ltx_bibitem">[1] First reference.
+        <a href="https://arxiv.org/abs/2401.01234v2">arXiv</a></li>
+        <li id="ref" role="doc-biblioentry"><p>[2] Second reference.</p><p>Journal.</p></li></ul></article>"""
+    calls = respond(monkeypatch, body.encode())
+    sections = reader.fetch_text("2402.03300v3")
+    assert len(calls) == 1
+    assert sections[0] == dict(
+        heading="Study", paragraphs=["😀 See Smith et al. (2024) and x [2]."],
+        formulas=[dict(paragraph=0, start=31, text="x")],
+        citations=[
+            dict(paragraph=0, start=7, end=26, section=1, reference=0, last=0, arxiv="2401.01234v2"),
+            dict(paragraph=0, start=33, end=36, section=1, reference=1, last=2),
+        ],
+    )
+    assert sections[1]["paragraphs"] == ["[1] First reference. arXiv", "[2] Second reference.", "Journal."]
+
+
+def test_citations_do_not_follow_external_hidden_or_ambiguous_targets():
+    body = b"""<article><h2>Study</h2><p><a href="https://example.org/#bib.1">A</a>
+      <a href="https://arxiv.org/html/2402.01111#bib.1">B</a> <a href="#bib.2">C</a>
+      <a href="#bib.3">D</a> <a href="#fig.1">Figure</a></p>
+      <h2>References</h2><li id="bib.1">First</li><li id="bib.2" hidden>Hidden</li>
+      <li id="bib.3">Maybe</li><li id="bib.3">Duplicate</li><p id="fig.1">Figure</p></article>"""
+    assert reader._parse(body, "2402.03300") == [
+        dict(heading="Study", paragraphs=["A B C D Figure"]),
+        dict(heading="References", paragraphs=["First", "Maybe", "Duplicate", "Figure"]),
+    ]
+
+
+def test_limits_drop_extra_markers_without_losing_prose(monkeypatch):
+    monkeypatch.setattr(reader, "_MAX_CITATIONS", 1)
+    body = b"""<article><p><a href="#bib.1">A</a> and <a href="#bib.1">B</a>.</p>
+      <h2>References</h2><li id="bib.1">First <a href="https://example.org/abs/2401.01234">paper</a></li></article>"""
+    assert reader._parse(body)[0] == dict(heading="Article", paragraphs=["A and B."], citations=[
+        dict(paragraph=0, start=0, end=1, section=1, reference=0, last=0)
+    ])
+
+
+def test_versioned_self_link_and_multiple_distinct_papers_in_one_entry():
+    body = b"""<article><p><a href="https://arxiv.org/html/2402.03300v3#bib.1">[1]</a></p>
+      <h2>References</h2><li id="bib.1">Two papers
+      <a href="https://arxiv.org/abs/2401.01234">one</a>
+      <a href="https://arxiv.org/abs/2401.03456">two</a></li></article>"""
+    assert reader._parse(body, "2402.03300")[0]["citations"] == [
+        dict(paragraph=0, start=0, end=3, section=1, reference=0, last=0, arxiv=None)
+    ]
+    assert "citations" not in reader._parse(body, "2402.03300v2")[0]
+
+
 def test_only_visible_math_alttext_marks_a_formula():
     body = rb"""<article><h2><math alttext="Heading" /></h2>
         <p>$x$ \(\alpha\) <span alttext="x">x</span><math alttext="   "/>

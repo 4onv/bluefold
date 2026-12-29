@@ -90,14 +90,17 @@ def _assess(card, plan, stale_plan, cohorts, *, allow_existing=False):
         gaps.append("Trial results were edited. Run a fresh comparison.")
     if any(t.get("experimentArm") == "control" for t in candidates):
         gaps.append("The control did not test the proposed instruction. Select the candidate.")
-    if stale_plan or any(t.get("experimentStale") or (
+    if plan and plan.get("readingBaselineChanged"):
+        gaps.append("The saved baseline changed. Restore the original tasks or create a new plan.")
+    elif stale_plan or any(t.get("experimentStale") or (
         plan and t.get("trialSource") and (t["trialSource"], t.get("trialRevision")) != (plan["id"], plan["revision"])
     ) for t in candidates):
         gaps.append("The plan or its linked evidence changed. Refresh the comparison.")
 
     goal = card.get("goal")
     if goal and goal["status"] == "missed":
-        blockers.append("The candidate missed the suite goal.")
+        blockers.append("The selected case still fails." if goal["reason"] == "unresolved"
+                        else "The candidate missed the suite goal.")
     elif goal and goal["status"] == "incomplete":
         gaps.append("The available evidence cannot establish the suite goal.")
     elif plan and not goal:
@@ -187,7 +190,7 @@ def workflow_context(db, pairs, plan, *, missing_plan=False):
     """Collect related attempts under the same database snapshot as the selected pair."""
     from . import workflows
 
-    stale = missing_plan or _workflow_stale(db, pairs, plan)
+    stale = missing_plan or bool(plan and plan.get("readingBaselineChanged")) or _workflow_stale(db, pairs, plan)
     repeated = {side: next((r[side] for r in pairs if r[side] and r[side].get("workflowAttempts", 1) > 1), None)
                 for side in ("before", "after")}
     if repeated["before"] and not stale:

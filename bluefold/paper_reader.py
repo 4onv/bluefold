@@ -19,6 +19,9 @@ _MAX_SECTIONS = 512
 _MAX_PARAGRAPHS = 10_000
 _MAX_FORMULAS = 2048
 _MAX_FORMULA_LENGTH = 2048
+_MAX_CITATIONS = 4096
+_MAX_REFERENCES = 2048
+_ARXIV_LINK = re.compile(r"https?://(?:www\.)?arxiv\.org/(?:abs|pdf|html)/([0-9]{4}\.[0-9]{4,5}(?:v[1-9][0-9]{0,3})?)(?:\.pdf)?", re.I)
 _TOO_BIG = "This paper is too large for the text reader. Open the original PDF."
 _UNAVAILABLE = "No readable arXiv HTML was found for this paper. Open the original PDF."
 _NO_PDF = "arXiv has no PDF at this address. Check the paper on arXiv."
@@ -31,12 +34,13 @@ _HEADINGS = set("h1 h2 h3 h4 h5 h6".split())
 _BLOCKS = set("p li dt dd pre figcaption caption tr blockquote".split())
 
 
-def _normalize(parts, math_parts):
-    """Collapse whitespace as before, retaining only boundaries supplied by math elements."""
-    if not math_parts:
-        return " ".join("".join(parts).split()), []
-    chunks, formulas = [], []
+def _normalize(parts, math_parts, citation_parts):
+    """Collapse whitespace, retaining offsets supplied by math and citation elements."""
+    if not math_parts and not citation_parts:
+        return " ".join("".join(parts).split()), [], []
+    chunks, formulas, citations = [], [], []
     offset, space = 0, False
+    previous = None
     for index, part in enumerate(parts):
         text = " ".join(part.split())
         if not text:
@@ -47,22 +51,35 @@ def _normalize(parts, math_parts):
             offset += 1
         if index in math_parts and len(text) <= _MAX_FORMULA_LENGTH:
             formulas.append(dict(start=offset, text=text))
+        # One anchor can contain several spans. Keep its exact visible label
+        # without copying any URL or HTML into the saved reading text.
+        target = citation_parts.get(index)
+        if target is not None and target is not previous:
+            citations.append(dict(start=offset, target=target))
+        previous = target
         chunks.append(text)
         # JavaScript indexes strings by UTF-16 code unit, including two for astral characters.
         offset += len(text.encode("utf-16-le")) // 2
+        if target is not None:
+            citations[-1]["end"] = offset
         space = part[-1].isspace()
-    return "".join(chunks), formulas
+    return "".join(chunks), formulas, citations
 
 
 class _Article(HTMLParser):
     """Collect text blocks only inside the article. Each tag inherits its parent's text mode."""
 
-    def __init__(self):
+    def __init__(self, paper=None):
         super().__init__()
+        self.paper = paper
         self.stack = []
         self.parts = []
         self.math_parts = set()
         self.formulas = 0
+        self.citation_parts = {}
+        self.anchors = 0
+        self.citations = []
+        self.references = {}
         self.sections = []
         self.characters = 0
         self.paragraphs = 0
@@ -73,9 +90,10 @@ class _Article(HTMLParser):
         return self.stack[-1][1] if self.stack else "outside"
 
     def _flush(self):
-        text, formulas = _normalize(self.parts, self.math_parts)
+        text, formulas, citations = _normalize(self.parts, self.math_parts, self.citation_parts)
         self.parts.clear()
         self.math_parts.clear()
+        self.citation_parts.clear()
         if not text:
             return
         self.characters += len(text)
@@ -92,11 +110,29 @@ class _Article(HTMLParser):
             if not self.sections:
                 self.sections.append({"heading": "Article", "paragraphs": []})
             section = self.sections[-1]
+            paragraph = len(section["paragraphs"])
+            reference = self.stack[-1][3] if self.stack else None
+            if reference is not None:
+                if reference.setdefault("section", len(self.sections) - 1) != len(self.sections) - 1:
+                    reference["ambiguous"] = True
+                reference.setdefault("reference", paragraph)
+                reference["last"] = paragraph
+            for marker in citations[:_MAX_CITATIONS - len(self.citations)]:
+                self.citations.append((section, paragraph, marker))
             if formulas:
-                paragraph = len(section["paragraphs"])
                 section.setdefault("formulas", []).extend(dict(paragraph=paragraph, **formula) for formula in formulas)
                 self.formulas += len(formulas)
             section["paragraphs"].append(text)
+
+    def resolve_citations(self):
+        """Only associate a label with a unique, visible entry in this article."""
+        for section, paragraph, marker in self.citations:
+            target = self.references.get(marker["target"]["key"])
+            if not target or "reference" not in target or target.get("ambiguous"):
+                continue
+            section.setdefault("citations", []).append(dict(
+                paragraph=paragraph, start=marker["start"], end=marker["end"], **target,
+            ))
 
     def handle_starttag(self, tag, attrs):
         if tag in _VOID:
@@ -106,6 +142,7 @@ class _Article(HTMLParser):
         if len(self.stack) >= _MAX_DEPTH:
             raise Problem(_TOO_BIG)
         mode = self.mode
+        citation, reference = self.stack[-1][2:] if self.stack else (None, None)
         attrs = dict(attrs)
         classes = (attrs.get("class") or "").split()
         if mode == "ignore" or tag in _IGNORE or "hidden" in attrs or attrs.get("aria-hidden") == "true" or "ltx_authors" in classes:
@@ -126,12 +163,36 @@ class _Article(HTMLParser):
             if tag == "h1" and "ltx_title_document" in classes:
                 # Converter warnings and stray numbers can precede the title.
                 self.sections.clear()
+                self.references.clear()
+                self.citations.clear()
+                self.anchors = 0
                 mode = "ignore"
             else:
                 mode = "heading" if tag in _HEADINGS else "text"
         elif tag in {"td", "th"} and self.parts:
             self.handle_data(" | ")
-        self.stack.append((tag, mode))
+        if mode in ("article", "text"):
+            key = attrs.get("id") or ""
+            if key and len(key) <= 200 and ("ltx_bibitem" in classes or attrs.get("role") == "doc-biblioentry" or
+                                            tag == "li" and key.startswith("bib.")):
+                if key in self.references:
+                    self.references[key]["ambiguous"] = True
+                elif len(self.references) < _MAX_REFERENCES:
+                    reference = self.references[key] = {}
+            if tag == "a":
+                href = attrs.get("href") or ""
+                path, _, fragment = href.partition("#")
+                match = _ARXIV_LINK.fullmatch(path)
+                if reference is not None and match:
+                    if reference.setdefault("arxiv", match[1]) != match[1]:
+                        # A combined entry can list several unrelated papers.
+                        reference["arxiv"] = None
+                elif fragment and len(fragment) <= 200 and self.anchors < _MAX_CITATIONS:
+                    # A request for the latest paper can return versioned self-links.
+                    if not path or (match and self.paper in (match[1], match[1].partition("v")[0])):
+                        citation = {"key": fragment}
+                        self.anchors += 1
+        self.stack.append((tag, mode, citation, reference))
 
     def handle_endtag(self, tag):
         for pos in range(len(self.stack) - 1, -1, -1):
@@ -145,11 +206,13 @@ class _Article(HTMLParser):
 
     def handle_data(self, data):
         if self.mode in {"heading", "text"} and (self.parts or data.strip()):
+            if self.stack[-1][2] is not None:
+                self.citation_parts[len(self.parts)] = self.stack[-1][2]
             self.parts.append(data)
 
 
-def _parse(body: bytes | bytearray) -> list[dict]:
-    parser = _Article()
+def _parse(body: bytes | bytearray, paper=None) -> list[dict]:
+    parser = _Article(paper)
     try:
         parser.feed(body.decode("utf-8"))
         parser.close()
@@ -158,6 +221,7 @@ def _parse(body: bytes | bytearray) -> list[dict]:
     prose = any(s["paragraphs"] and s["heading"].casefold() != "abstract" for s in parser.sections)
     if not parser.complete or not prose:
         raise Problem(_UNAVAILABLE, "not_found")
+    parser.resolve_citations()
     return parser.sections
 
 
@@ -198,7 +262,7 @@ def _download(id, kind, mime, limit, seconds, missing, too_big):
 
 
 def fetch_text(id: str) -> list[dict]:
-    return _parse(_download(id, "html", "text/html", _MAX_BYTES, 25, _UNAVAILABLE, _TOO_BIG))
+    return _parse(_download(id, "html", "text/html", _MAX_BYTES, 25, _UNAVAILABLE, _TOO_BIG), normalize_id(id))
 
 
 def fetch_pdf(id: str) -> bytes:

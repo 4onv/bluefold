@@ -39,6 +39,16 @@ Open **Search & compare** to search the material on this computer. Try a metric 
 - Open the cited passages to check the answer. Bluefold checks that quotes appear in the selected text and that agreements and conflicts cite distinct works. Read the limitations before deciding what to test. An exact quote cannot establish that the interpretation is correct.
 - **Answers** reopens previous comparisons locally. An answer retains copies of its selected passages even after you delete a source or question. Choose **Delete answer** to remove that copy. Open **All questions** to see answers beyond the current question.
 
+## Test a method you read about
+
+1. Open a paper or blog in a project with a failed case. Select the method, then choose **Plan experiment** in the reading assistant. You can also open **Highlights** and use the flask beside a saved passage. Select text on one page at a time in a PDF.
+2. Choose a failure. Bluefold shows its baseline, the regression cases to repeat and previous passes to protect. An existing plan opens for review. For a new plan, Bluefold matches common methods to local templates. If nothing matches, adapt the suggested starting point to the passage.
+3. Optionally choose **Draft with agent**. Describe the desired behavior without private details. Review the selection and description, choose an agent and click **Send for draft**. Those two fields go to the agent with drafting instructions. Bluefold excludes the case record, reference answers, notes and reading chat. Usage charges may apply.
+4. Edit the change, metric and target. For a regression failure, the initial goal requires one more passing case. To meet a numerical goal, the selected failure must pass and all previous passes must hold. **Save experiment** checks that the baseline has not changed, then stores the plan and source in this project. Saving makes no code changes or agent requests.
+5. Use **Review prompt trials** for a prompt plan on a regression case, or **Edit code** to review a code change. Each has a separate preview and approval. Choose **Verify change** to compare results on the original tasks. In **Experiments** you can reopen the plan. Expand **Reading method** on the case or a saved decision to see the original selection.
+
+The project keeps its copy of the selection even if you delete the library item or highlight. Case names and results stay out of the shared reading library.
+
 ## Start from a failed case
 
 1. In **Monitor**, open a failed task and choose **Research this failure**. Describe the behavior you want to improve without private details, or select an existing question. You can also use **Questions → Link failure** with a project open.
@@ -121,6 +131,14 @@ Start with a question you can check on the [simulated refund agent](https://blue
 
 For a follow-up, try to disprove the result. What happens when the first lookup fails but the retry returns a valid receipt? [Propose an experiment](https://github.com/bluefold-ai/bluefold/issues/new?template=experiment.yml) with an invented input, a baseline and a check that someone else can run.
 
+## Keep several sources open
+
+Choose **Focus mode** above the reader to hide the workspace navigation. Use **Exit focus mode** to bring it back. Escape closes an open panel or search first.
+
+Choose **+** to browse the Inbox or Library while keeping your place. Open another source, then use the tabs to switch. **Split view** puts the current source beside another open tab. With just one tab, choose a second source from the list. Click inside either pane to search it. If the reader is narrower than 840 pixels, Bluefold shows one pane until there is room for both. Focus mode can make room on smaller screens.
+
+Tabs, unsaved drafts and conversations stay in the current window. Save notes or highlights before closing it.
+
 ## Read a paper
 
 Select a result or saved paper and choose **Open reader**. The top bar keeps **Overview**, **Text** and **PDF** within reach. The first time you choose Text or PDF, Bluefold saves the paper and requests that format from arXiv. Once downloaded, both copies work offline. Switching views preserves draft notes.
@@ -129,7 +147,11 @@ Select a result or saved paper and choose **Open reader**. The top bar keeps **O
 - **Text** gives you a single column with adjustable type. Open **Contents** to jump to a section. The footer shows your section, scroll progress and estimated reading time remaining. Bluefold typesets supported formulas in new copies and keeps unrecognized expressions as plain text. Some papers have no arXiv HTML version. Use PDF for those papers and to verify equations, figures and tables.
 - **PDF** shows the original pages. Jump by page number or use **Contents** when the file includes an outline. Follow an internal citation and choose **Back to page** to return. Open **Zoom options** to fit the width, fit a page or use actual size. Click the percentage to reset. Trackpad pinch also works.
 
-Use **Aa** to change the reading font and size in text, abstracts, posts and research reports without changing the interface. For paper text, abstracts and posts, choose **Compact**, **Wide** (default) or **Full** to adjust the column width. Bluefold remembers your choice in **Settings → Appearance**. Use **⌘F** or **Ctrl+F** to search an open text or PDF. Enter advances to the next match, Shift+Enter goes back and Escape closes search.
+Use **Aa** to change the reading font, size and line spacing without changing the interface. For paper text, abstracts and posts, choose **Compact**, **Wide** (default) or **Full** to adjust the column width. Bluefold remembers these choices in **Settings → Appearance**.
+
+Hover over a linked citation or focus it with the keyboard to preview the reference. Bluefold checks your library for the abstract and related titles. **Look up abstract** sends the cited ID to arXiv when an ID is available. Older text copies need an unambiguous numbered reference. PDF previews need an internal link to a readable bibliography entry. Clicking a PDF link still jumps to the target.
+
+Use **⌘F** or **Ctrl+F** to search an open text or PDF. Enter advances to the next match, Shift+Enter goes back and Escape closes search. In a paper's text or a blog post, **Back to passage** retraces jumps through headings, internal links and searches. A search counts as one jump even if you visit several matches. In a PDF use **Back to page** after following a citation, choosing an outline entry or typing a page number. Each view remembers up to 20 jumps while open.
 
 Select a passage in a saved item and click **Add to notes**. The excerpt joins your private draft. Edit it in **Notes**, optionally choose **Mark as read**, then click **Save notes**. Bluefold remembers the last view, approximate text position and PDF page separately. Scrolling to the end leaves the read flag unchanged.
 
@@ -141,18 +163,33 @@ Select a post and choose **Open reader** to read it in the window. Bluefold down
 
 - Jump between headings with **Contents**. After following an internal reference, choose **Back to passage** to continue reading. Saved posts remember your approximate scroll position.
 - **Original** opens the post in your browser. Use it for paid posts, where a blog only sends the free part. A video, an interactive page or a chart that only the blog itself can draw leaves a link in its place.
+- Click a standalone image or focus it and press Enter to enlarge it. Use **Zoom in** to inspect details, **Fit image** to see the whole figure and Escape to return. The viewer uses the downloaded image and shows a still frame for animations. Linked images keep their original links.
 - A post you save from the list is available offline once you have opened it. The library then shows **Offline page**.
 - A post that you read but did not save is deleted at the first refresh after a day.
 
 [Defuddle](https://github.com/kepano/defuddle) finds the article in the page, [DOMPurify](https://github.com/cure53/DOMPurify) removes everything active from it and [Temml](https://temml.org) sets the formulas.
 
+## Highlight and translate
+
+Select up to 4,000 characters. Choose **Highlights → Highlight selection** or **Highlight passage** in the assistant. Add an optional private annotation and choose **Save highlight**. To keep a particular question and answer, choose **Save exchange with highlight** beside the reply. You can attach up to 20 exchanges individually.
+
+Open **Highlights** in the same source and view to jump back, edit the annotation or delete the highlight. The quote remains available there even if Bluefold cannot match it to the current text. An abstract, a reading copy and a PDF each have their own highlights. Removing a source from Library leaves saved highlights and evidence on this computer. Delete unwanted highlights separately before removing the source.
+
+Choose **Bilingual reading** to compare a paragraph or selection with its translation. In PDFs, select text on one page. Pick **中文** or **English**, choose an agent and review the passage. Only **Translate passage** or **Translate again** sends it with translation instructions. The request excludes notes and conversation history. The provider may charge for usage.
+
+Use the arrows to move between paragraphs. The panel keeps up to 100 translations while the view stays open. Bluefold substitutes markers for supported inline formulas and code in a paragraph, then restores the originals in the translation. If the markers change, retry with a different agent. Check terminology, numbers and PDF text against the original.
+
 ## Ask about a passage
 
 Select text in a paper or post to open **Reading assistant** beside the source. In a PDF, select text on one page. If Notes is open, click **Ask agent** to switch panels. Drag the divider to resize the panel or double-click to reset it. In a narrow window the conversation appears below the text.
 
+To copy text without opening the panel, turn off **Open assistant on selection** in **Aa** or the assistant's **…** menu. You can still select text and click **Ask agent**. When you have a draft or a reply, **Keep current** preserves the conversation without taking you back to the earlier passage.
+
 Write a question or use **Explain**, **Translate** or **Summarize** to start an editable draft. Choose an agent, then click the send arrow or press **⌘Enter** or **Ctrl+Enter**. **Show in source** takes you back to the highlighted passage. Press Escape to hide the panel and **Ask agent** to reopen it. Each view keeps its conversation while the reader stays open in the same project.
 
 Selecting text sends nothing to an agent. Sending a question shares the selected passage (up to 4,000 characters), your question and up to three recent exchanges about that passage with the same agent and model. Private notes and the rest of the article stay out of the request. Bluefold records usage without saving a transcript. Your provider may retain requests.
+
+For a saved item, use the notebook icon beside the passage to add just the quote to your private draft. Beside a reply, **Add exchange to notes** includes the quote, question and answer with an agent label. Review your draft and click **Save notes** to keep it. Only the original passage can be added as evidence.
 
 ## Data and accounts
 
@@ -161,4 +198,4 @@ Selecting text sends nothing to an agent. Sending a question shares the selected
 - Opening a post asks its blog for the page, and the servers named in the page for its pictures. They see your IP address and the version of Bluefold, and no cookies. Scripts, forms and embedded frames in the page are removed before it is shown.
 - In Inbox, search keywords or the requested ID go to the public index. **Search & compare** runs locally until you explicitly submit an agent question. Preview and edit agent-suggested terms because those terms may reflect your private research question.
 - Choosing an agent uses the existing [agent setup](../README.md). Discovery can contact configured providers. The selected program handles sign-in and may use a paid plan. To rank papers Bluefold supplies the question or search topic, public titles, IDs, dates and abstracts. Private reading notes, article bodies, run data and trace contents stay out of the prompt. Only use programs you trust.
-- The library, research questions, comparison answers and saved reports live in `$BLUEFOLD_HOME/research.sqlite3`, normally `~/.bluefold/research.sqlite3`, and are shared across projects for that data folder. PDFs are in `papers/`, pages of posts are in `posts/` and the last list of papers and posts is in `reading-list.json` in the same folder. All of it is local and unencrypted. Unsaved search results expire with the service or when evicted. The [Python API](api.md#research) uses the same library.
+- The library, highlights, research questions, comparison answers and saved reports live in `$BLUEFOLD_HOME/research.sqlite3`, normally `~/.bluefold/research.sqlite3`, and are shared across projects for that data folder. PDFs are in `papers/`, pages of posts are in `posts/` and the last list of papers and posts is in `reading-list.json` in the same folder. All of it is local and unencrypted. Unsaved search results expire with the service or when evicted. The [Python API](api.md#research) uses the same library.

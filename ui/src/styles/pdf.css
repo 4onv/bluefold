@@ -26,9 +26,15 @@
   .pdf-toolbar button:has(.reader-label) { padding-inline: 5px; }
   .pdf-toolbar > :first-child > span { display: none; }
 }
-@container (width < 21rem) {
+@container (width < 27rem) {
+  .pdf-toolbar > :last-child { gap: 1px; }
+  .pdf-toolbar > :last-child button { width: 25px; padding-inline: 3px; }
   .pdf-toolbar > :first-child button { padding-inline: 4px; }
   .pdf-toolbar > :first-child > [role="group"] { flex-shrink: 0; }
+}
+@container reader (width < 365px) {
+  .pdf-toolbar > :last-child { grid-row: 3; grid-column: 1 / -1; justify-content: center; }
+  .pdf-toolbar > :first-child { grid-column: 1 / -1; justify-content: center; }
 }
 
 /* What the pages of a paper need. Taken from pdfjs-dist/web/pdf_viewer.css (Mozilla, Apache-2.0), without its forms, comments and editor. */

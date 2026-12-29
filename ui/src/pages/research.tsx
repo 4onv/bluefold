@@ -1,5 +1,6 @@
 import type { ExcerptInput } from "@/parts/excerpt"
 import { CaseQuestion } from "@/parts/research-cases"
+import { ReadingDesk, useReadingTabs } from "@/parts/reading-desk"
 import { useReadingView } from "@/parts/reading-view"
 import { ResearchBrowser, type SourceGroup } from "@/parts/research-browser"
 import { QuestionWorkspace, ClipDialog, type Question, type QuestionSummary } from "@/parts/research-questions"
@@ -84,7 +85,6 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const [showDismissed, setShowDismissed] = useState(false)
   const [resultId, setResultId] = useState("")
   const [clip, setClip] = useState<ExcerptInput>()
-  const [anchor, setAnchor] = useState<ExcerptInput>()
   const [selected, select] = useState<string>()
   const questions = useCall<QuestionSummary[]>("research_questions")
   // A comparison survives tab changes. Drop a deleted question and refresh edited evidence.
@@ -98,7 +98,8 @@ export default function ResearchPage({ project, intent }: { project: string | nu
   const [filter, setFilter] = useState("")
   const [collection, setCollection] = useState("all")
   const [length, setLength] = useState(STEP)
-  const [opened, setOpened] = useState<Paper | Post>()
+  const desk = useReadingTabs()
+  const { opened, open: setOpened } = desk
   const height = useRef(0)
   const [step, setStep] = useState("")
   const action = useAction()
@@ -278,10 +279,8 @@ export default function ResearchPage({ project, intent }: { project: string | nu
       return
     }
     height.current = window.scrollY
-    setAnchor(excerpt)
-    setOpened(row)
+    setOpened(row, excerpt)
   }
-  const back = () => { setOpened(undefined); setAnchor(undefined) }
   function showQuestion(id: string) {
     select(id)
     setTab("questions")
@@ -352,8 +351,11 @@ export default function ResearchPage({ project, intent }: { project: string | nu
     </section>
   </div>
   return <>
-  {opened && ("ref" in opened ? <Reader key={opened.ref} project={project} paper={opened} saved={byId.get(opened.id)} refresh={changed} save={save} back={back} onClip={setClip} anchor={anchor} />
-    : <PostReader project={project} key={opened.id} post={opened} saved={mineToo(opened)} refresh={changed} save={savePost} back={back} onClip={setClip} anchor={anchor} />)}
+  {!!desk.tabs.length && <ReadingDesk desk={desk} render={({ id, source, anchor }, tabClose) => {
+    const common = { project, anchor, tabClose, refresh: changed, back: () => desk.close(id), onClip: setClip }
+    return "ref" in source ? <Reader {...common} paper={source} saved={byId.get(source.id)} save={save} />
+      : <PostReader {...common} post={source} saved={mineToo(source)} save={savePost} />
+  }} />}
   {linkingCase && project && intent?.caseId && <CaseQuestion key={project + intent.caseId} project={project} source={intent.caseId}
     questions={questions.data ?? []} initial={intent.question} close={() => setLinkingCase(false)}
     done={id => { setCaseVersion(value => value + 1); setLinkingCase(false); questions.reload(); showQuestion(id) }} />}

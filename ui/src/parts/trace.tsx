@@ -1,5 +1,6 @@
 import { count } from "@/lib/words"
 import { cn } from "@/lib/utils"
+import type { ReadingSource } from "@/parts/reading-source"
 
 type Status = "ok" | "error" | "unknown"
 type Outcome = "pass" | "fail" | "unknown"
@@ -71,6 +72,7 @@ export type Trace = Snapshot & TraceSummary & {
   changeThreshold?: number
   changeReportId?: string
   changePaper?: { id: string; title: string } | null
+  changeReading?: ReadingSource
   prompt: string; expected: string; actual: string
   review: null | { agent: string; model?: string | null; finding: string; hypothesis: string; nextCheck: string; evidence: number[]; at: string }
 }

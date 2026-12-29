@@ -1,6 +1,7 @@
 import { useWorkspaceField } from "@/parts/workspace-memory"
 import { matching, NoMatches, RecordSearch } from "@/parts/model-review"
 import { ReportLink } from "@/parts/report-link"
+import { ReadingMethod } from "@/parts/reading-source"
 import { useState } from "react"
 import { ArrowUpRight } from "lucide-react"
 import { call, useAction, useCall, type Run } from "@/api"
@@ -25,7 +26,8 @@ export function History({ project, research, traces, decisionId }: { decisionId?
   const [query, setQuery] = useWorkspaceField("decisions.query", "")
   const matches = matching(query)
   const visible = data?.filter(r => decisionId ? r.id === decisionId :
-    matches(r.source.name, r.source.version, r.candidate.version, decisionLabels[r.decision], r.proposal, r.target, r.note, r.paper?.title))
+    matches(r.source.name, r.source.version, r.candidate.version, decisionLabels[r.decision], r.proposal, r.target, r.note, r.paper?.title,
+      r.reading?.excerpt.title, r.reading?.excerpt.quote))
   return <section aria-label="Decision history" className="grid min-w-0 gap-3 text-xm">
     <SectionHeader title="Decision history" description="A decision records your assessment. It leaves the running agent unchanged." />
     <ProblemNote problem={problem} />
@@ -69,6 +71,7 @@ export function History({ project, research, traces, decisionId }: { decisionId?
           {paper && <><dt className="text-muted-foreground">Reference</dt><dd><button className="text-left underline underline-offset-2 focus-ring"
             onClick={() => research({ back: at("cycle", "repeat"), keywords: paper.id, question: "", paperId: paper.id })}>{paper.title} · arXiv {paper.id}</button></dd></>}
         </dl>
+        {row.reading && <ReadingMethod source={row.reading} />}
         {changed && <p className="text-xs text-muted-foreground">A trace changed since this decision. The figures above reflect the saved comparison.</p>}
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" asChild><a href={cycleLink("improve", next.id)}>Plan next change<ArrowUpRight /></a></Button>

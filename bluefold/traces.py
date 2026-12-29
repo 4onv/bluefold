@@ -18,7 +18,7 @@ from .engine.project import Project
 
 CHANGE_KINDS = ("prompt", "tools", "context", "memory", "workflow", "routing", "data", "finetune", "rl", "model", "other")
 CHANGE_METRICS = ("correctness", "cost", "tokens", "latency", "reliability")
-_CHANGE_DETAILS = ("changeUpdatedAt", "changeStartRevision", "changeNote", "changeMetric", "changeTarget", "changePaper", "changeThreshold", "changeHarness", "changeReportId")
+_CHANGE_DETAILS = ("changeUpdatedAt", "changeStartRevision", "changeNote", "changeMetric", "changeTarget", "changePaper", "changeThreshold", "changeHarness", "changeReportId", "changeReading")
 
 
 def field(value, size, label, *, multiline=False, optional=False):
@@ -80,6 +80,8 @@ def public_evidence(t):
     # Plan indexing metadata is private to the project experiment list.
     result.pop("changeStartRevision", None)
     result.pop("changeUpdatedAt", None)
+    if reading := result.get("changeReading"):
+        result["changeReading"] = {k: v for k, v in reading.items() if k != "baseline"}
     if check := result.pop("check", None):
         result["checkKind"] = check["kind"]
     if state := result.pop("state", None):
@@ -299,6 +301,25 @@ def research_experiments(project, report_id):
         return dict(plans=plans, decisions=decisions)
 
 
+def change_fields(kind, note, target, metric, threshold, *, require_target=False):
+    """Validate the editable fields shared by case and reader plans."""
+    if kind not in CHANGE_KINDS:
+        raise Problem("Choose what to change")
+    if metric not in CHANGE_METRICS:
+        raise Problem("Choose what to measure")
+    if threshold is not None:
+        if metric == "reliability":
+            raise Problem("Use repeated trials to measure reliability")
+        if type(threshold) not in (int, float) or not 0 <= threshold <= 100:
+            raise Problem("Give the suite goal as a percentage from 0 to 100")
+    note = field(note, 2000, "a proposed change", multiline=True)
+    target = field(target, 500, "a target", multiline=True, optional=not require_target)
+    fields = dict(changeKind=kind, changeNote=note, changeMetric=metric, changeTarget=target)
+    if threshold is not None:
+        fields["changeThreshold"] = threshold
+    return fields
+
+
 def plan_change(project, id, revision, kind, note, target="", paper_id="", metric="correctness", threshold=None, report_id=None, diagnosis_stamp=None):
     """Keep the plan with the original trace, separate from labels and agent input."""
     clear = kind == "" and note == ""
@@ -306,17 +327,7 @@ def plan_change(project, id, revision, kind, note, target="", paper_id="", metri
         if target != "" or paper_id != "" or metric != "correctness" or threshold is not None or report_id not in (None, ""):
             raise Problem("Clear the target, paper, metric, suite goal and report link when removing a plan")
     else:
-        if kind not in CHANGE_KINDS:
-            raise Problem("Choose what to change")
-        if metric not in CHANGE_METRICS:
-            raise Problem("Choose what to measure")
-        if threshold is not None:
-            if metric == "reliability":
-                raise Problem("Use repeated trials to measure reliability")
-            if type(threshold) not in (int, float) or not 0 <= threshold <= 100:
-                raise Problem("Give the suite goal as a percentage from 0 to 100")
-        note = field(note, 2000, "a proposed change", multiline=True)
-        target = field(target, 500, "a target", multiline=True, optional=True)
+        fields = change_fields(kind, note, target, metric, threshold)
     with store(project, writing=True) as db:
         t = read(db, id, revision)
         if diagnosis_stamp is not None:
@@ -328,12 +339,15 @@ def plan_change(project, id, revision, kind, note, target="", paper_id="", metri
         metadata = plan_metadata(t)
         previous = t.get("changePaper")
         previous_report = t.get("changeReportId")
+        reading = t.get("changeReading")
         if not clear and t.get("changeHarness"):
             raise Problem("Edit the harness optimization or remove it before planning another change.")
         clear_change(t)
         if not clear:
             paper = _citation(paper_id, previous)
-            t.update(**metadata, changeKind=kind, changeNote=note, changeMetric=metric, changeTarget=target, changePaper=paper)
+            t.update(**metadata, **fields, changePaper=paper)
+            if reading:
+                t["changeReading"] = reading
             # A removed report cannot be linked again, but its original plan stays editable.
             if report_id is None:
                 report_id = previous_report
@@ -343,8 +357,6 @@ def plan_change(project, id, revision, kind, note, target="", paper_id="", metri
                 studies.research_report(report_id)
             if report_id:
                 t["changeReportId"] = report_id
-            if threshold is not None:
-                t["changeThreshold"] = threshold
         return _with_findings(persist(db, t))
 
 
@@ -380,6 +392,13 @@ def compare(project, before, after):
     """Raw answer comparison. Use agent_scorecard to judge external checks."""
     with store(project) as db:
         return public_pairs(comparison(db, before, after)[0])
+
+
+def reading_baseline(records):
+    """Pin the tasks and measured results, allowing changes to plans and reviews."""
+    keys = ("id", "name", "prompt", "expected", "actual", "outcome", "verdict", "check", "state",
+            "durationMs", "inputTokens", "outputTokens", "costUsd")
+    return digest([digest([t.get(k) for k in keys]) for t in records])
 
 
 def comparison(db, before, after, plan_id=None):
@@ -432,6 +451,8 @@ def comparison(db, before, after, plan_id=None):
             for row in rows:
                 if row["after"]:
                     row["after"]["experimentStale"] = True
+    if plan and (baseline := plan.get("changeReading", {}).get("baseline")) and baseline != reading_baseline(a.values()):
+        plan = dict(plan, readingBaselineChanged=True)
     return rows, plan
 
 
