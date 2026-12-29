@@ -9,7 +9,6 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { HubSearch } from "@/parts/hub-search"
 import { Input } from "@/components/ui/input"
 import { PageHeader } from "@/components/ui/page-header"
-import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { count, settingNames, shortModel, size } from "@/lib/words"
@@ -21,7 +20,7 @@ import { CopyButton } from "@/components/ui/copy-button"
 import { useNativeWindows } from "@/platform"
 import { WindowsTraining } from "@/pages/windows"
 import type { Handoff } from "@/pages/examples"
-import { firstTool } from "@/pages/start"
+import { datasetTypes, firstTool, methodHint, TrainingMethod, type DatasetDraft } from "@/parts/training-setup"
 
 type Chosen = Partial<Record<Part, { path: string; name: string }>>
 const parts: { id: Part; name: string; what: string }[] = [
@@ -29,7 +28,6 @@ const parts: { id: Part; name: string; what: string }[] = [
   { id: "practice", name: "Practice", what: "Compare runs" },
   { id: "test", name: "Test", what: "Check the final result" },
 ]
-const kinds = ".jsonl,.json,.csv,.tsv,.ndjson"
 const main = ["epochs", "learningRate", "batch", "loraR", "maxLength", "maxNewTokens"]
 const plain = (value: Setting["default"]) => value === null ? "" : String(value)
 
@@ -54,13 +52,13 @@ function Rows({ rows }: { rows: Partial<Record<Part, number>> }) {
   )
 }
 
-export default function NewRunPage({ project, runs, onChange, fromEval }: { project: string; runs: Run[]; onChange: () => void; fromEval?: Handoff }) {
+export default function NewRunPage({ project, runs, onChange, fromEval, fromFiles }: { project: string; runs: Run[]; onChange: () => void; fromEval?: Handoff; fromFiles?: DatasetDraft }) {
   const windows = useNativeWindows()
-  const [one, setOne] = useState(!fromEval)
+  const [one, setOne] = useState(fromFiles ? !!fromFiles.single : !fromEval)
   const { prefs } = usePreferences()
-  const [method, setMethod] = useState<string>(fromEval?.method ?? prefs.trainingMethod)
-  const [source, setSource] = useState<{ path: string; name: string } | null>(null)
-  const [split, setSplit] = useState<Split | null>(null)
+  const [method, setMethod] = useState<string>(fromEval?.method ?? fromFiles?.method ?? prefs.trainingMethod)
+  const [source, setSource] = useState<{ path: string; name: string } | null>(fromFiles?.single?.source ?? null)
+  const [split, setSplit] = useState<Split | null>(fromFiles?.single?.split ?? null)
   const [three, setThree] = useState<Chosen>(fromEval ? { train: fromEval } : {})
   const reading = useAction()
 
@@ -151,16 +149,13 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
           <p className="mt-1 text-muted-foreground">Your {fromEval.method.toUpperCase()} file is ready. Choose a separate practice file. A final test file is optional.</p>
         </div>}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <SegmentedControl aria-label="Answer format" disabled={reading.going} value={method} onValueChange={v => v && change(v)} className="h-auto min-h-control-md">
-            <SegmentedControlItem className="whitespace-normal" value="sft">A right answer</SegmentedControlItem>
-            <SegmentedControlItem className="whitespace-normal" value="dpo">A better and a worse answer</SegmentedControlItem>
-          </SegmentedControl>
-          <FieldDescription>{method === "sft" ? "Supervised fine-tuning (SFT)" : "Direct preference optimization (DPO)"}</FieldDescription>
+          <TrainingMethod method={method} change={change} busy={reading.going} />
+          <FieldDescription>{methodHint(method)}</FieldDescription>
         </div>
         {one ? (
           <>
             <div className="min-w-0 [&_[data-slot=dropzone]]:min-h-0 [&_[data-slot=dropzone]]:gap-2">
-              <FilePick project={project} label="File with examples" accept={kinds} going={reading.going} title="Drop a file to split it into training, practice and test sets" text="JSONL, JSON, CSV or TSV"
+              <FilePick project={project} label="File with examples" accept={datasetTypes} going={reading.going} title="Drop a file to split it into training, practice and test sets" text="JSONL, NDJSON, JSON, CSV or TSV"
                 chosen={split && source && <><FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /><span className="truncate">{source.name}</span><Badge variant="secondary">{split.format}</Badge></>}
                 onPick={file => void reading.run(async () => { await cut(await file()) })} />
             </div>

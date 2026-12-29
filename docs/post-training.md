@@ -10,7 +10,9 @@ Choose **Compare example answers** to try a simulated 60-step candidate. Open **
 
 ## Check data before training
 
-In the development build, open **Post-training → New run** in a project. On native Windows, choose **Prepare data**. Split one file or choose **Use separate files** for training, practice and an optional final test. Use one right answer for SFT. For DPO, supply `chosen` and `rejected` for training and practice, and a reference answer for the final test.
+For your first run, open **Post-training → Runs → Dataset files**. Choose **SFT** for one target answer per prompt or **DPO** for a preferred and a rejected answer. Drop a dataset with at least eight distinct prompts, choose a file or enter a local path. Bluefold prepares the splits and opens **New run** for review. If you already have runs, open **New run** directly. On native Windows, choose **Prepare data**.
+
+If you split the dataset yourself, choose **Use separate files** for training, practice and an optional final test. For DPO, supply `chosen` and `rejected` for training and practice, and a reference answer for the final test.
 
 - Fix invalid rows, duplicate IDs, contradictory labels and questions that cross split boundaries. Matching uses the training engine's question keys. Review paraphrases separately.
 - Review warnings about repeated questions, ignored columns, small evaluation splits or an answer covering at least 80% of ten or more examples. Warnings allow you to continue.

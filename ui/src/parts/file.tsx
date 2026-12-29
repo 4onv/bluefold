@@ -13,9 +13,6 @@ export type Picked = { path: string; name: string }
 export function FilePick({ project, title, text, label, accept, going, chosen, small, onPick }: {
   project: string; title: ReactNode; text: ReactNode; label: string; accept?: string; going: boolean; chosen?: ReactNode; small?: boolean; onPick: (file: () => Promise<Picked>) => void
 }) {
-  const windows = useNativeWindows()
-  const [typing, setTyping] = useState(false)
-  const [path, setPath] = useState("")
   return (
     <div className="grid min-w-0 content-start gap-2">
       <Dropzone accept={accept} inputLabel={label} onFiles={([file]) => onPick(() => upload(project, file))} className={chosen ? "min-h-0 flex-row justify-between gap-3 px-4 py-3 text-left" : small ? "min-h-36 gap-3 p-4" : ""}>
@@ -27,12 +24,21 @@ export function FilePick({ project, title, text, label, accept, going, chosen, s
           </>
         )}
       </Dropzone>
-      {typing ? (
-        <form className="flex gap-2" onSubmit={e => { e.preventDefault(); const p = path.trim(); if (p) onPick(() => call<Picked>("find_file", { path: p })) }}>
-          <Input autoFocus aria-label={`${label}, as a path`} autoComplete="off" spellCheck={false} value={path} onChange={e => setPath(e.target.value)} placeholder={windows ? "C:\\Results\\scores.csv" : "~/data/examples.jsonl"} />
-          <Button type="submit" variant="outline" className="h-field" disabled={!path.trim() || going}>Read</Button>
-        </form>
-      ) : <button type="button" className="w-fit rounded-sm text-xs text-muted-foreground underline underline-offset-2 focus-ring hover:text-foreground" onClick={() => setTyping(true)}>Type its path instead</button>}
+      <FilePath label={label} going={going} onPick={onPick} />
     </div>
   )
+}
+
+export function FilePath({ label, going, onPick }: {
+  label: string; going: boolean; onPick: (file: () => Promise<Picked>) => void
+}) {
+  const windows = useNativeWindows()
+  const [typing, setTyping] = useState(false)
+  const [path, setPath] = useState("")
+  return typing ? (
+    <form className="flex min-w-0 flex-1 basis-52 gap-2" onSubmit={e => { e.preventDefault(); const p = path.trim(); if (p && !going) onPick(() => call<Picked>("find_file", { path: p })) }}>
+      <Input autoFocus aria-label={`${label}, as a path`} autoComplete="off" spellCheck={false} value={path} onChange={e => setPath(e.target.value)} placeholder={windows ? "C:\\Results\\scores.csv" : "~/data/examples.jsonl"} />
+      <Button type="submit" variant="outline" className="h-field" disabled={!path.trim() || going}>Read</Button>
+    </form>
+  ) : <button type="button" disabled={going} className="w-fit rounded-sm text-xs text-muted-foreground underline underline-offset-2 focus-ring hover:text-foreground" onClick={() => setTyping(true)}>Type its path instead</button>
 }

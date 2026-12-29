@@ -150,7 +150,7 @@ try {
   await main.getByText("Prompt and answer statistics").click()
   await main.getByText(/40 unique prompts/).first().waitFor()
   await shot("data")
-  await radio("A better and a worse answer").click()
+  await radio("DPO").click()
   await main.getByText(/Provide both chosen and rejected/).first().waitFor()
   await page.getByRole("link", {name:"Home", exact:true}).click()
   await link("Compare runs").click()

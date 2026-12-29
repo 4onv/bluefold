@@ -49,7 +49,7 @@ Start a new project for your own data. [Choose a local session](eval.md#connect-
 
 Once you have results for the same case, [record your decision](eval.md#record-a-decision) and open **Repeat** to plan the next change.
 
-Training packages, model weights, and third-party agents are separate. **Train on the sample** installs a training tool and downloads a 272 MB base model. The tool can take considerably more space than the model. For offline training, [prepare a kit](../README.md#without-internet) on a compatible machine.
+Training packages, model weights, and third-party agents are separate. In an empty project, open **Post-training → Runs → Sample dataset** to check local requirements. **Start training** installs the training tool and downloads a 272 MB base model if needed. The tool can take considerably more space than the model. For offline training, [prepare a kit](../README.md#without-internet) on a compatible machine.
 
 ## Updating Bluefold
 
@@ -269,7 +269,7 @@ The desktop app can start its bundled Linux backend in your **default x86-64 WSL
 
 1. In PowerShell, run `wsl --list --verbose`. Check that the default distribution, marked with an asterisk, uses version 2. Run `wsl --exec uname -m` and check for `x86_64`.
 2. Choose **Bluefold → Restart with WSL 2**. On first use, Bluefold copies the bundled Linux runtime into your Linux home directory. The window title shows **(WSL 2)** once connected.
-3. Create a project in the Linux environment. Choose **Train on the sample** for a first run. GPU training requires a compatible GPU and drivers available to the distribution.
+3. Create a project in the Linux environment. Choose **Post-training → Runs → Sample dataset**, review the requirements and click **Start training**. GPU training requires a compatible GPU and drivers available to the distribution.
 4. Choose **Bluefold → Restart in Windows** to return to native mode.
 
 Windows and Linux use separate home directories, project lists, agent preferences and research libraries by default. Use paths that the active backend can read. For example, if Windows drive C is mounted at `/mnt/c`, the Linux path for `C:\Training\scores.csv` is `/mnt/c/Training/scores.csv`. Switching modes leaves your original project in place.
