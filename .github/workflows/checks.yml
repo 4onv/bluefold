@@ -169,12 +169,12 @@ jobs:
               reproduction automatic-diagnosis connect connect-app understand
           - area: workspaces
             suites: >-
-              improve settings workspaces training-workspace post-training code
+              improve settings workspaces training-workspace training-inputs post-training code
               windows home remote-gpu inference-benchmark research-workflow
           - area: tools and experiments
             suites: >-
               auto-improve code-experiments tool-integrations extra-tools remote-jobs
-              training-integrations training-hardware inference-range inference-live
+              training-integrations training-lab training-loop training-hardware inference-range inference-live
               inference-local kernel-profile gpu-topology
     steps:
       - uses: actions/checkout@v7

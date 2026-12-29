@@ -11,6 +11,7 @@ CHAT = [dict(role="user", content=ASK), dict(role="assistant", content=SAY)]
 
 
 @pytest.mark.parametrize("row, name, asked, answer", [
+    (dict(messages=[CHAT[0]], response=SAY), "Chat messages", ASK, SAY),
     (dict(messages=CHAT), "Chat messages", ASK, SAY),
     (dict(messages=[*CHAT, dict(role="user", content="Thanks")]), "Chat messages", ASK, SAY),
     (dict(messages=[dict(role="user", content=[dict(type="text", text=ASK)]), CHAT[1]]), "Chat messages", ASK, SAY),
@@ -115,3 +116,66 @@ def test_a_path_typed_by_hand(place, monkeypatch):
 def test_sizes():
     for n, each in ((8, 2), (120, 30), (200, 30), (1000, 150), (100_000, 500)):
         assert convert.sizes(n) == (each, each)
+
+
+def test_auto_detects_all_preference_formats_and_preserves_answers(place):
+    source = place / "pairs.json"
+    rows = []
+    for i in range(12):
+        prompt = dict(role="user", content=f"Question {i}")
+        chosen, rejected = [dict(role="assistant", content=text) for text in ("yes", "no")]
+        formats = [
+            dict(chosen=[prompt, chosen], rejected=[prompt, rejected]),
+            dict(prompt=[prompt], chosen=[chosen], rejected=[rejected]),
+            dict(input=dict(messages=[prompt]), preferred_output=[chosen], non_preferred_output=[rejected]),
+        ]
+        rows.append(formats[i % len(formats)])
+    source.write_text(json.dumps(rows))
+    result = api.split(str(place), str(source), method="auto")
+    assert result["method"] == "dpo" and sum(result["rows"].values()) == 12
+    for part, path in result["files"].items():
+        for line in Path(path).read_text().splitlines():
+            row = json.loads(line)
+            if part == "test":
+                assert row["response"] == "yes" and "chosen" not in row and "rejected" not in row
+            else:
+                assert (row["chosen"], row["rejected"]) == ("yes", "no")
+    legacy = api.split(str(place), str(source))
+    assert legacy["method"] == "sft" and any("chosen" in note and "rejected" in note for note in legacy["notes"])
+    assert api.split(str(place), str(source), method="dpo")["method"] == "dpo"
+
+
+def test_auto_checks_every_usable_row_before_deduplication(place):
+    source = place / "data.json"
+    singles = [dict(prompt=f"Question {i}", response="answer") for i in range(12)]
+    source.write_text(json.dumps([{}, *singles]))
+    result = api.split(str(place), str(source), method="auto")
+    assert result["method"] == "sft" and "left out" in result["notes"][0]
+    pair = dict(prompt=singles[0]["prompt"], chosen="yes", rejected="no")
+    for mixed in ([*singles, pair], [pair, *singles]):
+        source.write_text(json.dumps(mixed))
+        with pytest.raises(Problem, match="single answers and preference pairs.*choose SFT or DPO"):
+            api.split(str(place), str(source), method="auto")
+        assert api.split(str(place), str(source), method="sft")["method"] == "sft"
+    with pytest.raises(Problem, match="Choose Auto-detect"):
+        api.split(str(place), str(source), method="unknown")
+
+
+@pytest.mark.parametrize("bad", [
+    dict(prompt=ASK, response=SAY, chosen=SAY),
+    dict(prompt=ASK, response=SAY, rejected="no"),
+    dict(prompt=ASK, chosen=SAY, rejected="   "),
+    dict(prompt=ASK, chosen=SAY, rejected=SAY),
+    dict(prompt=ASK, chosen=SAY, rejected="no", response="other"),
+    dict(input=dict(messages=[CHAT[0]]), preferred_output=[CHAT[1]]),
+    dict(chosen=CHAT, rejected=[dict(role="user", content="Something else?"), CHAT[1]]),
+    dict(prompt="Something else?", chosen=CHAT, rejected=[CHAT[0], dict(role="assistant", content="no")]),
+    dict(chosen=CHAT, rejected=[*CHAT, CHAT[0]]),
+])
+def test_auto_refuses_incomplete_or_mismatched_pairs(place, bad):
+    source = place / "data.json"
+    rows = [dict(prompt=f"Question {i}", chosen="yes", rejected="no") for i in range(12)]
+    source.write_text(json.dumps([*rows, bad]))
+    with pytest.raises(Problem, match="Row 13.*choose SFT"):
+        api.split(str(place), str(source), method="auto")
+    assert not list(place.glob("uploads/split-*"))

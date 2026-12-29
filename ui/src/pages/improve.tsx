@@ -18,11 +18,14 @@ import { ago, count, loss, number, settingNames, tokens } from "@/lib/words"
 import { Share } from "@/pages/runs"
 import { named, PlanUsage, unread } from "@/parts/agent-choice"
 import { ProblemNote, RunBadge, TaskLine } from "@/parts/state"
-import { at, go } from "@/route"
+import { at, go, useRoute } from "@/route"
+import { AutoTraining, LoopProgress, RoundEvidence } from "@/parts/training-loop"
+import type { TrainingReport } from "@/parts/training-workflow"
 
 const live = (sessions?: Session[]) => sessions?.find(s => !ended(s.state))
 
 export default function ImprovePage({ project, runs, open, from, onChange }: { project: string | null; runs: Run[]; open?: string; from?: string; onChange: () => void }) {
+  const route = useRoute()
   const [query, setQuery] = useWorkspaceField("plans.query", "")
   const { data: sessions, reload, problem } = useCall<Session[]>(project ? "improvements" : null, { project }, all => live(all) ? 1500 : 5000)
   if (!project) return <PageHeader title="Plan runs" description="Start with a training run, then compare settings on its practice questions."
@@ -39,10 +42,10 @@ export default function ImprovePage({ project, runs, open, from, onChange }: { p
       <PageHeader title="Plan runs" description="Compare settings on practice questions before testing the best run." />
       {going ? (
         <section className="grid gap-3 rounded-(--radius-panel) border border-border p-panel">
-          <p className="text-sm">{going.agentName} is planning runs from {going.startingRun}.</p>
+          <p className="text-sm">{going.loop ? "Auto training · " + going.loop.phase : going.agentName + " is planning runs from " + going.startingRun + "."}</p>
           <Button asChild size="sm" className="w-fit"><a href={at("improve", going.id)}>Follow it</a></Button>
         </section>
-      ) : <NewSession key={from} initial={from} project={project} runs={runs} onStart={id => { reload(); go("improve", id) }} />}
+      ) : <PlanChooser key={route.join("/")} auto={route[3] === "auto"} initial={from} project={project} runs={runs} onStart={id => { reload(); go("improve", id) }} />}
       {!!earlier.length && (
         <section className="grid gap-3">
           <SectionHeader title="Earlier" />
@@ -51,7 +54,7 @@ export default function ImprovePage({ project, runs, open, from, onChange }: { p
           <ul className="divide-y divide-border border-y border-border">
             {visible.map(s => (
               <li key={s.id}><a href={at("improve", s.id)} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 rounded-sm py-3 text-sm focus-ring hover:bg-gray-alpha-50">
-                <span className="min-w-0 flex-1 basis-80"><span className="font-medium">{s.agentName}, from {s.startingRun}</span><span className="block text-pretty text-muted-foreground">{s.sentence ?? (s.code === "interrupted" ? "Interrupted. You can carry on" : s.reason)}</span></span>
+                <span className="min-w-0 flex-1 basis-80"><span className="font-medium">{s.loop && "Auto training · "}{s.agentName}, from {s.startingRun}</span><span className="block text-pretty text-muted-foreground">{s.sentence ?? (s.code === "interrupted" ? "Interrupted. You can carry on" : s.reason)}</span></span>
                 <span className="text-xs whitespace-nowrap text-muted-foreground">{count(s.rounds.filter(r => r.run).length, "run")}, {ago(s.createdAt)}</span>
               </a></li>
             ))}
@@ -62,7 +65,21 @@ export default function ImprovePage({ project, runs, open, from, onChange }: { p
   )
 }
 
-function NewSession({ project, runs, onStart, initial }: { initial?: string; project: string; runs: Run[]; onStart: (id: string) => void }) {
+type Setup = { initial?: string; project: string; runs: Run[]; onStart: (id: string) => void }
+
+function PlanChooser({ auto, ...setup }: Setup & { auto: boolean }) {
+  const [automatic, choose] = useState(auto)
+  return <>
+    <div role="group" aria-label="Training mode" className="flex gap-5 border-b">
+      {["Standard plan", "Auto training"].map((name, i) => <button type="button" key={name} aria-pressed={automatic === !!i}
+        className="border-b-2 border-transparent pb-2 text-sm text-muted-foreground focus-ring aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground"
+        onClick={() => choose(!!i)}>{name}</button>)}
+    </div>
+    {automatic ? <AutoTraining {...setup} /> : <NewSession {...setup} />}
+  </>
+}
+
+function NewSession({ project, runs, onStart, initial }: Setup) {
   const able = runs.filter(r => r.origin === "made here" && over(r.state) && !r.exported)
   const [from, setFrom] = useState<string | undefined>(initial)
   const start = from ? able.find(r => r.run === from) : [...able].reverse().find(r => r.state === "finished") ?? able.at(-1)
@@ -139,7 +156,9 @@ function SessionView({ project, session, runs, onChange }: { project: string; se
   const [shown, setShown] = useState<number | null>(null)
   const act = useAction()
   const { data: sent, problem } = useCall<{ sent: string; answer: unknown }>(shown === null ? null : "sent_to_agent", { project, id: session.id, round: shown })
-  useEffect(onChange, [session.rounds.length, session.state]) // eslint-disable-line react-hooks/exhaustive-deps
+  const loop = session.loop
+  const { data: reference } = useCall<TrainingReport>(loop?.baseline && session.rounds.length ? "training_workflow" : null, { project, run: loop?.baseline })
+  useEffect(onChange, [session.rounds.length, session.state, loop?.phase]) // eslint-disable-line react-hooks/exhaustive-deps
   const find = (name: string | null) => runs.find(r => r.run === name)
   const { readings, peek, read } = useAgentChoice()
   const who = session.agent === "fixed" ? null : session.agent, reading = who ? readings[who] ?? unread : unread
@@ -156,10 +175,13 @@ function SessionView({ project, session, runs, onChange }: { project: string; se
 
   return (
     <div className="grid gap-8">
-      <PageHeader title={`${session.agentName}, from ${session.startingRun}`} description={`Up to ${count(session.runs, "run")} and ${count(session.minutes, "minute")}. ${session.agent === "fixed" ? "No AI, nothing is sent anywhere." : session.examples ? `It gets settings, numbers, your system prompt and up to ${count(session.examples, "practice question")} with answers.` : `It gets settings${session.goal ? ", numbers and your goal" : " and numbers"}, and nothing from your files.`}`} />
+      {loop ? <>
+        <PageHeader title={"Auto training · " + session.startingRun} description={session.agentName + " · Up to " + count(session.runs, "trial") + " in " + count(session.minutes, "minute") + "."} />
+        <LoopProgress loop={loop} live={going} />
+      </> : <PageHeader title={`${session.agentName}, from ${session.startingRun}`} description={`Up to ${count(session.runs, "run")} and ${count(session.minutes, "minute")}. ${session.agent === "fixed" ? session.on ? "Training data and practice examples go to " + session.on + " over SSH." : "No AI, nothing is sent anywhere." : session.examples ? `It gets settings, numbers, your system prompt and up to ${count(session.examples, "practice question")} with answers.` : `It gets settings${session.goal ? ", numbers and your goal" : " and numbers"}, and nothing from your files.`}`} />}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-y py-2 text-xm">
         <Button asChild variant="ghost" size="sm"><a href={at("improve")}>All plans</a></Button>
-        <span className="text-muted-foreground tabular-nums">{session.rounds.filter(r => r.run).length} of {session.runs} runs</span>
+        <span className="text-muted-foreground tabular-nums">{session.rounds.filter(r => r.run).length} of {session.runs} {loop ? "trials" : "runs"}</span>
         {session.best && <Button asChild size="sm" variant="outline"><a href={at("runs", session.best)}>Review best run</a></Button>}
       </div>
       {session.agent !== "fixed" && (
@@ -172,13 +194,18 @@ function SessionView({ project, session, runs, onChange }: { project: string; se
       {(session.state === "failed" || session.state === "cancelled") && !session.sentence && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-(--radius-panel) border border-border p-panel text-sm">
           <span className="min-w-0 flex-1 basis-72 text-pretty">{session.code === "interrupted" ? "It was interrupted, for example by a restart." : session.state === "cancelled" ? "You stopped it." : `${session.reason}.`} The runs so far are kept.</span>
-          <Button size="sm" loading={act.going} onClick={() => act.run(async () => { await call("carry_on", { project, id: session.id }); onChange() })}><Play aria-hidden="true" />Carry on</Button>
+          {loop && (loop.asking || (loop.deadline && Date.now() >= loop.deadline * 1000)) ?
+            <Button asChild size="sm"><a href={at("improve", "from", session.startingRun, "auto")}>Preview a new loop</a></Button> :
+            <Button size="sm" loading={act.going} onClick={() => act.run(async () => { await call("carry_on", { project, id: session.id }); onChange() })}><Play aria-hidden="true" />Carry on</Button>}
         </div>
       )}
       <ProblemNote problem={act.problem} />
-      {session.goal && <p className="max-w-[72ch] border-l-2 border-gray-alpha-300 pl-3 text-sm text-pretty">{session.goal}</p>}
+      {session.goal && !loop && <p className="max-w-[72ch] border-l-2 border-gray-alpha-300 pl-3 text-sm text-pretty">{session.goal}</p>}
       <Timeline aria-label="Rounds">
         <TimelineItem title={<>Started from <a href={at("runs", session.startingRun)} className="underline underline-offset-2">{session.startingRun}</a></>} time={ago(session.createdAt)} icon={<Flag />}>{result(first)}</TimelineItem>
+        {loop?.needsReference && loop.baseline && <TimelineItem title={<a href={at("runs", loop.baseline)} className="underline underline-offset-2">GPU reference · {loop.baseline}</a>} icon={<CircleDot />}>
+          {result(find(loop.baseline))}
+        </TimelineItem>}
         {session.rounds.map(r => {
           const run = find(r.run)
           return (
@@ -187,7 +214,8 @@ function SessionView({ project, session, runs, onChange }: { project: string; se
               <p className="max-w-[72ch] text-pretty">{r.reason}</p>
               {r.changed && Object.keys(r.changed).length > 0 && <ul className="mt-2 flex flex-wrap gap-1.5">{Object.entries(r.changed).map(([k, v]) => <li key={k}><Badge variant="outline" size="lg">{settingNames[k] ?? k} {number(v)}</Badge></li>)}</ul>}
               {result(run)}
-              {session.agent !== "fixed" && <p className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs"><button type="button" className="rounded-sm underline underline-offset-2 focus-ring" onClick={() => setShown(r.n)}>What was sent, and the answer</button>{r.inputTokens !== null && <span className="text-muted-foreground tabular-nums">{r.questions && r.questions > 1 ? `${count(r.questions, "request")}, ` : ""}{r.inputTokens.toLocaleString("en")} tokens in, {(r.outputTokens ?? 0).toLocaleString("en")} out</span>}</p>}
+              {loop && <RoundEvidence round={r} loop={loop} report={reference} />}
+              {session.agent !== "fixed" && <p className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs"><button type="button" className="rounded-sm underline underline-offset-2 focus-ring" onClick={() => setShown(r.n)}>What was sent, and the answer</button>{r.inputTokens != null && <span className="text-muted-foreground tabular-nums">{r.questions && r.questions > 1 ? `${count(r.questions, "request")}, ` : ""}{r.inputTokens.toLocaleString("en")} tokens in, {(r.outputTokens ?? 0).toLocaleString("en")} out</span>}</p>}
             </TimelineItem>
           )
         })}

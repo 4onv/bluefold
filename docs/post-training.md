@@ -1,5 +1,15 @@
 # Post-training
 
+## Choose a starting point
+
+| Goal | Open |
+| --- | --- |
+| Clean multiple exports or map unfamiliar columns | [New run → Prepare data](training-preparation.md) |
+| Prepare a portable SFT, preference or reward model job | [Build recipe](training-recipes.md) |
+| Test how reward weights change the preferred completion | [Inspect rollouts → Try reward mix](training-reward-analysis.md) |
+| Compare new hyperparameters with previous attempts | [Plan sweep](#plan-a-parameter-sweep) |
+| Train and verify several changes locally or over SSH | [Auto training](#auto-training) |
+
 ## Inspect a run without training
 
 Switch to **Post-training** and choose **Home → Analyze training → Explore example**. Saved runs also appear in [Experiments](desktop.md#experiments). The simulated receipt assistant uses supervised fine-tuning (SFT) with LoRA. You can inspect it offline without a model or GPU.
@@ -95,14 +105,32 @@ The log and the rollout file are independent inputs. Confirm that you select the
 
 ## Check data before training
 
-In the development build, open **Post-training → New run** in a project. On native Windows, choose **Prepare data**. Split one file or choose **Use separate files** for training, practice and an optional final test. Use one right answer for SFT. For DPO, supply `chosen` and `rejected` for training and practice, and a reference answer for the final test.
+In a project, open **Post-training → New run**. On native Windows, choose **Prepare data**. Under **Data source**, choose where the examples already live.
+
+- **File path** reads a file on the machine running Bluefold, including mounted storage. **Local file** accepts a file from your browser.
+- **Dataset folder** reads [split files or numbered shards](training-sources.md) together. **Previous run** reuses the saved splits for a comparable experiment.
+- **Hugging Face** and **SSH computer** [copy one selected file](training-fetch.md) into this project when you approve the copy. The training computer is a separate choice. For a dataset that must stay on its host, keep your existing trainer and use **Watch** to analyze its logs.
+
+For one pool of examples, let Bluefold split it. For existing splits, choose **Use separate files** before importing. Assign each file to **Training**, **Practice** or the optional **Test**. Keep validation questions in Practice and reserve Test for final verification.
+
+**Training method** applies to this run. **Auto-detect** recommends SFT for reference answers and DPO for chosen and rejected pairs. With separate files it uses only training rows to infer the method. For DPO, supply `chosen` and `rejected` for training and practice, and a reference answer for the final test. Data from Eval or a saved run carries its original method.
+
+If automatic detection finds mixed examples, separate the data or choose a method explicitly. When splitting a single file, SFT uses the chosen answer from a pair and DPO leaves out examples without pairs. Check the conversion notes and counts before continuing. For existing splits, fix any incompatible rows before training.
 
 - Fix invalid rows, duplicate IDs, contradictory labels and questions that cross split boundaries. Matching uses the training engine's question keys. Review paraphrases separately.
 - Review warnings about repeated questions, ignored columns, small evaluation splits or an answer covering at least 80% of ten or more examples. Warnings allow you to continue.
 - Expand **Prompt and answer statistics** to inspect lengths and answer concentration. P95 is the length at or below which 95% of the rows fall. Lengths are in characters. Test rows stay hidden.
-- For files selected by path, use **Check again** after edits. For a file copied into the project, choose the updated file again. Bluefold rechecks the inputs before preparing the job.
+- **Check again** reads the files shown for the run. If you updated a source after copying, splitting or converting it, import it again. Bluefold rechecks the audited inputs before preparing the job.
 
-Checks run locally. Each split accepts up to 20,000 rows and 500 MB, with a 4 MiB record limit. Use the single-file option to convert JSON arrays or TSV. See [training examples from an agent](eval.md#send-corrections-to-train) to start with reviewed corrections.
+Checks run locally. The final audit accepts up to 20,000 rows and 500 MB per split, with a 4 MiB record limit. Folder and Parquet imports have a 128 MiB limit. Remote copies have a 64 MiB limit per file. You can also use JSON arrays or TSV for individual splits. See [training examples from an agent](eval.md#send-corrections-to-train) to start with reviewed corrections.
+
+### Compare data distributions
+
+Open **Compare data distributions** after a successful check. Switch between prompts, answers and, for DPO, rejected answers. Each bar shows the share of that split in a character band, with upper limits of 64, 256, 1,024 and 4,096, plus a final band for longer text. The gap is half the sum of absolute differences in those shares. Treat a gap on a small practice set as a reason to inspect coverage. Actual token limits depend on your tokenizer and template.
+
+For DPO, check how often chosen answers are longer, shorter or the same length. A skew can warrant a [length bias check](https://arxiv.org/abs/2403.19159). Bluefold flags pairs with at least 90% Jaccard overlap between sets of three-character sequences after case folding and whitespace normalization. It lists up to five row numbers per split for local review. The similarity scan skips answers over 4,096 characters and uses a budget of four million characters per split. Length statistics still cover all valid pairs. A single changed number or negation may explain the preference. The check never removes pairs.
+
+**Ask about data** previews the aggregate statistics for an optional agent review. Approve the exact summary to request an observation, an inspection, an experiment and a rejection criterion. File paths, row numbers, examples and test measurements stay out of the request. A change to any split invalidates the preview.
 
 ## Open your own run
 
@@ -136,6 +164,44 @@ Use **Copy experiment plan** to take the measurements, proposed value, known fix
 Choose **Plan a trial** on an eligible run, or **Review trial** to start from a suggested change. Edit the step budget, initial learning rate or batch size. Review the old and new values and select **Create draft**. Changing batch size preserves the step budget, so the total number of examples seen can change. All other settings stay fixed. Bluefold checks the original job, dependencies and data before drafting. Choose **Start training** separately. Once both linked runs finish, the report compares available practice scores and loss if the model revision, data, method, tool version, device and other settings match.
 
 Drafts require a finished, failed or stopped local job created in Bluefold with a supported trainer version. External logs, remote runs and the example cannot create local drafts. For multiple jobs, **Train → Plan runs → Plan and train** starts training within your run and time limits using a fixed plan or your agent.
+
+## Auto training
+
+Open a finished Bluefold run and select **Auto training**, or go to **Post-training → Plan runs → Auto training**. Keep at least 30 distinct practice questions for verification. Use a completed schedule with the original job files, template, pinned model revision and trainer dependencies. Resolve capped answers and previously released test sets before starting. For third-party logs, start in **Watch**. The loop needs a reproducible job to train.
+
+1. Choose the baseline and training computer. Local training uses the installed trainer and model. For a remote GPU, first [connect your Linux computer over SSH](remote-gpu.md#train-over-ssh). It needs an NVIDIA GPU and uv. Choose a downloadable model. MLX-LM remains local.
+2. Select **Practice accuracy**, **GPU memory** or **Token throughput**. Leave **Trial parameter** on **Suggested changes** for an adaptive plan. To bound the search further, choose learning rate, steps or rows per step and optionally supply up to eight values. For example, a four-row batch can be compared with two and one.
+3. Set a trial limit of 1–8 and a wall-clock budget of 1–1,440 minutes. The default is three trials within one hour. Choose **Local planner** to use the built-in rules or **Use agent** to select a configured planner such as Codex or Claude Code.
+4. Select **Preview training loop**. Inspect the GPU, proposed changes, data transfer and optional agent message. Preview uses the saved GPU inventory. It starts no jobs. After approval, **Start auto training** can install the trainer on the selected host, download model weights there, train and score each trial. Compute and provider charges may apply.
+5. Follow the plan in **Plan runs**. Open the run to see its metrics. Expand **Training configuration diff** for the generated patch or **Agent assessment** for the hypothesis and check. Use **Compare practice answers** to examine individual fixes and regressions. **Review in Code** hands the result to a separate code review where you can attach files and approve broader changes.
+
+### What the loop runs
+
+Each trial gets a new job and changes one logical parameter from the same reference. Bluefold regenerates the trainer configuration, checks the job inputs and records the actual changes in `improve/<session>/round-<n>/config.patch`. A single batch-size setting may change both training and evaluation batches. Total examples seen can change with batch size or steps. The original files and adapters stay intact.
+
+When moving a run to a GPU or using an older run without a recorded GPU identity, Bluefold first measures a new reference with the baseline settings on that GPU. This is one additional job **inside the time budget**, separate from the trial count. The SSH address, card index, model and reported memory are checked against the reviewed destination. Identical replacement cards at the same index cannot be distinguished. Training data, practice questions, the system prompt and trainer files go to that computer. Model weights are downloaded there if needed. Final test questions stay local.
+
+With an agent, each round sends at most one request containing aggregate measurements, settings, previous outcomes and numbered candidates. The first measured GPU reference can change the initial suggestions. The agent can select a candidate or stop. Bluefold validates the choice and generates the configuration. The automatic path accepts no model-written shell commands or Python. Inspect the exact messages and responses from the session. The local planner uses the same evidence without a model call.
+
+### How results are verified
+
+- **Practice accuracy** requires at least one newly correct answer and no previously correct answer turning wrong. The comparison uses every practice case and checks the adapter, prompt, token limit and answer grouping.
+- **GPU memory** requires at least a 2% reduction in sampled peak usage. **Token throughput** requires at least a 2% increase in median token rate. Both need three or more matched readings or intervals and no practice regressions. Incomplete measurements remain inconclusive. The 2% threshold is a practical filter. Repeat the trial under comparable load before interpreting small gains.
+- A regression or a flat result feeds the next round. The planner avoids earlier matching attempts. After an out-of-memory failure it can only try an eligible smaller batch. The loop stops on a verified gain, insufficient evidence, no eligible change, an agent stop, a nonrecoverable failure or an exhausted budget. It never deploys the adapter or consumes the final test. Verify any promising candidate separately on fresh cases.
+
+**Stop** cancels the active work. **Carry on** resumes an eligible interrupted plan using the same deadline, account, destination and saved rounds. Reopening the app never resets the budget. An interrupted agent request without a saved decision needs a new preview to avoid duplicate charges. The remote worker also enforces its own remaining time during training and practice scoring. Network delays, setup, shutdown and copying results can delay the status update. A time limit is not a billing cap. Check the host directly if a disconnection prevents confirmation.
+
+## Plan a parameter sweep
+
+On an eligible local baseline, select **Plan sweep**. Choose a goal and use suggested values or enter up to eight values for one parameter. For example, set **Rows per step** to `2, 4, 8`. If the baseline uses four and you previously tried two, only eight remains. Check the planned steps and batch size before creating drafts. Every candidate changes one parameter from the same baseline, so the total number of training rows seen can change.
+
+Like an [Optuna grid](https://optuna.readthedocs.io/en/stable/reference/samplers/generated/optuna.samplers.GridSampler.html), the values are explicit. Bluefold tests one variable at a time and reserves prior attempts, including failures and unfinished trials. A different system prompt or chat template makes a separate experiment. This planner runs locally without Optuna.
+
+Choose **Ask agent to choose** to review exactly what the selected agent will receive. When available, the summary includes paired hardware readings from comparable runs. The agent can recommend a listed candidate or defer until there is more evidence. Compare its hypothesis with the stated check and rejection criteria. Use **Select agent pick** or check the candidates yourself. **Create selected drafts** creates jobs without launching them. Open a draft to start it. The source job, history and evidence are checked again before drafting. Refresh the plan if they change.
+
+Use **Experiment memory** to track outcomes. Compare practice fixes and regressions against the same baseline. For speed or memory, compare on the same device with similar sequence lengths and warmup. A smaller batch may reduce memory while slowing training. Reserve the final test for verification.
+
+For an external log or remote mirror, **Ask my agent → Review in Code** carries the reviewed investigation into a code task. Select the relevant files and review the next request before sending it. Re-run the external trainer separately and compare the candidate log with the baseline.
 
 ## Compare practice answers
 

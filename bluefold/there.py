@@ -1,6 +1,7 @@
 """The part that runs on your own graphics card's computer. It needs nothing but Python, and it starts nothing by itself.
 
 python there.py start FOLDER CARD MINUTES STEP [STEP …]       run these steps of run.sh one after the other, detached
+python there.py start_loop FOLDER CARD MINUTES SECONDS STEP [STEP …]  as above, with a total time budget
 python there.py look FOLDER AFTER                             how it is going, and the numbers after row AFTER
 python there.py stop FOLDER                                   end it
 python there.py pack FOLDER                                   the results as a tar file, on standard output
@@ -52,14 +53,24 @@ def busy(folder):
     return None
 
 
-def start(folder, card, minutes, *steps):
+def start_loop(folder, card, minutes, seconds, *steps):
+    # Reconnecting must not spend a second GPU budget on the same job.
+    if s := state(folder):
+        if s.get("card") != card or s.get("steps") != list(steps):
+            raise ValueError("The remote job changed")
+        return dict(started=True)
+    deadline = time.monotonic() + float(seconds) if seconds else None
+    return start(folder, card, minutes, *steps, deadline=deadline)
+
+
+def start(folder, card, minutes, *steps, deadline=None):
     s = state(folder)
     if alive(s) and not s["ended"] and s["steps"] == list(steps):
         return dict(started=True)
     if other := busy(folder):
         return dict(started=False, busy=other)
     (folder / "stop").unlink(missing_ok=True)
-    save(folder, step=0, steps=steps, ended=False, stopped=None, codes=[], pid=None)
+    save(folder, step=0, steps=steps, card=card, deadline=deadline, ended=False, stopped=None, codes=[], pid=None)
     child = subprocess.Popen([sys.executable, __file__, "work", str(folder), card, minutes, *steps], start_new_session=True, cwd=folder, stdin=subprocess.DEVNULL,
                              stdout=(folder / "work.txt").open("a"), stderr=subprocess.STDOUT)
     save(folder, pid=child.pid, pidStarted=began(child.pid))
@@ -76,7 +87,16 @@ def work(folder, card, minutes, *steps):
     if card:
         more.update(CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=card)  # numbered as nvidia-smi does
     codes, stopped = [], None
+    deadline = state(folder).get("deadline")
+    if deadline is not None:
+        limit = f"time_limit {max(0, deadline - time.monotonic()) / 60:.4f}"
     for n, step in enumerate(steps):
+        if deadline is not None and time.monotonic() >= deadline:
+            stopped = limit
+            break
+        if (folder / "stop").exists():
+            stopped = "you"
+            break
         save(folder, step=n)
         child = subprocess.Popen(["bash", "run.sh", *step.split()], cwd=folder / "job", start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, env={**os.environ, **more})
@@ -84,6 +104,8 @@ def work(folder, card, minutes, *steps):
         while child.poll() is None:
             if (folder / "stop").exists():
                 stopped = "you"
+            elif deadline is not None and time.monotonic() >= deadline:
+                stopped = limit
             elif end and time.monotonic() > end:
                 stopped = f"time_limit {float(minutes):g}"
             if stopped:
@@ -160,6 +182,6 @@ def pack(folder):
 
 if __name__ == "__main__":
     name, where, *rest = sys.argv[1:]
-    found = dict(start=start, work=work, look=look, stop=stop, pack=pack)[name](Path(where).expanduser().absolute(), *rest)
+    found = dict(start=start, start_loop=start_loop, work=work, look=look, stop=stop, pack=pack)[name](Path(where).expanduser().absolute(), *rest)
     if found is not None:
         print(json.dumps(found))

@@ -199,9 +199,11 @@ Choose **Settings** at the bottom of the sidebar or press **⌘,** on macOS and 
 | Appearance | Choose a color theme and a light or dark mode. Preview the interface font, text size and code font. Reduce motion across the app. A missing font uses a local fallback. |
 | General | Choose **Experiments** or another launch page. Set the Home workspace, default Agent Home mode and first Research tab. Collapse the docked sidebar or open the pages for tools, models and computers. Direct links still open the requested page. |
 | Agents | [Select an agent](#switch-agents), its model and its reasoning effort when available. Refresh the list or open **Manage agents** for setup. A task can override this default. |
-| Workflows | Set refresh intervals for Live trace and Watch. Set the number of attempts for new workflow verifications and the default method for new training runs. Data sent from Eval keeps its own method. Existing plans keep their approval requirements. |
+| Workflows | Set refresh intervals for Live trace and Watch. Set the number of attempts for new workflow verifications. Existing plans keep their approval requirements. |
 | Privacy | Hide recent activity and suggestions on Home. Stop remembering log paths to clear the Watch shortcuts from this browser or desktop session. The log files stay on disk. |
 | Updates | See the running version. The new desktop installer adds manual and optional daily update checks here. Earlier installations can use the application menu after an in-app update. Development builds and browser sessions link to GitHub releases. |
+
+Choose **Training method** for each run in **Post-training → New run** or in **Prepare data** on Windows. **Auto-detect** uses the examples to recommend SFT or DPO. [Choose a data source](post-training.md#check-data-before-training) to work with mounted folders, existing runs, public Hugging Face files or a saved SSH computer. You can choose the method yourself. Data sent from Eval starts with its selected method.
 
 **Restore defaults** resets the current section. Agent choices and update consent are managed separately. Preferences apply to projects that share a Bluefold home. Bluefold Dev and the Windows and WSL backends use separate homes by default.
 

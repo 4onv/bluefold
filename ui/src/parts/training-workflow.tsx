@@ -18,6 +18,7 @@ import { MetricDiagnosis, type Analysis, type Finding as Pattern } from "./metri
 import { EditExperiment } from "./code-launch"
 import { trainingBaseline } from "./training-code-comparison"
 import { TrainingHardware, type Hardware } from "./training-hardware"
+import { TrainingSweep } from "./training-sweep"
 import { TrainingMemory } from "./training-memory"
 import { TrainingMetrics, type MetricSeries } from "./training-metrics"
 
@@ -54,10 +55,13 @@ function scoreText(score?: Score) {
   return score && score.matches != null && score.rows ? score.matches + " of " + score.rows + " right" : "No score"
 }
 
-function Coach({ source, packet, close }: { source: Source; packet: Packet; close: () => void }) {
+function Coach({ source, packet, baseline, close }: { source: Source; packet: Packet; baseline?: ReturnType<typeof trainingBaseline>; close: () => void }) {
   const { ask } = useAgentChoice()
   const action = useAction()
   const [advice, setAdvice] = useState<Record<string, string>>()
+  const plan = advice ? ["Review this post-training experiment against the selected trainer files.",
+    ...Object.entries(advice).map(([key, value]) => key + " · " + value),
+    "Propose one minimal change with a reproducible check. Keep the original data splits and final test untouched."].join("\n") : ""
   return <Dialog open onOpenChange={open => { if (!open) close() }}>
     <DialogContent className="sm:max-w-2xl">
       <DialogHeader>
@@ -65,9 +69,14 @@ function Coach({ source, packet, close }: { source: Source; packet: Packet; clos
         <DialogDescription>{advice ? "A suggestion for this snapshot. No settings changed." :
           "Only the text below goes to your agent. It excludes source files, examples, paths, model names and final test results."}</DialogDescription>
       </DialogHeader>
-      {advice ? <dl className="grid gap-3 text-sm">{Object.entries(advice).map(([key, value]) => <div key={key}>
+      {advice ? <><dl className="grid gap-3 text-sm">{Object.entries(advice).map(([key, value]) => <div key={key}>
         <dt className="font-medium capitalize">{key}</dt><dd className="whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{value}</dd>
-      </div>)}</dl> : <>
+      </div>)}</dl>
+        <div className="flex flex-wrap items-center gap-2">
+          <CopyButton value={plan} label="Copy agent experiment" />
+          <EditExperiment label="Review in Code" experiment={{ workspace: "training", name: "Agent experiment", instruction: plan, baseline }} />
+        </div>
+      </> : <>
         <pre className="max-h-56 overflow-y-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{packet.message}</pre>
         <Approval label="Training" description="Send this summary to" action="Suggest an experiment" busy={action.going} ready
           send={choice => void action.run(async () => setAdvice(await ask<Record<string, string>>("review_training", {
@@ -236,6 +245,7 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
       {!experiment && !comparison && edit}
       {!experiment && plan.length > 0 && <CopyButton value={instruction} label="Copy experiment plan" />}
       {!windows && report.review && <Button variant="outline" size="sm" onClick={() => setRequest(report.review ?? undefined)}><Bot />Ask my agent</Button>}
+      {!windows && source.project && source.run && report.trialOptions && !comparison && <TrainingSweep key={source.run} project={source.project} run={source.run} />}
       {!trial && draft}
     </>} />
     {report.projectHint && <p className="text-xs text-muted-foreground">Project hint · {report.projectHint}. The recipe could not be linked to this run. Its settings are excluded.</p>}
@@ -296,7 +306,7 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
       <p className="text-muted-foreground">{f.detail}</p>
       <p>{f.action}</p>
     </div>)}
-    {request && <Coach source={source} packet={request} close={() => setRequest(undefined)} />}
+    {request && <Coach source={source} packet={request} baseline={baseline} close={() => setRequest(undefined)} />}
   </section>
 }
 

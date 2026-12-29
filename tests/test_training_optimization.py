@@ -70,3 +70,18 @@ def test_isolate_other_hosts_and_seeds_and_remember_failures(place, new, monkeyp
     entry, = report["attempts"]
     assert entry["reason"] == "Out of memory" and entry["after"] == 8
     assert report["trial"] is None and "PRIVATE" not in json.dumps(report)
+
+
+def test_sweep_uses_prior_hardware_results_and_invalidates_changed_readings(trial):  # noqa: F811
+    from .conftest import write
+
+    finish(trial, TWO, matches=(0, 2, 3), step=4)
+    for run, rate in ((ONE, 20), (TWO, 26)):
+        write(trial.folder(run) / "metrics.jsonl", [dict(step=i, tokens_per_second=rate) for i in (1, 2, 3)])
+    plan = api.training_sweep(".", ONE, goal="speed")
+    history = json.loads(plan["message"].split("\n\n", 1)[1])["attempts"]
+    reading, = history[0]["readings"]
+    assert reading["before"] == 20 and reading["after"] == 26
+    write(trial.folder(TWO) / "metrics.jsonl", [dict(step=i, tokens_per_second=21) for i in (1, 2, 3)])
+    with pytest.raises(Problem, match="changed"):
+        api.draft_training_sweep(".", ONE, plan["stamp"], [1], goal="speed", approved=True)

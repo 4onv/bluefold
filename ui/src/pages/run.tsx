@@ -1,7 +1,7 @@
 import { useNativeWindows } from "@/platform"
 import { useEffect, useRef, useState } from "react"
 import { matching, NoMatches, RecordSearch } from "@/parts/model-review"
-import { ArrowLeft, ChevronLeft, ChevronRight, Check, CornerDownLeft, Play, Route, Scale, Square, X } from "lucide-react"
+import { ArrowLeft, ChevronLeft, ChevronRight, Check, CornerDownLeft, Play, Repeat2, Route, Scale, Square, X } from "lucide-react"
 import { call, ended, going, over, Problem, useAction, useCall, useTask, useWhenEnded, type Answer, type Metric, type Run, type Session, type Task, type Verdict } from "@/api"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -64,6 +64,7 @@ export default function RunPage({ project, name, runs, onChange }: { project: st
             {state === "finished" && run.origin === "made here" && <Button asChild variant="outline"><a href={compareRuns(run, runs)}>Compare runs</a></Button>}
             {!windows && state === "ready" && run.origin === "made here" && !run.exported && <Button loading={act.going} onClick={() => act.run(async () => { await call("start", { project, run: name }); again() })}><Play aria-hidden="true" />Start training</Button>}
             {!windows && going(run.state) && <Button variant="outline" loading={act.going} onClick={() => act.run(async () => { await call("stop", { project, run: name }); again() })}><Square aria-hidden="true" />Stop</Button>}
+            {!windows && state === "finished" && run.origin === "made here" && <Button asChild variant="outline"><a href={at("improve", "from", run.run, "auto")}><Repeat2 aria-hidden="true" />Auto training</a></Button>}
             {!windows && over(run.state) && run.origin === "made here" && !run.exported && <Button asChild variant="outline"><a href={at("improve", "from", run.run)}><Route aria-hidden="true" />Plan better runs</a></Button>}
           </>}
         />

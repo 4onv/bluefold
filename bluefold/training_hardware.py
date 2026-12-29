@@ -117,8 +117,8 @@ def _diagnose(values, settings, latest):
                         change=change)
 
 
-def analyze(validated, settings):
-    """One run only. Ignore validation, final test and unscoped host memory."""
+def measurements(validated):
+    """Full-resolution training counters, before chart downsampling."""
     values, ambiguous = {}, set()
     latest = None
     for _, phase, name, _, points in validated:
@@ -153,6 +153,12 @@ def analyze(validated, settings):
                 ambiguous.add(key)
         else:
             values[key] = ratios
+    return values, ambiguous, latest
+
+
+def analyze(validated, settings):
+    """One run only. Ignore validation, final test and unscoped host memory."""
+    values, ambiguous, latest = measurements(validated)
     metrics = []
     for key, (label, unit) in _LABELS.items():
         if points := values.get(key):

@@ -8,6 +8,8 @@ import stat
 from collections import Counter
 from pathlib import Path
 
+from . import training_distribution
+from .convert import has_preferences, split_label
 from .engine import Problem, data
 from .engine.api import call
 from .engine.evidence import ENOUGH
@@ -25,10 +27,12 @@ _ERRORS = {
     "invalid": "Check the prompt, message order and non-empty text fields.",
     "response": "Provide a response or a final assistant message.",
     "preference": "Provide both chosen and rejected answers.",
+    "mixed": "Training data mixes single answers and preference pairs. Separate them or choose SFT or DPO explicitly.",
     "identical": "Use different chosen and rejected answers.",
     "target": "The response used for scoring disagrees with the chosen answer.",
     "id": "An ID repeats. Identical questions without IDs also get the same ID.",
     "conflict": "Resolve conflicting answers or reversed preferences for the same question.",
+    "split": "The split column disagrees with the selected file role. Keep held-out data separate.",
     "overlap": "A question appears in an earlier split. Keep it in one file only.",
 }
 _WARNINGS = {
@@ -114,8 +118,9 @@ def _p95(lengths):
     return sorted(lengths)[-1 - len(lengths) // 20] if lengths else 0
 
 
-def _scan(path, split, method, previous, content):
+def _scan(path, split, method, previous, content, profiles):
     """Keep only counts, lengths and fingerprints. Never compute a distribution of test answers."""
+    detect = method is None and split != "test"
     pair = method == "dpo" and split != "test"
     findings = {}
 
@@ -132,6 +137,7 @@ def _scan(path, split, method, previous, content):
     ids, prompts, preferences = set(), set(), set()
     targets, frequencies = {}, Counter()
     inputs, outputs = [], []
+    distribution = training_distribution.Preferences()
     count = 0
     try:
         for n, record in enumerate(_records(path, content), 1):
@@ -139,11 +145,22 @@ def _scan(path, split, method, previous, content):
                 add("limit")
                 break
             count = n
+            if isinstance(record, dict) and (label := split_label(record.get("split"))) and label != split:
+                add("split", n)
+                continue
+            if detect:
+                pair = has_preferences(record)
             row, issue = _parse(record, pair)
             if issue:
                 add(issue, n)
             if row is None:
                 continue
+            if detect and split == "train":
+                current = "dpo" if pair else "sft"
+                if method is None:
+                    method = current
+                elif method != current:
+                    add("mixed", n)
             key = row.key
             identifier = row.id or digest(row.question)[:16]  # data.read's generated ID
             if identifier in ids:
@@ -160,6 +177,7 @@ def _scan(path, split, method, previous, content):
             target = digest(answer.strip())
             if pair:
                 # Several rankings for a prompt are legal. Flag direct contradictions only.
+                distribution.observe(answer, row.rejected, n)
                 other = digest(row.rejected.strip())
                 if (key, other, target) in preferences:
                     add("conflict", n)
@@ -182,7 +200,8 @@ def _scan(path, split, method, previous, content):
     if split != "train" and 0 < count < ENOUGH and not any(i["severity"] == "error" for i in findings.values()):
         add("small", count=count)
     if split == "test":
-        return count, None, findings.values()
+        return count, None, findings.values(), method
+    profiles[split] = distribution.summary(inputs, outputs)
     valid = len(outputs)
     top = max(frequencies.values(), default=0)
     if valid >= 10 and top / valid >= 0.8:
@@ -190,27 +209,67 @@ def _scan(path, split, method, previous, content):
     stats = dict(valid=valid, unique=len(prompts), duplicates=valid - len(prompts),
                  conflicts=findings.get("conflict", {}).get("count", 0),
                  promptP95=_p95(inputs), answerP95=_p95(outputs), topAnswerShare=top / valid if valid else None)
-    return count, stats, findings.values()
+    if detect and any(issue["severity"] == "error" for issue in findings.values()):
+        method = None
+    return count, stats, findings.values(), method
 
 
 @call
 def training_data_audit(train, practice, method="sft", test=None):
     """Inspect local files before a run. The engine still validates the files when creating the job."""
-    if method not in ("sft", "dpo"):
-        raise Problem("Choose SFT or DPO.")
+    if method not in ("auto", "sft", "dpo"):
+        raise Problem("Choose Auto-detect, SFT or DPO.")
+    if method == "auto":
+        method = None
     rows, stats, issues = {"test": 0}, {}, []
-    previous, fingerprints = set(), []
+    previous, fingerprints, profiles = set(), [], {}
     for split, path in (("train", train), ("practice", practice), ("test", test)):
         if split == "test" and path is None:
             fingerprints.append(None)
             continue
         content = hashlib.sha256()
-        rows[split], summary, found = _scan(path, split, method, previous, content)
+        rows[split], summary, found, method = _scan(path, split, method, previous, content, profiles)
         fingerprints.append(content.hexdigest())
         if split != "test":
             stats[split] = summary
         issues.extend(found)
     issues.sort(key=lambda issue: issue["severity"] == "warning")
-    ready = not any(i["severity"] == "error" for i in issues)
-    return dict(method=method, ready=ready, stamp=digest([method, *fingerprints]) if ready else None,
-                rows=rows, stats=stats, issues=issues)
+    ready = method is not None and not any(i["severity"] == "error" for i in issues)
+    report = dict(method=method, ready=ready, stamp=digest([method, *fingerprints]) if ready else None,
+                rows=rows, stats=stats, issues=issues,
+                distribution=training_distribution.compare(profiles) if ready else None)
+    if ready:
+        message = _review_message(report)
+        report["dataReview"] = dict(message=message, stamp=digest([report["stamp"], message]))
+    return report
+
+
+def _review_message(report):
+    profile = report["distribution"]
+    facts = {key: {name: {k: v for k, v in stats.items() if k != "rows"}
+                   for name, stats in profile[key].items()} for key in ("train", "practice")}
+    facts.update(method=report["method"], bandUpperEdges=profile["edges"], totalVariation=profile["gaps"])
+    return ("Review training and practice data distributions. Use only these aggregates. Lengths are characters, "
+            "bands use inclusive upper bounds and the last band is open. For preference pairs longer means chosen "
+            "is longer than rejected. Similar counts pairs with character trigram Jaccard overlap of at least 0.90 "
+            "among checked pairs. Flag one measured difference and its uncertainty. Never infer label correctness "
+            "from length or overlap. Propose one specific inspection, a controlled experiment and a rejection criterion. "
+            "Use only observation, inspection, experiment and check. Do not issue commands.\n\n"
+            + json.dumps(facts, indent=2, allow_nan=False))
+
+
+@call
+def review_training_data(project, train, practice, method, stamp, agent, test=None, model=None, effort=None, approved=False):
+    """Review approved counts and lengths only. Never send test statistics, filenames or row numbers."""
+    from . import diagnosis, traces
+
+    if approved is not True:
+        raise Problem("Review the data summary before sharing it.", "needs_permission")
+    report = training_data_audit(train, practice, method, test)
+    packet = report.get("dataReview")
+    if not packet or packet["stamp"] != stamp:
+        raise Problem("Training data changed. Check the files and review the new summary.", "not_ready")
+    fields = ("observation", "inspection", "experiment", "check")
+    schema = diagnosis._object(**dict.fromkeys(fields, diagnosis.TEXT))
+    result = diagnosis._request(Path(project).resolve(), packet, stamp, packet["message"], agent, model, effort, schema, "analysis")
+    return {k: traces.field(result[k], 900, "a short explanation", multiline=True) for k in fields}

@@ -175,7 +175,7 @@ try {
   await tab("Workflows").click()
   await field("Live trace refresh").selectOption("5")
   await field("Training log refresh").selectOption("10")
-  await field("Training method").selectOption("dpo")
+  assert.equal(await field("Training method").count(), 0)
   await field("Workflow attempts").selectOption("3")
   await checkWidth("workflows")
   await tab("Privacy").click()
@@ -189,7 +189,7 @@ try {
   const stored = await saved()
   assert.deepEqual(stored, {theme:"dark", colorTheme:"vscode", font:"inter", codeFont:"courier", fontSize:16, readingWidth:"compact", reduceMotion:true,
     readingSpacing:"relaxed", openReadingAssistant:false, startPage:"research", researchTab:"library", homeMode:"agent", sidebarCollapsed:true,
-    liveRefresh:5, logRefresh:10, workflowAttempts:3, trainingMethod:"dpo", rememberLogs:false, showRecent:false})
+    liveRefresh:5, logRefresh:10, workflowAttempts:3, rememberLogs:false, showRecent:false})
   await dismiss()
   await page.evaluate(() => localStorage.clear())
   await page.reload()

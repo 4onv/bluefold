@@ -12,6 +12,7 @@ import contextlib
 import datetime
 import io
 import json
+import math
 import os
 import re
 import shlex
@@ -144,7 +145,7 @@ def probe(host):
     cards = []
     for value in (v for k, v in pairs if k == "card"):
         part = [x.strip() for x in value.split(",")]
-        if len(part) == 5 and part[2].isdigit():
+        if len(part) == 5 and part[2].isdigit() and (part[3] or "0").isdigit():
             cards.append(dict(index=part[0], name=part[1], memory=int(part[2]), used=int(part[3] or 0), driver=part[4]))
     system = one.get("system", "unknown")
     trouble = None
@@ -159,6 +160,42 @@ def probe(host):
 def device(name):
     computer = known(name)
     return "cuda" if computer["cards"] else "metal" if computer["system"] == "Darwin arm64" else "cpu"
+
+
+def _targets(name, computer):
+    if computer.get("trouble") or not computer.get("uv") or not str(computer.get("system", "")).startswith("Linux "):
+        raise Problem("Choose a Linux computer with uv and an NVIDIA GPU. Check its connection first.", "not_supported")
+    cards = computer.get("cards") or []
+    if not cards or any(not isinstance(c, dict) or not isinstance(c.get("index"), str)
+                        or not re.fullmatch("[0-9]+", c["index"]) or not c.get("name")
+                        or type(c.get("memory")) is not int or c["memory"] <= 0
+                        or type(c.get("used")) is not int or c["used"] < 0 for c in cards):
+        raise Problem("No usable NVIDIA GPU inventory. Check the remote computer again.", "not_ready")
+    if len({c["index"] for c in cards}) != len(cards):
+        raise Problem("The GPU list has duplicate indices. Check the remote computer again.", "not_ready")
+    return [dict(name=name, host=computer["host"], index=c["index"], nameOfGPU=c["name"], memory=c["memory"])
+            for c in sorted(cards, key=lambda c: c["memory"] - c["used"], reverse=True)]
+
+
+def loop_target(name):
+    """Preview one GPU from the last saved inventory. Never open an SSH connection here."""
+    return _targets(name, known(name))[0]
+
+
+def check_target(name, target):
+    """Check the approved card, even if another card has more free memory now."""
+    computer = known(name)
+    if target not in _targets(name, computer):
+        raise Problem("The reviewed SSH host or GPU changed. Review the training destination again.", "changed")
+    return computer
+
+
+def _refresh_target(name, target):
+    computer = check_target(name, target)
+    current = dict(computer, **probe(target["host"]))
+    if target not in _targets(name, current):
+        raise Problem("The reviewed GPU is no longer available on this computer.", "changed")
+    return current
 
 
 # One run there, as a task here. The task can end and start again at any point.
@@ -185,16 +222,20 @@ def going(project, run):
     task = tasks.view(id)
     if task["state"] == "failed" and task["code"] == "interrupted":
         about = task["about"]
-        return begin(project, run, about["computer"], about["steps"])
+        return begin(project, run, about["computer"], about["steps"], target=about.get("target"), deadline=about.get("deadline"))
     return task if task["state"] not in tasks.ENDED else None
 
 
-def begin(project, run, name, steps):
-    return tasks.begin("away", dict(project=str(project.root.resolve()), run=run, computer=name, steps=steps), dict(root=str(project.root), run=run, name=name, steps=steps), id=id_of(project, run))
+def begin(project, run, name, steps, *, target=None, deadline=None):
+    pinned = dict(target=target, deadline=deadline) if target else {}
+    return tasks.begin("away", dict(project=str(project.root.resolve()), run=run, computer=name, steps=steps, **pinned),
+                       dict(root=str(project.root), run=run, name=name, steps=steps, **pinned), id=id_of(project, run))
 
 
-def start(project, run, name):
-    computer = known(name)
+def start(project, run, name, *, target=None, deadline=None):
+    computer = check_target(name, target) if target is not None else known(name)
+    if deadline is not None and (not target or type(deadline) not in (float, int) or not time.time() < deadline < math.inf):
+        raise Problem("The approved GPU time has expired. Review the budget before starting.", "not_ready")
     folder, made = project.folder(run), project.made(run)
     if made["origin"] != "made here":
         raise Problem(f"{run} was brought in from elsewhere and cannot be started", "not_supported")
@@ -203,6 +244,8 @@ def start(project, run, name):
     if going(project, run):
         raise Problem(f"{run} is already going on", "not_ready")
     spec = job.verify(folder, made["jobSha"])
+    if target and spec["device"] != "cuda":
+        raise Problem("A remote GPU trial needs a CUDA job.", "not_supported")
     if spec["tool"]["id"] == "mlx-lm":
         raise Problem("MLX-LM jobs only run on this computer. Make this run with another tool", "not_supported")
     if spec["device"] == "metal" and computer["system"] != "Darwin arm64":
@@ -215,8 +258,8 @@ def start(project, run, name):
     if f"{base['model']}@{base['revision']}" in models.added():
         raise Problem(f"{base['model']} is only on this computer, and Bluefold does not copy models. Use one that is on Hugging Face", "not_supported")
     with project.lock():
-        project.add("sent", run, to=name)
-    return begin(project, run, name, ["train", "answer practice", "answer practice --base"])
+        project.add("sent", run, to=name, **({"target": target} if target else {}))
+    return begin(project, run, name, ["train", "answer practice", "answer practice --base"], target=target, deadline=deadline)
 
 
 def answer_test(project, run):
@@ -261,8 +304,9 @@ def stop(project, run):
     if not task:
         raise Problem(f"{run} is not going on", "not_ready")
     if not (tasks.place(task["id"]) / "live.json").is_file():
-        return tasks.cancel(task["id"])  # nothing was started there yet
-    there(known(task["about"]["computer"]), folder_there(project, run), "stop")
+        return tasks.cancel(task["id"])  # the worker also handles a start already in flight
+    computer = task["about"].get("target") or known(task["about"]["computer"])
+    there(computer, folder_there(project, run), "stop")
     return tasks.wait_for(task["id"], 60)
 
 
@@ -318,11 +362,17 @@ def install(task, name, computer, folder):
     return place
 
 
-def send(computer, project, run, place):
+def send(computer, project, run, place, *, reviewed=False):
     """The job folder and there.py. Test questions stay here unless they were released."""
     folder, target = project.folder(run), tilde(folder_there(project, run))
 
+    if reviewed:
+        spec = job.verify(folder, project.made(run)["jobSha"])
+        allowed = {"job", "job/job.json", "job/data", "job/questions", "job/answers", *("job/" + path for path in spec["files"])}
+
     def keep(info):
+        if reviewed and info.name not in allowed:
+            return None
         parts = Path(info.name).parts
         away = info.issym() or info.islnk() or parts[1:2] in (("out",), ("env",), (".DS_Store",), ("status.json",)) or info.name == "job/questions/test.jsonl"
         return None if away else info
@@ -405,9 +455,11 @@ def pause(task, seconds):
         time.sleep(0.1)
 
 
-def work(task, root, run, name, steps):
-    project, computer, place = Project(root), known(name), tasks.place(task.id)
-    folder, target, training = project.folder(run), folder_there(project, run), "train" in steps
+def work(task, root, run, name, steps, target=None, deadline=None):
+    # Reconnect and stop through the original address, even if the saved name
+    # was edited while this worker was asleep. New launches recheck both.
+    project, computer, place = Project(root), target or known(name), tasks.place(task.id)
+    folder, remote, training = project.folder(run), folder_there(project, run), "train" in steps
     spec = read_json(folder / "job.json")
     if training:
         for old in ("live.json", "metrics.jsonl"):
@@ -425,39 +477,84 @@ def work(task, root, run, name, steps):
                     write_json(place / "live.json", dict(last, reason=task.status["reason"], secondsLeft=None))
                 pause(task, PATIENCE)
 
+    def remaining():
+        task.check()
+        if deadline is None:
+            return ""
+        left = deadline - time.time()
+        if left <= 0:
+            raise Problem("The approved GPU time expired before launch.", "not_ready")
+        return left
+
     with only_one(task, name):
         task.tell(f"Connecting to {name}", at_once=True)
-        before = there(computer, target, "look", 0) if has(computer, f"{target}/state.json") else {}
+        before = there(computer, remote, "look", 0) if has(computer, f"{remote}/state.json") else {}
+        if target and before and (before.get("card") != target["index"] or before.get("steps") != steps):
+            raise Problem("The remote job does not match the reviewed training steps and GPU.", "changed")
         if training and not before:
-            computer = look(name)  # the cards and the free space as they are now
+            remaining()
+            if target:
+                job.verify(folder, project.made(run)["jobSha"])
+            computer = _refresh_target(name, target) if target else look(name)
             tool = install(task, name, computer, folder)
             task.tell(f"Copying the job to {name}", at_once=True)
-            send(computer, project, run, tool)
+            if target:
+                computer = _refresh_target(name, target)
+            remaining()
+            send(computer, project, run, tool, reviewed=bool(target))
         elif not training and before.get("steps") != steps:
             questions = lines(data.questions(project.test(run))).encode()
-            ssh(computer["host"], f"cat > {tilde(target)}/job/questions/test.jsonl", questions)
-        if before.get("steps") != steps or not (before["alive"] or before["ended"]):
-            card = max(computer["cards"], key=lambda c: c["memory"] - c["used"])["index"] if spec["device"] == "cuda" and computer["cards"] else ""
-            while not (said := there(computer, target, "start", card, project.time_limit(run) or "", *steps))["started"]:
+            ssh(computer["host"], f"cat > {tilde(remote)}/job/questions/test.jsonl", questions)
+        # A reviewed loop can recover an existing attempt but must never
+        # restart a dead trainer. Import its evidence and let the planner decide.
+        if not before or not target and (before.get("steps") != steps or not (before["alive"] or before["ended"])):
+            while True:
+                limit = project.time_limit(run) or ""
+                if target:
+                    computer = _refresh_target(name, target)
+                    said = there(computer, remote, "start_loop", target["index"], limit, remaining(), *steps)
+                else:
+                    card = max(computer["cards"], key=lambda c: c["memory"] - c["used"])["index"] if spec["device"] == "cuda" and computer["cards"] else ""
+                    task.check()
+                    said = there(computer, remote, "start", card, limit, *steps)
+                if said["started"]:
+                    break
                 task.tell(f"Waiting for {said['busy']}, which is still going on there", at_once=True)
                 pause(task, LOOK)
-        while True:
-            found = patiently(there, computer, target, "look", mirror.after)
+        try:
+            while True:
+                found = patiently(there, computer, remote, "look", mirror.after)
+                if target and (found.get("card") != target["index"] or found.get("steps") != steps):
+                    raise Problem("The remote job changed during training.", "changed")
+                # A stop requested between launch and the first status must
+                # reach the detached trainer, not only the local SSH worker.
+                if training:
+                    mirror.add(found)
+                    live = mirror.shown(found)
+                    write_json(place / "live.json", live)
+                    task.tell(live["reason"])
+                task.check()
+                if not training:
+                    part = "test-before" if found["step"] == 0 else "test"
+                    task.tell("Answering the test questions" + (" as it was before training" if found["step"] == 0 else ""), done=found["answered"].get(part, 0), total=len(project.test(run)), unit="questions")
+                if len(found["rows"]) == ROWS:
+                    continue  # there are more numbers to fetch
+                if found["ended"] or not found["alive"]:
+                    break
+                pause(task, LOOK)
+        except tasks.Cancelled:
             if training:
-                mirror.add(found)
-                write_json(place / "live.json", mirror.shown(found))
-                task.tell(read_json(place / "live.json")["reason"])
-            else:
-                part = "test-before" if found["step"] == 0 else "test"
-                task.tell("Answering the test questions" + (" as it was before training" if found["step"] == 0 else ""), done=found["answered"].get(part, 0), total=len(project.test(run)), unit="questions")
-            if len(found["rows"]) == ROWS:
-                continue  # there are more numbers to fetch
-            if found["ended"] or not found["alive"]:
-                break
-            pause(task, LOOK)
+                there(computer, remote, "stop")
+            raise
         task.tell(f"Bringing the results back from {name}", at_once=True)
         back = patiently(fetch, computer, project, run, place / "back")
         try:
+            if target:
+                # Import only the reviewed job and its practice answers.
+                if sha(back / "job.json") != project.made(run)["jobSha"]:
+                    raise Problem("The returned job differs from the reviewed job.", "changed")
+                if any((back / "answers").glob("test*.jsonl")):
+                    raise Problem("The remote training job unexpectedly returned test answers.", "changed")
             return taken(project, run, back, found) if training else tested(project, run, back, found)
         finally:
             for part in ("back", "mirror"):

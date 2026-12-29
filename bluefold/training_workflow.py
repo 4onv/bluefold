@@ -71,16 +71,21 @@ def _report(recipe, series, row=None):
                 trial=None, comparison=None, review=None)
 
 
-def _preview(report, identity):
-    # Build a new object. Neither raw tag names, file paths, free text, prompts
-    # nor externally supplied trainer names belong in the agent request.
-    metric_loop.attach_packet(report["analysis"], "training", identity)
+def agent_facts(report):
+    """No raw tag names, file paths, free text, prompts or external trainer names."""
     recipe = report["recipe"]
     facts = dict(method=recipe["method"], tuning=recipe["tuning"], settings=recipe["settings"],
                  rows=report["data"], practice=report["practice"], metrics=report["metrics"],
                  signals=[f["code"] for f in report["findings"]])
     if hardware := training_hardware.summary(report["hardware"]):
         facts["hardware"] = hardware
+    return facts
+
+
+def _preview(report, identity):
+    metric_loop.attach_packet(report["analysis"], "training", identity)
+    facts = agent_facts(report)
+    hardware = facts.get("hardware")
     message = _GUIDE + "\n\n" + json.dumps(facts, indent=2, allow_nan=False)
     report["review"] = dict(message=message, stamp=digest([identity, message])) if report["metrics"] or report["findings"] or hardware else None
     return report
