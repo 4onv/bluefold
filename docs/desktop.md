@@ -1,6 +1,6 @@
 # Bluefold desktop
 
-[Bluefold](https://bluefold-ai.github.io/bluefold/) is an open-source agent to fine-tune models, optimize inference, and build better agents.
+[Bluefold](https://bluefold-ai.github.io/bluefold/) is an open-source desktop agent to optimize inference, fine-tune models, and verify agent changes.
 
 [Download Bluefold desktop 0.2.3](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.3) for your operating system. The app includes Python, uv, and the interface. Get [Bluefold 0.2.4](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.4) through **Settings → Updates**.
 
@@ -8,7 +8,15 @@
 
 ## Your first investigation
 
-On **Home**, select **Manual**, then **Open sample project**. Bluefold creates a separate local project with two versions of a simulated refund agent. The sample works offline without a model download, GPU, or agent account. You can also [try the comparison online](https://bluefold-ai.github.io/bluefold/#example).
+Try a demo in your browser before connecting any hardware or accounts.
+
+- **Inference** — [Compare sampling budgets](https://bluefold-ai.github.io/bluefold/#inference), then [benchmark your server](remote-gpu.md#run-an-inference-benchmark).
+- **Models** — [Check the test set for reused templates](https://bluefold-ai.github.io/bluefold/#models), then [fine-tune a classifier](workflows.md#try-fine-tuning).
+- **Agents** — [Find a regression](https://bluefold-ai.github.io/bluefold/#example), then [connect your agent](connect.md).
+
+### Try the sample agent
+
+On **Home**, select **Manual**, then **Open sample project**. Bluefold creates a separate local project with two versions of a simulated refund agent. The sample works offline without a model download, GPU, or agent account.
 
 1. Bluefold opens **RF-018** in version **1.7**. The lookup and retry both failed, but the agent reported a settled payment.
 2. Select **Plan a change**, choose **Prompt**, and enter “Report unknown when neither lookup returns a receipt.” Choose **Save change**, then **Verify change** to compare **1.7** with the recorded **1.8** results. Two cases improved and one got worse. Open **RF-012** to inspect the new failure.
