@@ -8,6 +8,12 @@
 - [Check a change in CI](#catch-regressions-before-merging) and [test repeatability](#your-agent-passed-once-will-it-pass-again).
 - [Turn a paper into an experiment](#from-paper-to-experiment) or [choose a reviewer](#work-manually-or-with-your-own-agent).
 
+## Try the development build
+
+- **Post-training** · [Inspect rollouts](post-training.md#inspect-training-rollouts) to spot conflicting reward scores. [Review a follow-up](post-training.md#review-a-follow-up) when a shorter training schedule fixes some cases and breaks others.
+- **Inference** · [Test an intermediate load](remote-gpu.md#test-an-intermediate-load) when latency limits throughput, then [verify the recommendation](remote-gpu.md#verify-a-recommendation) on the same workload.
+- **Agent** · [Test a Python function](connect.md#test-and-improve-a-python-function), review a proposed fix and rerun the same tasks before keeping the change.
+
 ## How it works
 
 **One project, three workspaces.** Use the switcher at the top of the sidebar to move between **Agent**, **Post-training** and **Inference**. Open [**Experiments**](desktop.md#experiments) from any workspace to find a plan, reopen a retest, review a training run or compare versions. Pinned and archived entries stay with the project.

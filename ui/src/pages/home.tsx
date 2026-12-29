@@ -3,7 +3,7 @@ import { useWorkspaceField } from "@/parts/workspace-memory"
 import { useState } from "react"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { Assistant, type ResearchAction } from "@/parts/assistance"
-import { Activity, ArrowRight, ChartNoAxesCombined, CodeXml, ListChecks, Plug, Radio, Route, Upload, Database, type LucideIcon } from "lucide-react"
+import { Activity, Layers, ArrowRight, ChartNoAxesCombined, CodeXml, ListChecks, Plug, Radio, Route, Upload, Database, type LucideIcon } from "lucide-react"
 import { call, going, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -24,10 +24,10 @@ type Props = {
 
 const row = "-mx-2 flex min-h-10 min-w-0 items-center gap-3 rounded-md px-2 py-2 text-left text-xm focus-ring hover:bg-control-hover active:bg-control-pressed"
 
-function Launch({ icon: Icon, page, title, detail }: {
-  icon: LucideIcon; page: string; title: string; detail?: string
+function Launch({ icon: Icon, page, title, detail, params = [] }: {
+  icon: LucideIcon; page: string; title: string; detail?: string; params?: string[]
 }) {
-  return <a href={at(page)} className={row}>
+  return <a href={at(page, ...params)} className={row}>
     <Icon aria-hidden="true" className={detail ? "size-4 shrink-0 text-(--action) dark:text-(--ring)" : "size-4 shrink-0 text-muted-foreground"} />
     <span className={cn("min-w-0 flex-1", detail && "grid items-center gap-y-0.5 @lg:grid-cols-[10.25rem_minmax(0,1fr)] @3xl:grid-cols-[12rem_minmax(0,1fr)]")}>
       <span className={detail ? "font-medium" : undefined}>{title}</span>
@@ -213,12 +213,13 @@ export function TrainingHome({ project, runs }: { project: string | null; runs?:
         <Button size="sm" asChild><a href={action.href}>{action.title}<ArrowRight /></a></Button>
       </div>
     </section> : <div className="grid justify-items-start gap-1 text-xm">
-      <p className="text-muted-foreground">Check training data, tune a model and compare its answers on the same practice questions.</p>
+      <p className="text-muted-foreground">Find a training issue, test one change and see which answers improved or regressed.</p>
       <a href={at("watch", "example", "sft")} className="rounded-sm underline underline-offset-2 focus-ring">Explore an SFT example</a>
     </div>}
     <section className={cn("grid grid-cols-1", current ? "pt-2" : "border-t border-border pt-5")}>
       <h2 className="mb-2 text-xs font-medium text-muted-foreground">Training tools</h2>
-      <Launch icon={Activity} page="watch" title="Analyze training" detail="Inspect logs, metrics or a sample run" />
+      <Launch icon={Activity} page="watch" title="Analyze training" detail="Inspect a run and get a suggested experiment from its metrics" />
+      <Launch icon={Layers} page="watch" params={["inspect", "rollouts"]} title="Inspect rollouts" detail="Compare answers and rewards for the same prompt" />
       <Launch icon={Database} page="examples" title="Use corrected answers" detail="Create training examples from reviewed labels" />
       {!windows && <Launch icon={Route} page="improve" title="Plan training runs" detail="Start with an agent or a fixed workflow" />}
       <Launch icon={ListChecks} page="compare" title="Compare evaluations" detail="Review two results on the same tasks" />

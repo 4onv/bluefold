@@ -18,17 +18,17 @@ from .engine.test_older_cards import away, back, elsewhere, made  # noqa: F401 -
 ONE, TWO = "run-0001", "run-0002"
 
 
-def finish(p, run, matches=(0, 1), *, capped=(), split=False, loss=1.3):
+def finish(p, run, matches=(0, 1), *, capped=(), split=False, loss=1.3, step=10):
     folder = p.folder(run)
     (folder / "out").mkdir()
     (folder / "out/adapter_model.safetensors").write_text(f"trained {run}")
     adapter = job.adapter_sha(folder)
     created = p.made(run)
-    status = dict(state="finished", endedBy="done", adapter=adapter, step=10, practiceLossBefore=2.0, practiceLossAfter=loss)
+    status = dict(state="finished", endedBy="done", adapter=adapter, step=step, practiceLossBefore=2.0, practiceLossAfter=loss)
     with p.lock():
         p.add("ended", run, **status)
     write_json(folder / "status.json", status)
-    write(folder / "metrics.jsonl", [dict(step=0, evalLoss=2.0), dict(step=10, evalLoss=loss)])
+    write(folder / "metrics.jsonl", [dict(step=0, evalLoss=2.0), dict(step=step, evalLoss=loss)])
     spec = json.loads((folder / "job.json").read_text())
     rows = p.part(run, "practice")
     for base in (True, False):

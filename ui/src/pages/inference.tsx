@@ -240,11 +240,11 @@ function Choose({ project }: { project: string | null }) {
   const waiting = recorded.find(v => !eligible(v))
   return <>
     <PageHeader title="Inference" description={windows ? "Compare task quality, latency and cost on recorded runs." :
-      "Compare models on the same inputs or review recorded results."} actions={<>
+      "Find a configuration that meets your quality, latency and cost goals. Repeat the benchmark to verify it."} actions={<>
       <Button size="sm" variant="ghost" asChild><a href={at("experiments", "inference")}>All experiments</a></Button>
       <Button size="sm" variant="outline" asChild><a href={at("baseline", "inference")}>Import results</a></Button>
-      {!windows && <Button size="sm" variant="outline" asChild><a href={at("benchmark", "optimize")}>Optimize inference</a></Button>}
-      {!windows && <Button size="sm" variant={versions.length ? "outline" : "default"} asChild><a href={at("benchmark")}>New benchmark</a></Button>}
+      {!windows && <Button size="sm" asChild><a href={at("benchmark", "optimize")}>Optimize inference</a></Button>}
+      {!windows && <Button size="sm" variant="outline" asChild><a href={at("benchmark")}>New benchmark</a></Button>}
     </>} />
     {project && prefs.showRecent && <RecentBenchmarks project={project} />}
     {project && versions.length > 0 && <SectionHeader title="Recorded results" />}
@@ -258,7 +258,7 @@ function Choose({ project }: { project: string | null }) {
         {!windows && <>
           <SectionHeader title="Benchmark a model server" />
           <p>Test a saved endpoint or SSH server with eight sample cases or your regression suite.</p>
-          <p className="mb-4 text-muted-foreground">Optimize inference compares multiple loads against your quality and latency limits.</p>
+          <p className="mb-4 text-muted-foreground">Compare concurrency levels, then verify the recommended setting on the same tasks. Each sweep needs approval.</p>
         </>}
         <SectionHeader title={recorded.length ? "Add another version" : "Compare recorded results"} />
         <p>{recorded.length ? "Import a JSONL file for the next run" : "Import two JSONL files"} with the same case IDs, inputs and expected answers. Give each run a different version name.</p>

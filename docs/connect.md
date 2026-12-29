@@ -19,6 +19,18 @@ echo "$demo"
 3. Choose **Run and capture**. In **Calls**, select the failed tool call and its successful retry. **Timing** shows how long each took. In **Workflow**, look for the unvisited branch marked **Not observed**.
 4. Choose **Inspect saved run**. The task stays unverified until you supply evidence. Use [**Label task**](eval.md#connect-an-agent) to record expected and observed answers.
 
+## Test and improve a Python function
+
+In a source build on macOS, Linux or WSL 2, choose **My app → Detect → Auto improve**. You can also start from a completed local capture in the same view. A public top-level function must accept one text argument. Sync and async functions can return a nonempty string or a dictionary with `response` and optional `inputTokens`, `outputTokens`, `costUsd`, `toolCalls` and `toolErrors`.
+
+1. Use a new version name. Add 2–12 distinct tasks, including one that should keep passing. Alternatively, select an existing version with 2–12 real exact-answer checks. Simulations, external verdicts, state checks and incomplete answers are excluded.
+2. Choose **Review checks** and inspect the interpreter, entry, tasks and expected answers. **Run baseline** runs each input in a fresh process. Only the task is passed to the function. Bluefold compares trimmed text locally and stores the labelled answers in the project for later comparisons.
+3. Choose **Review fix request** to inspect the selected file and excerpts from failed tasks and observed answers. Check for private data. The request excludes the separate reference fields and passing examples. **Propose fix** sends it to your selected assistant after approval. The provider may charge for this.
+4. Inspect the diff and syntax result. **Apply change** writes the selected file and prepares a fresh preview. If you edited the file yourself, choose **Verify local change**. Choose **Run candidate** to approve execution on the saved inputs. A new failure blocks a positive recommendation even when the total score rises. Review each case and run independent tests.
+5. **Undo change** restores the original file only while it still matches the applied edit. Leaving the view or dismissing undo leaves the file on disk. Undo expires after 30 minutes or earlier if evicted.
+
+**Use trusted code only.** Each check starts the project interpreter with a temporary working folder and a limited environment for up to 60 seconds. The process runs with your local permissions and can change files, contact services or incur charges. A stopped or failed batch saves no partial grades. External effects can persist. Duration includes interpreter startup. See the [Python API](api.md#check-a-python-function).
+
 ## Edit code with an agent
 
 In a source build on macOS, Linux or WSL 2, open **Agent → Code**. Choose a local source folder, with or without Git. If you have already detected your app, choose **Edit code** to use that folder. Starting from a saved change plan fills in the request for you.

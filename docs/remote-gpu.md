@@ -58,6 +58,18 @@ Hourly estimates multiply the configured host rate by measured batch seconds div
 
 **Adjust limits → Recalculate** ranks saved results locally. No requests are sent and the original settings stay intact. A cancelled run, changed source cases or an incomplete reference cannot produce a recommendation. When results are close, repeat the experiment under comparable load and inspect failures before making a deployment change. Bluefold leaves the deployment unchanged.
 
+### Test an intermediate load
+
+When optimizing throughput, Bluefold can suggest a load between two measurements. For example, concurrency 2 meets your targets and concurrency 4 preserves the passing answers but misses a latency limit. **Test concurrency 3** opens a preview for a fresh sweep at the lowest original load and the three loads around the gap. Each distinct level runs once per configured sweep, including its repeats and warmup.
+
+The suggestion needs complete evidence, a qualifying lower setting and a higher neighbor ruled out by P95 latency or first-token latency alone. Bluefold checks the workload, prices, destinations and original grades again. The action appears only if the proposed sweep fits the 500-request limit. An intermediate load is a hypothesis. Inspect the measured outcome before changing any deployment.
+
+### Verify a recommendation
+
+Choose **Verify recommendation** to review a second full sweep. Bluefold checks the original cases, destinations, prices, request settings and concurrency levels before sending anything. If you recalculated the goal or limits, both sweeps use those criteria for the comparison. Review the prompt list and request count, then approve **Run verification**. The second sweep incurs its own usage and saves a separate result.
+
+**Recommendation check** compares the original pick with the lowest-load baseline in each sweep. A confirmed pick ranked first twice, retained the original passes on the same case and attempt, and kept any original advantage over the baseline. A changed ranking means another setting won while the original pick still met the limits. A regression flags lost passes, missed limits or a lost advantage. Missing grades, a changed baseline pass set, a deleted original or a changed workload can make the comparison inconclusive. The check cannot detect model weight changes, caching or background traffic behind the same endpoint. Repeat under representative conditions before deployment.
+
 ## Choose a model endpoint
 
 Use a trusted OpenAI-compatible chat server. Bluefold appends `/chat/completions` to the base URL. The desktop assistant requires structured JSON responses using `response_format.type=json_schema`. Check your server’s configuration, for example [structured outputs in vLLM](https://docs.vllm.ai/en/stable/features/structured_outputs/).

@@ -25,6 +25,7 @@ class Chat(BaseHTTPRequestHandler):
         prompt = body["messages"][0]["content"]
         model = body["model"]
         correct = prompt in (("PRIVATE_0", "PRIVATE_3") if model == "baseline" else ("PRIVATE_1", "PRIVATE_2", "PRIVATE_3"))
+        correct = self.server.overrides.get((model, prompt), correct)
         answer = REFERENCE if correct else WRONG
         finish = "length" if prompt in self.server.capped else "stop"
         response = dict(choices=[dict(message=dict(role="assistant", content=answer), finish_reason=finish)],
@@ -48,6 +49,7 @@ def server(monkeypatch):
         host.calls = []
         host.errors = set()
         host.capped = set()
+        host.overrides = {}
         host.started = threading.Event()
         host.gate = threading.Event()
         host.gate.set()
@@ -383,3 +385,125 @@ def test_saved_identity_must_match_project_key(place, config, monkeypatch):
         api.cancel_benchmark(place, key)
     with pytest.raises(Problem, match="ID"):
         api.recent_benchmarks(place)
+
+
+def test_verify_optimization_requires_fresh_approval_and_matches_settings(place, server, config):
+    suite(place)
+    config.update(version="suite", repeats=2, warmup=1, optimization=dict(levels=[1, 2], goal="latency", minPassRate=50))
+    config["after"].update(target=config["before"]["target"], inputPrice=.5, outputPrice=1)
+    original = finished(place, start(place, config), "done")
+    key = original["id"]
+    reviewed = dict(original["config"], confirmOf=key, optimization=dict(config["optimization"], goal="cost"))
+    preview = api.benchmark_preview(place, reviewed)
+    assert preview["verification"]["choice"] == dict(side="after", level=1)
+    assert preview["requests"] == len(server.calls) == 36
+    with pytest.raises(Problem, match="approve"):
+        api.run_benchmark(place, reviewed, preview["stamp"])
+    for patch in (dict(after=dict(reviewed["after"], inputPrice=7)), dict(timeout=45), dict(repeats=1),
+                  dict(optimization=dict(reviewed["optimization"], levels=[1, 3]))):
+        with pytest.raises(Problem, match="settings changed"):
+            api.benchmark_preview(place, dict(reviewed, **patch))
+    with pytest.raises(Problem, match="recommendation"):
+        api.benchmark_preview(place, dict(reviewed, optimization=dict(reviewed["optimization"], minPassRate=90)))
+    assert len(server.calls) == 36
+    repeat = api.run_benchmark(place, reviewed, preview["stamp"], approved=True)["id"]
+    result = finished(place, repeat, "done")
+    assert len(server.calls) == 72
+    check = result["verification"]
+    assert check["status"] == "confirmed" and check["goal"] == "cost"
+    assert check["original"] == check["repeat"] == dict(selected=.000014, reference=.000028, passed=4, expected=8)
+    assert check["lost"] == [] and "PRIVATE" not in json.dumps(check)
+    assert api.benchmark_result(place, key) == original
+    assert api.recent_benchmarks(place)[0]["detail"].startswith("Verification")
+    api.remove_benchmark(place, key)
+    assert api.benchmark_result(place, repeat)["verification"]["status"] == "inconclusive"
+    with pytest.raises(Problem, match="no longer"):
+        api.run_benchmark(place, reviewed, preview["stamp"], approved=True)
+    assert len(server.calls) == 72
+
+
+def test_verification_cannot_confirm_missing_grades_or_changed_suite(place, server, config):
+    suite(place)
+    config.update(version="suite", optimization=dict(levels=[1, 2], goal="cost", minPassRate=50))
+    original = finished(place, start(place, config), "done")
+    reviewed = dict(config, confirmOf=original["id"])
+    server.capped.add("PRIVATE_1")
+    repeat = finished(place, start(place, reviewed), "done")
+    assert repeat["verification"]["status"] == "inconclusive"
+    assert "grade" in repeat["verification"]["reason"]
+    relabel(place)
+    with pytest.raises(Problem, match="workload"):
+        api.benchmark_preview(place, reviewed)
+    assert "workload" in api.benchmark_result(place, repeat["id"])["verification"]["reason"]
+    assert len(server.calls) == 32
+
+
+def test_verification_detects_replaced_passes_even_when_winner_and_count_match(place, server, config):
+    suite(place)
+    config.update(version="suite", repeats=2, optimization=dict(levels=[1, 2], goal="cost", minPassRate=50))
+    server.overrides = {("candidate", "PRIVATE_0"): True, ("candidate", "PRIVATE_2"): False}
+    first = finished(place, start(place, config), "done")
+    server.overrides = {("candidate", "PRIVATE_0"): True, ("candidate", "PRIVATE_1"): False}
+    second = finished(place, start(place, dict(config, confirmOf=first["id"])), "done")
+    assert second["optimization"]["recommendation"] == first["optimization"]["recommendation"] == dict(side="after", level=1)
+    check = second["verification"]
+    assert check["original"] == check["repeat"]
+    assert check["status"] == "regressed"
+    assert check["lost"] == [dict(case=1, attempt=0), dict(case=1, attempt=1)]
+    assert "PRIVATE_" not in json.dumps(check)
+
+
+def test_verification_rejects_original_pass_lost_by_both_sides(place, server, config):
+    suite(place)
+    config.update(version="suite", optimization=dict(levels=[1, 2], goal="cost", minPassRate=50))
+    server.overrides = {("candidate", "PRIVATE_0"): True, ("candidate", "PRIVATE_2"): False}
+    first = finished(place, start(place, config), "done")
+    server.overrides = {("baseline", "PRIVATE_0"): False, ("baseline", "PRIVATE_1"): True}
+    second = finished(place, start(place, dict(config, confirmOf=first["id"])), "done")
+    assert second["optimization"]["recommendation"] == first["optimization"]["recommendation"] == dict(side="after", level=1)
+    check = second["verification"]
+    assert check["original"] == check["repeat"]
+    assert check["status"] == "regressed"
+    assert check["lost"] == [dict(case=0, attempt=0)]
+
+
+def test_verification_blocks_saved_pick_missing_original_baseline_pass(place, server, config):
+    suite(place)
+    config.update(version="suite", optimization=dict(levels=[1, 2], goal="cost", minPassRate=50))
+    server.overrides = {("candidate", "PRIVATE_0"): True, ("candidate", "PRIVATE_2"): False}
+    first = finished(place, start(place, config), "done")
+    # Simulate stale answer records with unchanged totals and an unchanged saved ranking.
+    with traces.store(place, writing=True) as db:
+        db.execute("""UPDATE benchmark_answers SET answer=json_set(answer, '$.status',
+                      CASE item WHEN 0 THEN 'failed' WHEN 2 THEN 'passed' END)
+                      WHERE benchmark=? AND side='after' AND attempt=0 AND item IN (0, 2)""", (first["id"],))
+    with pytest.raises(Problem, match="lost baseline passes"):
+        api.benchmark_preview(place, dict(config, confirmOf=first["id"]))
+    assert len(server.calls) == 16
+
+
+def test_verification_checks_every_saved_grade_and_handles_corruption(place, server, config):
+    suite(place)
+    config.update(version="suite", repeats=2, optimization=dict(levels=[1, 2], goal="cost", minPassRate=50))
+    first = finished(place, start(place, config), "done")
+    reviewed = dict(config, confirmOf=first["id"])
+    second = finished(place, start(place, reviewed), "done")
+    assert second["verification"]["status"] == "confirmed"
+    assert second["verification"]["choice"]["level"] == 1
+
+    # Slot 3 belongs to the second attempt at concurrency 2, outside the winning point.
+    for changed in ("{", "{}", "null", '{"status":[]}', '{"status":"passed"}'):
+        with traces.store(place, writing=True) as db:
+            db.execute("""UPDATE benchmark_answers SET answer=?
+                          WHERE benchmark=? AND side='after' AND item=0 AND attempt=3""", (changed, second["id"]))
+        check = api.benchmark_result(place, second["id"])["verification"]
+        assert check["status"] == "inconclusive" and "saved grades" in check["reason"]
+    preview = api.benchmark_preview(place, reviewed)
+    with traces.store(place, writing=True) as db:
+        db.execute("""DELETE FROM benchmark_answers
+                      WHERE benchmark=? AND side='before' AND item=0 AND attempt=2""", (first["id"],))
+    with pytest.raises(Problem, match="saved grades"):
+        api.benchmark_preview(place, reviewed)
+    with pytest.raises(Problem, match="saved grades"):
+        api.run_benchmark(place, reviewed, preview["stamp"], approved=True)
+    assert len(server.calls) == 64

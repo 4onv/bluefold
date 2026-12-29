@@ -3,6 +3,7 @@ import { Check, ChevronDown } from "lucide-react"
 import { SectionHeader } from "@/components/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control"
 import { cn } from "@/lib/utils"
+import { at } from "@/route"
 import { count } from "@/lib/words"
 import { BenchmarkResults, latency, number, usd, type Measurements, type Summary } from "@/parts/benchmark-results"
 import { call, useAction } from "@/api"
@@ -25,8 +26,20 @@ type Side = typeof sides[number]
 export type Optimization = {
   settings: Plan; complete: boolean; levels: Level[]; reason: string
   recommendation: { level: number; side: Side } | null
+  refinement?: { level: number; lower: number; upper: number; side: Side }
 }
-type Props = { project: string; id: string; data: Optimization; names: string[]; repeats: number; before: string; after: string; stale: boolean }
+export type OptimizationView = { review?: Optimization; level?: number }
+type Props = {
+  view: OptimizationView; setView: (next: OptimizationView) => void
+  project: string; id: string; data: Optimization; names: string[]; repeats: number; before: string; after: string; stale: boolean
+  reviewSweep?: (plan: Plan, refine?: boolean) => void; busy: boolean; warmup: number
+}
+type Sample = { reference: number | null; selected: number | null; passed: number; expected: number }
+export type Verification = {
+  status: "confirmed" | "regressed" | "changed" | "inconclusive"; reason: string
+  choice?: NonNullable<Optimization["recommendation"]>; goal?: Plan["goal"]
+  original?: Sample; repeat?: Sample; lost?: Point["lost"]; missingSource?: boolean
+}
 
 const metrics = {
   throughput: { title: "Throughput", field: "requestsPerSecond", format: (n: number) => number(n) + " req/s" },
@@ -35,6 +48,44 @@ const metrics = {
   cost: { title: "Cost / pass", field: "costPerPass", format: usd },
 } as const
 type Metric = keyof typeof metrics
+
+export function VerificationResults({ check, source, names, reference }: {
+  check: Verification; source: string; names: string[]; reference: number
+}) {
+  const { status, reason, choice, goal, original, repeat, lost } = check
+  const verdict = { confirmed: "Confirmed", regressed: "Regressed", changed: "Ranking changed", inconclusive: "Inconclusive" }
+  const metric = goal && metrics[goal]
+  const isReference = choice?.side === "before" && choice.level === reference
+  const format = (n: number | null) => n == null ? "—" : metric?.format(n)
+  return <section className="grid min-w-0 gap-2 border-b border-border pb-4">
+    <SectionHeader title="Recommendation check" actions={!check.missingSource &&
+      <Button asChild size="sm" variant="outline"><a href={at("benchmark", source)}>Original sweep</a></Button>
+    } />
+    <p><strong className={cn("font-medium", status === "confirmed" ? "text-success" :
+      status === "regressed" ? "text-destructive" : "text-warning")}>{verdict[status]}</strong> · {reason}</p>
+    {choice && metric && original && repeat && <div className="overflow-x-auto">
+      <table aria-label="Recommendation comparison" className="w-full text-right text-xs tabular-nums">
+        <thead className="text-muted-foreground"><tr className="[&>th]:py-1 [&>th]:font-medium">
+          <th scope="col" className="text-left">{metric.title}</th>
+          {!isReference && <th scope="col">Baseline · {reference}</th>}
+          <th scope="col">{labels[choice.side]} · {choice.level}</th>
+          <th scope="col">Recommended setting passes</th>
+        </tr></thead>
+        <tbody>{[original, repeat].map((sample, i) =>
+          <tr key={i} className="border-t border-border [&>td]:py-1.5">
+            <th scope="row" className="text-left font-normal">{i ? "Verification" : "Original"}</th>
+            {!isReference && <td>{format(sample.reference)}</td>}<td>{format(sample.selected)}</td>
+            <td>{sample.passed} / {sample.expected}</td>
+          </tr>)}</tbody>
+      </table>
+    </div>}
+    {!!lost?.length && <details className="text-xs">
+      <summary className="cursor-pointer">Lost {count(lost.length, "pass", "passes")}</summary>
+      <p className="pt-1">{lost.map(item => names[item.case] + " #" + (item.attempt + 1)).join(", ")}</p>
+    </details>}
+    {choice && <p className="text-xs text-muted-foreground">Both sweeps use the reviewed goal and limits. Server traffic, caches and model weights may differ.</p>}
+  </section>
+}
 
 function Curve({ data, current, select }: { data: Optimization; current: number; select: (n: number) => void }) {
   const [metric, choose] = useState<Metric>(data.settings.goal)
@@ -157,19 +208,22 @@ function ReviewLimits({ plan, project, id, apply, close }: {
   </form>
 }
 
-export function OptimizationResults({ data: original, names, stale, ...props }: Props) {
-  const [review, change] = useState<Optimization>()
+export function OptimizationResults({ data: original, names, stale, reviewSweep, busy, warmup, view, setView, ...props }: Props) {
+  const { review } = view
   const [editing, edit] = useState(false)
   const data = review ?? original
   const { levels, settings } = data
   const best = stale ? null : data.recommendation
-  const [level, select] = useState(best?.level ?? levels[0]?.level)
+  const probe = best && data.refinement
+  const next = probe ? [...new Set([settings.levels[0], probe.lower, probe.level, probe.upper])] : []
+  const requests = next.length * 2 * (names.length * props.repeats + warmup)
+  const level = view.level ?? best?.level ?? levels[0]?.level
+  const select = (level: number) => setView({ review, level })
   const point = levels.find(row => row.level === level)
   function apply(next?: Optimization) {
-    change(next)
     edit(false)
     const winner = (next ?? original).recommendation
-    if (winner) select(winner.level)
+    setView({ review: next, level: winner?.level ?? level })
   }
   const selection = best && levels.find(row => row.level === best.level)?.summary[best.side]
   const score = selection?.[metrics[settings.goal].field]
@@ -185,14 +239,21 @@ export function OptimizationResults({ data: original, names, stale, ...props }: 
       <SectionHeader className="[&_h2]:text-base" title={best && selection ?
         labels[best.side] + " at concurrency " + best.level : "No recommendation"}
         actions={data.complete && !stale && !editing && <>
-          {review && <Button variant="ghost" size="sm" onClick={() => apply()}>Restore original</Button>}
-          <Button size="sm" variant="outline" onClick={() => edit(true)}>Adjust limits</Button>
+          {review && <Button variant="ghost" size="sm" disabled={busy} onClick={() => apply()}>Restore original</Button>}
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => edit(true)}>Adjust limits</Button>
+          {best && reviewSweep && <Button size="sm" disabled={busy} onClick={() => reviewSweep(settings)}>Verify recommendation</Button>}
         </>}
         description={stale ? "The source changed. Run again before choosing a configuration." : <>
           {score != null && <span className="text-foreground tabular-nums">{metrics[settings.goal].format(score)}{settings.goal === "cost" && " per pass"} · </span>}
           {data.reason}
         </>} />
       <p className="text-xs text-muted-foreground">{limits} · Retain all baseline passes at concurrency {settings.levels[0]}.</p>
+      {probe && !editing && reviewSweep && requests <= 500 && <div className="mt-1 flex flex-wrap items-center gap-2 border-l-2 border-chart-4 pl-3 text-xm">
+        <p className="min-w-0 flex-1 basis-72">{labels[probe.side]} met the limits at {probe.lower} concurrent requests but exceeded a latency limit at {probe.upper}.
+          Try {probe.level} to check whether throughput can improve within budget.</p>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => reviewSweep({...settings, levels: next}, true)}>Test concurrency {probe.level}</Button>
+        <span className="text-xs text-muted-foreground">{count(requests, "request")}</span>
+      </div>}
       {review && <p className="text-xs text-muted-foreground">Recalculated locally · The saved limits are unchanged.</p>}
       {editing && <ReviewLimits project={props.project} id={props.id} plan={settings} apply={apply} close={() => edit(false)} />}
       {(names.length < 30 || props.repeats === 1) && <p className="text-xs text-warning">Limited evidence. Retest on representative traffic before deployment.</p>}

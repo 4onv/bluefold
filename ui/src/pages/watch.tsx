@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils"
 import { ago, count } from "@/lib/words"
 import { LinesChart } from "@/parts/lines"
 import { ProblemNote } from "@/parts/state"
+import { TrainingRollouts } from "@/parts/training-rollouts"
 import { TrainingWorkflow, type TrainingReport } from "@/parts/training-workflow"
 import { at, go } from "@/route"
 
@@ -25,7 +26,8 @@ function recent(): string[] {
 const chip = "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors focus-ring"
 
 /** Reads what any training tool writes, also while it is training. */
-export function WatchPage({ project, path, example }: { project: string | null; path?: string; example?: boolean }) {
+export function WatchPage({ project, path, example, rollouts }: { project: string | null; path?: string; example?: boolean; rollouts?: boolean }) {
+  if (rollouts) return <TrainingRollouts />
   if (example) return <Open key="demo" project={null} path="" example />
   return path ? <Open key={path} project={project} path={path} /> : <Choose />
 }
@@ -57,6 +59,10 @@ function Choose() {
       <section className="grid max-w-2xl gap-2 border-t border-border pt-5">
         <SectionHeader title="When should training stop?" description="Follow a simulated fine-tuning run where training and validation loss move apart. No model or GPU needed." />
         <Button asChild variant="outline" className="w-fit"><a href={at("watch", "example", "sft")}>Explore example</a></Button>
+      </section>
+      <section className="grid max-w-2xl gap-2 border-t border-border pt-5">
+        <SectionHeader title="Do rewards distinguish better answers?" description="Review a saved rollout file or explore four simulated prompt groups." />
+        <Button asChild variant="outline" className="w-fit"><a href={at("watch", "inspect", "rollouts")}>Inspect rollouts</a></Button>
       </section>
       {earlier.length > 0 && (
         <section className="grid gap-2">

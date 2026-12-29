@@ -3,7 +3,7 @@
 from .engine import Problem
 
 SIDES = ("before", "after")
-_OBJECTIVES = {"cost": "costPerPass", "throughput": "requestsPerSecond", "latency": "p95Ms"}
+OBJECTIVES = {"cost": "costPerPass", "throughput": "requestsPerSecond", "latency": "p95Ms"}
 _LIMITS = {
     "maxP95Ms": ("P95 latency", "p95Ms", False),
     "maxTtftMs": ("P95 first token", "p95TtftMs", False),
@@ -31,7 +31,7 @@ def settings(options, config):
     if not stream and options.get("maxTtftMs") is not None:
         raise Problem("Enable streaming to set a first-token limit.")
     target = options.get("goal", "throughput")
-    if not isinstance(target, str) or target not in _OBJECTIVES:
+    if not isinstance(target, str) or target not in OBJECTIVES:
         raise Problem("Choose cost, latency or throughput.")
     rate = options.get("minPassRate", 90)
     if type(rate) not in (int, float) or not 0 <= rate <= 100:
@@ -76,13 +76,43 @@ def assess(options, results, complete):
     """
     levels = []
     reference = results[0]["passes"]["before"] if results else set()
-    for row in results:
+    for i, row in enumerate(results):
         level, summary = row["level"], row["summary"]
         levels.append(dict(level=level, summary=summary))
         for key in SIDES:
             metrics = summary[key]
-            metrics["lost"] = [dict(case=i, attempt=a) for i, a in sorted(reference & row["failures"][key])]
+            metrics["lost"] = [dict(case=c, attempt=a) for c, a in sorted(reference & row["failures"][key])]
+            if i:
+                # Retain this fact for local re-ranking. Equal pass counts can hide different failures.
+                metrics["preservesPrevious"] = results[i - 1]["passes"][key] <= row["passes"][key]
     return rank(options, levels, complete)
+
+
+def _refinement(options, levels, choice):
+    """Probe a gap only when timing limits alone disqualify the adjacent higher load."""
+    if options["goal"] != "throughput" or not any(options[key] is not None for key in ("maxP95Ms", "maxTtftMs")):
+        return None
+    lower, side = choice["level"], choice["side"]
+    index = options["levels"].index(lower)
+    if index + 1 == len(levels) or (upper := levels[index + 1]["level"]) - lower < 2:
+        return None
+    expected = levels[0]["summary"]["expected"]
+    for row in levels:
+        summary = row["summary"]
+        if summary["expected"] != expected or summary["paired"] != expected:
+            return None
+        for key in SIDES:
+            point = summary[key]
+            if (point["passed"] + point["failed"] != expected or point["requestsPerSecond"] is None
+                    or options["maxP95Ms"] is not None and point["p95Ms"] is None
+                    or options["maxTtftMs"] is not None and point["p95TtftMs"] is None):
+                return None
+    higher = levels[index + 1]["summary"][side]
+    if higher["passed"] != expected and not higher.get("preservesPrevious"):
+        return None
+    if not higher["reasons"] or _reasons(higher, expected, dict(options, maxP95Ms=None, maxTtftMs=None)):
+        return None
+    return dict(level=(lower + upper) // 2, lower=lower, upper=upper, side=side)
 
 
 def rank(options, levels, complete):
@@ -90,7 +120,7 @@ def rank(options, levels, complete):
     eligible = []
     unknown = False
     goal = options["goal"]
-    field = _OBJECTIVES[goal]
+    field = OBJECTIVES[goal]
     for row in levels:
         level, summary = row["level"], row["summary"]
         for key in SIDES:
@@ -125,4 +155,7 @@ def rank(options, levels, complete):
                   "throughput": "Highest measured throughput"}[goal] + " among qualifying settings."
         if len(eligible) > 1 and eligible[1][0] == value:
             reason += " Ties favor lower concurrency, then the baseline."
-    return dict(levels=levels, settings=options, complete=complete, recommendation=choice, reason=reason)
+    report = dict(levels=levels, settings=options, complete=complete, recommendation=choice, reason=reason)
+    if choice and (refinement := _refinement(options, levels, choice)):
+        report["refinement"] = refinement
+    return report

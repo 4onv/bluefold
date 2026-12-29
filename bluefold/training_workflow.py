@@ -30,13 +30,32 @@ def _practice(row):
     return {key: _numbers(answers[key], ("matches", "rows")) for key in ("practice", "practice-before") if answers.get(key)}
 
 
+def _experiment(findings, settings):
+    """One portable plan for the desktop, external logs and remote mirrors."""
+    checks = {
+        "validation_rise": "Compare both runs on the same practice questions. Look for at least one fix and no regressions.",
+        "time_limit": "Check that training and validation both finish within the original time limit.",
+        "not_a_number": "Check that loss stays finite through the failing step before extending the run.",
+        "out_of_memory": "Check that the same hardware can finish training. A smaller batch changes the total examples seen.",
+    }
+    finding = next((item for item in findings if item["change"]), None)
+    if not finding:
+        return None
+    setting, after = next(iter(finding["change"].items()))
+    before = settings[setting]
+    fixed = {k: v for k, v in settings.items() if k != setting}
+    return dict(code=finding["code"], setting=setting, before=before, after=after,
+                fixed=fixed, check=checks[finding["code"]])
+
+
 def _report(recipe, series, row=None):
     row = row or {}
     result = analyze(series, recipe["method"], recipe["settings"], row.get("endedBy"))
     data = _numbers(row.get("rows"), ("train", "practice"))
     practice = _practice(row)
     return dict(**result, recipe=recipe, data=data, practice=practice, state=row.get("state"),
-                remote=bool(row.get("computer")), trial=None, comparison=None, review=None)
+                remote=bool(row.get("computer")), experiment=_experiment(result["findings"], recipe["settings"]),
+                trial=None, comparison=None, review=None)
 
 
 def _preview(report, identity):
@@ -90,7 +109,7 @@ def training_log(path=None, run=None, tags=None, example=False):
             # stopping recommendation must not leak into earlier steps.
             visible = {tag: [p for p in points if p[0] <= step] for tag, points in series.items()}
             state = "finished" if step == recipe["settings"]["maxSteps"] else "running"
-            snapshots.append(_report(recipe, visible, dict(rows=dict(train=960, practice=120), state=state)))
+            snapshots.append(_report(recipe, visible, dict(rows=dict(train=960, practice=40), state=state)))
         result.update(path="", focus=name, workflow=snapshots[-1], snapshots=snapshots)
         return result
     kind, raw = _read(path)
@@ -167,17 +186,21 @@ def training_workflow(project, run):
     report = _report(recipe, points, row)
     if made:
         report["trialOptions"] = training_trial.options(project, row)
-        report["trial"] = training_trial.offer(project, row, report["findings"])
         if not row["computer"]:
             report["comparison"] = _parent(row, rows, p)
+        if report["comparison"]:
+            # A linked candidate needs paired review before proposing further changes from its loss curve.
+            report["experiment"] = None
+        else:
+            report["trial"] = training_trial.offer(project, row, report["findings"])
     return _preview(report, [str(p.root), run])
 
 
 @call
-def draft_training_trial(project, run, stamp, approved=False, change=None):
+def draft_training_trial(project, run, stamp, approved=False, change=None, candidate=None):
     from . import training_trial
 
-    return training_trial.draft(project, run, stamp, approved, change)
+    return training_trial.draft(project, run, stamp, approved, change, candidate)
 
 
 @call

@@ -9,7 +9,7 @@ import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { count } from "@/lib/words"
 import { BenchmarkResults, type Summary } from "@/parts/benchmark-results"
-import { OptimizationResults, type Optimization } from "@/parts/optimization-results"
+import { OptimizationResults, VerificationResults, type Optimization, type OptimizationView, type Verification } from "@/parts/optimization-results"
 import { defaultPlan, invalidLimit, LevelButtons, Numeric, OptimizationSetup, PlanSummary, sampleHosts, type Plan } from "@/parts/optimization-setup"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
@@ -28,16 +28,16 @@ type Side = {
 }
 type Config = {
   before: Side; after: Side; version: string | null; repeats: number; warmup: number
-  concurrency: number; timeout: number; optimization?: Plan
+  concurrency: number; timeout: number; optimization?: Plan; confirmOf?: string; refineOf?: string
 }
 type Preview = {
   stamp: string; cases: { name: string; prompt: string }[]; requests: number; maxOutputTokens: number
-  before: Target; after: Target; warnings: string[]
+  before: Target; after: Target; warnings: string[]; verification?: { choice: NonNullable<Optimization["recommendation"]> }
 }
 type Result = {
   id: string; state: "waiting" | "running" | "done" | "cancelled" | "failed"
   createdAt: string; reason: string; done: number; total: number; names: string[]; stale: boolean; warnings: string[]
-  config: Config; before: Target; after: Target; summary: Summary | null; optimization?: Optimization | null
+  config: Config; before: Target; after: Target; summary: Summary | null; optimization?: Optimization | null; verification?: Verification
 }
 type Props = { project: string | null; id?: string; copyId?: string; optimize?: boolean; onProject?: (which: "new" | "open") => void }
 
@@ -135,6 +135,7 @@ function Settings({ config, data }: { config: Config; data: Preview | Result }) 
 
 function Review({ project, config, preview, edit }: { project: string; config: Config; preview: Preview; edit: () => void }) {
   const start = useAction()
+  const choice = preview.verification?.choice
   const [approved, approve] = useState(false)
   function run() {
     if (!approved || start.going) return
@@ -146,8 +147,11 @@ function Review({ project, config, preview, edit }: { project: string; config: C
     })
   }
   return <>
-    <PageHeader title="Review requests" description={count(preview.requests, "request") + " including warmup · Up to " + count(preview.maxOutputTokens, "output token")}
-      actions={<Button variant="outline" disabled={start.going} onClick={edit}>Edit settings</Button>} />
+    <PageHeader title={choice ? "Review verification" : config.refineOf ? "Review next load" : "Review requests"} description={count(preview.requests, "request") + " including warmup · Up to " + count(preview.maxOutputTokens, "output token")}
+      actions={<Button variant="outline" disabled={start.going} onClick={edit}>{choice || config.refineOf ? "Back to results" : "Edit settings"}</Button>} />
+    {config.refineOf && <p>Test an intermediate load against the original baseline and both neighboring loads. This sweep creates a separate result.</p>}
+    {choice && <p>Check <strong>{titles[choice.side]} at concurrency {choice.level}</strong> against the baseline.
+      Bluefold will repeat the full sweep with the same prompts, endpoints and prices under the reviewed limits.</p>}
     <Settings config={config} data={preview} />
     <section className={section}>
       <SectionHeader title={count(preview.cases.length, "prompt")} description="Only the prompts go to both endpoints. Bluefold checks exact matches locally. Reference answers stay here. Tools and external checks will not run." />
@@ -164,9 +168,9 @@ function Review({ project, config, preview, edit }: { project: string; config: C
       <input type="checkbox" checked={approved} disabled={start.going || !!start.problem} onChange={e => approve(e.target.checked)} className="mt-1 shrink-0" />
       <span>I approve sending these prompts to both endpoints{config.optimization?.gpu && " and running nvidia-smi on the listed hosts"}. Providers may charge for requests. Bluefold saves benchmark replies locally.</span>
     </label>
-    <ProblemNote problem={start.problem}>Edit settings and preview the requests again before retrying.</ProblemNote>
+    <ProblemNote problem={start.problem}>{choice || config.refineOf ? "Go back and review the sweep again." : "Edit settings and preview the requests again before retrying."}</ProblemNote>
     <Button className="justify-self-start" disabled={!approved || !!start.problem} loading={start.going} onClick={run}>
-      {config.optimization ? "Run optimization" : "Run benchmark"}
+      {choice ? "Run verification" : config.optimization ? "Run optimization" : "Run benchmark"}
     </Button>
   </>
 }
@@ -183,7 +187,7 @@ function initial(options: Options, optimize: boolean): Config {
 }
 
 function Setup({ project, options, copy, optimize }: { project: string; options: Options; copy?: Config; optimize: boolean }) {
-  const [config, set] = useState<Config>(() => copy ?? initial(options, optimize))
+  const [config, set] = useState<Config>(() => copy ? { ...copy, confirmOf: undefined, refineOf: undefined } : initial(options, optimize))
   const [preview, show] = useState<{ packet: Preview; config: Config }>()
   const action = useAction()
   const { before, after, version, repeats, warmup, concurrency, timeout, optimization: plan } = config
@@ -357,9 +361,19 @@ function Saved({ project, id }: { project: string; id: string }) {
   const action = useAction()
   const [stopping, stop] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const [view, setView] = useState<OptimizationView>({})
+  const [review, preview] = useState<{ packet: Preview; config: Config }>()
   if (problem) return <ProblemNote problem={problem}><Button variant="outline" size="sm" onClick={reload}>Refresh</Button></ProblemNote>
   if (!data) return <p role="status">Loading benchmark…</p>
+  if (review) return <Review project={project} config={review.config} preview={review.packet} edit={() => preview(undefined)} />
   const active = !ended(data.state)
+  const reviewSweep = (optimization: Plan, refine = false) => {
+    const config = { ...data.config, optimization, confirmOf: refine ? undefined : id, refineOf: refine ? id : undefined }
+    void action.run(async () => {
+      const packet = await call<Preview>("benchmark_preview", { project, config })
+      preview({ packet, config })
+    })
+  }
   const optimizing = !!data.config.optimization
   function cancel() {
     void action.run(async () => {
@@ -403,7 +417,9 @@ function Saved({ project, id }: { project: string; id: string }) {
       {data.stale && <p className="text-warning">The source cases changed or are unavailable. These results describe the earlier workload. Run again to review current inputs.</p>}
       <div id="benchmark-settings" hidden={!showSettings}><Settings config={data.config} data={data} /></div>
       {!!data.warnings.length && <p className="text-xs leading-5 text-muted-foreground">{data.warnings.join(" ")}</p>}
-      {data.optimization ? <OptimizationResults project={project} id={id} data={data.optimization} names={data.names}
+      {data.verification && data.config.confirmOf && <VerificationResults check={data.verification}
+        source={data.config.confirmOf} names={data.names} reference={data.config.concurrency} />}
+      {data.optimization ? <OptimizationResults view={view} setView={setView} reviewSweep={windows ? undefined : reviewSweep} warmup={data.config.warmup} busy={action.going} project={project} id={id} data={data.optimization} names={data.names}
         repeats={data.config.repeats} before={data.before.model} after={data.after.model} stale={data.stale} /> :
         data.summary && <BenchmarkResults project={project} id={id} summary={data.summary} names={data.names}
         repeats={data.config.repeats} before={data.before.model} after={data.after.model} />}
@@ -433,7 +449,7 @@ export default function BenchmarkPage({ project, id, copyId, onProject, optimize
         <Button onClick={() => onProject("new")}><FolderPlus />New project</Button>
         <Button variant="outline" onClick={() => onProject("open")}><FolderOpen />Open folder</Button>
       </>} />
-      : id ? <Saved project={project} id={id} />
+      : id ? <Saved key={project + "/" + id} project={project} id={id} />
       : windows ? <PageHeader title={title} description="Use WSL 2 to run new benchmarks on Windows. Open existing results in Experiments." />
       : <Create project={project} copyId={copyId} optimize={optimize} />}
   </div>

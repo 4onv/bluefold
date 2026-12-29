@@ -313,7 +313,7 @@ export function App() {
                   : page === "models" ? <ModelsPage />
                   : page === "agents" ? <AgentsPage />
                   : page === "computers" ? <ComputersPage />
-                  : page === "watch" ? <WatchPage project={project} path={detail} example={detail === "example" && route[2] === "sft"} />
+                  : page === "watch" ? <WatchPage project={project} path={detail} rollouts={detail === "inspect" && route[2] === "rollouts"} example={detail === "example" && route[2] === "sft"} />
                   : (page === "new" || windows && page === "prepare") && shared ? <NewRunPage key={project + (fromEval?.name ?? "")} {...shared} fromEval={fromEval} onChange={reloadRuns} />
                   : page === "compare" ? shared ? <ComparePage key={project} project={shared.project} training={workspace === "training" && runs?.some(r => r.state === "finished" && r.origin === "made here")} /> : <CompareStart onProject={setDialog} />
                   : page === "improve" ? <ImprovePage key={project} project={project} runs={runs ?? []} open={detail === "from" ? undefined : detail} from={detail === "from" ? route[2] : undefined} onChange={reloadRuns} />

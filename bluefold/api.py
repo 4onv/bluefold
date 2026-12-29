@@ -34,6 +34,12 @@ from .agent_capture import (
     run_agent_capture,
     stop_agent_capture,
 )
+from .agent_checks import (
+    agent_check_options,
+    agent_check_preview,
+    run_agent_check,
+    stop_agent_check,
+)
 from .agent_discovery import inspect_agent_project, setup_preview, suggest_setup
 from .automatic_diagnosis import automatic_diagnosis, diagnosis_groups
 from .benchmarks import (
@@ -151,6 +157,7 @@ from .training_reviews import (
     training_comparison,
     training_review,
 )
+from .training_rollouts import training_rollouts
 from .training_workflow import (
     draft_training_trial,
     review_training,
@@ -164,7 +171,8 @@ __all__ = [
     "project_experiments", "organize_experiment", "inference_versions", "inference_preview", "inference_comparison", "save_inference_comparison",
     "benchmark_options", "benchmark_preview", "run_benchmark", "benchmark_result", "benchmark_case", "cancel_benchmark", "remove_benchmark", "recent_benchmarks", "review_optimization",
     "training_data_audit", "training_comparison", "training_comparison_case", "training_comparison_example", "record_training_review", "training_review",
-    "training_log", "training_workflow", "review_training", "draft_training_trial",
+    "training_log", "training_rollouts", "training_workflow", "review_training", "draft_training_trial",
+    "agent_check_options", "agent_check_preview", "run_agent_check", "stop_agent_check",
     "inspect_agent_project", "setup_preview", "suggest_setup", "capture_preview", "run_agent_capture", "agent_capture", "stop_agent_capture", "receive_agent_traces",
     "check_code", "run_code_tests", "stop_code_tests",
     "code_project", "code_file", "code_preview", "draft_code", "discard_code", "apply_code", "undo_code",

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import (
     benchmark_optimization,
+    benchmark_verification,
     computers,
     inference_experiments,
     platforms,
@@ -39,7 +40,7 @@ def _settings(config):
             raise Problem(f"Set {label} between {low} and {high}.")
         return value
 
-    if not isinstance(config, dict) or config.keys() - {*_SIDES, "version", "repeats", "warmup", "concurrency", "timeout", "optimization"}:
+    if not isinstance(config, dict) or config.keys() - {*_SIDES, "version", "repeats", "warmup", "concurrency", "timeout", "optimization", "confirmOf", "refineOf"}:
         raise Problem("Check the benchmark settings.")
     version = config.get("version")
     if version is not None:
@@ -69,6 +70,14 @@ def _settings(config):
         if "concurrency" in config and config["concurrency"] != options["levels"][0]:
             raise Problem("Start concurrency at the lowest selected level.")
         result["concurrency"] = options["levels"][0]
+    if "confirmOf" in config and "refineOf" in config:
+        raise Problem("Choose either verification or a new concurrency probe.")
+    for field in ("confirmOf", "refineOf"):
+        if field in config:
+            key = config[field]
+            if not extra or not isinstance(key, str) or not re.fullmatch("benchmark-[0-9a-f]{32}", key):
+                raise Problem("Choose a saved optimization to verify." if field == "confirmOf" else "Choose a saved optimization to refine.")
+            result[field] = key
     return result
 
 
@@ -129,8 +138,13 @@ def packet(project, config, stamp=None):
     platforms.require_training()
     config = _settings(config)
     targets = {key: benchmark_transport.describe(config[key]["target"]) for key in _SIDES}
+    verification = refinement = None
     with traces.store(project) as db:
         rows = _workload(db, config["version"])
+        if key := config.get("confirmOf"):
+            verification, _ = benchmark_verification.source(db, get(db, key), config, targets, digest(rows))
+        elif key := config.get("refineOf"):
+            refinement, proof = _refinement_source(db, get(db, key), config, targets, digest(rows))
     questions = check_reserved(project, rows)
     requests = 2 * (len(rows) * config["repeats"] + config["warmup"])
     optimization = config.get("optimization")
@@ -160,7 +174,12 @@ def packet(project, config, stamp=None):
         raise Problem(_CHANGED, "not_ready")
     # The nonce makes retries of one submission idempotent while allowing deliberate reruns.
     nonce = stamp[:32] if stamp is not None else uuid.uuid4().hex
-    seal = nonce + digest([nonce, project, config, targets, rows])
+    reviewed = [nonce, project, config, targets, rows]
+    if verification:
+        reviewed.append(verification)
+    elif refinement:
+        reviewed.append([refinement, proof])
+    seal = nonce + digest(reviewed)
     if stamp is not None and seal != stamp:
         raise Problem(_CHANGED, "not_ready")
     preview = dict(**targets, stamp=seal, cases=[dict(name=r["name"], prompt=r["prompt"]) for r in rows],
@@ -168,6 +187,10 @@ def packet(project, config, stamp=None):
                    warnings=warnings)
     if optimization:
         preview["optimization"] = optimization
+    if verification:
+        preview["verification"] = verification
+    elif refinement:
+        preview["refinement"] = refinement
     return preview, config, rows
 
 
@@ -212,6 +235,8 @@ def run_benchmark(project, config, stamp, approved=False):
     record = dict(id=key, createdAt=now(), state="waiting", reason="Starting benchmark", done=0, total=preview["requests"],
                   config=config, before=preview["before"], after=preview["after"], source=digest(rows),
                   names=[r["name"] for r in rows], summary=None, warnings=preview["warnings"])
+    if "verification" in preview:
+        record["verificationSource"] = preview["verification"]
     with traces.store(project, writing=True) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS inference_benchmarks (
             id TEXT PRIMARY KEY, approval TEXT UNIQUE NOT NULL, record TEXT NOT NULL)""")
@@ -260,13 +285,61 @@ def _current(db, record):
     return rows if record["source"] == digest(rows) else None
 
 
+def _refinement_source(db, original, config, targets, workload):
+    """Recompute the interval under reviewed limits and bind the new approval to the saved grades."""
+    saved = original["config"]
+    options = config["optimization"]
+    if (not original.get("optimization") or original["source"] != workload
+            or any(original[k] != targets[k] for k in _SIDES)
+            or any(saved[k] != config[k] for k in (*_SIDES, "version", "concurrency", "timeout", "warmup", "repeats"))
+            or any(saved["optimization"][k] != options[k] for k in ("stream", "gpu"))):
+        raise Problem("The workload, destinations, prices or run settings changed. Start a new optimization.")
+    levels = saved["optimization"]["levels"]
+    previous = original["optimization"]
+    report = benchmark_optimization.rank(dict(options, levels=levels), previous["levels"], previous["complete"])
+    grades = _check_refinement(db, original, report)
+    if not (probe := report.get("refinement")):
+        raise Problem("This optimization no longer supports a probe under the reviewed limits.", "not_ready")
+    if options["levels"] != sorted({levels[0], probe["lower"], probe["level"], probe["upper"]}):
+        raise Problem("Use the original baseline, recommended load, midpoint and adjacent higher load.")
+    return probe, digest([original, grades])
+
+
+def _check_refinement(db, record, report):
+    """A missing or edited saved answer must never become a new trial proposal."""
+    proposal = report.get("refinement")
+    if not proposal:
+        return
+    if record["state"] == "done" and record["done"] == record["total"] and report["complete"]:
+        try:
+            passes = benchmark_verification._grades(db, record, len(record["names"]), record["config"]["repeats"], report["levels"])
+            index = report["settings"]["levels"].index(proposal["lower"])
+            side = proposal["side"]
+            if passes[0, "before"] <= passes[index, side] <= passes[index + 1, side]:
+                return [sorted(items) for items in passes.values()]
+        except (Problem, KeyError, ValueError):
+            pass
+    report.pop("refinement")
+
+
 @call
 def benchmark_result(project, id):
     project = _project(project)
     with traces.store(project) as db:
         result = _live(get(db, id), project)
         stale = _current(db, result) is None
+        if not stale and (report := result.get("optimization")):
+            _check_refinement(db, result, report)
+        if (key := result["config"].get("confirmOf")) and result["state"] in tasks.ENDED:
+            try:
+                if stale:
+                    raise Problem("The original workload changed or is unavailable.")
+                result["verification"] = benchmark_verification.compare(db, get(db, key), result)
+            except Problem as exc:
+                reason = "The original sweep is no longer available." if exc.code == "not_found" else str(exc)
+                result["verification"] = dict(status="inconclusive", reason=reason, missingSource=exc.code == "not_found")
     if stale and result.get("optimization"):
+        result["optimization"].pop("refinement", None)
         result["optimization"].update(recommendation=None, reason="The workload changed. Review a fresh run.")
     return dict(result, stale=stale)
 
@@ -281,9 +354,11 @@ def review_optimization(project, id, limits):
         record = get(db, id)
         if record["state"] != "done" or not record.get("optimization") or _current(db, record) is None:
             raise Problem("Choose a completed optimization with unchanged cases.", "not_ready")
-    config = record["config"]
-    options = benchmark_optimization.settings({**config["optimization"], **limits}, config)
-    return benchmark_optimization.rank(options, record["optimization"]["levels"], True)
+        config = record["config"]
+        options = benchmark_optimization.settings({**config["optimization"], **limits}, config)
+        report = benchmark_optimization.rank(options, record["optimization"]["levels"], record["optimization"]["complete"])
+        _check_refinement(db, record, report)
+        return report
 
 
 def answer_slot(config, level, attempt):
@@ -365,6 +440,8 @@ def entries(db, project):
                 detail = f"{label} · Concurrency {best['level']} · {len(report['levels'])} levels tested"
             else:
                 detail = "No recommendation · Review limits"
+        if "confirmOf" in entry["config"]:
+            detail = "Verification · " + detail
         yield dict(id=key, workspace="inference", kind="optimization" if optimizing else "benchmark", status=status, ref=dict(benchmarkId=key),
                    title=f"{entry['before']['model']} → {entry['after']['model']}",
                    subtitle=f"{entry['config']['version'] or 'Refund example'} · {state}",

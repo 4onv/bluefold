@@ -348,6 +348,10 @@ Read `benchmark_result(project, id)["optimization"]`. Each item in `levels` pair
 
 Call `review_optimization(project, id, limits)` with a partial dictionary of goals and thresholds, for example `{"goal": "latency", "minPassRate": 95}`. This ranks a completed run locally against its original baseline. It cannot change the workload, pricing or measurements and does not write to the saved run. Each review starts from the original settings.
 
+To [verify a recommendation](remote-gpu.md#verify-a-recommendation), copy the completed result's `config` and set `confirmOf` to its benchmark ID. Only the goal and quality, latency or throughput limits may be adjusted. Preview the full sweep again and obtain fresh approval before running it. The preview includes the selected point under `verification.choice`. Read the second result's `verification.status` and `reason`. Status can be `confirmed`, `changed`, `regressed` or `inconclusive`. When present, `lost` identifies zero-based case and attempt pairs. The deployment stays unchanged.
+
+A throughput result may also offer `optimization.refinement` with `lower`, `upper`, `level` and `side`. To [test the unmeasured level](remote-gpu.md#test-an-intermediate-load), set the new configuration’s `refineOf` to the original result ID, omit `confirmOf` and set `optimization.levels` to the sorted unique values of the lowest original load, lower bound, proposed level and upper bound. Keep the reviewed limits and other settings fixed. Preview and approve a separate run. The preview includes `refinement`. This run measures new loads and has no verification verdict.
+
 ## Computers of your own
 
 Bluefold uses the `ssh` program and settings you already have. It never asks for a password and keeps none.
@@ -726,6 +730,17 @@ The [connection guide](connect.md) covers what the adapter can observe. These ca
 - `agent_capture()` returns the current connection or null. Read phase, snapshot, problem, rejected payload count, traceCount and saved IDs. A running Python capture can report starts before completions. The OTLP preview shows the most recently updated trace. A finished capture no longer exposes the key.
 - `stop_agent_capture(id)` stops the selected process or finishes the receiver and saves available evidence. Verify that phase is finished before starting the next connection. A stop cannot undo effects of an external program.
 
+### Check a Python function
+
+Use [Auto improve](connect.md#test-and-improve-a-python-function) for trusted Python code on macOS, Linux or WSL 2. Use the inspected absolute `root`, relative `entry` and an open Bluefold project folder. Keep approvals in the same Bluefold process.
+
+- `agent_check_options(root, entry, project=None)` reads public function signatures and lists eligible saved versions without importing the app.
+- `agent_check_preview(root, entry, function, version, project=None, cases=None, baseline=None)` takes a new version name. Supply 2–12 distinct `{"prompt": "...", "expected": "..."}` cases or an existing baseline version in the selected project. Review the interpreter, file, function, inputs and expected answers. Preview IDs expire after 15 minutes or earlier if evicted.
+- `run_agent_check(id, approved=False)` requires explicit approval. It runs the on-disk function once per task with local user privileges. A successful batch writes regression cases in a single transaction, creating a project if needed. The response contains `project`, `version`, `baseline` and `checks`. Inspect each check's `wasPassing`, `passed`, answers and measurements. A first run has no previous grade.
+- `stop_agent_check(id)` discards a preview or requests cancellation of the active batch. Stopping cannot reverse external effects.
+
+Use [editing project code](#editing-project-code) to propose and review an edit. After applying it, preview another batch using the previous result's project and version as the baseline. Run only after reviewing and approving the new preview.
+
 ## Post-training workflows
 
 ### Check data before training
@@ -745,20 +760,26 @@ else:
     print(audit["issues"])
 ```
 
+### Inspect training rollouts
+
+`training_rollouts(path=None, example=False, group=None, stamp=None)` reads a local [training rollout file](post-training.md#inspect-training-rollouts) or the built-in example. Choose a JSONL path or set `example=True`. The overview returns a `stamp`, `format`, row and group counts, and `items` containing group IDs, step, count, distinct answer count, score range and a conflict flag. Each group shares the exact prompt and step. `comparable` counts groups with multiple answers. `flat`, `identical` and `conflicting` can overlap.
+
+Repeat with the same source, the selected item's one-based ID as `group` and the overview stamp. The response contains only `prompt` and `answers` with `text` and `score`. A changed file requires a fresh overview. This call neither stores examples in a project nor starts a trainer.
+
 ### Inspect a run and draft a trial
 
 - `training_log(path=None, run=None, tags=None, example=False)` reads the charts and one workflow from the same log snapshot. The response extends `read_log` with `focus` (the selected run name) and `workflow`. Supply the exact run name in a multi-run folder. A recipe without logs can be inspected while waiting for a trainer. Set `example=True` for the offline SFT example.
-- `training_workflow(project, run)` reads a saved job, imported metrics or a locally mirrored remote job. Both APIs return recipe hints, aggregate split sizes, practice scores, metric summaries, findings, optional review and trial details. The raw training rows, test results and model weights stay out of the report.
+- `training_workflow(project, run)` reads a saved job, imported metrics or a locally mirrored remote job. Both APIs return recipe hints, aggregate split sizes, practice scores, metric summaries, findings, optional review and trial details. When the metrics support one controlled change, `experiment` gives the proposed setting, original and new values, fixed settings and the check to run. The raw training rows, test results and model weights stay out of the report.
 - `review_training(run, stamp, agent, project=None, path=None, model=None, effort=None, approved=False)` requests advice only. Use exactly one source, the review stamp and explicit approval after showing the message. A changed summary needs fresh approval.
-- `draft_training_trial(project, run, stamp, approved=False, change=None)` applies one change to a new local job. For a recommendation use `trial.stamp` and omit `change`. For a manual draft use `trialOptions.stamp` and a single entry such as `change={"maxSteps": 60}`. Eligible settings are `maxSteps`, `batch` and `learningRate`. Show the original and proposed values before passing `approved=True`. Returns `run` and `created`. It does not start training. See the [post-training guide](post-training.md) for eligibility and comparison limits.
+- `draft_training_trial(project, run, stamp, approved=False, change=None, candidate=None)` applies one change to a new local job. For a recommendation use `trial.stamp` and omit `change`. For a follow-up supply the original baseline as `run`, the compared run as `candidate` and the current comparison’s `followUp.stamp`. Omit `change`. For a manual draft use `trialOptions.stamp` and a single entry such as `change={"maxSteps": 60}`. Eligible settings are `maxSteps`, `batch` and `learningRate`. Show the original and proposed values before passing `approved=True`. Returns `run` and `created`. It does not start training. See the [post-training guide](post-training.md) for eligibility and comparison limits.
 
 ### Compare practice answers and record a decision
 
-1. `training_comparison(project, candidate, baseline=None)` reads a finished job and either its base answers or another finished job's trained answers. Inspect `practice`, `cases`, `changes`, `loss`, `reasons`, `notes`, `comparable` and `nextStep`. Case entries contain only ID and outcome. A previous decision for this exact evidence adds `reviewId`.
+1. `training_comparison(project, candidate, baseline=None)` reads a finished job and either its base answers or another finished job's trained answers. Inspect `practice`, `cases`, `changes`, `loss`, `reasons`, `notes`, `comparable` and `nextStep`. Case entries contain only ID and outcome. The `recommendation` explains whether to keep, revise, verify or gather more evidence. An eligible local comparison may include a `followUp` draft for review. A previous decision for this exact evidence adds `reviewId`.
 2. `training_comparison_case(project, candidate, stamp, id, baseline=None)` reads one practice question, reference and both responses after rechecking the stamp. Use the same baseline throughout.
 3. `record_training_review(project, candidate, stamp, decision, note="", baseline=None)` saves an aggregate snapshot and an optional local note of up to 2,000 characters. Choose `revise` or `keep_baseline` with at least one paired answer. Choose `advance` only with comparable evidence, fixes and no regressions. A repeat of the same request returns the same ID. A conflicting decision for the same evidence is rejected.
 4. `training_review(project, id)` returns `id`, `created`, `decision`, `note`, `comparison` and `stale`. When the evidence has changed or cannot be checked, the snapshot remains available and `comparison.cases` is empty.
 
-For the simulated receipt walkthrough, use `training_comparison_example(id=None)` for the overview and pass one example ID to read a case. It never opens a project. The example cannot be saved as evidence.
+For the simulated receipt walkthrough, use `training_comparison_example(id=None, steps=60)` for the overview. Choose `steps=60` or `steps=90` and pass one example ID to read a case. It never opens a project. The example cannot be saved as evidence.
 
 The comparison API never asks a model or opens a held-out dataset. Read the [review rules](post-training.md#compare-practice-answers) before interpreting a decision.

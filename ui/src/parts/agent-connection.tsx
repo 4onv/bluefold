@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useNativeWindows } from "@/platform"
 import { count } from "@/lib/words"
 import { useCodeLaunch } from "@/parts/code-launch"
+import { AutoImprove } from "@/parts/auto-improve"
 import { AgentMap } from "@/parts/agent-map"
 import { Approval } from "@/parts/agent-approval"
 import { useAgentChoice } from "@/parts/agent-switcher"
@@ -40,7 +41,9 @@ type Capture = {
   key?: string; url?: string; binary?: boolean; version: string; rejected: number
 }
 type Props = { project?: Project; onSaved: (folder: string, id?: string) => void }
-type Started = (result: Capture, path?: string) => void
+type Target = { root: string; entry: string; project?: string }
+type Improve = (target: Target, selection?: Selection) => void
+type Started = (result: Capture, path?: string, target?: Target) => void
 type Destination = { project?: string; version: string }
 
 function Assistant({ path, apply, cancel }: { path: string; apply: (hint: Hint) => void; cancel: () => void }) {
@@ -60,8 +63,8 @@ function Assistant({ path, apply, cancel }: { path: string; apply: (hint: Hint) 
   </div>
 }
 
-function Plan({ info, path, destination, started, receive }: {
-  info: ProjectInfo; path: string; destination: Destination; started: Started; receive: () => void
+function Plan({ info, path, destination, started, receive, improve }: {
+  info: ProjectInfo; path: string; destination: Destination; started: Started; improve: Improve; receive: () => void
 }) {
   const editCode = useCodeLaunch()
   const [entry, setEntry] = useState(info.entries[0])
@@ -107,6 +110,11 @@ function Plan({ info, path, destination, started, receive }: {
           </Select>
         </label>
       </div>
+      {!windows && <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" disabled={action.going || asking}
+          onClick={() => improve({root: info.root, entry, project: destination.project}, {path, info})}>Auto improve</Button>
+        <span className="text-xs text-muted-foreground">Test a Python function on real inputs, review a fix and check for regressions.</span>
+      </div>}
       {adapter === "custom" && <p className="text-muted-foreground">Only process duration and exit status are available. To see internal calls, instrument the app or receive its existing traces.</p>}
       {adapter === "otel" && <p className="text-muted-foreground">The Python observer listens to SDK spans created by your app. If it exports to a collector, you can also use Receive traces.</p>}
       {["langchain","otel"].includes(adapter) && <label className="flex items-start gap-2">
@@ -127,7 +135,7 @@ function Plan({ info, path, destination, started, receive }: {
       <ProblemNote problem={problem ?? action.problem} />
       <Button className="justify-self-start" loading={action.going} disabled={!plan || asking || !destination.version.trim()}
         onClick={() => void action.run(async () => {
-          if (plan) started(await call<Capture>("run_agent_capture", { ...args, ...destination, approval: plan.approval, approved: true }), path)
+          if (plan) started(await call<Capture>("run_agent_capture", { ...args, ...destination, approval: plan.approval, approved: true }), path, {root: info.root, entry, project: destination.project})
         })}><Plug />Run and capture</Button>
     </> : <div className="grid gap-2">
       <p>No runnable Python script found. Choose an entry file directly or connect your app’s OTLP exporter.</p>
@@ -137,8 +145,8 @@ function Plan({ info, path, destination, started, receive }: {
 }
 
 type Selection = { path: string; info: ProjectInfo }
-function Source({ destination, started, receive, initial }: {
-  destination: Destination; started: Started; receive: () => void; initial?: Selection
+function Source({ destination, started, receive, improve, initial }: {
+  destination: Destination; started: Started; improve: Improve; receive: () => void; initial?: Selection
 }) {
   const [text, setText] = useState(initial?.path ?? "")
   const [info, setInfo] = useState<ProjectInfo | undefined>(initial?.info)
@@ -164,7 +172,7 @@ function Source({ destination, started, receive, initial }: {
       <p className="text-xs leading-5 text-muted-foreground">Detection reads source files and dependencies locally. It does not run or edit your code.</p>
     </form>
     <ProblemNote problem={action.problem} />
-    {info && <Plan info={info} path={text} destination={destination} started={started} receive={receive} />}
+    {info && <Plan info={info} path={text} destination={destination} started={started} improve={improve} receive={receive} />}
   </>
 }
 
@@ -190,8 +198,8 @@ function localView(run: Capture, symbols?: Symbols) {
   }
 }
 
-function Results({ run, onSaved, done, symbols, retry }: {
-  run: Capture; onSaved: Props["onSaved"]; done: (selection?: Selection) => void; symbols?: Symbols; retry?: string
+function Results({ run, onSaved, done, symbols, retry, improve }: {
+  run: Capture; onSaved: Props["onSaved"]; done: (selection?: Selection) => void; symbols?: Symbols; retry?: string; improve?: () => void
 }) {
   const action = useAction()
   const final = run.phase === "finished"
@@ -207,6 +215,7 @@ function Results({ run, onSaved, done, symbols, retry }: {
         await call("stop_agent_capture", { id: run.id })
       })}><Square />{run.external ? "Finish and save" : "Stop capture"}</Button> :
         <div className="flex flex-wrap gap-2">
+          {improve && <Button variant="outline" size="sm" disabled={action.going} onClick={improve}>Auto improve</Button>}
           {retry && <Button variant="outline" size="sm" loading={action.going} onClick={() => void action.run(async () => {
             const info = await call<ProjectInfo>("inspect_agent_project", { path: retry })
             done({ path: retry, info })
@@ -245,7 +254,8 @@ function Results({ run, onSaved, done, symbols, retry }: {
 export function AgentConnection({ project, onSaved, onCreated }: Props & { onCreated: () => void }) {
   const [source, setSource] = useState("app")
   const [version,setVersion] = useState("Local")
-  const [active, setActive] = useState<{ id: string; path?: string; symbols?: Symbols }>()
+  const [active, setActive] = useState<{ id: string; path?: string; symbols?: Symbols; target?: Target }>()
+  const [target, setTarget] = useState<Target>()
   const [selection, setSelection] = useState<Selection>()
   const [dismissed,setDismissed] = useState("")
   const action = useAction()
@@ -254,17 +264,20 @@ export function AgentConnection({ project, onSaved, onCreated }: Props & { onCre
   const created = !project && run?.saved.length ? run.project ?? undefined : undefined
   useEffect(() => { if (created) onCreated() }, [created, onCreated])
   const destination = { project: project?.folder ?? created, version: version.trim() }
-  const started: Started = (result, path) => {
-    setActive({ id: result.id, path, symbols: result.symbols })
+  const improve: Improve = (next, source) => { setTarget(next); setSelection(source) }
+  const started: Started = (result, path, target) => {
+    setActive({ id: result.id, path, symbols: result.symbols, target })
     setSelection(undefined)
     reload()
   }
   const session = active?.id === run?.id ? active : undefined
+  if (target) return <AutoImprove {...target} close={() => setTarget(undefined)} onSaved={onSaved} onCreated={onCreated} />
   return <div className="grid min-w-0 gap-3 border-t border-border pt-4 text-xm">
     <ProblemNote problem={problem} />
     {problem ? <Button variant="outline" className="justify-self-start" onClick={reload}>Refresh capture</Button> :
     run && run.id !== dismissed && (run.phase !== "finished" || run.project === destination.project || session || !project) ?
-      <Results run={run} onSaved={onSaved} symbols={session?.symbols} retry={session?.path} done={next => {
+      <Results run={run} onSaved={onSaved}
+        improve={session?.target ? () => improve({ ...session.target!, project: run.project ?? session.target!.project }) : undefined} symbols={session?.symbols} retry={session?.path} done={next => {
         setSelection(next)
         setDismissed(run.id)
         setActive(undefined)
@@ -278,7 +291,7 @@ export function AgentConnection({ project, onSaved, onCreated }: Props & { onCre
         <p className="min-w-0 [overflow-wrap:anywhere]">{project ? "Save to " + project.name : created ? "Save to " + created.split(/[\\/]/).pop() : "A new Bluefold project will hold the first capture."}</p>
         <label className="flex items-center gap-2">Capture version<Input className="w-32 text-foreground" value={version} maxLength={40} onChange={e=>setVersion(e.target.value)} /></label>
       </div>
-      {source === "app" ? <Source initial={selection} destination={destination} started={started} receive={() => setSource("receiver")} /> :
+      {source === "app" ? <Source initial={selection} destination={destination} started={started} improve={improve} receive={() => setSource("receiver")} /> :
         <div className="grid min-w-0 gap-2">
           <h3 className="font-medium">Already using OpenTelemetry?</h3>
           <p className="leading-5 text-muted-foreground">Start a temporary receiver for an instrumented app or collector. Raw spans may contain sensitive data and stay in memory until you finish. Only structural evidence is saved. Filter sensitive fields before exporting.</p>

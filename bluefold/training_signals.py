@@ -12,6 +12,9 @@ _METRICS = {
     "rewardMargin": ("Preference margin", ("rewards/margins", "train/rewards/margins", "rewards/margin"), max),
     "rewardAccuracy": ("Preference accuracy", ("rewards/accuracies", "train/rewards/accuracies", "rewards/accuracy"), max),
     "reward": ("Reward", ("train/reward", "reward/mean", "reward_mean", "critic/rewards/mean", "objective/rlhf_reward"), max),
+    "zeroRewardSpread": ("Samples with zero reward spread", ("train/frac_reward_zero_std", "frac_reward_zero_std"), None),
+    "completionTruncation": ("Truncated completions", ("train/completions/clipped_ratio", "completions/clipped_ratio"), None),
+    "responseAtLimit": ("Responses at the length cap", ("train/response_length/clip_ratio", "response_length/clip_ratio"), None),
     "kl": ("Reported KL", ("train/kl", "objective/kl", "actor/kl"), None),
     "entropy": ("Entropy", ("train/entropy", "objective/entropy", "actor/entropy"), None),
     "learningRate": ("Learning rate", logs.RATE, None),
@@ -21,6 +24,26 @@ _METRICS = {
     "memory": ("Memory (GiB)", ("gpu/memory_gib", "system/memory_gib"), None),
 }
 _QUALITY = ("loss", "rewardMargin", "rewardAccuracy", "reward")
+
+# Bluefold review heuristics for the last three logged steps of each series.
+# TRL's zero-spread statistic depends on reward normalization. Its completion
+# metric checks termination, while verl measures equality to the length cap.
+_ROLLOUT = {
+    "zeroRewardSpread": (
+        0.80, "reward_no_spread", "Most samples show zero reward spread",
+        "Check whether rewards are normalized per prompt or across the batch. Compare several completions for the same "
+        "prompt and inspect each reward component for ties or missing scores.",
+    ),
+    "completionTruncation": (
+        0.20, "completion_truncation", "Completions are repeatedly truncated",
+        "Inspect the last tokens and stop conditions. Compare the same prompts with a larger completion budget and "
+        "check task accuracy and token use.",
+    ),
+    "responseAtLimit": (
+        0.20, "response_at_limit", "Responses repeatedly reach the length cap",
+        "Inspect finish reasons and final tokens before changing the response limit. An answer can finish naturally at the cap.",
+    ),
+}
 
 
 def _points(series):
@@ -38,14 +61,23 @@ def _points(series):
                 step, value = point[:2]
                 if type(step) not in (float, int) or not 0 <= step < 2**53 or int(step) != step:
                     continue
-                if type(value) not in (int, float, str):
-                    continue
                 try:
-                    values[int(step)] = float(value)
+                    number = float(value) if type(value) in (int, float, str) else None
                 except (ValueError, OverflowError):
-                    continue
+                    number = None
+                if number is not None:
+                    values[int(step)] = number
+                elif key in _ROLLOUT:
+                    values[int(step)] = math.nan
             if not values:
                 continue
+            if key in _ROLLOUT:
+                # Never connect a trend across invalid readings or mixed percentage/fraction units.
+                last_bad = max((s for s, value in values.items() if not 0 <= value <= 1), default=-1)
+                if last_bad >= 0:
+                    values = {s: value for s, value in values.items() if s > last_bad}
+                    if not values:
+                        break
             latest = max(max(values), latest or 0)
             if invalid := [step for step, value in values.items() if not math.isfinite(value)]:
                 bad[key] = min(invalid)
@@ -139,6 +171,18 @@ def _validation(points, latest, settings, ended):
                    {"maxSteps": best} if shorter else None)
 
 
+def _rollouts(points):
+    for key, (threshold, code, title, action) in _ROLLOUT.items():
+        values = points.get(key, {})
+        if len(values) < 3:
+            continue
+        steps = list(values)[-3:]
+        if all(values[step] >= threshold for step in steps):
+            readings = ", ".join(f"{values[step]:.1%} at step {step}" for step in steps)
+            detail = f"{_METRICS[key][0]} reached the {threshold:.0%} review threshold in three consecutive reports ({readings})."
+            yield _finding(code, "warning", "train", title, detail, action)
+
+
 def _objective(points, method):
     if method in ("DPO", "ORPO", "IPO", "KTO", "CPO", "RM", None):
         for key, boundary, code in (("rewardMargin", 0, "preference_margin"), ("rewardAccuracy", 0.5, "preference_accuracy")):
@@ -183,6 +227,7 @@ def analyze(series, method=None, settings=None, ended_by=None):
         findings = [failure]
     else:
         findings = list(_validation(points, latest, settings, ended_by))
+        findings.extend(_rollouts(points))
         findings.extend(_objective(points, method.strip().upper() if isinstance(method, str) else None))
         findings.sort(key=lambda f: f["level"] == "info")
     return dict(metrics=metrics, findings=findings, step=step)

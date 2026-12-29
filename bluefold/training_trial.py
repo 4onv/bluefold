@@ -75,7 +75,7 @@ def _verify_source(p, row):
             raise Problem("The model template no longer matches this run.", "changed")
 
 
-def draft(project, run, stamp, approved=False, change=None):
+def draft(project, run, stamp, approved=False, change=None, candidate=None):
     """Recheck a recommendation or one user-selected setting before creating a local job."""
     from . import api, improve
 
@@ -87,7 +87,13 @@ def draft(project, run, stamp, approved=False, change=None):
     row = next(r for r in p.runs() if r["run"] == run)
     if computers.where(p, run) or not _eligible(row):
         raise Problem("Choose a completed local training run made in this project.", "not_supported")
-    if change is None:
+    if candidate is not None:
+        # A follow-up is always based on the original run. Its stamp binds both
+        # runs, the practice evidence and the proposed value, never a UI override.
+        trial = api.training_comparison(project, candidate, run).get("followUp")
+        if change is not None or not trial or trial["stamp"] != stamp:
+            raise Problem(_CHANGED, "not_ready")
+    elif change is None:
         trial = api.training_workflow(project, run).get("trial")
         if not trial or trial["stamp"] != stamp:
             raise Problem(_CHANGED, "not_ready")
