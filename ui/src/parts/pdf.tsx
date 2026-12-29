@@ -282,7 +282,7 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
     </div>
     <div className="reading-layout relative flex min-h-0 flex-1">
       <div className="relative min-w-0 flex-1 bg-muted">
-        <div ref={box} tabIndex={0} role="region" aria-label={title} className="peer absolute inset-0 overflow-auto overscroll-contain outline-hidden [overflow-anchor:none]">
+        <div ref={box} data-pdf-scroll="" tabIndex={0} role="region" aria-label={title} className="peer absolute inset-0 overflow-auto overscroll-contain outline-hidden [overflow-anchor:none]">
           <div ref={sheets} className="pdfViewer" />
           {open && <PdfCitationPreview sheets={sheets} viewer={open.viewer} />}
         </div>

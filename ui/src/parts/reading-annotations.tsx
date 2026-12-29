@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { menuPanel } from "@/components/ui/menu-styles"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
-import { captureExcerpt, locateExcerpt, readerMarks, sourceRoot, type ExcerptInput } from "@/parts/excerpt"
+import { captureExcerpt, locateExcerpt, readerMarks, readerScroller, revealPassage, sourceRoot, type ExcerptInput } from "@/parts/excerpt"
 import type { Paper, Post } from "@/parts/research"
 import { ProblemNote } from "@/parts/state"
 
@@ -27,8 +27,8 @@ function find(view: HTMLElement, excerpt: ExcerptInput) {
 }
 
 function reveal(range: Range) {
-  const scroller = range.startContainer.parentElement?.closest(".reading-scroll,[data-reader-overview],[role=region]")
-  if (scroller) scroller.scrollTop += range.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight * .3
+  const scroller = readerScroller(range.startContainer.parentElement!)
+  if (scroller) revealPassage(scroller, range)
 }
 
 // CSS highlights belong to the document. Only remove ranges created by this

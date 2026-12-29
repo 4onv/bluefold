@@ -90,6 +90,25 @@ export function sourceRoot(view: HTMLElement, excerpt: ExcerptInput) {
   return view
 }
 
+// PDF.js gives every page role="region". Only the outer viewer can scroll.
+export function readerScroller(element: Element) {
+  return element.closest<HTMLElement>(".reading-scroll, [data-reader-overview], [data-pdf-scroll]")
+}
+
+export function revealPassage(scroll: HTMLElement, range: Range) {
+  const box = scroll.getBoundingClientRect()
+  const rect = range.getBoundingClientRect()
+  const page = range.startContainer.parentElement?.closest(".pdfViewer .page")?.getBoundingClientRect()
+  // Keep the target page in view. Letting the next page take most of the
+  // viewport changes PDF.js's current page and can trigger a different zoom.
+  const top = rect.top - scroll.clientHeight * .26
+  scroll.scrollTop += (page ? Math.max(page.top, Math.min(top, page.bottom - scroll.clientHeight)) : top) - box.top
+  if (page && (rect.left < box.left || rect.right > box.left + scroll.clientWidth)) {
+    const line = range.getClientRects()[0] ?? rect
+    scroll.scrollLeft += line.left - box.left - Math.max(0, (scroll.clientWidth - line.width) / 2)
+  }
+}
+
 /** Selection.toString() inserts whitespace between blocks and PDF spans. Locate the same words
  * across text nodes without rewriting the source HTML. Never guess among duplicate matches. */
 export function locateExcerpt(root: Element, anchor: ExcerptInput) {

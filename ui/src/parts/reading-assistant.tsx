@@ -6,12 +6,13 @@ import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/ui/copy-button"
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Textarea } from "@/components/ui/textarea"
+import { toast } from "@/components/ui/toast"
 import { AgentFields, profileName, useTaskAgent } from "@/parts/agent-switcher"
 import { LiveTurn, TurnInput } from "@/parts/turn-input"
 import { activePane } from "@/parts/reading-desk"
 import { BilingualButton, BilingualPanel } from "@/parts/bilingual"
 import { useReadingAnnotations } from "@/parts/reading-annotations"
-import { captureExcerpt, locateExcerpt, readerMarks, sourceRoot, type EvidenceProps, type ExcerptInput } from "@/parts/excerpt"
+import { captureExcerpt, locateExcerpt, readerMarks, readerScroller, revealPassage, sourceRoot, type EvidenceProps, type ExcerptInput } from "@/parts/excerpt"
 import { usePreferences } from "@/parts/preferences"
 import type { Paper, Post } from "@/parts/research"
 import { ReadingProblem } from "@/parts/reading-problem"
@@ -27,7 +28,7 @@ type Source = Pick<EvidenceProps, "onClip"> & {
 }
 type Turn = { question: string; answer: string; by: string; recipient: string }
 type Tab = "notes" | "agent" | "bilingual" | null
-type Passage = ExcerptInput & { endPage?: number }
+type Passage = ExcerptInput & { parts?: ExcerptInput[] }
 type Conversation = { excerpt?: Passage; turns: Turn[] }
 type Thread = Conversation & { other?: Conversation; draft: string; asking?: string; live?: LiveTurn; problem?: Problem }
 const empty: Thread = { draft: "", turns: [] }
@@ -99,7 +100,7 @@ export function useReadingAssistant(options: Source, initialNotes = false) {
 }
 
 const limit = 4000
-const same = (a: Passage, b: Passage) => a.quote === b.quote && a.mode === b.mode && a.page === b.page && a.endPage === b.endPage && a.offset === b.offset
+const same = (a: Passage, b: Passage) => a.quote === b.quote && a.mode === b.mode && a.page === b.page && a.parts?.at(-1)?.page === b.parts?.at(-1)?.page && a.offset === b.offset
 
 // Saved evidence needs one stable page anchor. A chat can also quote text
 // spanning consecutive PDF pages, without including links or viewer controls.
@@ -115,19 +116,22 @@ function selectedPassage({ container, source, mode }: Source): Passage | undefin
   if (!layers.length) return
   const pages = layers.map(el => Number(el.closest("[data-page-number]")?.getAttribute("data-page-number")))
   if (pages.some((page, i) => !page || page !== pages[0] + i)) return
-  const quote = layers.map(layer => {
+  const parts = layers.map((layer, i): ExcerptInput => {
     const part = document.createRange()
     part.selectNodeContents(layer)
     if (layer.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset)
     if (layer.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset)
+    const prefix = document.createRange()
+    prefix.selectNodeContents(layer)
+    prefix.setEnd(part.startContainer, part.startOffset)
     // PDF.js uses br elements to mark line endings. Range.toString() drops them.
     const text = part.cloneContents()
     for (const br of text.querySelectorAll("br")) br.replaceWith("\n")
-    return text.textContent?.trim()
-  }).filter(Boolean).join("\n\n")
-  if (!quote) return
-  return { kind: "paper", sourceId: source.id, title: source.title, url: "https://arxiv.org/abs/" + source.id,
-    mode, quote, context: "", section: "", page: pages[0], endPage: pages.length > 1 ? pages.at(-1) : undefined }
+    return { kind: "paper", sourceId: source.id, title: source.title, url: "https://arxiv.org/abs/" + source.id,
+      mode, quote: text.textContent?.trim() ?? "", context: "", section: "", page: pages[i], offset: prefix.toString().length }
+  }).filter(part => part.quote)
+  if (parts.length <= 1) return parts[0]
+  return { ...parts[0], quote: parts.map(part => part.quote).join("\n\n"), parts }
 }
 
 // Wait until a drag finishes. Changing the available width mid-drag would move
@@ -171,44 +175,105 @@ function useSelection(source: Source, open: boolean, accept: (input?: Passage) =
   }, [])
 }
 
-function mark(view: HTMLElement | null, excerpt: ExcerptInput, action: "open" | "restore" | "jump" | "redraw") {
-  if (!view) return
-  const root = sourceRoot(view, excerpt)
-  const range = root && locateExcerpt(root, excerpt)
-  if (!root || !range) {
-    // PDF.js keeps placeholders for distant pages. Scrolling to one rebuilds its text layer.
-    if (action === "jump" && excerpt.page) {
-      view.querySelector(`.pdfViewer [data-page-number="${excerpt.page}"]`)?.scrollIntoView({ block: "start" })
+// Keep the quote attached to its own reader. A PDF page can be repainted,
+// removed from the render cache, or still be a placeholder when we jump.
+function usePassage(container: Source["container"], excerpt: Passage | undefined, fresh: RefObject<ExcerptInput | undefined>, pending: boolean) {
+  const show = useRef<() => void>(null)
+  // React restores an inactive tab's ancestor refs after child layout effects.
+  // Bind once the reader ref is attached, including on return from another tool.
+  useEffect(() => {
+    const view = container.current
+    if (!excerpt || !view) return
+    const scroll = readerScroller(view.querySelector(".pdfViewer, .reading-scroll") ?? view)
+    if (!scroll) return
+    const parts = excerpt.parts ?? [excerpt]
+    let opening = !pending && fresh.current === excerpt
+    fresh.current = undefined
+    let follow = false
+    let first: Range | undefined
+    let frame = 0
+    let waiting = 0
+    let flash = 0
+
+    const visible = (range: Range) => {
+      const rect = range.getBoundingClientRect()
+      const top = rect.top - scroll.getBoundingClientRect().top
+      return top >= 0 && top + Math.min(rect.height, 80) <= scroll.clientHeight
     }
-    return
-  }
-  readerMarks("reader-passage", view, [range])
-  if (action === "redraw") return
-  const scroll = root.closest<HTMLElement>(".reading-scroll, [data-reader-overview], [role=region]")
-  if (!scroll) return
-  const visible = () => {
-    const rect = range.getBoundingClientRect()
-    const top = rect.top - scroll.getBoundingClientRect().top
-    return top >= 0 && top + Math.min(rect.height, 80) <= scroll.clientHeight
-  }
-  const reveal = () => {
-    const top = range.getBoundingClientRect().top - scroll.getBoundingClientRect().top
-    scroll.scrollTop += top - scroll.clientHeight * .26
-  }
-  if (action !== "restore" && ((action === "jump" && !excerpt.page) || !visible())) reveal()
-  if (action === "jump" || excerpt.page) return
-  // Follow the selected lines through reflow only while the reader is still there.
-  let follow = visible()
-  const moved = () => { follow = visible() }
-  const resized = new ResizeObserver(() => {
-    if (follow && !visible()) reveal()
-  })
-  resized.observe(scroll)
-  scroll.addEventListener("scroll", moved, { passive: true })
-  return () => {
-    resized.disconnect()
-    scroll.removeEventListener("scroll", moved)
-  }
+    const missed = () => {
+      clearTimeout(waiting)
+      waiting = 0
+      toast.warning("Could not locate this passage. Try searching for the quoted text.")
+    }
+    const draw = () => {
+      const found = parts.map(part => {
+        const root = sourceRoot(view, part)
+        return root && locateExcerpt(root, part)
+      })
+      first = found[0] ?? undefined
+      const ranges = found.filter((r): r is Range => !!r)
+      if (waiting && first?.getClientRects().length) {
+        clearTimeout(waiting)
+        waiting = 0
+        revealPassage(scroll, first)
+        // Give visible feedback even if the passage was already on screen.
+        clearTimeout(flash)
+        scroll.setAttribute("data-show-passage", "")
+        flash = window.setTimeout(() => {
+          flash = 0
+          scroll.removeAttribute("data-show-passage")
+          if (pending) readerMarks("reader-passage", view)
+        }, 1600)
+      } else if (opening && first?.getClientRects().length) {
+        if (!visible(first)) revealPassage(scroll, first)
+        follow = true
+      }
+      opening = false
+      readerMarks("reader-passage", view, pending && !flash ? [] : ranges)
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw() })
+    }
+    show.current = () => {
+      clearTimeout(waiting)
+      waiting = window.setTimeout(missed, 5000)
+      draw()
+      if (!waiting) return
+      const page = excerpt.page && view.querySelector(`.pdfViewer [data-page-number="${excerpt.page}"]`)
+      if (!page || page.querySelector(".textLayer:not([hidden]) span")) return missed()
+      // Bring the placeholder into view, then finish the jump once PDF.js
+      // supplies its text. A normal repaint never initiates a second jump.
+      scroll.scrollTop += page.getBoundingClientRect().top - scroll.getBoundingClientRect().top
+    }
+
+    // Let ReadingPane restore its anchor before checking the selected lines.
+    schedule()
+    const observer = new MutationObserver(schedule)
+    const pages = parts.map(part => part.page && view.querySelector(`.pdfViewer [data-page-number="${part.page}"]`))
+    const watch = (node: Element) => observer.observe(node, { subtree: true, childList: true, attributeFilter: ["hidden"] })
+    if (pages.every((page): page is Element => !!page)) pages.forEach(watch)
+    else watch(scroll)
+    const moved = () => { follow = !!first && visible(first) }
+    const resized = new ResizeObserver(() => {
+      if (follow && first && !visible(first)) revealPassage(scroll, first)
+    })
+    if (!excerpt.page) {
+      resized.observe(scroll)
+      scroll.addEventListener("scroll", moved, { passive: true })
+    }
+    return () => {
+      show.current = null
+      cancelAnimationFrame(frame)
+      clearTimeout(waiting)
+      clearTimeout(flash)
+      observer.disconnect()
+      resized.disconnect()
+      scroll.removeEventListener("scroll", moved)
+      readerMarks("reader-passage", view)
+      scroll.removeAttribute("data-show-passage")
+    }
+  }, [container, excerpt, fresh, pending])
+  return show
 }
 
 function Assistant(props: Source & {
@@ -261,31 +326,7 @@ function Assistant(props: Source & {
     resize.observe(block)
     return () => resize.disconnect()
   }, [open, excerpt, expanded])
-  useLayoutEffect(() => {
-    const view = container.current
-    if (!open || !excerpt || excerpt.mode !== props.mode || excerpt.endPage || pending || !view) return
-    // ReadingPane first restores the paragraph after reflow. Only adjust if
-    // the selected lines would otherwise disappear below the fold.
-    let stop: (() => void) | undefined
-    let frame = requestAnimationFrame(() => {
-      // Reopening a thread or keeping an earlier quote must not pull the
-      // reader away from the paragraph they have since reached.
-      stop = mark(container.current, excerpt, fresh.current === excerpt ? "open" : "restore")
-      fresh.current = undefined
-    })
-    const page = excerpt.page && container.current?.querySelector(`.pdfViewer [data-page-number="${excerpt.page}"]`)
-    const redraw = new MutationObserver(() => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => mark(container.current, excerpt, "redraw"))
-    })
-    if (page) redraw.observe(page, { childList: true, subtree: true })
-    return () => {
-      stop?.()
-      cancelAnimationFrame(frame)
-      redraw.disconnect()
-      readerMarks("reader-passage", view)
-    }
-  }, [open, excerpt, pending, container, props.mode])
+  const showInSource = usePassage(container, open && excerpt?.mode === props.mode ? excerpt : undefined, fresh, !!pending)
   useLayoutEffect(() => {
     const box = log.current
     if (!box) return
@@ -307,8 +348,8 @@ function Assistant(props: Source & {
   if (!open) return null
 
   const tooLong = !!excerpt && excerpt.quote.length > limit
-  const location = excerpt?.endPage ? `Pages ${excerpt.page}–${excerpt.endPage}` : excerpt?.page ? "Page " + excerpt.page : excerpt?.section
-  const anchored = excerpt && excerpt.mode === props.mode && !excerpt.endPage
+  const location = excerpt?.parts ? `Pages ${excerpt.page}–${excerpt.parts.at(-1)?.page}` : excerpt?.page ? "Page " + excerpt.page : excerpt?.section
+  const anchored = excerpt && excerpt.mode === props.mode && !excerpt.parts
   const { source } = props
   const paper = "ref" in source
   const overview = (paper ? source.abstract : source.summary).trim()
@@ -423,11 +464,11 @@ function Assistant(props: Source & {
       {excerpt && <>
         <div className="mb-2 flex items-center gap-1 text-xs text-muted-foreground">
           <span className="min-w-0 flex-1 truncate">{location || "Selected passage"}</span>
-          {anchored && <Button variant="ghost" size="icon-xs" aria-label="Show in source" title="Show in source"
-            onClick={() => mark(container.current, excerpt, "jump")}><LocateFixed /></Button>}
+          {excerpt.mode === props.mode && <Button variant="ghost" size="icon-xs" aria-label="Show in source" title="Show in source"
+            onClick={() => showInSource.current?.()}><LocateFixed /></Button>}
           {anchored && !tooLong && <Button variant="ghost" size="icon-xs" aria-label="Highlight passage" title="Highlight passage"
             onClick={() => props.onHighlight(excerpt)}><Highlighter /></Button>}
-          {onClip && !excerpt.endPage && !tooLong && <Button variant="ghost" size="icon-xs" aria-label="Save passage as evidence" title="Save passage as evidence"
+          {onClip && !excerpt.parts && !tooLong && <Button variant="ghost" size="icon-xs" aria-label="Save passage as evidence" title="Save passage as evidence"
             onClick={() => onClip(excerpt)}><BookPlus /></Button>}
           {onNote && <Button variant="ghost" size="icon-xs" aria-label="Add passage to notes" title="Add passage to notes"
             onClick={() => addNote()}><NotebookPen /></Button>}
@@ -444,7 +485,7 @@ function Assistant(props: Source & {
           <div className="mt-3 flex flex-wrap gap-1">
             {!turns.length && !busy && (!question || prompts.some(p => p.text === draft)) && prompts.map(({ label, icon: Icon, text }) => <Button type="button" key={label} variant="outline" size="sm" className="gap-1 px-1.5"
               disabled={!!pending} onClick={() => suggest(text)}><Icon />{label}</Button>)}
-            {!excerpt.endPage && <Button type="button" variant="outline" size="sm" className="gap-1 px-1.5"
+            {!excerpt.parts && <Button type="button" variant="outline" size="sm" className="gap-1 px-1.5"
               disabled={!!pending} onClick={() => props.plan(excerpt)}><FlaskConical />Plan experiment</Button>}
           </div>}
       </>}

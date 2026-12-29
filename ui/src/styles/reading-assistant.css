@@ -65,6 +65,8 @@
 }
 .reading-surface ::highlight(reader-passage) { background: color-mix(in srgb, var(--action) 18%, transparent); }
 .reading-surface .textLayer ::highlight(reader-passage) { background: rgb(76 146 241 / .32); color: transparent; }
+.reading-surface [data-show-passage] ::highlight(reader-passage) { background: #ffcc62; color: #222; }
+.reading-surface [data-show-passage] .textLayer ::highlight(reader-passage) { background: rgb(255 186 32 / .45); color: transparent; }
 /* Keep transient save confirmations off the question and send button. */
 body[data-reading-assistant] [data-sonner-toaster][data-x-position="right"][data-y-position="bottom"] {
   right: auto;

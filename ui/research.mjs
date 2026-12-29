@@ -300,7 +300,10 @@ try {
     await previewText.selectText()
     await assistant.locator("blockquote").filter({ hasText: "Notes from our agent evaluation." }).waitFor()
     await readerShot("preview-selection-390")
+    await button("Show in source").click()
+    await page.waitForFunction(() => document.querySelector("[data-reader-overview][data-show-passage]") && CSS.highlights.get("reader-passage")?.size === 1)
     await button("Remove passage").click()
+    await page.waitForFunction(() => !document.querySelector("[data-show-passage]"))
     await closeAssistant()
     await button("Ask agent").click()
     const chat = assistant.getByRole("textbox", { name: "Ask a question" })
@@ -843,6 +846,14 @@ try {
     await area.locator("math").waitFor()
     assert.equal(await chart.getAttribute("src"), "/paper-figures/2402.03300v3/0/0")
     await button("Ask agent").click()
+    await area.evaluate(el => { el.scrollTop = 0 })
+    await button("Show in source").click()
+    await page.waitForFunction(() => {
+      const [range] = CSS.highlights.get("reader-passage") ?? []
+      const scroll = document.querySelector(".reading-scroll")
+      return scroll.scrollTop > 1000 && range?.startContainer.parentElement.closest("section").querySelector("h2").textContent === "Evaluation method" &&
+        range.getBoundingClientRect().top >= scroll.getBoundingClientRect().top && range.getBoundingClientRect().bottom <= scroll.getBoundingClientRect().bottom
+    })
     assert.equal(await composer.inputValue(), "Does this control for task difficulty?")
     await closeAssistant()
     await page.waitForFunction(() => document.querySelector(".reading-scroll").scrollTop > 1000)
@@ -969,6 +980,22 @@ try {
   await at(2)
   if (!live) {
     await fitted(2, true)
+    // Each PDF.js page is itself a region, but only the outer viewer scrolls.
+    // Verify the quoted words return to the viewport, not just the page number.
+    const returnToQuote = async () => {
+      await field("Page").fill("1")
+      await page.keyboard.press("Enter")
+      await fitted(1, true)
+      await button("Show in source").click()
+      await page.waitForFunction(() => {
+        const [range] = CSS.highlights.get("reader-passage") ?? []
+        const box = document.querySelector(".pdfViewer").parentElement.getBoundingClientRect()
+        const r = range?.getBoundingClientRect()
+        return range?.startContainer.parentElement.closest(".page")?.dataset.pageNumber === "2" &&
+          r.height > 0 && r.top >= box.top && r.bottom <= box.bottom && r.left >= box.left && r.right <= box.right
+      })
+      await at(2)
+    }
     const pdfText = page.locator('.pdfViewer .page[data-page-number="2"] .textLayer span').first()
     // Selecting with Notes open must not swallow the request or lose the notes.
     await field("Private notes").fill("Unsaved draft")
@@ -993,10 +1020,21 @@ try {
     assert.match(await assistant.locator("blockquote").textContent(), /results\.\s+\[1\] Exam/)
     assert.equal(await button("Save passage as evidence").count(), 0)
     await readerShot("pdf-cross-page-chat")
+    await returnToQuote()
+    assert.deepEqual(await page.evaluate(() => [...CSS.highlights.get("reader-passage")].map(range => range.toString())), ["results.", "[1] Exam"])
     await pdfText.selectText()
     await assistant.getByText("Reliability results.").waitFor()
     await fitted(2, true)
     await readerShot("pdf-assistant")
+    await composer.fill("Keep this draft")
+    await go("Monitor")
+    await assistant.waitFor({ state: "hidden" })
+    await go("Research")
+    await assistant.waitFor()
+    await fitted(2, true)
+    await returnToQuote()
+    assert.equal(await composer.inputValue(), "Keep this draft")
+    await composer.fill("")
     await assistant.getByRole("button", { name: "Summarize", exact: true }).click()
     const summary = await composer.inputValue()
     assert.ok(summary.trim())
@@ -1013,6 +1051,13 @@ try {
     await field("Private annotation").fill("Recheck the measurement on this page.")
     await button("Save highlight").click()
     await page.waitForFunction(() => CSS.highlights.get("reader-highlights")?.size)
+    await field("Page").fill("1")
+    await page.keyboard.press("Enter")
+    await fitted(1, true)
+    await button("Highlights").click()
+    await button("Show highlight").click()
+    await at(2)
+    await fitted(2, true)
     assert.deepEqual(questions[2], { agent: "reviewer", model: null, effort: null,
       quote: "Reliability results.", question: summary.trim(), history: [] })
     assert.doesNotMatch(JSON.stringify(questions), /Beside the paper|Try the same tasks|PRIVATE|lab.example/)

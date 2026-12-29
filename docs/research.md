@@ -191,7 +191,9 @@ Selecting text opens **Reading assistant** beside the source or below it in a na
 
 Write a question or use **Explain**, **Translate** or **Summarize** on a passage to start an editable draft. Choose an agent and press **Enter** to send. **Shift+Enter** adds a line. You can also use the send arrow, **⌘Enter** or **Ctrl+Enter**. Press **Escape** to hide the panel and **Ask agent** to reopen it.
 
-**Remove passage** returns to direct chat and keeps your draft. When a new selection could change an existing conversation, choose **Use new selection** or **Keep current**. **Show in source** takes you back to the passage. Drag the divider to resize the panel or double-click to reset it. To copy text without opening the panel, turn off **Open assistant on selection** in **Aa** or the assistant's **…** menu.
+**Show in source** returns to the quoted words and briefly highlights them. For a selection spanning several PDF pages, the reader jumps to the first selected line and marks the rest as you read on. Your conversation and draft stay open.
+
+**Remove passage** returns to direct chat and keeps your draft. When a new selection could change an existing conversation, choose **Use new selection** or **Keep current**. Drag the divider to resize the panel or double-click to reset it. To copy text without opening the panel, turn off **Open assistant on selection** in **Aa** or the assistant's **…** menu.
 
 Selecting text sends nothing to an agent. Sending shares your question, any attached passage (up to 4,000 characters) and up to three recent exchanges from the same conversation, agent, model and account. Direct chat and passage questions keep separate histories. The rest of the document and private notes stay local. Bluefold records usage without saving a transcript. Your provider may retain requests.
 
