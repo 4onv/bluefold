@@ -360,7 +360,7 @@ def cmd_unpack(a):
 
 def parser():
     p = cli.parser()
-    p.description = "Build better agents and models. Run experiments, evaluate agents and fine-tune models. Run loopomi without a command to open the app."
+    p.description = "AI builds it. Loopomi makes it better. An open-source agent for inference optimization, model improvement, and agent evaluation. Run loopomi without a command to open the app."
     sub = next(x for x in p._actions if isinstance(x, argparse._SubParsersAction))
     regression_cli.register(sub)
     common = argparse.ArgumentParser(add_help=False)

@@ -100,7 +100,10 @@ export function HomePage({ research, project, onSample }: Props) {
   const compact = !!history.length || assisted
   return <div className={cn("@container mx-auto grid w-full grid-cols-1 gap-7", history.length ? "max-w-workspace" : welcome)}>
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-page font-semibold tracking-tight">{windows ? "Loopomi for Windows" : "Loopomi"}</h1>
+      <div className="min-w-0">
+        <h1 className="text-page font-semibold tracking-tight">{windows ? "Loopomi for Windows" : "Loopomi"}</h1>
+        {!project && <p className="mt-1 text-xm text-muted-foreground">AI builds it. Loopomi makes it better.</p>}
+      </div>
       {!windows && <SegmentedControl aria-label="Work mode" value={mode} onValueChange={setMode}>
         <SegmentedControlItem value="manual">Manual</SegmentedControlItem>
         <SegmentedControlItem value="agent">Agent</SegmentedControlItem>
@@ -116,7 +119,7 @@ export function HomePage({ research, project, onSample }: Props) {
     </section> : empty && !problem && <section className="flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0 flex-1 basis-64">
         <h2 className="text-section font-semibold">Investigate a failed run</h2>
-        <p className="mt-1 text-xm leading-5 text-pretty text-muted-foreground">Try a refund fix on eight offline cases.</p>
+        <p className="mt-1 text-xm leading-5 text-pretty text-muted-foreground">Trace a failed refund, test a fix and check all eight cases offline.</p>
       </div>
       <Button variant={assisted ? "outline" : "default"} loading={sample.going} onClick={investigate}>Open sample project</Button>
     </section>}

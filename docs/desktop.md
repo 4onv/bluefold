@@ -1,8 +1,8 @@
 # Loopomi desktop
 
-[Loopomi](https://bluefold-ai.github.io/bluefold/) is an open-source desktop agent to optimize inference, fine-tune models, and verify agent changes.
+[Loopomi](https://bluefold-ai.github.io/bluefold/) is an open-source agent for inference optimization, model improvement, and agent evaluation.
 
-**Bluefold is now Loopomi.** The installers, app menus and recordings from earlier builds still say Bluefold. This guide covers the current source tree. Some features require the [development build](#command-line).
+**Bluefold is now Loopomi.** The published installers and their app menus still say Bluefold. The homepage shows the Loopomi development build. This guide covers the current source tree. Some features require the [development build](#command-line).
 
 [Download Bluefold desktop 0.2.3](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.3) for your operating system. The app includes Python, uv, and the interface. Get [Bluefold 0.2.4](https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.4) through **Settings → Updates**.
 
@@ -66,6 +66,10 @@ Training packages, model weights, and third-party agents are separate. In an emp
 <a name="updating-bluefold"></a>
 
 ## Updating Loopomi
+
+**Already using Bluefold?** Keep your current installation. The published desktop is still Bluefold 0.2.3 with the 0.2.4 application patch. You can [try Loopomi from source](#command-line) today.
+
+Bluefold’s updater looks for the original Bluefold filenames. When the first Loopomi desktop ships, use the full installer linked in its [release notes](https://github.com/bluefold-ai/bluefold/releases). The old updater cannot install that release. Finish local runs, quit Bluefold and back up your [local files](#local-files) before switching. Leave your existing folders in place. Use **Open a folder** if a project does not appear.
 
 **Updating to 0.2.4?** On desktop 0.2.3, open **Settings → Updates** and choose **Download**. Save your work, finish local training and choose **Restart to update**. On 0.2.1 or 0.2.2, update to 0.2.3 first and check again after restarting. On 0.2.0, follow the installer steps. On 0.0.1–0.1.6, choose **Bluefold → Check for Updates… → Update**. Complete the installation or replace your AppImage, then reopen Bluefold.
 
@@ -311,7 +315,11 @@ For a machine without a graphical desktop, use the CLI or [connect to it over SS
 
 The desktop app works without a separate CLI. To run the local interface in your browser, choose one of the installations below. Both use [uv](https://docs.astral.sh/uv/getting-started/installation/). For training on Windows, run these commands in WSL 2.
 
-**Loopomi from source.** From the root of this checkout, install the CLI and open the interface.
+**Try Loopomi from source.** Quit Bluefold first. If you started it in a terminal, press **Ctrl+C** there to stop its local service. From the root of this checkout, run `uv run python -m loopomi`. This uses the project environment and leaves an existing Bluefold CLI installed.
+
+**Install the Loopomi CLI.** Loopomi provides both `loopomi` and the legacy `bluefold` command. If `uv tool list` shows Bluefold and you want to replace it, run `uv tool uninstall bluefold` first. If you used pip, use a separate virtual environment for Loopomi because both packages provide the same `bluefold` Python modules. You can keep your [project and data folders](#local-files).
+
+From the checkout root, install the tool and open the interface.
 
 ```sh
 uv tool install .
@@ -319,7 +327,7 @@ loopomi --version
 loopomi
 ```
 
-You can also run `uv run loopomi` or `uv run python -m loopomi` directly in the checkout. The [terminal walkthrough](reference.md#command-line) uses the Loopomi command.
+The [terminal walkthrough](reference.md#command-line) uses the `loopomi` command.
 
 **Bluefold 0.2.4.** This published wheel and the corresponding Git tag still use the `bluefold` command.
 

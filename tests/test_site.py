@@ -167,11 +167,16 @@ def test_workspace_tour():
     home = (root / "site/index.html").read_text(encoding="utf-8")
     tour.feed(home)
     readme = (root / "README.md").read_text(encoding="utf-8")
-    title = "Build better inference, models, and agents."
-    tagline = "An open-source desktop agent to optimize inference, fine-tune models, and verify agent changes."
+    title = "AI builds it. Loopomi makes it better."
+    tagline = "An open-source agent for inference optimization, model improvement, and agent evaluation."
     assert f"<title>Loopomi — {title}</title>" in home
-    assert f'<h1 id="headline">{title}</h1>' in home
+    heading = home.split('<h1 id="headline">', 1)[1].split('</h1>', 1)[0]
+    assert heading.replace("<span>", "").replace("</span>", "") == title
     assert f'<h2 align="center">{title}</h2>' in readme
+    assert title in (root / "ui/src/pages/home.tsx").read_text(encoding="utf-8")
+    assert f'content="{title} {tagline}"' in (root / "ui/index.html").read_text(encoding="utf-8")
+    assert json.loads((root / "desktop/package.json").read_text(encoding="utf-8"))["description"] == tagline
+    assert (root / "site/icon.svg").read_bytes() == (root / "ui/public/icon.svg").read_bytes()
     assert f'<meta name="description" content="{tagline}">' in home
     assert f"<p>{tagline}</p>" in home
     assert f'<p align="center">{tagline}</p>' in readme
