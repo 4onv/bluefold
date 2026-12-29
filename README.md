@@ -14,16 +14,23 @@
 
 <h3 align="center">
   <a href="https://bluefold-ai.github.io/bluefold/#download">Download</a>
-  &nbsp;·&nbsp; <a href="https://bluefold-ai.github.io/bluefold/#inference">Try the demo&nbsp;→</a>
+  &nbsp;·&nbsp; <a href="https://bluefold-ai.github.io/bluefold/#inference">Watch the demo&nbsp;→</a>
 </h3>
 
-[![Three and five samples per question gave Qwen2.5 1.5B the same eight correct answers. Total input and output tokens fell from 17,220 to 10,273.](docs/pictures/inference-replay.png)](https://bluefold-ai.github.io/bluefold/#inference)
+[![Bluefold investigates a simulated inference workload. It compares BF16 and INT4 replies, traces two late requests and tests concurrency 3.](docs/pictures/inference-debug.gif)](https://bluefold-ai.github.io/bluefold/#inference)
 
-## Did the change help?
+## Can we handle more requests under 250 ms without losing a correct answer?
 
-In one recorded Qwen2.5 1.5B run, three samples per vote used **40.3% fewer tokens** than five. Both votes got **8/16** math problems right. Reverse the same samples and the scores change to [**5/16**](https://bluefold-ai.github.io/bluefold/paper/?k=3&q=Q08#order) and [**10/16**](https://bluefold-ai.github.io/bluefold/paper/?k=5&q=Q07#order). The first tied answer wins.
+[Watch Bluefold investigate](https://bluefold-ai.github.io/bluefold/#inference) eight simulated refund requests in the desktop app.
 
-Test a change on your own workload, manually or with [Codex, Claude Code, or a local model](docs/reference.md#your-agent-your-own-sign-in).
+1. **Which answer changed?** Bluefold pairs the replies for RF-001. The refund cleared. BF16 says `settled`, but the faster INT4 endpoint says `pending`.
+2. **Where did BF16 slow down?** At concurrency 4, Bluefold flags two correct but late replies. RF-004 took 255 ms and RF-006 took 251 ms.
+3. **What should we test?** Bluefold tests concurrency 3 with the same endpoints, cases and deadline.
+4. **Did it work?** All eight replies are correct and on time. Goodput rises from **12.50 to 14.29 answers/s** compared with concurrency 2.
+
+[Reproduce the benchmark in Bluefold](https://bluefold-ai.github.io/bluefold/llm-inference-benchmark/) · [Inspect a local prefix-cache experiment](https://bluefold-ai.github.io/bluefold/#prefix-cache)
+
+The recording uses the offline example in the development build. On macOS and Linux, **Ask my agent** lets you review your own benchmark metrics with [Codex, Claude Code, or a local model](docs/reference.md#your-agent-your-own-sign-in). Bluefold shows the exact message before you approve it.
 
 <table>
 <tr>
@@ -31,7 +38,7 @@ Test a change on your own workload, manually or with [Codex, Claude Code, or a l
 
 ### Optimize inference
 
-In this simulation, the faster endpoint misses the same refund at every load. Benchmark two endpoints locally or over SSH. Compare P95 latency, throughput, and cost per correct answer.
+Benchmark two endpoints locally or over SSH. Adjust the P95 latency limit, compare cost per correct answer, and rerun the sweep to see if the same configuration wins.
 
 [Benchmark a server](docs/remote-gpu.md#run-an-inference-benchmark) · [Inspect GPU metrics](docs/remote-gpu.md#monitor-a-running-server)
 
@@ -47,7 +54,7 @@ In this simulation, the faster endpoint misses the same refund at every load. Be
 
 In one trial, the model classified all 40 test messages correctly but only 13 of 20 reworded messages. Check for shared templates, run SFT or DPO with LoRA, and compare answers case by case.
 
-[Check the split](https://bluefold-ai.github.io/bluefold/#models) · [Train a model](docs/workflows.md#try-fine-tuning)
+[Watch Bluefold compare checkpoints](https://bluefold-ai.github.io/bluefold/#models) · [Train a model](docs/workflows.md#try-fine-tuning)
 
 </td>
 <td>
@@ -61,7 +68,7 @@ In one trial, the model classified all 40 test messages correctly but only 13 of
 
 The simulated refund agent improved from 6/8 to 7/8. With a two-second deadline, both versions score 4/8. Trace the failed calls, test a prompt change, and catch regressions in CI.
 
-[Set the deadline](https://bluefold-ai.github.io/bluefold/#example) · [Connect your agent](docs/connect.md) · [Run in CI](examples/regression-ci/)
+[Watch Bluefold test a fix](https://bluefold-ai.github.io/bluefold/#example) · [Connect your agent](docs/connect.md) · [Run in CI](examples/regression-ci/)
 
 </td>
 <td>
@@ -73,9 +80,9 @@ The simulated refund agent improved from 6/8 to 7/8. With a two-second deadline,
 
 ### Turn research into experiments
 
-Would fewer retries cut costs without losing successful tasks? Check the cited passages, define a test, and link the report to the results.
+In a recorded Qwen2.5 1.5B run, three samples per vote used **40.3% fewer tokens** than five. Both scored **8/16**. [Reverse the order](https://bluefold-ai.github.io/bluefold/paper/?k=3&q=Q08#order) to see how ties change the result.
 
-[Replay a study](https://bluefold-ai.github.io/bluefold/paper/) · [Start your own](docs/research.md#deep-research)
+[Compare sampling budgets](https://bluefold-ai.github.io/bluefold/#sampling) · [Start your own study](docs/research.md#deep-research)
 
 </td>
 <td>

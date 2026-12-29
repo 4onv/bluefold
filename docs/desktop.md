@@ -8,11 +8,13 @@
 
 ## Your first investigation
 
-Try a demo in your browser before connecting any hardware or accounts.
+Watch Bluefold work with simulated data before connecting any hardware or accounts.
 
-- **Inference** — [Compare sampling budgets](https://bluefold-ai.github.io/bluefold/#inference), then [benchmark your server](remote-gpu.md#run-an-inference-benchmark).
-- **Models** — [Check the test set for reused templates](https://bluefold-ai.github.io/bluefold/#models), then [fine-tune a classifier](workflows.md#try-fine-tuning).
-- **Agents** — [Find a regression](https://bluefold-ai.github.io/bluefold/#example), then [connect your agent](connect.md).
+- **Inference** — [Trace two late requests and test a new load](https://bluefold-ai.github.io/bluefold/#inference), then [benchmark your server](remote-gpu.md#run-an-inference-benchmark).
+- **Models** — [Compare two checkpoints](https://bluefold-ai.github.io/bluefold/#models), then [fine-tune a classifier](workflows.md#try-fine-tuning).
+- **Agents** — [Replay two failed lookups and test a fix](https://bluefold-ai.github.io/bluefold/#example), then [connect your agent](connect.md).
+
+[Bluefold Labs](https://bluefold-ai.github.io/bluefold/#labs) also lets you [compare sampling budgets](https://bluefold-ai.github.io/bluefold/#sampling), [check for reused templates](https://bluefold-ai.github.io/bluefold/#overlap) and [inspect paired answers](https://bluefold-ai.github.io/bluefold/#refund-comparison) in the browser.
 
 ### Try the sample agent
 

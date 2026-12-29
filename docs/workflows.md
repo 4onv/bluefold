@@ -46,7 +46,7 @@ On a live source, **Watch with agent** authorizes one request to your chosen age
 
 **How many samples do you need?** [Compare three, five, and seven samples](https://bluefold-ai.github.io/bluefold/labs/#voting) from the same Qwen recording. The first three samples per question used 10,273 tokens in total. The first five used 17,220. Both scored 8/16. When we reversed each vote’s sample order, the scores changed to 5/16 and 10/16 because the first tied answer wins. [Replay the votes locally](../examples/paper-to-experiment/).
 
-**How many correct answers arrive on time?** Select **2 s** in the [refund demo](https://bluefold-ai.github.io/bluefold/#example). The gain from 6/8 to 7/8 disappears. Both versions answer only 4/8 correctly within the deadline. To try this on desktop, expand **Scoring rules**, set **Deadline (s)** to **2** and choose **Apply**.
+**How many correct answers arrive on time?** Select **2 s** in the [refund demo](https://bluefold-ai.github.io/bluefold/#refund-comparison). The gain from 6/8 to 7/8 disappears. Both versions answer only 4/8 correctly within the deadline. To try this on desktop, expand **Scoring rules**, set **Deadline (s)** to **2** and choose **Apply**.
 
 With your own results, [compare P95 latency, tokens, and cost per pass](eval.md#read-the-measurements). Failed attempts count toward the cost.
 
@@ -93,7 +93,7 @@ On a fresh [**Home** screen](../site/assets/home.png), choose **Open sample proj
 | [**Improve**](../site/assets/improve.png) | Select **Prompt** and enter “Return unknown when both refund lookups fail.” Choose **Set a suite goal**, enter **85** for **Minimum pass rate (%)** and choose **Save change**. |
 | [**Verify**](../site/assets/verify.png) | Choose **Verify change**. Version 1.8 passed 7/8 cases (87.5%), yet **Suite goal missed** appears because a previously passing case failed. Select **Investigate RF-012** to see why Bluefold blocked the change. |
 
-**The sample compares two recorded versions.** It shows how a higher score can hide a regression. Your proposed prompt still needs a [fresh experiment](eval.md#compare-two-prompts). You can also [compare the eight cases in your browser](https://bluefold-ai.github.io/bluefold/#example).
+**The sample compares two recorded versions.** It shows how a higher score can hide a regression. Your proposed prompt still needs a [fresh experiment](eval.md#compare-two-prompts). You can also [compare the eight cases in your browser](https://bluefold-ai.github.io/bluefold/#refund-comparison).
 
 ## Test your own agent
 

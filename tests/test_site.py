@@ -93,6 +93,33 @@ def test_site_release_links():
     assert f"[Release notes]({notes})" in readme
 
 
+def test_inference_recording_and_local_experiment():
+    """Flag recordings that need a retake if the offline workload changes."""
+    from statistics import median
+
+    root = Path(__file__).resolve().parents[1]
+    home = (root / "site/index.html").read_text(encoding="utf-8")
+    sweep = api.benchmark_example({"goal": "goodput"}, refine=True)["optimization"]
+    assert sweep["recommendation"] == {"level": 3, "side": "before"}
+    loads = {row["level"]: row["summary"] for row in sweep["levels"]}
+    assert loads[4]["before"]["latePasses"] == 2
+    assert loads[4]["after"]["passed"] == 7
+    assert loads[3]["before"]["inBudgetPasses"] == 8
+    rates = [loads[n]["before"]["goodputPerSecond"] for n in (2, 3)]
+    assert f"{rates[0]:.2f} to {rates[1]:.2f}" in home
+    assert f'{loads[4]["after"]["requestsPerSecond"]:.2f} requests per second' in home
+
+    recording = json.loads((root / "examples/inference/prefix-cache/results.json").read_text(encoding="utf-8"))
+    rows = recording["rows"]
+    assert len(rows) == recording["cases"] == 24
+    assert all(row["full_ids"] == row["reuse_ids"] for row in rows)
+    for mode in ("full", "reuse"):
+        times = [ms for row in rows for ms in row[mode + "_ms"]]
+        assert len(times) == recording["rounds"] * len(rows) == 72
+        assert median(times) == pytest.approx(recording["summary"][mode + "_median_ms"], abs=.001)
+        assert f"{median(times):.1f} ms" in home
+
+
 def test_workspace_tour():
     """Keep the homepage, interactive demos and desktop tour in sync with the README."""
     from html.parser import HTMLParser
@@ -105,6 +132,7 @@ def test_workspace_tour():
             self.tabs = []
             self.in_tabs = False
             self.panels = []
+            self.videos = []
             self.current = None
 
         def handle_starttag(self, tag, attrs):
@@ -115,6 +143,8 @@ def test_workspace_tour():
                 self.tabs.append(fields["href"])
             if fields.get("class") == "path":
                 self.panels.append(fields["id"])
+            if tag == "video":
+                self.videos.append((self.panels[-1], fields))
             if fields.get("class") == "showcase":
                 self.current = fields["id"]
             if tag == "details" and "data-view" in fields:
@@ -150,8 +180,18 @@ def test_workspace_tour():
     assert tour.tabs == [f"#{panel}" for panel in tour.panels]
     links = [readme.index(base + tab) for tab in tour.tabs]
     assert links == sorted(links)
-    assert f"](docs/pictures/inference-replay.png)]({base}#inference)" in readme
-    assert (root / "docs/pictures/inference-replay.png").is_file()
+    assert f"](docs/pictures/inference-debug.gif)]({base}#inference)" in readme
+    assert (root / "docs/pictures/inference-debug.gif").read_bytes().startswith(b"GIF89a")
+    assert [panel for panel, _ in tour.videos] == tour.panels
+    for panel, fields in tour.videos:
+        name = "agents" if panel == "example" else panel
+        assert {"muted", "playsinline", "aria-label"} <= fields.keys()
+        for key, extension in [("src", "mp4"), ("poster", "webp")]:
+            assert fields[key] == f"assets/demo/{name}.{extension}"
+            assert (root / "site" / fields[key]).stat().st_size > 0
+    assert 'id="playback"' in home
+    for lab in ("sampling", "overlap", "refund-comparison", "prefix-cache"):
+        assert f'id="{lab}"' in home
     assert tour.workflows == [
         ("serving", "assets/dark/inference.png"),
         ("train", "assets/dark/training.png"),
