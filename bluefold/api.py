@@ -177,10 +177,17 @@ from .study_drafts import (
 )
 from .tool_inventory import tool_inventory, tool_support
 from .training_adapter import training_adapter
-from .training_audit import training_data_audit
+from .training_audit import review_training_data, training_data_audit
 from .training_comparison import training_comparison_case, training_comparison_example
 from .training_fetch import training_fetch, training_hub_files
 from .training_optimization import draft_training_optimization, training_optimization
+from .training_preparation import (
+    prepare_training_data,
+    preview_training_preparation,
+    suggest_training_mapping,
+    training_inventory,
+)
+from .training_recipe import training_recipe
 from .training_reviews import (
     record_training_review,
     training_comparison,
@@ -188,6 +195,11 @@ from .training_reviews import (
 )
 from .training_rollouts import training_reward_columns, training_rollouts
 from .training_sources import training_source
+from .training_sweep import (
+    draft_training_sweep,
+    recommend_training_trial,
+    training_sweep,
+)
 from .training_tracker import training_tracker
 from .training_workflow import (
     draft_training_trial,
@@ -206,8 +218,10 @@ __all__ = [
     "benchmark_example", "benchmark_options", "benchmark_preview", "run_benchmark", "benchmark_result", "benchmark_case", "cancel_benchmark", "remove_benchmark", "recent_benchmarks", "review_optimization",
     "tool_inventory", "tool_support", "training_reward_columns", "inference_range", "inference_range_import", "inference_range_preview",
     "remote_jobs", "zotero_library", "training_adapter", "training_tracker", "profile_reader_preview", "read_profile", "suggest_trial",
+    "training_recipe", "training_inventory", "suggest_training_mapping", "preview_training_preparation", "prepare_training_data",
+    "training_sweep", "recommend_training_trial", "draft_training_sweep",
     "training_source", "training_fetch", "training_hub_files",
-    "training_data_audit", "training_comparison", "training_comparison_case", "training_comparison_example", "record_training_review", "training_review",
+    "review_training_data", "training_data_audit", "training_comparison", "training_comparison_case", "training_comparison_example", "record_training_review", "training_review",
     "training_log", "training_rollouts", "training_workflow", "review_training", "draft_training_trial", "training_optimization", "draft_training_optimization",
     "agent_check_options", "agent_check_preview", "run_agent_check", "stop_agent_check",
     "inspect_agent_project", "setup_preview", "suggest_setup", "capture_preview", "run_agent_capture", "agent_capture", "stop_agent_capture", "receive_agent_traces",

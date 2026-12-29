@@ -11,6 +11,9 @@ import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmente
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { count, settingNames, shortModel, size } from "@/lib/words"
+import { DistributionView } from "@/parts/training-distribution"
+import { TrainingPreparation } from "@/parts/training-preparation"
+import { TrainingRecipe } from "@/parts/training-recipe"
 import { TrainingAudit, type DataAudit } from "@/parts/training-audit"
 import { FilePick, type Picked } from "@/parts/file"
 import { parts, prepareFile, sources, TrainingSource, type Dataset } from "@/parts/training-source"
@@ -184,6 +187,12 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
             <SelectTrigger aria-label="Data source" className="w-full sm:w-60"><SelectValue /></SelectTrigger>
             <SelectContent>{sources.filter(([id]) => !windows || id !== "ssh").map(([id, title]) => <SelectItem key={id} value={id}>{title}</SelectItem>)}</SelectContent>
           </Select>
+          <TrainingPreparation disabled={reading.going} project={project} onPrepared={file => {
+            reset("file")
+            setChoice("auto")
+            setSource(file)
+            void reading.run(() => cut(file, "auto"))
+          }} />
           {!whole && <button type="button" className="rounded-sm text-xm text-muted-foreground underline underline-offset-2 focus-ring hover:text-foreground" disabled={reading.going} onClick={() => reset(kind, !separate)}>{separate ? "Split one file" : "Use separate files"}</button>}
         </div>
         {kind === "file" && !separate && !source && <FieldDescription>Use the menu above for mounted storage, previous runs, Hugging Face{windows ? " or local paths" : " or SSH"}.</FieldDescription>}
@@ -271,6 +280,8 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
           </div>)}
         </dl>}
         {audit.data && <TrainingAudit data={audit.data} refresh={audit.reload} />}
+        {audit.data?.ready && audit.data.distribution && audit.data.dataReview && files &&
+          <DistributionView key={audit.data.dataReview.stamp} project={project} files={files} method={method} profile={audit.data.distribution} packet={audit.data.dataReview} />}
         {audit.problem && <><ProblemNote problem={audit.problem} /><Button size="sm" variant="outline" onClick={audit.reload}>Check again</Button></>}
       </Part_>
     </>
@@ -317,6 +328,10 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
       </Part_>
 
       <Part_ title="Training" text={<a className="underline underline-offset-2" href={at("tools")}>All tools</a>}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0 flex-1 basis-56 text-xm text-muted-foreground">For another trainer, export a LLaMA-Factory recipe with its data schema.</p>
+          <TrainingRecipe model={model?.name} method={method} rows={rows} />
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field>
             <FieldLabel htmlFor={computers?.length ? "computer" : undefined}>Computer</FieldLabel>

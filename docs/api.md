@@ -812,7 +812,17 @@ Use [editing project code](#editing-project-code) to propose and review an edit.
 
 ## Post-training workflows
 
+### Prepare data and recipes
+
+- `training_inventory(paths, reserved=None)` lists columns and counts for the selected training sources. Supply paths to local validation or test files in `reserved` for overlap checks.
+- `suggest_training_mapping(project, paths, stamp, agent, model=None, effort=None, approved=False, reserved=None)` sends the approved inventory message. Review the returned column assignments.
+- `preview_training_preparation(paths, mappings, stamp, reserved=None)` checks the inventory stamp and returns pool counts, reasons for holding rows and a new preview stamp.
+- `prepare_training_data(project, paths, mappings, stamp, method, approved=False, reserved=None)` rechecks that preview before writing one selected pool. Use the resulting `file` in `split`. See [preparing mixed sources](training-preparation.md).
+- `training_recipe(options)` builds a [LLaMA-Factory recipe](training-recipes.md) in memory, including the individual files, a base64 ZIP, launch command, budget estimates and warnings.
+
 ### Check data before training
+
+`review_training_data(project, train, practice, method, stamp, agent, test=None, model=None, effort=None, approved=False)` reviews the aggregate training and practice distributions. Preview `dataReview.message` from a successful audit and use `dataReview.stamp` to bind the approved request to those files. The `distribution` field includes character bands, total variation between splits and, for DPO, answer direction and lexical overlap. Only local diagnostics include row numbers.
 
 `training_data_audit(train, practice, method="sft", test=None)` reads local JSONL or CSV splits. It returns `method`, `rows`, `ready`, `stamp`, `stats` and `issues`. Each issue includes its split, code, severity, message, count and up to five row numbers. The optional test split returns no row numbers or answer statistics. Training and practice statistics include unique prompts, repetitions, conflicts, P95 lengths in characters and the share of the most common target. Choose `method="dpo"` to check chosen and rejected pairs. With `method="auto"`, only training rows determine the method. Pass the concrete `method` and `stamp` from a ready audit to `begin` as `method` and `audit_stamp`.
 
@@ -833,7 +843,9 @@ else:
 
 `training_reward_columns(path)` lists candidate fields for a local Parquet file. Choose an explicit reward column with `reward` and optionally a second with `compare_reward`. Parquet requires the optional `parquet` extra.
 
-`training_rollouts(path=None, example=False, group=None, stamp=None, reward=None, compare_reward=None)` reads a local [training rollout file](post-training.md#inspect-training-rollouts) or the built-in example. Choose a JSONL or Parquet path or set `example=True`. The overview returns a `stamp`, `format`, row and group counts, and `items` containing group IDs, step, count, distinct answer count, score range and a conflict flag. Each group shares the exact prompt and step. `comparable` counts groups with multiple answers. `flat`, `identical` and `conflicting` can overlap.
+Use `signals=True` to inspect [group reward spread and weight sensitivity](training-reward-analysis.md). For the synthetic two-component replay use `example=True, compare_reward="style", signals=True`.
+
+`training_rollouts(path=None, example=False, group=None, stamp=None, reward=None, compare_reward=None, signals=False)` reads a local [training rollout file](post-training.md#inspect-training-rollouts) or the built-in example. Choose a JSONL or Parquet path or set `example=True`. The overview returns a `stamp`, `format`, row and group counts, and `items` containing group IDs, step, count, distinct answer count, score range and a conflict flag. Each group shares the exact prompt and step. `comparable` counts groups with multiple answers. `flat`, `identical` and `conflicting` can overlap.
 
 For Parquet, `rows` counts retained answers. `coverage` includes `total`, `skipped`, `scoredA` and `scoredB` (null for one reward). When comparing two rewards, items include `disagree` and `tied`.
 
@@ -845,6 +857,9 @@ Repeat with the same source and reward fields, the selected item's one-based ID 
 - `training_workflow(project, run)` reads a saved job, imported metrics or a locally mirrored remote job. Both APIs return recipe hints, aggregate split sizes, practice scores, metric summaries, findings, optional review and trial details. When the metrics support one controlled change, `experiment` gives the proposed setting, original and new values, fixed settings and the check to run. The raw training rows, test results and model weights stay out of the report.
 - Both workflows provide local `metricSeries` entries with `source`, `group`, `phase`, `label`, `unit`, `count`, first and last readings and steps, `min`, `max` and up to 120 `[step, value]` pairs in `points`. The `ratio` unit represents a fraction from 0 to 1. See [Explore metrics](post-training.md#explore-metrics).
 - `review_training(run, stamp, agent, project=None, path=None, model=None, effort=None, approved=False)` requests advice only. Use exactly one source, the review stamp and explicit approval after showing the message. A changed summary needs fresh approval.
+- `training_sweep(project, run, setting="auto", values=None, goal="quality")` previews a [controlled sweep](post-training.md#plan-a-parameter-sweep). Goals are `quality`, `memory`, `speed` and `stability`. Use `learningRate`, `batch` or `maxSteps` for a custom grid.
+- `recommend_training_trial(project, run, stamp, agent, setting="auto", values=None, goal="quality", model=None, effort=None, approved=False)` sends only the approved summary. An answer of `choice=0` requests evidence before drafting.
+- `draft_training_sweep(project, run, stamp, choices, setting="auto", values=None, goal="quality", approved=False)` revalidates the grid and creates the explicitly selected jobs. Use the same settings, values, goal and stamp as the preview. Inspect `drafts` and any `error` if creation stops partway through.
 - `training_optimization(project, run)` recomputes project-local experiment history against this baseline. Read `attempts` for measured fixes, regressions and failures, `focus` for a relevant run, and `trial` for the next untested value when available. Only paired practice scores can support a gain.
 - `draft_training_optimization(project, run, stamp, approved=False)` rechecks the history behind `trial.stamp` after approval and creates one unstarted local draft. See [experiment memory](experiment-memory.md).
 - `draft_training_trial(project, run, stamp, approved=False, change=None, candidate=None)` applies one change to a new local job. For a recommendation use `trial.stamp` and omit `change`. For a follow-up supply the original baseline as `run`, the compared run as `candidate` and the current comparison’s `followUp.stamp`. Omit `change`. For a manual draft use `trialOptions.stamp` and a single entry such as `change={"maxSteps": 60}`. Eligible settings are `maxSteps`, `batch` and `learningRate`. Show the original and proposed values before passing `approved=True`. Returns `run` and `created`. It does not start training. See the [post-training guide](post-training.md) for eligibility and comparison limits.

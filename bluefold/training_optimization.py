@@ -1,5 +1,7 @@
 """Rebuild local experiment memory from the current project. No held-out scoring or remote calls."""
 
+import hashlib
+import json
 import math
 from collections import defaultdict
 
@@ -34,6 +36,36 @@ def _axis(base, other):
         key = changed[0]
         if all(type(v) in (int, float) and 0 < v <= 1e12 for v in (a.get(key), b.get(key))):
             return key
+
+
+def _job_context(p, run, hashes):
+    # System text and the chat template are absent from the history row.
+    # Check the original manifest without opening any datasets or answer files.
+    try:
+        path = p.folder(run) / "job.json"
+        training_comparison._plain(p.root, path)
+        if not path.is_file() or path.stat().st_size > 4 * 1024 * 1024:
+            return None
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != hashes.get(run):
+            return None
+        spec = json.loads(raw)
+        files = spec["files"]
+        return (spec["systemPrompt"] or "", files["chat_template.jinja"], spec.get("dtype"),
+                files["requirements.lock"], files.get("engine.py"), files["answer.py"])
+    except (OSError, Problem, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        return None
+
+
+def related_trials(p, base, rows):
+    hosts = computers.sent(p)
+    candidates = [(row, key) for row in rows if hosts.get(row["run"]) == hosts.get(base["run"])
+                  and (key := _axis(base, row))]
+    if not candidates:
+        return []
+    hashes = {e["run"]: e.get("jobSha") for e in p.events() if e["event"] == "created"}
+    context = _job_context(p, base["run"], hashes)
+    return [(row, key) for row, key in candidates if context and _job_context(p, row["run"], hashes) == context]
 
 
 def _hardware(p, row):
@@ -136,8 +168,7 @@ def training_optimization(project, run):
     empty = dict(baseline=run, attempts=[], omitted=0, action="inspect", focus=None, reason="", trial=None)
     if base.get("origin") != "made here" or not base.get("settings") or base["state"] != "finished":
         return empty
-    related = [(row, key) for row in reversed(rows) if hosts.get(row["run"]) == hosts.get(run)
-               and (key := _axis(base, row))]
+    related = related_trials(p, base, reversed(rows))
     if not related:
         return empty
     tried = {(key, row["settings"][key]) for row, key in related}

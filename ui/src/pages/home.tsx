@@ -8,6 +8,7 @@ import { call, going, useAction, useCall, type Project, type Run } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
+import { TrainingRecipe } from "@/parts/training-recipe"
 import { trainingStep } from "@/lib/training"
 import { ago } from "@/lib/words"
 import { cycleLink, nextCase } from "@/parts/cycle"
@@ -200,7 +201,10 @@ export function TrainingHome({ project, runs }: { project: string | null; runs?:
   return <div className={cn("@container mx-auto grid w-full grid-cols-1 gap-6", current ? "max-w-workspace" : welcome)}>
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h1 className="text-page font-semibold tracking-tight">Post-training</h1>
-      <Button variant={action ? "outline" : "default"} asChild><a href={target}>{windows ? "Prepare data" : project ? "New run" : "Set up training"}<ArrowRight /></a></Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <TrainingRecipe />
+        <Button variant={action ? "outline" : "default"} asChild><a href={target}>{windows ? "Prepare data" : project ? "New run" : "Set up training"}<ArrowRight /></a></Button>
+      </div>
     </header>
     {current && action ? <section className="grid min-w-0 grid-cols-1 gap-3">
       <SegmentedControl aria-label="Run activity" className="justify-self-start" value={filter} onValueChange={setFilter}>
@@ -219,7 +223,7 @@ export function TrainingHome({ project, runs }: { project: string | null; runs?:
     <section className={cn("grid grid-cols-1", current ? "pt-2" : "border-t border-border pt-5")}>
       <h2 className="mb-2 text-xs font-medium text-muted-foreground">Training tools</h2>
       <Launch icon={Activity} page="watch" title="Analyze training" detail="Inspect a run and get a suggested experiment from its metrics" />
-      <Launch icon={Layers} page="watch" params={["inspect", "rollouts"]} title="Inspect rollouts" detail="Compare answers and rewards for the same prompt" />
+      <Launch icon={Layers} page="watch" params={["inspect", "rollouts"]} title="Inspect rollouts" detail="Compare rewards, adjust component weights and inspect changes in rankings" />
       <Launch icon={Database} page="examples" title="Use corrected answers" detail="Create training examples from reviewed labels" />
       {!windows && <Launch icon={Route} page="improve" title="Plan training runs" detail="Start with an agent or a fixed workflow" />}
       <Launch icon={ListChecks} page="compare" title="Compare evaluations" detail="Review two results on the same tasks" />

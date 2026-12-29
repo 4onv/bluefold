@@ -1,4 +1,5 @@
 import { CircleCheck, RefreshCw, TriangleAlert } from "lucide-react"
+import type { DataReview, Distribution } from "./training-distribution"
 import type { Part } from "@/api"
 import { Button } from "@/components/ui/button"
 import { count } from "@/lib/words"
@@ -7,6 +8,7 @@ type Stats = { valid: number; unique: number; duplicates: number; promptP95: num
 type Issue = { split: Part; code: string; severity: "error" | "warning"; message: string; count: number; rows: number[] }
 export type DataAudit = {
   ready: boolean; stamp: string | null; method: "sft" | "dpo" | null; rows: Record<Part, number>
+  distribution?: Distribution; dataReview?: DataReview
   stats: Record<"train" | "practice", Stats>; issues: Issue[]
 }
 

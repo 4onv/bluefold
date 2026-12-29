@@ -174,7 +174,7 @@ jobs:
           - area: tools and experiments
             suites: >-
               auto-improve code-experiments tool-integrations extra-tools remote-jobs
-              training-integrations training-hardware inference-range inference-live
+              training-integrations training-lab training-hardware inference-range inference-live
               inference-local kernel-profile gpu-topology
     steps:
       - uses: actions/checkout@v7

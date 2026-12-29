@@ -1,5 +1,14 @@
 # Post-training
 
+## Choose a starting point
+
+| Goal | Open |
+| --- | --- |
+| Clean multiple exports or map unfamiliar columns | [New run → Prepare data](training-preparation.md) |
+| Prepare a portable SFT, preference or reward model job | [Build recipe](training-recipes.md) |
+| Test how reward weights change the preferred completion | [Inspect rollouts → Try reward mix](training-reward-analysis.md) |
+| Compare new hyperparameters with previous attempts | [Plan sweep](#plan-a-parameter-sweep) |
+
 ## Inspect a run without training
 
 Switch to **Post-training** and choose **Home → Analyze training → Explore example**. Saved runs also appear in [Experiments](desktop.md#experiments). The simulated receipt assistant uses supervised fine-tuning (SFT) with LoRA. You can inspect it offline without a model or GPU.
@@ -114,6 +123,14 @@ If automatic detection finds mixed examples, separate the data or choose a metho
 
 Checks run locally. The final audit accepts up to 20,000 rows and 500 MB per split, with a 4 MiB record limit. Folder and Parquet imports have a 128 MiB limit. Remote copies have a 64 MiB limit per file. You can also use JSON arrays or TSV for individual splits. See [training examples from an agent](eval.md#send-corrections-to-train) to start with reviewed corrections.
 
+### Compare data distributions
+
+Open **Compare data distributions** after a successful check. Switch between prompts, answers and, for DPO, rejected answers. Each bar shows the share of that split in a character band, with upper limits of 64, 256, 1,024 and 4,096, plus a final band for longer text. The gap is half the sum of absolute differences in those shares. Treat a gap on a small practice set as a reason to inspect coverage. Actual token limits depend on your tokenizer and template.
+
+For DPO, check how often chosen answers are longer, shorter or the same length. A skew can warrant a [length bias check](https://arxiv.org/abs/2403.19159). Bluefold flags pairs with at least 90% Jaccard overlap between sets of three-character sequences after case folding and whitespace normalization. It lists up to five row numbers per split for local review. The similarity scan skips answers over 4,096 characters and uses a budget of four million characters per split. Length statistics still cover all valid pairs. A single changed number or negation may explain the preference. The check never removes pairs.
+
+**Ask about data** previews the aggregate statistics for an optional agent review. Approve the exact summary to request an observation, an inspection, an experiment and a rejection criterion. File paths, row numbers, examples and test measurements stay out of the request. A change to any split invalidates the preview.
+
 ## Open your own run
 
 - Under **Train → Watch**, open a training folder, log or recipe. Watch follows TensorBoard, MLflow, Trackio, `trainer_state.json`, and JSON Lines or CSV metrics with a step number. For multiple runs, choose **Analyze** beside one run. The charts can show up to five together. **Keep as a run** needs a loss series and retains supported extra metrics at their original steps. Keep the source log for fields the explorer does not recognize.
@@ -146,6 +163,18 @@ Use **Copy experiment plan** to take the measurements, proposed value, known fix
 Choose **Plan a trial** on an eligible run, or **Review trial** to start from a suggested change. Edit the step budget, initial learning rate or batch size. Review the old and new values and select **Create draft**. Changing batch size preserves the step budget, so the total number of examples seen can change. All other settings stay fixed. Bluefold checks the original job, dependencies and data before drafting. Choose **Start training** separately. Once both linked runs finish, the report compares available practice scores and loss if the model revision, data, method, tool version, device and other settings match.
 
 Drafts require a finished, failed or stopped local job created in Bluefold with a supported trainer version. External logs, remote runs and the example cannot create local drafts. For multiple jobs, **Train → Plan runs → Plan and train** starts training within your run and time limits using a fixed plan or your agent.
+
+## Plan a parameter sweep
+
+On an eligible local baseline, select **Plan sweep**. Choose a goal and use suggested values or enter up to eight values for one parameter. For example, set **Rows per step** to `2, 4, 8`. If the baseline uses four and you previously tried two, only eight remains. Check the planned steps and batch size before creating drafts. Every candidate changes one parameter from the same baseline, so the total number of training rows seen can change.
+
+Like an [Optuna grid](https://optuna.readthedocs.io/en/stable/reference/samplers/generated/optuna.samplers.GridSampler.html), the values are explicit. Bluefold tests one variable at a time and reserves prior attempts, including failures and unfinished trials. A different system prompt or chat template makes a separate experiment. This planner runs locally without Optuna.
+
+Choose **Ask agent to choose** to review exactly what the selected agent will receive. When available, the summary includes paired hardware readings from comparable runs. The agent can recommend a listed candidate or defer until there is more evidence. Compare its hypothesis with the stated check and rejection criteria. Use **Select agent pick** or check the candidates yourself. **Create selected drafts** creates jobs without launching them. Open a draft to start it. The source job, history and evidence are checked again before drafting. Refresh the plan if they change.
+
+Use **Experiment memory** to track outcomes. Compare practice fixes and regressions against the same baseline. For speed or memory, compare on the same device with similar sequence lengths and warmup. A smaller batch may reduce memory while slowing training. Reserve the final test for verification.
+
+For an external log or remote mirror, **Ask my agent → Review in Code** carries the reviewed investigation into a code task. Select the relevant files and review the next request before sending it. Re-run the external trainer separately and compare the candidate log with the baseline.
 
 ## Compare practice answers
 

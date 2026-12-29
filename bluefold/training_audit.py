@@ -8,6 +8,7 @@ import stat
 from collections import Counter
 from pathlib import Path
 
+from . import training_distribution
 from .convert import has_preferences, split_label
 from .engine import Problem, data
 from .engine.api import call
@@ -117,7 +118,7 @@ def _p95(lengths):
     return sorted(lengths)[-1 - len(lengths) // 20] if lengths else 0
 
 
-def _scan(path, split, method, previous, content):
+def _scan(path, split, method, previous, content, profiles):
     """Keep only counts, lengths and fingerprints. Never compute a distribution of test answers."""
     detect = method is None and split != "test"
     pair = method == "dpo" and split != "test"
@@ -136,6 +137,7 @@ def _scan(path, split, method, previous, content):
     ids, prompts, preferences = set(), set(), set()
     targets, frequencies = {}, Counter()
     inputs, outputs = [], []
+    distribution = training_distribution.Preferences()
     count = 0
     try:
         for n, record in enumerate(_records(path, content), 1):
@@ -175,6 +177,7 @@ def _scan(path, split, method, previous, content):
             target = digest(answer.strip())
             if pair:
                 # Several rankings for a prompt are legal. Flag direct contradictions only.
+                distribution.observe(answer, row.rejected, n)
                 other = digest(row.rejected.strip())
                 if (key, other, target) in preferences:
                     add("conflict", n)
@@ -198,6 +201,7 @@ def _scan(path, split, method, previous, content):
         add("small", count=count)
     if split == "test":
         return count, None, findings.values(), method
+    profiles[split] = distribution.summary(inputs, outputs)
     valid = len(outputs)
     top = max(frequencies.values(), default=0)
     if valid >= 10 and top / valid >= 0.8:
@@ -218,18 +222,54 @@ def training_data_audit(train, practice, method="sft", test=None):
     if method == "auto":
         method = None
     rows, stats, issues = {"test": 0}, {}, []
-    previous, fingerprints = set(), []
+    previous, fingerprints, profiles = set(), [], {}
     for split, path in (("train", train), ("practice", practice), ("test", test)):
         if split == "test" and path is None:
             fingerprints.append(None)
             continue
         content = hashlib.sha256()
-        rows[split], summary, found, method = _scan(path, split, method, previous, content)
+        rows[split], summary, found, method = _scan(path, split, method, previous, content, profiles)
         fingerprints.append(content.hexdigest())
         if split != "test":
             stats[split] = summary
         issues.extend(found)
     issues.sort(key=lambda issue: issue["severity"] == "warning")
     ready = method is not None and not any(i["severity"] == "error" for i in issues)
-    return dict(method=method, ready=ready, stamp=digest([method, *fingerprints]) if ready else None,
-                rows=rows, stats=stats, issues=issues)
+    report = dict(method=method, ready=ready, stamp=digest([method, *fingerprints]) if ready else None,
+                rows=rows, stats=stats, issues=issues,
+                distribution=training_distribution.compare(profiles) if ready else None)
+    if ready:
+        message = _review_message(report)
+        report["dataReview"] = dict(message=message, stamp=digest([report["stamp"], message]))
+    return report
+
+
+def _review_message(report):
+    profile = report["distribution"]
+    facts = {key: {name: {k: v for k, v in stats.items() if k != "rows"}
+                   for name, stats in profile[key].items()} for key in ("train", "practice")}
+    facts.update(method=report["method"], bandUpperEdges=profile["edges"], totalVariation=profile["gaps"])
+    return ("Review training and practice data distributions. Use only these aggregates. Lengths are characters, "
+            "bands use inclusive upper bounds and the last band is open. For preference pairs longer means chosen "
+            "is longer than rejected. Similar counts pairs with character trigram Jaccard overlap of at least 0.90 "
+            "among checked pairs. Flag one measured difference and its uncertainty. Never infer label correctness "
+            "from length or overlap. Propose one specific inspection, a controlled experiment and a rejection criterion. "
+            "Use only observation, inspection, experiment and check. Do not issue commands.\n\n"
+            + json.dumps(facts, indent=2, allow_nan=False))
+
+
+@call
+def review_training_data(project, train, practice, method, stamp, agent, test=None, model=None, effort=None, approved=False):
+    """Review approved counts and lengths only. Never send test statistics, filenames or row numbers."""
+    from . import diagnosis, traces
+
+    if approved is not True:
+        raise Problem("Review the data summary before sharing it.", "needs_permission")
+    report = training_data_audit(train, practice, method, test)
+    packet = report.get("dataReview")
+    if not packet or packet["stamp"] != stamp:
+        raise Problem("Training data changed. Check the files and review the new summary.", "not_ready")
+    fields = ("observation", "inspection", "experiment", "check")
+    schema = diagnosis._object(**dict.fromkeys(fields, diagnosis.TEXT))
+    result = diagnosis._request(Path(project).resolve(), packet, stamp, packet["message"], agent, model, effort, schema, "analysis")
+    return {k: traces.field(result[k], 900, "a short explanation", multiline=True) for k in fields}
