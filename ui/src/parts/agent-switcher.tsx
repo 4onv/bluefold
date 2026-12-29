@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from "react"
 import { Bot, ChevronDown, RefreshCw } from "lucide-react"
 import { Popover } from "radix-ui"
 import { call, Problem, useAction, useCall, type Agent, type AgentAccountsState, type Choices } from "@/api"
@@ -345,7 +345,9 @@ const fieldRow = "grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x
 const hint = "text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere]"
 
 /** This control only appears at an explicit request surface. Opening the app does not start a program. */
-export function AgentFields({ task, label, disabled, defer = false }: { task: TaskAgent; label: string; disabled: boolean; defer?: boolean }) {
+export function AgentFields({ task, label, disabled, defer = false, triggerRef }: {
+  task: TaskAgent; label: string; disabled: boolean; defer?: boolean; triggerRef?: Ref<HTMLButtonElement>
+}) {
   const { agents, discover, choose, selected, preference, ready, busy, looking, stale, error, title, reading, read, choice, names } = task
   // Opening a selection automatically must not start a CLI or probe model servers.
   const [opened, setOpened] = useState(false)
@@ -361,7 +363,7 @@ export function AgentFields({ task, label, disabled, defer = false }: { task: Ta
   const description = [title, detail, stale ? "Unavailable" : limit && `${limit.name} · ${Math.round(limit.used)}% used`].filter(Boolean).join(" · ")
   return <Popover.Root onOpenChange={open => { if (open) setOpened(true) }}>
     <Popover.Trigger asChild>
-      <Button type="button" size="sm" variant="ghost" disabled={disabled} aria-label={label + " agent"} aria-description={description}
+      <Button ref={triggerRef} type="button" size="sm" variant="ghost" disabled={disabled} aria-label={label + " agent"} aria-description={description}
         title={description} className="group w-fit max-w-full min-w-0 gap-1.5 px-1.5 font-normal data-[state=open]:bg-control-hover">
         <Bot aria-hidden="true" className="text-muted-foreground" />
         <span className={cn("max-w-40 truncate", (stale || error) && "text-warning")}>{display}</span>

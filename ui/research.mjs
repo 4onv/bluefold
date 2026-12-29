@@ -111,7 +111,20 @@ sys.path.insert(0, sys.argv[1])
 from bluefold import server
 ${live ? "" : fixture}
 server.serve(None, 0, False)`
-const env = { PATH: "/usr/bin:/bin", HOME: place, USERPROFILE: place, BLUEFOLD_HOME: home, HF_HOME: join(place, "hf"), UV_OFFLINE: "1" }
+// A wrapper whose advertised options differ from its underlying CLI. Its help
+// contains misleading login and quota terms, none of which should reach the reader.
+if (!live) writeFileSync(join(place, "gemini"), `#!/bin/sh
+case "$1" in
+  --version) echo 0.16.0 ;;
+  --help) echo '--approval-mode --output-format --skip-trust' ;;
+  *) echo 'Unknown arguments: skip-trust, skipTrust
+Usage: gemini [options]
+  --resume    Resume a previous session
+  --help      Help with authentication and quota' >&2
+     exit 1 ;;
+esac
+`, { mode: 0o700 })
+const env = { PATH: place + ":/usr/bin:/bin", HOME: place, USERPROFILE: place, BLUEFOLD_HOME: home, HF_HOME: join(place, "hf"), UV_OFFLINE: "1" }
 let browser, page, server
 function startServer() {
   server = spawn(join(root, ".venv/bin/python"), ["-c", script, root], { cwd: place, env })
@@ -139,9 +152,13 @@ try {
   browser = await chromium.launch()
   page = await browser.newPage({ viewport: { width: 1250, height: 820 }, colorScheme: "light" })
   const calls = [], errors = [], questions = []
+  const expectedFailures = new Set()
   page.setDefaultTimeout(live ? 38000 : 8000)
   page.on("pageerror", e => errors.push(e.message))
-  page.on("response", response => { if (response.status() >= 400) errors.push(new URL(response.url()).pathname) })
+  page.on("response", response => {
+    if (response.status() === 400 && expectedFailures.delete(response.request())) return
+    if (response.status() >= 400) errors.push(new URL(response.url()).pathname)
+  })
   await page.route("**/*", route => {
     const url = new URL(route.request().url())
     if (url.origin !== new URL(address).origin) { errors.push("external request"); return route.abort() }
@@ -174,16 +191,16 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name)
     assert.ok(await assistant.evaluate(el => el.clientWidth >= el.scrollWidth && el.getBoundingClientRect().bottom <= innerHeight + 1), name)
   }
-  const chooseReviewer = async label => {
+  const chooseReviewer = async (label, name = "Test reviewer") => {
     await button(label + " agent").click()
     const options = page.getByRole("dialog", { name: label + " options" })
     const agent = options.getByRole("combobox", { name: label + " agent", exact: true })
     await agent.click()
-    await page.getByRole("option", { name: "Test reviewer" }).click()
-    await agent.filter({ hasText: "Test reviewer" }).waitFor()
+    await page.getByRole("option", { name: name }).click()
+    await agent.filter({ hasText: name }).waitFor()
     await page.keyboard.press("Escape")
     await options.waitFor({ state: "detached" })
-    await button(label + " agent").filter({ hasText: "Test reviewer" }).waitFor()
+    await button(label + " agent").filter({ hasText: name }).waitFor()
   }
   const shot = async name => {
     if (screens) await page.screenshot({ path: join(screens, name + ".png") })
@@ -398,15 +415,60 @@ try {
     await assistant.getByRole("button", { name: "Explain", exact: true }).click()
     assert.ok((await composer.inputValue()).trim())
     assert.equal(questions.length, 0)
-    await chooseReviewer("Reading")
+    await chooseReviewer("Reading", "Gemini CLI")
     const request = "Why keep the tasks fixed?"
     await composer.fill(request)
     assert.equal(questions.length, 0)
+    const recipient = { agent: "reviewer", model: null, effort: null }
+    const firstRequest = { ...recipient, quote: passage, question: request, history: [] }
+    const alert = assistant.getByRole("alert")
+    const retry = alert.getByRole("button", { name: "Try again", exact: true })
+    const network = { code: "agent_network", error: "Test reviewer couldn’t connect. Check your connection and try again." }
+    async function failOnce(problem, expected, submit) {
+      const before = questions.length
+      const mocked = []
+      await page.route(new URL("/api/ask_reading_passage", address).href, async route => {
+        expectedFailures.add(route.request())
+        mocked.push(route.request().postDataJSON())
+        if (!problem.code) return route.fulfill({ response: await route.fetch() })
+        return route.fulfill({ status: 400, json: { detail: null, link: null, ...problem } })
+      }, { times: 1 })
+      await submit()
+      await alert.filter({ hasText: problem.error }).waitFor()
+      assert.deepEqual(mocked, [expected])
+      assert.equal(expectedFailures.size, 0)
+      assert.equal(questions.length, before, "A failed request must not be replayed")
+      assert.equal(await composer.inputValue(), expected.question)
+      assert.equal(await assistant.locator("blockquote").textContent(), expected.quote)
+    }
+    await failOnce({ error: "Bluefold can’t use this version of Gemini CLI." }, { ...firstRequest, agent: "gemini" }, () => send.click())
+    assert.doesNotMatch(await alert.innerText(), /--skip-trust|substring not found|exit code/)
+    assert.match(await alert.getByRole("link", { name: "How to update" }).getAttribute("href"), /^https:\/\/geminicli\.com\//)
+    await page.emulateMedia({ colorScheme: "dark" })
+    await page.waitForSelector("html.dark")
+    await readerShot("reader-agent-incompatible")
+    await alert.getByText("Technical details").click()
+    assert.match(await alert.innerText(), /Unsupported option: --skip-trust/)
+    assert.doesNotMatch(await alert.innerText(), /--resume|quota|substring not found|exit code/)
+    await page.emulateMedia({ colorScheme: "light" })
+    await page.waitForSelector("html:not(.dark)")
+    await alert.getByRole("button", { name: "Change agent", exact: true }).click()
+    const options = page.getByRole("dialog", { name: "Reading options" })
+    const picker = options.getByRole("combobox", { name: "Reading agent", exact: true })
+    await picker.click()
+    await page.getByRole("option", { name: "Test reviewer" }).click()
+    await picker.filter({ hasText: "Test reviewer" }).waitFor()
+    await alert.waitFor({ state: "detached" })
+    await page.keyboard.press("Escape")
+    await options.waitFor({ state: "detached" })
+    assert.equal(await composer.inputValue(), request)
+    assert.equal(questions.length, 0, "Opening the agent picker must not send the passage")
+    await failOnce(network, firstRequest, () => send.click())
     const next = "What counts as a regression?"
     let finish
     const hold = new Promise(resolve => { finish = resolve })
     await page.route("**/api/ask_reading_passage", async route => { await hold; await route.fallback() }, { times: 1 })
-    await send.click()
+    await retry.click()
     const follow = assistant.getByRole("textbox", { name: "Follow-up message" })
     try {
       await follow.fill(next)
@@ -415,13 +477,16 @@ try {
       assert.equal(await assistant.getByRole("button", { name: "Steer", exact: true }).count(), 0, "A custom command has no live input")
     } finally { finish() }
     await assistant.getByText(explanation).waitFor()
-    const recipient = { agent: "reviewer", model: null, effort: null }
-    assert.deepEqual(questions, [{ ...recipient, quote: passage, question: request, history: [] }])
+    assert.deepEqual(questions, [firstRequest])
+    assert.equal(await alert.count(), 0)
     assert.equal(await composer.inputValue(), next, "A queued follow-up becomes an editable draft")
-    await composer.press("ControlOrMeta+Enter")
+    const second = { ...recipient, quote: passage, question: next, history: [{ question: request, answer: explanation }] }
+    await failOnce(network, second, () => composer.press("ControlOrMeta+Enter"))
+    await assistant.getByText(explanation).waitFor()
+    await retry.click()
     await assistant.getByText(followUp).waitFor()
-    assert.deepEqual(questions[1], { ...recipient, quote: passage, question: next,
-      history: [{ question: request, answer: explanation }] })
+    assert.deepEqual(questions, [firstRequest, second])
+    assert.equal(await alert.count(), 0)
     await page.waitForFunction(text => [...(CSS.highlights.get("reader-passage") ?? [])][0]?.toString() === text, passage)
     await page.emulateMedia({ colorScheme: "dark" })
     await page.waitForSelector("html.dark")

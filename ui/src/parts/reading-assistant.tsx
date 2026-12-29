@@ -14,7 +14,7 @@ import { useReadingAnnotations } from "@/parts/reading-annotations"
 import { captureExcerpt, locateExcerpt, readerMarks, sourceRoot, type EvidenceProps, type ExcerptInput } from "@/parts/excerpt"
 import { usePreferences } from "@/parts/preferences"
 import type { Paper, Post } from "@/parts/research"
-import { ProblemNote } from "@/parts/state"
+import { ReadingProblem } from "@/parts/reading-problem"
 import { useWorkspaceField } from "@/parts/workspace-memory"
 import { useNativeWindows } from "@/platform"
 
@@ -185,6 +185,7 @@ function Assistant(props: Source & {
   const quote = useRef<HTMLQuoteElement>(null)
   const fresh = useRef<ExcerptInput>(undefined)
   const input = useRef<HTMLTextAreaElement>(null)
+  const picker = useRef<HTMLButtonElement>(null)
   const log = useRef<HTMLDivElement>(null)
   const open = tab === "agent"
   const busy = !!asking
@@ -241,8 +242,8 @@ function Assistant(props: Source & {
     const box = log.current
     if (!box) return
     const latest = box.querySelector<HTMLElement>("[data-exchange]:last-child")
-    box.scrollTop = latest ? latest.offsetTop - 12 : 0
-  }, [turns, busy, open])
+    box.scrollTop = problem ? box.scrollHeight : latest ? latest.offsetTop - 12 : 0
+  }, [turns, busy, open, problem])
   useEffect(() => {
     if (!open) return
     function escape(event: KeyboardEvent) {
@@ -288,7 +289,7 @@ function Assistant(props: Source & {
     }
   }
   function suggest(text: string) {
-    update({ draft: text })
+    update({ draft: text, problem: undefined })
     setEngaged(true)
     input.current?.focus({ preventScroll: true })
   }
@@ -380,7 +381,8 @@ function Assistant(props: Source & {
           <p dir="auto" className="max-w-[92%] justify-self-end rounded-xl rounded-br-sm bg-(--selection-tint) px-3 py-2 whitespace-pre-wrap">{question}</p>
           <p role="status" className="text-xm text-muted-foreground">Asking {asking}…</p>
         </div>}
-        <ProblemNote problem={problem ?? null} className="mt-4" />
+        {problem && <ReadingProblem problem={problem} task={task} picker={picker} retry={canSend ? send : undefined}
+          clear={() => update({ problem: undefined })} />}
       </div>
       {live ? <div className="assistant-footer max-h-[65%] overflow-y-auto">
         <TurnInput turn={live} limit={1500} steerLimit={1500 - question.length} />
@@ -388,7 +390,7 @@ function Assistant(props: Source & {
         {question.length > 1500 && <p role="alert" className="mb-1 text-xs text-destructive">Shorten your question to 1,500 characters.</p>}
         <div className="assistant-compose">
           <Textarea ref={input} aria-label="Ask about this passage" dir="auto" placeholder={turns.length ? "Ask a follow-up…" : "Ask about this passage…"}
-            maxLength={1500} value={draft} readOnly={busy} onChange={e => update({ draft: e.target.value })}
+            maxLength={1500} value={draft} readOnly={busy} onChange={e => update({ draft: e.target.value, problem: undefined })}
             onFocus={() => setEngaged(true)} onKeyDown={e => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing && !e.repeat) {
                 e.preventDefault()
@@ -396,7 +398,7 @@ function Assistant(props: Source & {
               }
             }} />
           <div className="flex min-w-0 items-center justify-between gap-2 px-1.5 pb-1.5">
-            <AgentFields task={task} label="Reading" disabled={busy} defer={!engaged} />
+            <AgentFields triggerRef={picker} task={task} label="Reading" disabled={busy} defer={!engaged} />
             <Button aria-label="Send question" title="Send question (⌘/Ctrl + Enter)" size="icon-sm" className="rounded-full"
               disabled={!canSend} loading={busy} onClick={send}><ArrowUp /></Button>
           </div>

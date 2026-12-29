@@ -25,6 +25,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -252,19 +253,89 @@ def antigravity_ask(path, folder, prompt, schema, model, effort=None, *, role=RO
     return command, json.dumps({"event": "user", "message": {"content": f"{role}\n\n{prompt}"}}) + "\n", read
 
 
+def _gemini_incompatible(detail):
+    return Problem("Bluefold can’t use this version of Gemini CLI. Update Gemini CLI or choose another agent.",
+                   "agent_incompatible", detail=detail, link="https://geminicli.com/docs/faq/#how-do-i-update-gemini-cli-to-the-latest-version")
+
+
+@lru_cache(maxsize=8)
+def _gemini_options(path, modified_ns):
+    """Probe once per installation/update, before passing the CLI any user text."""
+    code, help_text = text_of(path, "--help")
+    if code != 0:
+        raise Problem("Gemini CLI could not start. Check its installation in Agents.", "agent_failed")
+    flags = frozenset(re.findall(r"(?<!\S)--[\w-]+", help_text))
+    required = {"--output-format", "--approval-mode"}
+    if not required <= flags:
+        raise _gemini_incompatible("Missing " + ", ".join(sorted(required - flags)))
+    return flags
+
+
 def gemini_ask(path, folder, prompt, schema, model, effort=None, *, role=ROLE):
     """https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/headless.md and docs/reference/configuration.md (tools.core)"""
+    flags = _gemini_options(path, os.stat(path).st_mtime_ns)
     (folder / ".gemini").mkdir()
-    (folder / ".gemini/settings.json").write_text(json.dumps({"tools": {"core": []}}))
-    command = [path, "--output-format", "json", "--approval-mode", "default", "--skip-trust", *(["--model", model] if model else []), "-p", "Follow the message above."]
+    (folder / ".gemini/settings.json").write_text(json.dumps({
+        "tools": {"core": [], "enableHooks": False, "discoveryCommand": "", "callCommand": ""},
+        "experimental": {"codebaseInvestigatorSettings": {"enabled": False}},
+        "mcp": {"serverCommand": ""},
+    }))
+    command = [path, "--output-format", "json", "--approval-mode", "default"]
+    # Newer CLIs need trust for our empty temporary directory. 0.16 rejects this flag.
+    if "--skip-trust" in flags:
+        command.append("--skip-trust")
+    if "--extensions" in flags:
+        command.extend(["--extensions", "none"])
+    if "--allowed-mcp-server-names" in flags:
+        # An empty allowlist means all servers in some versions.
+        command.extend(["--allowed-mcp-server-names", "bluefold-none-" + os.urandom(12).hex()])
+    if model:
+        command.extend(["--model", model])
+    command.extend(["-p", "Follow the message above."])
 
     def read(out):
-        said = json.loads(out[out.index("{") : out.rindex("}") + 1])
-        if said.get("error"):
-            raise Problem(str(said["error"].get("message") or said["error"]), "agent_failed")
+        said = found_json(out)
+        if said.get("error") or not isinstance(said.get("response"), str):
+            raise Problem("Gemini CLI did not return an answer.", "agent_reply")
         return found_json(said.get("response")), None, None, None
 
     return command, with_schema(prompt, schema, role=role), read
+
+
+def _gemini_problem(stdout, stderr, code):
+    """Gemini writes flag errors followed by help, or a JSON error on either stream.
+
+    Only expose recognized causes. CLI output can include private passages and paths.
+    """
+    messages = []
+    for stream in (stderr, stdout):
+        if not stream.strip():
+            continue
+        with contextlib.suppress(Problem):
+            error = found_json(stream).get("error")
+            if error:
+                messages.append(str(error))
+                continue
+        if code:
+            messages.append(re.split(r"(?im)^\s*usage:\s*gemini\b", stream, maxsplit=1)[0][:2000])
+    reason = "\n".join(messages)
+    flag = re.search(r"""(?:unknown|unrecognized|unexpected) (?:arguments?|options?|flags?)[: ]+\s*['"]*(?:--)?([\w-]+)""", reason, re.I)
+    if flag:
+        option = "--" + flag[1].lstrip("-")
+        detail = f"Unsupported option: {option}" if option in {"--skip-trust", "--output-format", "--approval-mode", "--model", "--extensions", "--allowed-mcp-server-names"} else None
+        return _gemini_incompatible(detail)
+    if re.search(r"UNSUPPORTED_CLIENT|IneligibleTierError", reason, re.I):
+        return Problem("This Google account can’t use Gemini CLI. Choose another agent or check your plan in Agents.", "agent_plan")
+    if re.search(r"set an auth method|not logged in|please (?:log|sign) in|unauthenticated|invalid api key|api_key_invalid|\b401\b", reason, re.I):
+        return Problem("Gemini CLI needs a valid sign-in. Run gemini in Terminal to sign in, then refresh Agents.", "agent_signed_out")
+    if ACCOUNT_LIMIT.search(reason) or re.search(r"\b429\b|RESOURCE_EXHAUSTED|too many requests|rate.limit exceeded", reason, re.I):
+        return Problem("Gemini CLI reached a usage limit. Wait for it to reset or choose another agent.", "agent_limit")
+    if re.search(r"fetch failed|network error|timed? ?out|ENOTFOUND|ECONNRESET|ECONNREFUSED|EAI_AGAIN", reason, re.I):
+        return Problem("Gemini CLI couldn’t connect. Check your connection and try again.", "agent_network")
+    if not code and not reason:
+        return Problem("Gemini CLI returned an unreadable answer. Try again or choose another agent.", "agent_reply")
+    return Problem("Gemini CLI stopped before returning an answer. Test the connection in Agents.", "agent_failed",
+                   detail=f"Gemini CLI exited with code {code}." if code else None)
 
 
 AGENTS = {
@@ -715,7 +786,7 @@ def _ask(id, prompt, schema, model, keep_out, check, seconds, effort, role, use,
             from . import choices
 
             choices.forget(id)
-        if getattr(e, "code", "agent_failed") in ("agent_reply", "agent_failed"):  # it may have cost something, also when it was stopped, and nobody said how much
+        if getattr(e, "code", "agent_failed") in ("agent_reply", "agent_failed", "agent_network"):  # it may have cost something, also when it was stopped, and nobody said how much
             spent.note(id, a["name"], model, effort, None, None, round(time.monotonic() - began, 1), use, answered=False)
         raise
     spent.note(id, a["name"], said["model"], effort, said["inputTokens"], said["outputTokens"], said["seconds"], use)
@@ -773,9 +844,13 @@ def question(id, a, prompt, schema, model, keep_out, check, seconds, effort, rol
             if child.poll() is None:
                 programs.end(child)
         said, complaint = (f.read_text(encoding="utf-8", errors="replace") for f in (out, err))
+        if id == "gemini" and child.returncode:
+            raise _gemini_problem(said, complaint, child.returncode)
         try:
             answer, tokens_in, tokens_out, by = read(said)
         except (ValueError, KeyError, TypeError, AttributeError, OSError, Problem) as e:
+            if id == "gemini":
+                raise _gemini_problem(said, complaint, child.returncode) from None
             text = f"{e} {complaint} {said if child.returncode else ''}"
             detail = scrub("\n".join((complaint or said).splitlines()[-8:]))
             if profile and ACCOUNT_LIMIT.search(f"{e} {complaint}".strip()):

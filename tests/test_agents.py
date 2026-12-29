@@ -30,6 +30,13 @@ if joined == "features list":
     print("shell_tool stable true\\nview_image stable true\\nnew_thing stable true"); sys.exit()
 if joined == "exec --help":
     print("" if mood == "old" else "  --effort <LEVEL>"); sys.exit()
+if name == "gemini" and joined == "--help":
+    assert not sys.stdin.read()
+    if mood == "legacy":
+        print("-p, --prompt"); sys.exit()
+    print("-o, --output-format json\\n  --approval-mode\\n  --allowed-mcp-server-names\\n  --extensions")
+    if mood == "modern": print("  --skip-trust")
+    sys.exit()
 said = json.loads((here / "said.json").read_text()) if (here / "said.json").exists() else {{}}
 if joined in ("models", "about --format json", "usage --output-format json"):
     print(said.get(argv[0], "")); sys.exit()
@@ -46,6 +53,22 @@ if name == "claude" and "--input-format" in argv or joined == "app-server":
     (here / "finished").touch()
     sys.exit()
 text = sys.stdin.read()
+if name == "gemini":
+    settings = json.loads(pathlib.Path(".gemini/settings.json").read_text())
+    assert settings["tools"]["core"] == [] and settings["experimental"]["codebaseInvestigatorSettings"]["enabled"] is False
+    with (here / "gemini-calls").open("a") as f: print("asked", file=f)
+    if mood == "unsupported":
+        print("Unknown arguments: skip-trust, skipTrust\\nUsage: gemini [options]\\n" + "  --resume PRIVATE\\n" * 30, file=sys.stderr)
+        sys.exit(1)
+    if mood in ("noauth", "network", "invalid", "plan"):
+        error = dict(noauth="Please set an Auth method in your /home/PRIVATE/.gemini/settings.json",
+                     network="fetch failed PRIVATE", invalid="unknown: PRIVATE", plan="IneligibleTierError UNSUPPORTED_CLIENT")[mood]
+        print("Warning: PRIVATE\\n" + json.dumps(dict(error=dict(message=error))), file=sys.stderr)
+        sys.exit(1)
+    if mood == "malformed":
+        print("PRIVATE invalid answer"); sys.exit()
+    if mood == "json-error":
+        print(json.dumps(dict(error=dict(message="RESOURCE_EXHAUSTED PRIVATE")))); sys.exit()
 (here / f"{{name}}.json").write_text(json.dumps(dict(argv=argv, text=text, cwd=os.getcwd(), files=sorted(str(p.relative_to(".")) for p in pathlib.Path(".").rglob("*") if p.is_file()), env=dict(os.environ))))
 if mood == "slow": import time; time.sleep(60)
 if mood == "limit": print("You've hit your usage limit. Contact somebody@example.com", file=sys.stderr); sys.exit(1)
@@ -216,3 +239,42 @@ def test_closed_folders(tmp_path):
     words, complete = agents.fence([tmp_path, os.path.expanduser("~")])  # its own sign-in is in there
     assert not complete and len(words) == 3
     assert agents.fence([os.path.expanduser("~")]) == ([], False)
+
+
+@pytest.mark.parametrize("version", ["0.16", "modern"])
+def test_gemini_probes_before_sending_and_only_passes_supported_options(programs, version):
+    (programs / "mood").write_text(version)
+    assert agents.ask("gemini", "PRIVATE", agents.HELLO, model="some-model")["answer"] == ANSWER
+    args = called(programs, "gemini")["argv"]
+    assert ("--skip-trust" in args) == (version == "modern")
+    assert args[args.index("--output-format") + 1] == "json"
+    assert args[args.index("--approval-mode") + 1] == "default"
+    assert args[args.index("--extensions") + 1] == "none"
+    assert args[args.index("--allowed-mcp-server-names") + 1].startswith("bluefold-none-")
+    assert (programs / "gemini-calls").read_text().splitlines() == ["asked"]
+
+
+@pytest.mark.parametrize("mood,code,message", [
+    ("legacy", "agent_incompatible", "Update Gemini CLI"),
+    ("unsupported", "agent_incompatible", "Update Gemini CLI"),
+    ("noauth", "agent_signed_out", "Terminal"),
+    ("network", "agent_network", "connection"),
+    ("json-error", "agent_limit", "usage limit"),
+    ("malformed", "agent_reply", "unreadable"),
+    ("invalid", "agent_failed", "Test the connection"),
+    ("plan", "agent_plan", "Google account"),
+])
+def test_gemini_failures_explain_recovery_without_help_or_private_text(programs, mood, code, message):
+    (programs / "mood").write_text(mood)
+    with pytest.raises(Problem, match=message) as error:
+        agents.ask("gemini", "PRIVATE", agents.HELLO)
+    assert error.value.code == code
+    if mood == "unsupported":
+        assert error.value.detail == "Unsupported option: --skip-trust"
+    public = json.dumps(error.value.as_dict())
+    assert not any(s in public for s in ("PRIVATE", "substring not found", "Usage: gemini", "--resume"))
+    calls = programs / "gemini-calls"
+    if mood == "legacy":
+        assert not calls.exists()
+    else:
+        assert calls.read_text().splitlines() == ["asked"]

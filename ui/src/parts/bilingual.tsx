@@ -9,7 +9,7 @@ import { AgentFields, type useTaskAgent } from "@/parts/agent-switcher"
 import { captureExcerpt, type ExcerptInput } from "@/parts/excerpt"
 import { activePane } from "@/parts/reading-desk"
 import type { Paper, Post } from "@/parts/research"
-import { ProblemNote } from "@/parts/state"
+import { ReadingProblem } from "@/parts/reading-problem"
 
 type Props = {
   source: Paper | Post
@@ -92,6 +92,7 @@ export function BilingualPanel({ source, mode, container, task, open, close, exc
   const [target, setTarget] = useState<string>()
   const [pairs, setPairs] = useState(new Map<string, Translation>())
   const log = useRef<HTMLDivElement>(null)
+  const picker = useRef<HTMLButtonElement>(null)
   const result = useRef<HTMLElement>(null)
   const { run, going, problem, clear } = useAction()
   const block = blocks[index]
@@ -248,12 +249,12 @@ export function BilingualPanel({ source, mode, container, task, open, close, exc
           </div>
           <p lang={language === "zh" ? "zh-Hans" : "en"} className="whitespace-pre-wrap"><Typeset {...passage} text={pair.text} /></p>
         </section>}
-        <ProblemNote problem={problem} className="mt-3" />
+        {problem && <ReadingProblem problem={problem} task={task} picker={picker} retry={enabled ? translate : undefined} clear={clear} />}
       </>}
     </div>
     <div className="assistant-footer border-t">
       <div className="flex min-w-0 items-center justify-between gap-1">
-        <AgentFields task={task} label="Translation" disabled={going} defer />
+        <AgentFields triggerRef={picker} task={task} label="Translation" disabled={going} defer />
         <Button size="sm" disabled={!enabled} loading={going} onClick={translate}>
           {pair ? <><RefreshCw />Translate again</> : "Translate passage"}
         </Button>

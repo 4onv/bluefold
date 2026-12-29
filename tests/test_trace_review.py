@@ -131,13 +131,15 @@ def test_fixed_model_and_windows_guards(monkeypatch):
 
 @pytest.mark.parametrize("id", agents.AGENTS)
 def test_builtin_roles_do_not_leak_across_calls(id, tmp_path, monkeypatch):
-    monkeypatch.setattr(agents, "text_of", lambda *args: (0, ""))
+    program = tmp_path / id
+    program.touch()
+    monkeypatch.setattr(agents, "text_of", lambda *args: (0, "--output-format --approval-mode" if id == "gemini" else ""))
     for role in (trace_review.ROLE, agents.ROLE):
         folder = tmp_path / ("eval" if role == trace_review.ROLE else "train")
         folder.mkdir()
         message = trace_review.preview(TRACE)
         options = {"role": role} if role == trace_review.ROLE else {}
-        argv, text, _ = agents.AGENTS[id]["ask"](id, folder, message, trace_review.SCHEMA, None, **options)
+        argv, text, _ = agents.AGENTS[id]["ask"](str(program), folder, message, trace_review.SCHEMA, None, **options)
         if id == "antigravity":
             text = json.loads(text)["message"]["content"]
         assert message in text and message not in " ".join(argv)
