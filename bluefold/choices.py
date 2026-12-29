@@ -98,7 +98,8 @@ def claude(path, folder, listing):
         found = [e.get("response") for e in parsed(out) if e.get("type") == "control_response"]
         return {r.get("request_id"): r.get("response") if r.get("subtype") == "success" else None for r in found if isinstance(r, dict)}
 
-    said = answers(programs.converse(command, asked, lambda out: len(answers(out)) == len(asked), SECONDS, cwd=folder, env=agents.environment()))
+    # The CLI may still be saving a renewed login when it answers get_usage.
+    said = answers(programs.converse(command, asked, lambda out: len(answers(out)) == len(asked), SECONDS, exit_grace=3, cwd=folder, env=agents.environment()))
 
     def models():
         rows = said["models"]["models"]
@@ -236,7 +237,10 @@ def understood(read, otherwise):
 
 def of_program(id, a, path, listing, last):
     """What its program says now about the usage, and about its models if they are wanted, over what it said last."""
-    if a["account"](path)[0] is False:
+    signed_in, _ = a["account"](path)
+    if id == "claude" and signed_in is None:
+        raise Problem("Could not confirm the Claude Code sign-in. Check again in Agents.", "agent_auth_unknown")
+    if signed_in is False:
         forget(id)  # who signs in next can have another plan
         raise Problem(f"{a['name']} is not signed in. Sign in with: {a['sign_in']}", "agent_signed_out", link=a["link"])
     found = {**last, "agent": id, "program": stamp(path)}

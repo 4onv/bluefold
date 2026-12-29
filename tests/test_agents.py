@@ -19,8 +19,9 @@ mood = (here / "mood").read_text() if (here / "mood").exists() else ""
 joined = " ".join(argv)
 if argv == ["--version"]:
     print(dict(claude="2.1.300 (Claude Code)", codex="codex-cli 0.170.1").get(name, "1.2.3")); sys.exit()
-if joined == "auth status":
-    print(json.dumps(dict(loggedIn=mood != "out", authMethod="claude.ai", subscriptionType="max", email="somebody@example.com"))); sys.exit()
+if joined in ("auth status", "auth status --json"):
+    out = mood in ("out", "signed-out")
+    print(json.dumps(dict(loggedIn=not out, authMethod="none" if out else "claude.ai", subscriptionType="max", email="somebody@example.com"))); sys.exit(int(out))
 if joined in ("login status", "status"):
     print("Not logged in" if mood == "out" else dict(codex="Logged in using ChatGPT").get(name, "Logged in as somebody@example.com")); sys.exit()
 if joined == "login --status":
@@ -42,12 +43,14 @@ if name == "claude" and "--input-format" in argv or joined == "app-server":
         unknown = dict(type="control_response", response=dict(subtype="error", request_id=key, error="Unsupported")) if name == "claude" else dict(id=m.get("id"), error=dict(message="Unsupported"))
         if mood != "silent" and key != "None":
             print(json.dumps(said.get(key, unknown)), flush=True)
+    (here / "finished").touch()
     sys.exit()
 text = sys.stdin.read()
 (here / f"{{name}}.json").write_text(json.dumps(dict(argv=argv, text=text, cwd=os.getcwd(), files=sorted(str(p.relative_to(".")) for p in pathlib.Path(".").rglob("*") if p.is_file()), env=dict(os.environ))))
 if mood == "slow": import time; time.sleep(60)
 if mood == "limit": print("You've hit your usage limit. Contact somebody@example.com", file=sys.stderr); sys.exit(1)
-if mood == "expired": print("Error: 401 Unauthorized", file=sys.stderr); sys.exit(1)
+if mood in ("expired", "signed-out"): print("Error: 401 Unauthorized", file=sys.stderr); sys.exit(1)
+if mood == "timeout": print("Authentication service timed out, request id 14012", file=sys.stderr); sys.exit(1)
 if mood == "crash": print("Segmentation fault in " + os.path.expanduser("~") + "/x", file=sys.stderr); sys.exit(139)
 answer = {answer!r}
 if name == "claude":
@@ -121,6 +124,33 @@ def test_who_is_signed_in(programs):
     (programs / "mood").write_text("out")
     found = {a["id"]: a for a in api.agents()}
     assert not any(found[a]["signedIn"] for a in ("claude", "codex", "cursor", "antigravity"))
+
+
+def test_check_only_claude_without_revealing_the_profile(programs, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/private/account-42")
+    found, = api.agents(agent="claude")
+    assert found["id"] == "claude" and found["signedIn"] is True and found["customConfig"]
+    assert "account-42" not in json.dumps(found) and "somebody" not in json.dumps(found)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR")
+    assert not api.agents(agent="claude")[0]["customConfig"]
+
+
+@pytest.mark.parametrize("code, result, expected", [
+    (None, b'{"loggedIn":false}', None),
+    (-9, b'{"loggedIn":false}', None),
+    (0, b'{"loggedIn":false}', None),
+    (1, b'{"loggedIn":true}', None),
+    (1, b'{"loggedIn":"false"}', None),
+    (1, b'{"loggedIn":', None),
+    (1, b'{"loggedIn":false}', False),
+    (0, b'{"loggedIn":true,"authMethod":"claude.ai"}', True),
+])
+def test_claude_confirms_a_negative_with_a_complete_status(monkeypatch, code, result, expected):
+    # The first check missed the login. Never parse diagnostics on stderr as an account.
+    responses = iter([(1, b'{"loggedIn":false}', b''), (code, result, b'{"loggedIn":false}')])
+    monkeypatch.setattr(agents.programs, "run", lambda *a, **kw: next(responses))
+    assert agents.claude_account("claude")[0] is expected
+    assert not list(responses)
 
 
 def test_not_installed(monkeypatch):

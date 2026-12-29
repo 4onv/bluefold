@@ -21,7 +21,8 @@ const labels: Record<string, string> = {
 
 export const agentLabel = (id: string) => Object.hasOwn(labels, id) ? labels[id] : id
 
-export const readyAgent = (a: Agent) => a.kind !== "plan" && a.installed && a.signedIn !== false && a.models?.length !== 0
+export const unconfirmed = (a: Agent) => a.id === "claude" && a.installed && a.signedIn === null
+export const readyAgent = (a: Agent) => a.kind !== "plan" && a.installed && a.signedIn !== false && !unconfirmed(a) && a.models?.length !== 0
 
 /** Selecting an agent and testing its connection must use the same settings. */
 export function choiceFor(agent: Agent, preference?: Preference): Choice {
@@ -87,8 +88,8 @@ function useReadings() {
     }
   }, [discard, peek, put])
   const restore = useCallback((id: string) => {
-    if (!blocked.current.delete(id)) return
-    put(id, () => unread)
+    if (blocked.current.delete(id)) put(id, () => unread)
+    else if (id === "claude") put(id, old => old.problem?.code === "agent_auth_unknown" ? { problem: null } : {})
   }, [put])
   return { readings, peek, read, blocked, discard, restore }
 }
@@ -135,33 +136,45 @@ function useSelection() {
   const [found, setFound] = useState<Agent[]>()
   const committed = useRef<Preference>(undefined)
   const { run, going: looking, problem } = useAction()
+  const { run: check, going: checkingSignIn, problem: checkError } = useAction()
+  useEffect(() => { if (checkError) toast.error(checkError.message) }, [checkError])
   const write = useAction(), writes = useRef(Promise.resolve())
   const { readings, peek, read, blocked, discard, restore } = useReadings()
   // A failed request can tell us that an account is no longer available before the next discovery.
   const agents = found?.map(a => {
     const code = readings[a.id]?.problem?.code
     if (code === "agent_signed_out") return { ...a, signedIn: false, account: null }
+    if (code === "agent_auth_unknown") return { ...a, signedIn: null, account: null }
     if (code === "agent_missing") return { ...a, installed: false, account: null }
     return a
   })
   const requested = useRef(false)
-  const discover = useCallback((refresh = false) => {
-    if (windows || (requested.current && !refresh)) return
+  const checking = useRef<symbol | null>(null)
+  const discover = useCallback((refresh = false, only?: string) => {
+    if (windows || (requested.current && !refresh) || (only && checking.current)) return
     requested.current = true
+    const turn = checking.current = Symbol()
     const retry = new Set(blocked.current)
-    void run(async () => {
-      const agents = await call<Agent[]>("agents")
-      setFound(agents)
+    // A focused sign-in check must never disable other agents or report a global failure.
+    const runCheck = only ? check : run
+    void runCheck(async () => {
+      const agents = await call<Agent[]>("agents", only ? { agent: only } : {})
+      if (turn !== checking.current) return
+      setFound(old => only ? old?.map(a => agents.find(next => next.id === a.id) ?? a) : agents)
       for (const agent of agents) {
-        if (!readyAgent(agent)) discard(agent.id)
-        else if (retry.has(agent.id)) {
-          restore(agent.id)
-          if (agent.id === id && agent.kind === "program") void read(agent.id, "all")
+        // A sign-out reported while this check was in progress takes precedence.
+        if (blocked.current.has(agent.id) && !retry.has(agent.id)) continue
+        if (!readyAgent(agent) && !unconfirmed(agent)) {
+          discard(agent.id)
+          continue
         }
+        restore(agent.id)
+        if (only && agent.signedIn) toast.success(agent.name + " is signed in")
+        if (!only && retry.has(agent.id) && agent.id === id && agent.kind === "program" && readyAgent(agent)) void read(agent.id, "all")
       }
-      if (id && !agents.some(a => a.id === id)) discard(id)
-    })
-  }, [windows, run, blocked, discard, restore, id, read])
+      if (!only && id && !agents.some(a => a.id === id)) discard(id)
+    }).finally(() => { if (turn === checking.current) checking.current = null })
+  }, [windows, run, check, blocked, discard, restore, id, read])
 
   // Only the preference and the last answers are read on startup. Discovery can contact configured providers.
   useEffect(() => { if (id) void peek(id) }, [id, peek])
@@ -208,7 +221,7 @@ function useSelection() {
       if (refresh) void read(agent, "usage")
     }
   }
-  return { agents, discover, choose, ask, busy, looking, error, unavailable, readings, peek, read, saving: write.going, ...resolved }
+  return { agents, discover, choose, ask, busy, looking, checkingSignIn, error, unavailable, readings, peek, read, saving: write.going, ...resolved }
 }
 
 const Context = createContext<ReturnType<typeof useSelection> | null>(null)
@@ -234,7 +247,10 @@ export function unavailable(a?: Agent) {
     if (!a.installed) return "Not running"
     return a.models?.length ? "Model unavailable" : "No models"
   }
-  return !a.installed ? "Not installed" : a.signedIn === false ? "Sign in required" : "Unavailable"
+  if (!a.installed) return "Not installed"
+  if (unconfirmed(a)) return "Sign-in unconfirmed"
+  if (a.signedIn === false) return a.id === "claude" ? "CLI sign-in required" : "Sign in required"
+  return "Unavailable"
 }
 
 /**
@@ -281,7 +297,8 @@ export function AgentFields({ task, label, disabled, defer = false }: { task: Ta
   useEffect(() => { if (program) void read(program, "old") }, [program, read])
   const model = modelOf(choice, reading.data?.models ?? [])
   const limit = closest(reading.data, preference?.model ?? null, useNow())
-  const display = stale ? "Unavailable" : preference ? title : looking ? "Checking agents…" : "Choose agent"
+  const pendingLogin = agents?.some(a => a.id === preference?.agent && unconfirmed(a))
+  const display = pendingLogin ? "Sign-in unconfirmed" : stale ? "Unavailable" : preference ? title : looking ? "Checking agents…" : "Choose agent"
   const detail = [names.model ?? reading.data?.usual, names.effort].filter(Boolean).join(" · ")
   const description = [title, detail, stale ? "Unavailable" : limit && `${limit.name} · ${Math.round(limit.used)}% used`].filter(Boolean).join(" · ")
   return <Popover.Root onOpenChange={open => { if (open) setOpened(true) }}>
@@ -321,6 +338,7 @@ export function AgentFields({ task, label, disabled, defer = false }: { task: Ta
           </>}
         </div>}
         {looking ? <p role="status" className={hint}>Checking availability…</p>
+          : pendingLogin ? <p role="status" className={hint}>Could not confirm the Claude Code sign-in. Refresh to check again.</p>
           : stale ? <p role="status" className={hint}>{title}{names.model && " · " + names.model} is unavailable. Refresh or choose another agent or model.</p>
           : agents && !ready.length ? <p className={hint}>Sign in to an agent or start a model server, then refresh.</p>
           : selected?.offline ? <p className={hint}>Local model</p>

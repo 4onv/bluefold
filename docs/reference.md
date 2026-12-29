@@ -56,6 +56,8 @@ Write a prompt locally or [ask an agent for a draft](eval.md#compare-two-prompts
 | Remote GPU server | [Add a model server](remote-gpu.md) in **Inference → Model servers** | Optional key from an environment variable | no |
 | Any other program or OpenAI-compatible server | a line in `~/.bluefold/agents.json` | | no |
 
+**Already signed in to Claude Desktop?** Bluefold runs Claude Code in the terminal. Desktop and other apps may use separate sign-ins. Run `claude auth status` in a regular terminal and check the configuration directory. Bluefold uses `~/.claude` unless it started with `CLAUDE_CONFIG_DIR` set. If that profile is signed out, run `claude auth login` in the same terminal. Leave **How to sign in** open in Agents and return to Bluefold to recheck, or select **Check sign-in**. This check sends no prompt. **Sign-in unconfirmed** means the check was inconclusive. Retry before signing in again.
+
 ```sh
 bluefold agents                        # which ones are here, and who pays
 bluefold agents test claude

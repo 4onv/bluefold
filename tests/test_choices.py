@@ -7,6 +7,7 @@ import os
 import stat
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -210,6 +211,32 @@ def test_two_parts_of_the_window_ask_once(programs_, monkeypatch):  # noqa: F811
     assert first["models"] and others == [first, first] and asked(programs_) == ["codex model/list", "codex account/rateLimits/read"]
 
 
+def test_concurrent_claude_login_checks_share_only_the_pending_result(monkeypatch):
+    started = threading.Event()
+    waiting = threading.Event()
+    calls = []
+
+    class Pending(agents.Future):
+        def result(self):
+            waiting.set()
+            return super().result()
+
+    def probe(path):
+        calls.append(path)
+        started.set()
+        assert waiting.wait(5)
+        return True, "Claude Max plan"
+
+    monkeypatch.setattr(agents, "Future", Pending)
+    monkeypatch.setattr(agents, "_claude_status", probe)
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(agents.claude_account, "claude")
+        assert started.wait(5)
+        assert agents.claude_account("claude") == first.result() == (True, "Claude Max plan")
+    assert calls == ["claude"]
+    assert agents.claude_account("claude")[0] is True and len(calls) == 2
+
+
 def test_an_agent_that_says_nothing(programs_, monkeypatch):  # noqa: F811
     monkeypatch.setattr(choices, "SECONDS", 0.5)
     (programs_ / "mood").write_text("silent")
@@ -241,8 +268,11 @@ def test_discovery_forgets_only_a_signed_out_program(programs_, monkeypatch):  #
     preference = api.set_agent_preference("claude", "big")
     asked(programs_)
     with monkeypatch.context() as m:
-        m.setattr(agents, "text_of", lambda *args: (1, '{"error":"unknown status"}'))
+        m.setattr(agents.programs, "run", lambda *a, **kw: (None, b'{"loggedIn":false}', b''))
         assert agents.look("claude")["signedIn"] is None
+        with pytest.raises(Problem) as error:
+            api.agent_choices("claude", refresh="usage")
+        assert error.value.code == "agent_auth_unknown"
         assert api.agent_choices("claude") == first
     (programs_ / "mood").write_text("out")
     assert agents.look("claude")["signedIn"] is False
@@ -281,6 +311,18 @@ def test_rejected_question_forgets_choices_but_ordinary_errors_do_not(programs_)
         assert error.value.code == code
         assert api.agent_choices("codex") == (first if mood == "crash" else None)
     assert "codex" not in choices.kept()
+
+
+def test_claude_request_errors_are_not_proof_of_sign_out(programs_):  # noqa: F811
+    say(programs_, **CLAUDE)
+    first = api.agent_choices("claude", refresh="all")
+    for mood in ("timeout", "expired", "signed-out"):
+        (programs_ / "mood").write_text(mood)
+        with pytest.raises(Problem) as error:
+            agents.ask("claude", "?", agents.HELLO)
+        signed_out = mood == "signed-out"
+        assert error.value.code == ("agent_signed_out" if signed_out else "agent_failed")
+        assert api.agent_choices("claude") == (None if signed_out else first)
 
 
 def test_a_late_refresh_cannot_restore_the_signed_out_plan(programs_, monkeypatch):  # noqa: F811
@@ -371,6 +413,12 @@ def test_a_program_that_leaves_at_once_or_stays(tmp_path):
     assert json.loads(line) == dict(a=1) and time.monotonic() - began < 10
     time.sleep(0.2)
     assert subprocess.run(["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True).stdout.strip()[:1] in ("", "Z")  # what it started is gone as well
+
+
+def test_claude_usage_check_allows_cleanup_after_eof(programs_):  # noqa: F811
+    say(programs_, **CLAUDE)
+    assert api.agent_choices("claude", refresh="all")["models"]
+    assert (programs_ / "finished").exists()
 
 
 def test_effort(programs_):  # noqa: F811

@@ -521,9 +521,13 @@ def forget_model_server(agent):
 
 
 @call
-def agents():
-    """Who can plan runs, including configured local and remote models."""
-    return _agents.listing()
+def agents(agent=None):
+    """Who can plan runs. Give an agent ID to check just that agent."""
+    if agent is None:
+        return _agents.listing()
+    if not isinstance(agent, str):
+        raise Problem("Choose an agent by ID")
+    return [_agents.look(agent)]
 
 
 @call

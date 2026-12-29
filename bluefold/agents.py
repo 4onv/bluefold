@@ -18,10 +18,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import types
 import urllib.error
 import urllib.request
+from concurrent.futures import Future
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -54,20 +56,51 @@ def environment():
 # Who is signed in: (yes, no or None for unknown; which plan or account pays). Never an address or a name.
 
 
-def claude_account(path):
+def _claude_status(path):
     """https://code.claude.com/docs/en/cli-reference (claude auth status)"""
-    _, text = text_of(path, "auth", "status")
     try:
-        found = json.loads(text[text.index("{") : text.rindex("}") + 1])
-    except ValueError:
+        code, out, _ = programs.run([path, "auth", "status", "--json"], seconds=8, env=environment(), cwd=tempfile.gettempdir())
+        found = json.loads(out)
+    except (OSError, ValueError):
         return None, None
-    if not isinstance(found.get("loggedIn"), bool):
+    # A timeout can still leave a full JSON object on stdout. Require both signals.
+    if not isinstance(found, dict):
         return None, None
-    if not found["loggedIn"]:
+    if code == 1 and found.get("loggedIn") is False:
         return False, None
+    if code != 0 or found.get("loggedIn") is not True:
+        return None, None
     if found.get("authMethod") == "claude.ai":
         return True, f"Claude {str(found.get('subscriptionType') or '').title()} plan".replace("  ", " ")
     return True, "another cloud account" if found.get("apiProvider") not in (None, "firstParty") else "an API key, billed by use"
+
+
+_CLAUDE_CHECKS = {}
+_CLAUDE_LOCK = threading.Lock()
+
+
+def claude_account(path):
+    """Share only an in-flight check between discovery and usage. Never cache the user's login."""
+    key = (path, os.environ.get("HOME"), os.environ.get("CLAUDE_CONFIG_DIR"))
+    with _CLAUDE_LOCK:
+        pending = _CLAUDE_CHECKS.get(key)
+        if pending is None:
+            _CLAUDE_CHECKS[key] = check = Future()
+    if pending is not None:
+        return pending.result()
+    try:
+        result = _claude_status(path)
+        if result[0] is False:
+            # One missed Keychain read must not erase a working account's model list.
+            result = _claude_status(path)
+        check.set_result(result)
+        return result
+    except BaseException as exc:
+        check.set_exception(exc)
+        raise
+    finally:
+        with _CLAUDE_LOCK:
+            del _CLAUDE_CHECKS[key]
 
 
 def codex_account(path):
@@ -511,8 +544,11 @@ def look(id):
         from . import choices
 
         choices.forget(id)
-    return shown(id, a, "program", program=a["program"], installed=bool(path), version=version, signedIn=signed_in, account=account, tested=a["tested"],
-                 plans=a["plans"], signIn=a["sign_in"], note=a.get("note"), offline=False)  # fmt: skip
+    result = shown(id, a, "program", program=a["program"], installed=bool(path), version=version, signedIn=signed_in, account=account, tested=a["tested"],
+                   plans=a["plans"], signIn=a["sign_in"], note=a.get("note"), offline=False)  # fmt: skip
+    if id == "claude":
+        result["customConfig"] = bool(os.environ.get("CLAUDE_CONFIG_DIR"))
+    return result
 
 
 def listing():
@@ -556,6 +592,7 @@ def fence(folders):
 
 LIMITS = re.compile(r"usage limit|rate.?limit|hit your .*limit|quota|out of credits|too many requests", re.I)
 SIGNED_OUT = re.compile(r"not logged in|log ?in to|please (log|sign) ?in|unauthori[sz]ed|authentication|invalid api key|401", re.I)
+CLAUDE_AUTH_ERROR = re.compile(r"\b(not logged in|please (?:log|sign) ?in|run /login|login expired|authentication_error|invalid api key|unauthori[sz]ed|401)\b", re.I)
 
 
 def wanted(id, model=None, effort=None):
@@ -634,7 +671,16 @@ def question(id, a, prompt, schema, model, keep_out, check, seconds, effort, rol
 
                 again = choices.resets(id, model)
                 raise Problem(f"Your {a['name']} plan has reached its limit for now" + (f". It resets at {choices.at(again)}" if again else ""), "agent_limit", detail=scrub(str(e))) from None
-            if SIGNED_OUT.search(text):
+            if id == "claude":
+                # A rejected request (including a gateway 401) does not tell us
+                # whether the CLI still has a login. Never replay the request.
+                message = said if child.returncode and not said.lstrip().startswith("{") else ""
+                rejected = CLAUDE_AUTH_ERROR.search(f"{e} {complaint} {message}")
+                if rejected and claude_account(path)[0] is not False:
+                    raise Problem("Claude Code could not authenticate this request. Check the CLI sign-in in Agents.", "agent_failed", detail=detail) from None
+            else:
+                rejected = SIGNED_OUT.search(text)
+            if rejected:
                 raise Problem(f"{a['name']} is not signed in" + (f". Sign in with: {a['sign_in']}" if a["sign_in"] else ""), "agent_signed_out", detail=detail, link=a["link"]) from None
             if isinstance(e, Problem) and e.code == "agent_reply":
                 raise

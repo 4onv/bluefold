@@ -347,6 +347,60 @@ try {
   assert.equal(await saved(),null)
   await page.waitForURL("**/#/agents")
   await settings.waitFor({ state: "detached" })
+  // Returning from Terminal checks only Claude Code. An inconclusive check can be retried without sending a prompt.
+  const checks = [], before = [asked.length, sent.length, writes.length]
+  const claude = { ...agents.find(a => a.id === "claude"), signedIn: false, signIn: "claude auth login" }
+  const providers = agents.map(a => a.id === "claude" ? claude : a)
+  await page.route("**/api/agents", route => {
+    const args = route.request().postDataJSON()
+    checks.push(args)
+    return route.fulfill({ json: args.agent ? providers.filter(a => a.id === args.agent) : providers })
+  })
+  await button("Refresh agents").click()
+  await told("CLI sign-in required")
+  await button("How to sign in").click()
+  await told("Claude Desktop")
+  await told("claude auth login")
+  await shot("claude-sign-in")
+  claude.signedIn = null
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"))
+    window.dispatchEvent(new Event("focus"))
+  })
+  await told("Sign-in unconfirmed")
+  assert.deepEqual(checks, [{}, { agent: "claude" }])
+  claude.signedIn = true
+  await button("Check sign-in").click()
+  await page.getByText("Sign-in unconfirmed").waitFor({ state: "hidden" })
+  assert.ok(await button("Set Claude Code as default").isEnabled())
+  assert.deepEqual(checks, [{}, { agent: "claude" }, { agent: "claude" }])
+  assert.deepEqual([asked.length, sent.length, writes.length], before)
+  assert.equal(await saved(), null)
+  // A usage refresh can also discover a temporary status failure. Check again without blocking Codex.
+  await page.route("**/api/agent_choices", route => route.fulfill({
+    status: 400, json: { error: "CLI status timed out", code: "agent_auth_unknown" },
+  }), { times: 1 })
+  await button("Claude Code details").click()
+  await button("Load models and usage").click()
+  await told("Sign-in unconfirmed")
+  let finishCheck
+  const held = new Promise(resolve => { finishCheck = resolve })
+  await page.route("**/api/agents", async route => {
+    await held
+    return route.fulfill({ status: 400, json: { error: "Sign-in check failed", code: "tool_failed" } })
+  }, { times: 1 })
+  await button("Check sign-in").click()
+  await page.locator('button[aria-busy="true"]').filter({hasText:"Check sign-in"}).waitFor()
+  assert.ok(await button("Set Codex as default").isEnabled())
+  finishCheck()
+  await told("Sign-in check failed")
+  await button("Check sign-in").click()
+  await button("Set Claude Code as default").waitFor()
+  await button("Claude Code details").click()
+  await button("Load models and usage").waitFor()
+  assert.equal(await page.getByText("CLI status timed out").count(), 0)
+  assert.deepEqual([asked.length, sent.length, writes.length], before)
+  await page.unroute("**/api/agents")
   // Failed persistence must leave the temporary selection usable for a retry.
   await menu("eval")
   await page.getByRole("link", {name:"RF-018 · 1.7 · fail"}).click()
@@ -364,7 +418,7 @@ try {
   assert.equal((await saved()).agent, "codex")
   assert.equal(sent.length, 0)
   assert.deepEqual(errors, [])
-  console.log("Agent, model and effort choices, plan usage, persistence, macOS navigation, isolated task choices, training consent reset, fixed mode and unavailable providers passed.")
+  console.log("Agent, model and effort choices, plan usage, persistence, macOS navigation, isolated task choices, training consent reset, fixed mode, Claude Code sign-in and unavailable providers passed.")
 } catch (e) {
   if (page) console.error((await page.locator("body").innerText()).slice(-1100))
   throw e

@@ -48,10 +48,10 @@ def run(command, given=b"", out=None, seconds=60, **options):
         return code, second.read(), third.read()
 
 
-def converse(command, messages, enough, seconds=30, **options):
+def converse(command, messages, enough, seconds=30, *, exit_grace=0, **options):
     """What a program prints that reads one JSON message a line and leaves as soon as nobody can write to it any more.
 
-    It is ended when `enough(what it printed)` is true, or when the time is up. Its complaints are not kept.
+    Close stdin when enough has arrived. Allow up to exit_grace seconds for cleanup within the deadline.
     """
     with tempfile.TemporaryFile() as out:
         child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.DEVNULL, **SESSION, **options)
@@ -70,5 +70,9 @@ def converse(command, messages, enough, seconds=30, **options):
         finally:
             with contextlib.suppress(BrokenPipeError):
                 child.stdin.close()
+            remaining = min(exit_grace, until - time.monotonic())
+            if remaining > 0:
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    child.wait(remaining)
             if child.poll() is None:
                 end(child)
