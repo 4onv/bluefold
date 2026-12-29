@@ -18,7 +18,7 @@ export function FilePick({ project, title, text, label, accept, going, chosen, s
   const [path, setPath] = useState("")
   return (
     <div className="grid min-w-0 content-start gap-2">
-      <Dropzone accept={accept} inputLabel={label} onFiles={([file]) => onPick(() => upload(project, file))} className={chosen ? "min-h-0 flex-row justify-between gap-3 px-4 py-3 text-left" : small ? "min-h-36 gap-3 p-4" : ""}>
+      <Dropzone disabled={going} accept={accept} inputLabel={label} onFiles={([file]) => onPick(() => upload(project, file))} className={chosen ? "min-h-0 flex-row justify-between gap-3 px-4 py-3 text-left" : small ? "min-h-36 gap-3 p-4" : ""}>
         {chosen ? <><span className="flex min-w-0 items-center gap-2 text-sm">{chosen}</span><DropzoneTrigger size="sm" loading={going}>Change</DropzoneTrigger></> : (
           <>
             {!small && <Upload aria-hidden="true" className="size-5 text-muted-foreground" />}
@@ -28,8 +28,8 @@ export function FilePick({ project, title, text, label, accept, going, chosen, s
         )}
       </Dropzone>
       {typing ? (
-        <form className="flex gap-2" onSubmit={e => { e.preventDefault(); const p = path.trim(); if (p) onPick(() => call<Picked>("find_file", { path: p })) }}>
-          <Input autoFocus aria-label={`${label}, as a path`} autoComplete="off" spellCheck={false} value={path} onChange={e => setPath(e.target.value)} placeholder={windows ? "C:\\Results\\scores.csv" : "~/data/examples.jsonl"} />
+        <form className="flex gap-2" onSubmit={e => { e.preventDefault(); const p = path.trim(); if (p && !going) onPick(() => call<Picked>("find_file", { path: p })) }}>
+          <Input autoFocus disabled={going} aria-label={`${label}, as a path`} autoComplete="off" spellCheck={false} value={path} onChange={e => setPath(e.target.value)} placeholder={windows ? "C:\\Results\\scores.csv" : "~/data/examples.jsonl"} />
           <Button type="submit" variant="outline" className="h-field" disabled={!path.trim() || going}>Read</Button>
         </form>
       ) : <button type="button" className="w-fit rounded-sm text-xs text-muted-foreground underline underline-offset-2 focus-ring hover:text-foreground" onClick={() => setTyping(true)}>Type its path instead</button>}

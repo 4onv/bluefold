@@ -64,6 +64,16 @@ def test_reject_whole_patch_without_echoing_input(settings, bad):
     assert api.client_preferences() == first
 
 
+def test_retired_training_method_does_not_override_new_runs_or_reset_other_settings(settings):
+    saved = {"theme": "dark", "workflowAttempts": 3, "showRecent": False}
+    settings.write_text(json.dumps({**saved, "trainingMethod": "dpo"}))
+    assert api.client_preferences() == saved
+    with pytest.raises(api.Problem, match="Unknown client preference"):
+        api.set_client_preferences({"trainingMethod": "sft"})
+    api.set_client_preferences({"logRefresh": 10})
+    assert json.loads(settings.read_text()) == {**saved, "logRefresh": 10}
+
+
 def test_damaged_preferences_recover_and_filter_unknown_fields(settings):
     for broken in [b"{", b"[]", b"true", b"\xff"]:
         settings.write_bytes(broken)
@@ -102,7 +112,7 @@ def test_concurrent_partial_updates(settings):
         "theme": "light", "font": "inter", "fontSize": 16, "codeFont": "consolas", "reduceMotion": True,
         "sidebarCollapsed": False, "startPage": "research", "homeMode": "agent", "showRecent": True,
         "rememberLogs": False, "liveRefresh": 2, "logRefresh": 30, "workflowAttempts": 5,
-        "trainingMethod": "dpo", "researchTab": "library",
+        "researchTab": "library",
     }
     with ThreadPoolExecutor(max_workers=6) as pool:
         list(pool.map(api.set_client_preferences, [{k: v} for k, v in changes.items()]))

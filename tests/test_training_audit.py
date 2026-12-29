@@ -150,3 +150,68 @@ def test_file_and_record_limits(place, monkeypatch):
     monkeypatch.setattr(training_audit, "_MAX_RECORD", 20)
     (place / "train.csv").write_text('prompt,response\n"first line\nsecond line",a\n')
     assert "size" in issues(training_data_audit("train.csv", "practice.jsonl"))
+
+
+@pytest.mark.parametrize("method", ["sft", "dpo"])
+def test_auto_uses_training_rows_once_and_matches_explicit_stamp(place, method, monkeypatch):
+    files = dict(train="train.csv", practice="practice.jsonl", test="test.jsonl")
+    if method == "sft":
+        (place / "train.csv").write_text("prompt,response\nhello,goodbye\n")
+        write(place / "practice.jsonl", [dict(prompt="other", response="yes", chosen="yes", rejected="no")])
+    else:
+        (place / "train.csv").write_text("prompt,chosen,rejected\nhello,goodbye,nothing\n")
+        write(place / "practice.jsonl", [dict(prompt="other", chosen="yes", rejected="no")])
+    write(place / "test.jsonl", [dict(prompt=SECRET, response=SECRET)])
+    expected = training_data_audit(**files, method=method)
+    original = training_audit._records
+    reads = []
+
+    def tracked(path, content):
+        reads.append(path)
+        yield from original(path, content)
+
+    monkeypatch.setattr(training_audit, "_records", tracked)
+    report = training_data_audit(**files, method="auto")
+    assert report == expected and report["ready"] and report["method"] == method
+    assert reads == list(files.values())
+    assert SECRET not in json.dumps(report)
+
+
+@pytest.mark.parametrize("bad,code", [
+    (dict(prompt=SECRET, response=SECRET), "mixed"),
+    (dict(prompt=SECRET, chosen=SECRET, response=SECRET), "preference"),
+    (dict(prompt=SECRET, rejected=SECRET), "preference"),
+    (dict(prompt=SECRET, chosen=SECRET, rejected=SECRET), "identical"),
+    (dict(prompt=SECRET, chosen="yes", rejected="no", response=SECRET), "target"),
+    (dict(prompt=SECRET), "response"),
+    (None, "format"),
+])
+def test_auto_rejects_ambiguous_or_invalid_training_without_disclosing_data(place, bad, code):
+    write(place / "train.jsonl", [dict(prompt="choice", chosen="yes", rejected="no"), bad])
+    write(place / "practice.jsonl", [dict(prompt="other", chosen="yes", rejected="no")])
+    report = training_data_audit("train.jsonl", "practice.jsonl", method="auto")
+    assert not report["ready"] and report["method"] is report["stamp"] is None
+    assert issues(report)[code]["rows"] == [2]
+    assert SECRET not in json.dumps(report)
+
+
+def test_auto_does_not_infer_from_other_splits(place):
+    write(place / "train.jsonl", [dict(prompt="choice", chosen="yes", rejected="no")])
+    report = training_data_audit("train.jsonl", "practice.jsonl", method="auto")
+    assert report["method"] == "dpo" and not report["ready"] and "preference" in issues(report, "practice")
+    (place / "train.jsonl").write_text("")
+    report = training_data_audit("train.jsonl", "practice.jsonl", method="auto")
+    assert not report["ready"] and report["method"] is None and "empty" in issues(report)
+
+
+@pytest.mark.parametrize("method", ["auto", "sft", "dpo"])
+def test_no_repartitioning_of_labelled_heldout_records(place, method):
+    path = place / "all.jsonl"
+    rows = [dict(prompt=str(i), chosen="yes", rejected="no", response="yes", split="train") for i in range(20)]
+    rows[-1]["split"] = " Validation "
+    write(path, rows)
+    with pytest.raises(Problem, match="held out"):
+        api.split(str(place), str(path), method=method)
+    report = training_data_audit(path, "practice.jsonl", method=method)
+    assert not report["ready"] and report["stamp"] is None
+    assert issues(report)["split"]["rows"] == [20]

@@ -6,7 +6,7 @@ import { count } from "@/lib/words"
 type Stats = { valid: number; unique: number; duplicates: number; promptP95: number; answerP95: number; topAnswerShare: number | null }
 type Issue = { split: Part; code: string; severity: "error" | "warning"; message: string; count: number; rows: number[] }
 export type DataAudit = {
-  ready: boolean; stamp: string | null; method: string; rows: Record<Part, number>
+  ready: boolean; stamp: string | null; method: "sft" | "dpo" | null; rows: Record<Part, number>
   stats: Record<"train" | "practice", Stats>; issues: Issue[]
 }
 

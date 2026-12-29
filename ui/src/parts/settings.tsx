@@ -142,12 +142,10 @@ function Workflows() {
     <Choice name="liveRefresh" label="Live trace refresh" options={[1, 2, 5, 10].map(s => [s, s === 1 ? "1 second" : s + " seconds"])} />
     <Choice name="logRefresh" label="Training log refresh"
       options={[2, 5, 10, 30].map(s => [s, s + " seconds"])} />
-    <Choice name="trainingMethod" label="Training method" description="For new runs without a preset dataset."
-      options={[["sft", "SFT"], ["dpo", "DPO"]]} />
     {windows ? <p className={hint + " py-3"}>Restart with WSL 2 to run external workflows and train models.</p>
       : <Choice name="workflowAttempts" label="Workflow attempts" description="Runs per case. Check total calls before approving."
         options={[1, 2, 3, 4, 5].map(n => [n, n === 1 ? "1 attempt" : n + " attempts"])} />}
-    <Reset keys={windows ? ["liveRefresh", "logRefresh", "trainingMethod"] : ["liveRefresh", "logRefresh", "trainingMethod", "workflowAttempts"]} />
+    <Reset keys={windows ? ["liveRefresh", "logRefresh"] : ["liveRefresh", "logRefresh", "workflowAttempts"]} />
   </>
 }
 
@@ -190,7 +188,7 @@ function settingsIndex(windows: boolean): Record<Section, string[]> {
     Appearance: ["Mode", "Color theme", "Interface font", "Text size", "Reading font", "Reading size", "Reading width", "Line spacing", "Code font", "Reduce motion"],
     General: ["Open on launch", "Home workspace", ...windows ? [] : ["Default Home mode"], "Research starts in", ...windows ? [] : ["Open assistant on selection"], "Compact sidebar", "Manage workspace"],
     Agents: windows ? ["WSL 2"] : ["Default agent", "Model", "Reasoning effort", "Manage agents"],
-    Workflows: ["Live trace refresh", "Training log refresh", "Training method", ...windows ? [] : ["Workflow attempts"]],
+    Workflows: ["Live trace refresh", "Training log refresh", ...windows ? [] : ["Workflow attempts"]],
     Privacy: ["Show recent activity on Home", "Remember log paths"],
     Updates: ["Bluefold", ...window.bluefoldUpdates ? ["Automatically check for updates"] : []],
   }

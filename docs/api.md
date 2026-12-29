@@ -248,7 +248,6 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 | `liveRefresh` | 1, 2, 5 or 10 seconds |
 | `logRefresh` | 2, 5, 10 or 30 seconds |
 | `workflowAttempts` | Integer from 1 to 5 |
-| `trainingMethod` | `sft`, `dpo` |
 | `researchTab` | `discover` (Inbox), `deep`, `library`, `questions`, `compare` |
 
 ## Projects and the first run
@@ -262,7 +261,10 @@ api.set_client_preferences({"theme": None})  # Follow the system while keeping G
 | `forget_project(folder)` | Only the list forgets it. The folder stays |
 | `sample()` | `{files, system, settings, model, revision}` of the bundled sample, ready for `begin` |
 | `find_file(path)` | `{path, name}` with `~` filled in, or `not_found` |
-| `split(project, file, method="sft")` | One file of examples as the three files a run needs: `{files: {train, practice, test}, rows, format, notes, example}`. The file is not changed, and the same file always gives the same parts |
+| `training_source(project, source)` | [Read a folder, saved run, Parquet file or individual split](training-sources.md). Returns a local `file` to split or `files` to audit with their original boundaries. |
+| `training_hub_files(repo, revision="main", approved=False)` | List supported public Hugging Face dataset files at a pinned revision after approval. Returns `revision`, `files` and `truncated`. |
+| `training_fetch(project, source, approved=False)` | [Copy one approved SSH or public Hugging Face file](training-fetch.md) into the project. Returns `name`, local `path`, `size` in bytes and the Hub revision when applicable. |
+| `split(project, file, method="sft")` | Split one dataset deterministically into training, practice and test files. Returns `files`, `method`, `rows`, `format`, `notes` and `example`. Use `method="auto"` to infer SFT or DPO from the examples. Mixed formats require an explicit choice. |
 | `settings(tool, method, rows=None)` | As above. With the number of training rows, `epochs` also has `usual`: how many times a run goes through them if you do not say |
 | `begin(project, files, tool, method="sft", model=None, revision=None, system="", settings=None, note="", on=None, go=True, audit_stamp=None)` | Task. Installs the tool and downloads the base model if they are missing, makes the run, and starts it unless `go` is false. Result: `{run}` |
 
@@ -812,7 +814,7 @@ Use [editing project code](#editing-project-code) to propose and review an edit.
 
 ### Check data before training
 
-`training_data_audit(train, practice, method="sft", test=None)` reads local JSONL or CSV splits. It returns `method`, `rows`, `ready`, `stamp`, `stats` and `issues`. Each issue includes its split, code, severity, message, count and up to five row numbers. The optional test split returns no row numbers or answer statistics. Training and practice statistics include unique prompts, repetitions, conflicts, P95 lengths in characters and the share of the most common target. Choose `method="dpo"` to check chosen and rejected pairs.
+`training_data_audit(train, practice, method="sft", test=None)` reads local JSONL or CSV splits. It returns `method`, `rows`, `ready`, `stamp`, `stats` and `issues`. Each issue includes its split, code, severity, message, count and up to five row numbers. The optional test split returns no row numbers or answer statistics. Training and practice statistics include unique prompts, repetitions, conflicts, P95 lengths in characters and the share of the most common target. Choose `method="dpo"` to check chosen and rejected pairs. With `method="auto"`, only training rows determine the method. Pass the concrete `method` and `stamp` from a ready audit to `begin` as `method` and `audit_stamp`.
 
 Use the stamp of a ready audit with `begin` to recheck the method and files before queuing the task and again after setup. Existing callers that omit the stamp keep the engine's normal validation. The desktop New run form includes the stamp.
 

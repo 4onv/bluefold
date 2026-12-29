@@ -1,7 +1,6 @@
-import { usePreferences } from "@/parts/preferences"
 import { useEffect, useState, type ReactNode } from "react"
 import { ChevronDown, FileText, Search } from "lucide-react"
-import { call, ended, exportsJobs, Problem, useAction, useCall, useTask, type Computer, type Files, type Model, type ModelInfo, type Part, type Run, type Setting, type Split, type Tool } from "@/api"
+import { call, ended, exportsJobs, Problem, useAction, useCall, useTask, type Computer, type Model, type ModelInfo, type Part, type Run, type Setting, type Split, type Tool } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -13,7 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { count, settingNames, shortModel, size } from "@/lib/words"
 import { TrainingAudit, type DataAudit } from "@/parts/training-audit"
-import { FilePick } from "@/parts/file"
+import { FilePick, type Picked } from "@/parts/file"
+import { parts, prepareFile, sources, TrainingSource, type Dataset } from "@/parts/training-source"
 import { ProblemNote, TaskLine } from "@/parts/state"
 import { at, go } from "@/route"
 import { CopyButton } from "@/components/ui/copy-button"
@@ -22,13 +22,8 @@ import { WindowsTraining } from "@/pages/windows"
 import type { Handoff } from "@/pages/examples"
 import { firstTool } from "@/pages/start"
 
-type Chosen = Partial<Record<Part, { path: string; name: string }>>
-const parts: { id: Part; name: string; what: string }[] = [
-  { id: "train", name: "Training", what: "Fit the model" },
-  { id: "practice", name: "Practice", what: "Compare runs" },
-  { id: "test", name: "Test", what: "Check the final result" },
-]
-const kinds = ".jsonl,.json,.csv,.tsv,.ndjson"
+type Chosen = Partial<Record<Part, Picked & { detail?: string }>>
+const kinds = ".jsonl,.json,.csv,.tsv,.ndjson,.parquet"
 const main = ["epochs", "learningRate", "batch", "loraR", "maxLength", "maxNewTokens"]
 const plain = (value: Setting["default"]) => value === null ? "" : String(value)
 
@@ -55,12 +50,13 @@ function Rows({ rows }: { rows: Partial<Record<Part, number>> }) {
 
 export default function NewRunPage({ project, runs, onChange, fromEval }: { project: string; runs: Run[]; onChange: () => void; fromEval?: Handoff }) {
   const windows = useNativeWindows()
-  const [one, setOne] = useState(!fromEval)
-  const { prefs } = usePreferences()
-  const [method, setMethod] = useState<string>(fromEval?.method ?? prefs.trainingMethod)
-  const [source, setSource] = useState<{ path: string; name: string } | null>(null)
-  const [split, setSplit] = useState<Split | null>(null)
+  const [kind, setKind] = useState("file")
+  const [separate, setSeparate] = useState(!!fromEval)
+  const [choice, setChoice] = useState<string>(fromEval?.method ?? "auto")
+  const [source, setSource] = useState<Dataset>()
+  const [split, setSplit] = useState<Split>()
   const [three, setThree] = useState<Chosen>(fromEval ? { train: fromEval } : {})
+  const [part, setPart] = useState<Part>("train")
   const reading = useAction()
 
   const { data: tools } = useCall<Tool[]>(windows ? null : "tools")
@@ -76,13 +72,21 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
   const last = [...runs].reverse().find(r => r.origin === "made here")
   const [system, setSystem] = useState("")
   const [note, setNote] = useState(fromEval ? "From Eval · " + fromEval.name : "")
-  const [set, setSet] = useState<Record<string, string>>({})
+  const [overrides, setOverrides] = useState<Record<string, Record<string, string>>>({})
   const beginning = useAction()
   const [id, setId] = useState<string | null>(null)
   const { data: task } = useTask<{ run: string }>(id)
   const made = task?.state === "done" ? task.result?.run : undefined
   useEffect(() => { if (made) { onChange(); go("runs", made) } }, [made, onChange])
 
+  const whole = kind === "folder" || kind === "run"
+  const one = !separate && !(source && "files" in source)
+  const files = separate ? Object.fromEntries(Object.entries(three).map(([k, v]) => [k, v.path]))
+    : source && "files" in source ? source.files : split?.files
+  const canCheck = files?.train && files.practice && !reading.going && !reading.problem
+  const expected = choice === "auto" ? (split?.method ?? source?.method ?? "auto") : choice
+  const audit = useCall<DataAudit>(canCheck ? "training_data_audit" : null, { ...files, method: expected })
+  const method = expected === "auto" ? audit.data?.method ?? "" : expected
   const computer = computers?.find(c => c.name === on)
   const usable = tools?.filter(t => t.kind === "train" && (t.installable || exportsJobs(t)) && t.methods.includes(method)).sort((a, b) => Number(b.installed) - Number(a.installed) || Number(!!b.tested) - Number(!!a.tested)) ?? []
   const why = (t: Tool) => computer
@@ -90,25 +94,54 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
     : exportsJobs(t) ? "Makes the job files. To train with them, connect a computer with an NVIDIA card" : t.runs[method]?.why ?? null
   const can = (t: Tool) => computer ? !why(t) : exportsJobs(t) || !!t.runs[method]?.canRun
   const tool = usable.find(t => t.id === picked && can(t)) ?? (computer ? usable.find(can) : method === "sft" ? firstTool(tools) : usable.find(t => t.runs[method]?.canRun))
-  const files: Partial<Files> | undefined = one ? split?.files : Object.fromEntries(Object.entries(three).map(([k, v]) => [k, v.path]))
-  const canCheck = files?.train && files.practice && !reading.going
-  const audit = useCall<DataAudit>(canCheck ? "training_data_audit" : null, { ...files, method })
   const rows = audit.data?.rows.train
   const { data: listed } = useCall<Setting[]>(tool ? "settings" : null, { tool: tool?.id, method })
   const { data: fitting } = useCall<Setting[]>(tool && rows ? "settings" : null, { tool: tool?.id, method, rows })
   const settings = fitting ?? listed
+  const context = JSON.stringify([method, tool?.id, on])
+  const set = overrides[context] ?? {}
+  const setSet = (values: Record<string, string>) => setOverrides(old => ({ ...old, [context]: values }))
+  const defaults = fitting?.filter(s => ["epochs", "batch", "loraR"].includes(s.name) && (s.usual ?? s.default) != null)
+  const card = computer?.cards.reduce<Computer["cards"][number] | undefined>((best, gpu) => !best || gpu.memory > best.memory ? gpu : best, undefined)
   const changed = settings?.filter(s => set[s.name]?.trim() && set[s.name].trim() !== plain(s.default)) ?? []
   const chat = models?.filter(m => m.chatTemplate) ?? []
   const usual = chat.find(m => m.name === last?.model && m.revision === last?.revision) ?? chat[0]
   const model = base === "other" ? found : chat.find(m => `${m.name}@${m.revision}` === base) ?? usual ?? null
-  const ready = !looking.going && !!(canCheck && audit.data?.ready && tool && model && settings)
-  const missing = !files?.train ? "Choose a training file" : !files.practice ? "Choose a practice file" : !audit.data?.ready ? "Check your files" : !model ? "Choose a base model" : !tool ? "Select a compatible tool" : null
+  const destinationReady = on === "here" || (computer && !computer.trouble)
+  const ready = !looking.going && !!(canCheck && audit.data?.ready && method && method === audit.data.method && destinationReady && tool && model && fitting)
+  const missing = !destinationReady ? "Choose an available computer" : !files?.train ? "Choose training data" : !files.practice ? "Choose a practice file" : !audit.data?.ready ? "Check your files" : !model ? "Choose a base model" : !tool ? "Select a compatible tool" : null
 
-  const cut = (file: { path: string; name: string }, how = method) => reading.run(async () => { setSource(file); setSplit(null); setSplit(await call<Split>("split", { project, file: file.path, method: how })) })
+  function reset(next: string, useParts = false) {
+    setKind(next)
+    setSeparate(useParts)
+    setSource(undefined)
+    setSplit(undefined)
+    setThree({})
+    setPart("train")
+    reading.clear()
+    if (fromEval && note === "From Eval · " + fromEval.name) setNote("")
+  }
+  async function cut(dataset: Dataset, how: string) {
+    if ("file" in dataset) setSplit(await call<Split>("split", { project, file: dataset.file, method: how }))
+  }
+  const read = (load: () => Promise<Dataset>) => void reading.run(async () => {
+    setSource(undefined)
+    setSplit(undefined)
+    const dataset = await load()
+    if (separate && "files" in dataset) {
+      setThree(old => ({ ...old, [part]: { name: dataset.name, path: dataset.files[part]!, detail: dataset.detail } }))
+      if (part === "train" && !three.practice) setPart("practice")
+      return
+    }
+    setSource(dataset)
+    await cut(dataset, choice)
+  })
   function change(how: string) {
-    setMethod(how)
-    if (one && source) void cut(source, how)
-    if (!one) setSplit(null)
+    setChoice(how)
+    if (source && "file" in source) {
+      setSplit(undefined)
+      void reading.run(() => cut(source, how))
+    }
   }
   const start = (go: boolean) => beginning.run(async () => {
     if (!ready || !audit.data?.stamp) return
@@ -127,10 +160,10 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
   const first = [tool && !computer && !tool.installed && can(tool) && !exportsJobs(tool) ? `installs ${tool.name} (about ${size(tool.needs ?? 0)})` : null, model && !here && !computer ? `downloads ${shortModel(model.name)} (${size((model as ModelInfo).left ?? model.size)})` : null].filter(Boolean)
 
   const review = [
-    [method.toUpperCase(), rows ? count(rows, "training row") : "Choose data"],
+    [method ? method.toUpperCase() : "Auto-detect", rows ? count(rows, "training row") : "Choose data"],
     ["Model", model ? shortModel(model.name) : "Choose model"],
     ["Tool", tool?.name || "Choose tool"],
-    ["Destination", computer?.name ?? (exportsJobs(tool) ? "Job files" : "This computer")],
+    ["Destination", !destinationReady ? "Unavailable" : computer?.name ?? (exportsJobs(tool) ? "Job files" : "This computer")],
   ]
 
   const field = (s: Setting) => (
@@ -144,65 +177,103 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
   )
 
   const examples = (
-      <Part_ title="Examples" text="Bluefold saves a local copy. Your originals stay unchanged.">
-        {fromEval && !one && three.train?.path === fromEval.path && <div className="text-sm">
+    <>
+      <Part_ title="Data source" text={<>Bluefold saves a project copy and keeps the original data intact.{!windows && <span className="mt-2 block"><a href={at("examples")} className="underline underline-offset-2">Review Eval examples</a></span>}</>}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Select disabled={reading.going} value={kind} onValueChange={next => reset(next)}>
+            <SelectTrigger aria-label="Data source" className="w-full sm:w-60"><SelectValue /></SelectTrigger>
+            <SelectContent>{sources.filter(([id]) => !windows || id !== "ssh").map(([id, title]) => <SelectItem key={id} value={id}>{title}</SelectItem>)}</SelectContent>
+          </Select>
+          {!whole && <button type="button" className="rounded-sm text-xm text-muted-foreground underline underline-offset-2 focus-ring hover:text-foreground" disabled={reading.going} onClick={() => reset(kind, !separate)}>{separate ? "Split one file" : "Use separate files"}</button>}
+        </div>
+        {kind === "file" && !separate && !source && <FieldDescription>Use the menu above for mounted storage, previous runs, Hugging Face{windows ? " or local paths" : " or SSH"}.</FieldDescription>}
+        {fromEval && three.train?.path === fromEval.path && <div className="text-sm">
           <b className="font-medium">From Eval · {count(fromEval.rows, "example")}</b>
           <p className="mt-1 text-muted-foreground">Your {fromEval.method.toUpperCase()} file is ready. Choose a separate practice file. A final test file is optional.</p>
         </div>}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <SegmentedControl aria-label="Answer format" disabled={reading.going} value={method} onValueChange={v => v && change(v)} className="h-auto min-h-control-md">
-            <SegmentedControlItem className="whitespace-normal" value="sft">A right answer</SegmentedControlItem>
-            <SegmentedControlItem className="whitespace-normal" value="dpo">A better and a worse answer</SegmentedControlItem>
-          </SegmentedControl>
-          <FieldDescription>{method === "sft" ? "Supervised fine-tuning (SFT)" : "Direct preference optimization (DPO)"}</FieldDescription>
-        </div>
-        {one ? (
-          <>
-            <div className="min-w-0 [&_[data-slot=dropzone]]:min-h-0 [&_[data-slot=dropzone]]:gap-2">
-              <FilePick project={project} label="File with examples" accept={kinds} going={reading.going} title="Drop a file to split it into training, practice and test sets" text="JSONL, JSON, CSV or TSV"
-                chosen={split && source && <><FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /><span className="truncate">{source.name}</span><Badge variant="secondary">{split.format}</Badge></>}
-                onPick={file => void reading.run(async () => { await cut(await file()) })} />
+        {kind === "file" ? separate ? (
+          <div className="grid gap-3 sm:grid-cols-3">
+            {parts.map(p => (
+              <FilePick key={p.id} project={project} small label={p.name + " file"} accept={kinds} going={reading.going} title={<>{p.name}{p.id === "test" && <span className="font-normal text-muted-foreground"> (optional)</span>}</>} text={p.what}
+                chosen={three[p.id] && <span className="min-w-0"><span className="block text-xs text-muted-foreground">{p.name}</span><span className="block truncate" title={three[p.id]!.path}>{three[p.id]!.name}</span></span>}
+                onPick={file => void reading.run(async () => {
+                  const picked = await file()
+                  if (/\.(json|tsv|parquet)$/i.test(picked.path)) {
+                    const staged = await prepareFile(project, picked, p.id)
+                    if ("files" in staged) picked.path = staged.files[p.id]!
+                  }
+                  setThree(old => ({ ...old, [p.id]: picked }))
+                  if (p.id === "train" && fromEval && note === "From Eval · " + fromEval.name) setNote("")
+                })} />
+            ))}
+          </div>
+        ) : (
+          <div className="min-w-0 [&_[data-slot=dropzone]]:min-h-0 [&_[data-slot=dropzone]]:gap-2">
+            <FilePick project={project} label="File with examples" accept={kinds} going={reading.going} title="Drop a file to split it into training, practice and test sets" text="JSONL, JSON, CSV, TSV or Parquet (requires PyArrow)"
+              chosen={source && <><FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /><span className="truncate">{source.name}</span>{split && <Badge variant="secondary">{split.format}</Badge>}</>}
+              onPick={file => read(async () => prepareFile(project, await file()))} />
+          </div>
+        ) : source ? (
+          <div className="flex min-w-0 items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
+            <FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{source.name}
+              <div className="text-xs text-muted-foreground">{source.detail ?? ("files" in source ? "Original splits preserved" : "Local copy")}</div>
             </div>
-            {split && (
-              <div className="grid gap-3">
-                <Rows rows={split.rows} />
-                {windows && <dl className="grid gap-3 border-t border-border pt-4">
-                  {parts.map(p => <div key={p.id}>
-                    <dt className="text-xs text-muted-foreground">{p.name} file</dt>
-                    <dd className="flex items-center gap-2"><span className="font-mono text-xs [overflow-wrap:anywhere]">{split.files[p.id]}</span><CopyButton size="icon-xs" value={split.files[p.id]} label={`Copy ${p.name.toLowerCase()} path`} /></dd>
-                  </div>)}
-                </dl>}
-                <dl className="grid gap-3 text-sm sm:grid-cols-2"><div className="min-w-0"><dt className="text-xs text-muted-foreground">First question</dt><dd className="mt-0.5 line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{split.example.question}</dd></div><div className="min-w-0"><dt className="text-xs text-muted-foreground">{method === "sft" ? "Right answer" : "Better answer"}</dt><dd className="mt-0.5 line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{split.example.right}</dd></div></dl>
-                {split.notes.length > 0 && <ul className="grid gap-1 border-t border-border pt-4 text-sm text-muted-foreground">{split.notes.map(n => <li key={n}>{n}.</li>)}</ul>}
-              </div>
-            )}
-          </>
+            <Button variant="outline" size="sm" disabled={reading.going} onClick={() => reset(kind)}>Change</Button>
+          </div>
         ) : (
           <>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {parts.map(p => (
-                <FilePick key={p.id} project={project} small label={`${p.name} file`} accept=".jsonl,.ndjson,.csv" going={reading.going} title={<>{p.name}{p.id === "test" && <span className="font-normal text-muted-foreground"> (optional)</span>}</>} text={p.what}
-                  chosen={three[p.id] && <span className="min-w-0"><span className="block text-xs text-muted-foreground">{p.name}</span><span className="block truncate" title={three[p.id]!.path}>{three[p.id]!.name}</span></span>}
-                  onPick={file => void reading.run(async () => { const picked = await file(); setThree(old => ({ ...old, [p.id]: picked })) })} />
-              ))}
-            </div>
-            {audit.data && <Rows rows={audit.data.rows} />}
+            {separate && <SegmentedControl aria-label="File role" value={part} disabled={reading.going} onValueChange={v => setPart(v as Part)}>
+              {parts.map(p => <SegmentedControlItem key={p.id} value={p.id}>{p.name}</SegmentedControlItem>)}
+            </SegmentedControl>}
+            <TrainingSource key={kind + separate} kind={kind} project={project} runs={runs} computers={computers} going={reading.going} part={separate ? part : undefined} read={read} />
+            {separate && <dl className="grid gap-1 text-xm">{parts.map(p => <div key={p.id} className="flex gap-3">
+              <dt className="w-16 shrink-0 text-muted-foreground">{p.name}</dt>
+              <dd className="min-w-0 [overflow-wrap:anywhere]">{three[p.id]?.name ?? (p.id === "test" ? "Optional" : "Required")}
+                {three[p.id]?.detail && <span className="block text-xs text-muted-foreground">{three[p.id]?.detail}</span>}
+              </dd>
+            </div>)}</dl>}
           </>
         )}
+        {separate && three.test && <Button size="xs" className="w-fit" variant="ghost" disabled={reading.going} onClick={() => setThree({ train: three.train, practice: three.practice })}>Remove test file</Button>}
+        {kind === "file" && one && !split && <details className="text-xm text-muted-foreground">
+          <summary className="w-fit cursor-pointer">Supported formats</summary>
+          <p className="mt-1">OpenAI messages, ShareGPT, Alpaca, Label Studio, Argilla, distilabel and question–answer columns.</p>
+        </details>}
+        <ProblemNote problem={reading.problem}>
+          {separate && three.train && three.practice && <Button size="sm" variant="outline" onClick={reading.clear}>Keep current files</Button>}
+        </ProblemNote>
+      </Part_>
+      <Part_ title="Training method" text={<>Applies to this run only. You can override the recommendation.{!windows && <span className="mt-2 block">Using a custom trainer? <a href={at("watch")} className="underline underline-offset-2">Watch logs</a></span>}</>}>
+        <SegmentedControl aria-label="Training method" disabled={reading.going} value={choice} onValueChange={change}>
+          <SegmentedControlItem value="auto">Auto-detect</SegmentedControlItem>
+          <SegmentedControlItem value="sft">SFT</SegmentedControlItem>
+          <SegmentedControlItem value="dpo">DPO</SegmentedControlItem>
+        </SegmentedControl>
+        <p role="status" className="text-xm text-muted-foreground">
+          {choice === "auto" ? !method ? "One reference answer suggests SFT. Chosen and rejected answers suggest DPO." :
+            <><strong className="font-medium text-foreground">{method.toUpperCase()} recommended</strong> · {source?.method ? "Matches the original run." : method === "sft" ? "Each training example has a reference answer." : "Training examples contain chosen and rejected answers."}</>
+            : method === "sft" ? "Supervised fine-tuning learns from a reference answer." : "Direct preference optimization compares a chosen answer with a rejected one."}
+        </p>
+        {split && (
+          <div className="grid gap-3">
+            <Rows rows={split.rows} />
+            <dl className="grid gap-3 text-sm sm:grid-cols-2"><div className="min-w-0"><dt className="text-xs text-muted-foreground">First question</dt><dd className="mt-0.5 line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{split.example.question}</dd></div><div className="min-w-0"><dt className="text-xs text-muted-foreground">{method === "sft" ? "Right answer" : "Better answer"}</dt><dd className="mt-0.5 line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{split.example.right}</dd></div></dl>
+            {split.notes.length > 0 && <ul className="grid gap-1 border-t border-border pt-4 text-sm text-muted-foreground">{split.notes.map(n => <li key={n}>{n}{!/[.!?]$/.test(n) && "."}</li>)}</ul>}
+          </div>
+        )}
+        {!one && audit.data && <Rows rows={audit.data.rows} />}
         {canCheck && !audit.data && !audit.problem && <p role="status" className="text-xm text-muted-foreground">Checking data…</p>}
+        {windows && files && audit.data?.ready && <dl className="grid gap-3 border-t border-border pt-4">
+          {parts.map(p => files[p.id] && <div key={p.id}>
+            <dt className="text-xs text-muted-foreground">{p.name} file</dt>
+            <dd className="flex items-center gap-2"><span className="font-mono text-xs [overflow-wrap:anywhere]">{files[p.id]}</span><CopyButton size="icon-xs" value={files[p.id]!} label={`Copy ${p.name.toLowerCase()} path`} /></dd>
+          </div>)}
+        </dl>}
         {audit.data && <TrainingAudit data={audit.data} refresh={audit.reload} />}
         {audit.problem && <><ProblemNote problem={audit.problem} /><Button size="sm" variant="outline" onClick={audit.reload}>Check again</Button></>}
-        <ProblemNote problem={reading.problem} />
-        <div className="flex flex-wrap items-start justify-between gap-2 text-xm text-muted-foreground">
-          <button type="button" className="rounded-sm underline underline-offset-2 focus-ring hover:text-foreground" disabled={reading.going} onClick={() => { setOne(!one); reading.clear() }}>{one ? "Use separate files" : "Split one file"}</button>
-          {!one && three.test && <Button size="xs" variant="ghost" disabled={reading.going} onClick={() => setThree({ train: three.train, practice: three.practice })}>Remove test file</Button>}
-          {one && !split && <details className="max-w-sm">
-            <summary className="cursor-pointer">Supported formats</summary>
-            <p className="mt-1">OpenAI messages, ShareGPT, Alpaca, Label Studio, Argilla, distilabel and question–answer columns.</p>
-          </details>}
-        </div>
       </Part_>
-
+    </>
   )
 
   if (windows) return (
@@ -261,8 +332,8 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
           </Field>
           <Field>
             <FieldLabel htmlFor="tool">Training tool</FieldLabel>
-            <Select value={tool?.id ?? ""} onValueChange={setPicked}>
-              <SelectTrigger id="tool"><SelectValue placeholder="Choose a tool">{tool && <>{tool.name}<span className="font-normal text-muted-foreground">{tool.version}</span></>}</SelectValue></SelectTrigger>
+            <Select disabled={!method || !usable.length} value={tool?.id ?? ""} onValueChange={setPicked}>
+              <SelectTrigger id="tool"><SelectValue placeholder={method ? "Choose a tool" : "Choose data or method first"}>{tool && <>{tool.name}<span className="font-normal text-muted-foreground">{tool.version}</span></>}</SelectValue></SelectTrigger>
               <SelectContent position="popper" align="end">
                 {usable.map(t => <SelectItem key={t.id} value={t.id} disabled={!can(t)} textValue={t.name} className="h-auto max-w-[min(25rem,85vw)]">
                   <span className="grid">
@@ -275,6 +346,8 @@ export default function NewRunPage({ project, runs, onChange, fromEval }: { proj
           </Field>
         </div>
         {computer && <p className="text-xm text-muted-foreground [overflow-wrap:anywhere]">Starting training sends the job, training data and practice questions to {computer.name} over SSH. Test questions stay here until you release them.</p>}
+        {card && <FieldDescription>{card.name} · {size(card.memory * 1024 ** 2)} total GPU memory on the largest reported card. Check free memory before starting.</FieldDescription>}
+        {tool && !!defaults?.length && !changed.length && <FieldDescription>{tool.name} defaults for {count(rows!, "training row")} · {defaults.map(s => (settingNames[s.name] ?? s.name) + " " + plain(s.usual ?? s.default)).join(" · ")}</FieldDescription>}
         {tool && why(tool) && <p className="text-xm text-muted-foreground">{why(tool)}</p>}
         {settings && <details>
           <summary className="w-fit cursor-pointer text-xm">Training settings <span className="text-muted-foreground">· {changed.length ? `${changed.length} changed` : "Defaults"}</span></summary>

@@ -95,14 +95,24 @@ The log and the rollout file are independent inputs. Confirm that you select the
 
 ## Check data before training
 
-In the development build, open **Post-training → New run** in a project. On native Windows, choose **Prepare data**. Split one file or choose **Use separate files** for training, practice and an optional final test. Use one right answer for SFT. For DPO, supply `chosen` and `rejected` for training and practice, and a reference answer for the final test.
+In a project, open **Post-training → New run**. On native Windows, choose **Prepare data**. Under **Data source**, choose where the examples already live.
+
+- **File path** reads a file on the machine running Bluefold, including mounted storage. **Local file** accepts a file from your browser.
+- **Dataset folder** reads [split files or numbered shards](training-sources.md) together. **Previous run** reuses the saved splits for a comparable experiment.
+- **Hugging Face** and **SSH computer** [copy one selected file](training-fetch.md) into this project when you approve the copy. The training computer is a separate choice. For a dataset that must stay on its host, keep your existing trainer and use **Watch** to analyze its logs.
+
+For one pool of examples, let Bluefold split it. For existing splits, choose **Use separate files** before importing. Assign each file to **Training**, **Practice** or the optional **Test**. Keep validation questions in Practice and reserve Test for final verification.
+
+**Training method** applies to this run. **Auto-detect** recommends SFT for reference answers and DPO for chosen and rejected pairs. With separate files it uses only training rows to infer the method. For DPO, supply `chosen` and `rejected` for training and practice, and a reference answer for the final test. Data from Eval or a saved run carries its original method.
+
+If automatic detection finds mixed examples, separate the data or choose a method explicitly. When splitting a single file, SFT uses the chosen answer from a pair and DPO leaves out examples without pairs. Check the conversion notes and counts before continuing. For existing splits, fix any incompatible rows before training.
 
 - Fix invalid rows, duplicate IDs, contradictory labels and questions that cross split boundaries. Matching uses the training engine's question keys. Review paraphrases separately.
 - Review warnings about repeated questions, ignored columns, small evaluation splits or an answer covering at least 80% of ten or more examples. Warnings allow you to continue.
 - Expand **Prompt and answer statistics** to inspect lengths and answer concentration. P95 is the length at or below which 95% of the rows fall. Lengths are in characters. Test rows stay hidden.
-- For files selected by path, use **Check again** after edits. For a file copied into the project, choose the updated file again. Bluefold rechecks the inputs before preparing the job.
+- **Check again** reads the files shown for the run. If you updated a source after copying, splitting or converting it, import it again. Bluefold rechecks the audited inputs before preparing the job.
 
-Checks run locally. Each split accepts up to 20,000 rows and 500 MB, with a 4 MiB record limit. Use the single-file option to convert JSON arrays or TSV. See [training examples from an agent](eval.md#send-corrections-to-train) to start with reviewed corrections.
+Checks run locally. The final audit accepts up to 20,000 rows and 500 MB per split, with a 4 MiB record limit. Folder and Parquet imports have a 128 MiB limit. Remote copies have a 64 MiB limit per file. You can also use JSON arrays or TSV for individual splits. See [training examples from an agent](eval.md#send-corrections-to-train) to start with reviewed corrections.
 
 ## Open your own run
 

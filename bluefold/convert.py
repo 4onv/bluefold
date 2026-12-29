@@ -7,6 +7,7 @@ that comes twice is kept once, so nothing the model has trained on is asked agai
 import csv
 import json
 import random
+import re
 import uuid
 from pathlib import Path
 
@@ -18,7 +19,16 @@ from .engine.project import Project
 ROLES = {"human": "user", "user": "user", "gpt": "assistant", "assistant": "assistant", "bot": "assistant", "model": "assistant", "chatgpt": "assistant", "system": "system"}
 QUESTION = ("prompt", "instruction", "question", "query", "input", "text")
 ANSWER = ("response", "completion", "output", "answer", "generation", "target", "label")
+PREFERENCES = ("chosen", "rejected", "preferred_output", "non_preferred_output")
 MOST = data.LIMIT
+SPLIT_NAME = re.compile(r"(train|practice|validation|valid|val|dev|test)(?:-(\d{1,6})-of-(\d{1,6}))?")
+
+
+def split_label(name):
+    """Recognize split columns and numbered files from the same pipelines."""
+    if isinstance(name, str) and (match := SPLIT_NAME.fullmatch(name.strip().lower())):
+        label = match[1]
+        return label if label in ("train", "test") else "practice"
 
 
 def turns(value):
@@ -52,6 +62,38 @@ def said(value):
     return answered(turns(value))[1] if isinstance(value, list) else None if value is None else str(value)
 
 
+def has_preferences(record):
+    """A partial pair also counts so auto-detection cannot silently discard it."""
+    if not isinstance(record, dict):
+        return False
+    fields = record.get("fields")  # Nested Argilla export
+    return any(k in record for k in PREFERENCES) or (
+        isinstance(fields, dict) and any(k in fields for k in PREFERENCES)
+    )
+
+
+def _preference_row(chosen, rejected, prompt=None):
+    """TRL pairs can repeat the whole conversation. Never combine answers to different questions."""
+    pair, contexts = {}, []
+    for field, value in (("chosen", chosen), ("rejected", rejected)):
+        if isinstance(value, dict):
+            value = [value]
+        before = []
+        if isinstance(value, list):
+            before = turns(value)
+            if not before or before[-1]["role"] != "assistant":
+                raise ValueError("each preference must end with an assistant answer")
+            value = before.pop()["content"]
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("provide both chosen and rejected answers")
+        contexts.append(before)
+        pair[field] = value
+    context = contexts[0]
+    if context != contexts[1] or (context and prompt is not None and context != prompt):
+        raise ValueError("the two answers must have the same conversation and prompt")
+    return dict(messages=prompt if prompt is not None else context, **pair)
+
+
 def first(r, names):
     return next((k for k in names if r.get(k) not in (None, "")), None)
 
@@ -69,7 +111,7 @@ def argilla(r):
         value = a.get("value")
         if told is None and value and (isinstance(value, str) or isinstance(value, list) and all(isinstance(x, str) for x in value)):
             told = value if isinstance(value, str) else ", ".join(value)
-    if told is None or fields.get("chosen") and fields.get("rejected"):  # the record brings its own answers, and people rated them
+    if told is None or any(k in fields for k in PREFERENCES):  # the record brings its own answers, and people rated them
         try:
             return row_of(fields)[1]
         except ValueError:
@@ -84,11 +126,9 @@ def argilla(r):
 
 def row_of(r):
     """(name of the format, {"messages" or "prompt", "response" or "chosen" and "rejected"})"""
-    pair = None
-    if "preferred_output" in r and "non_preferred_output" in r:  # https://developers.openai.com/api/docs/guides/direct-preference-optimization
-        return "OpenAI preferences", dict(messages=turns(r["input"]["messages"]), chosen=said(r["preferred_output"]), rejected=said(r["non_preferred_output"]))
-    if r.get("chosen") and r.get("rejected"):
-        pair = dict(chosen=said(r["chosen"]), rejected=said(r["rejected"]))
+    if "preferred_output" in r or "non_preferred_output" in r:  # https://developers.openai.com/api/docs/guides/direct-preference-optimization
+        return "OpenAI preferences", _preference_row(r.get("preferred_output"), r.get("non_preferred_output"), turns(r["input"]["messages"]))
+    pair = (r.get("chosen"), r.get("rejected")) if "chosen" in r or "rejected" in r else None
     if isinstance(r.get("annotations"), list) and isinstance(r.get("data"), dict):  # https://labelstud.io/guide/export
         asked = next((v for v in r["data"].values() if isinstance(v, str) and v.strip()), None)
         found = [x["value"] for a in r["annotations"] if not a.get("was_cancelled") for x in a.get("result", []) if isinstance(x.get("value"), dict)]
@@ -104,11 +144,13 @@ def row_of(r):
         before = [dict(role="system", content=r["system"])] if r.get("system") else []
         if pair:
             asked = turns(r[talk])
-            return name, dict(messages=before + (asked[:-1] if asked[-1]["role"] == "assistant" else asked), **pair)
+            return name, _preference_row(*pair, before + (asked[:-1] if asked[-1]["role"] == "assistant" else asked))
+        if r.get("response") and (asked := turns(r[talk])) and asked[-1]["role"] == "user":
+            return name, dict(messages=before + asked, response=said(r["response"]))
         asked, answer = answered(turns(r[talk]))
         return name, dict(messages=before + asked, response=answer)
     if pair and isinstance(r.get("chosen"), list) and not first(r, QUESTION):  # TRL: the question is the start of both
-        return "Preferences", dict(messages=answered(turns(r["chosen"]))[0], **pair)
+        return "Preferences", _preference_row(*pair)
     ask = first(r, QUESTION)
     answer = None if pair else first(r, [k for k in ANSWER if k != ask])
     if not ask or not pair and not answer:
@@ -125,8 +167,10 @@ def row_of(r):
         messages = past + [dict(role="user", content=text)]
     if r.get("system"):
         messages = [dict(role="system", content=str(r["system"]))] + messages
-    result = dict(messages=messages) if len(messages) > 1 else dict(prompt=messages[0]["content"])
-    return name, {**result, **(pair or dict(response=said(r[answer])))}
+    result = _preference_row(*pair, messages) if pair else dict(messages=messages, response=said(r[answer]))
+    if len(messages) == 1 and messages[0]["role"] == "user":
+        result["prompt"] = result.pop("messages")[0]["content"]
+    return name, result
 
 
 def records(path):
@@ -151,24 +195,50 @@ def sizes(n):
 
 
 def split(project, file, method="sft"):
-    """{files: {train, practice, test}, rows, format, notes, example}"""
+    """{files: {train, practice, test}, method, rows, format, notes, example}"""
+    if method not in ("auto", "sft", "dpo"):
+        raise Problem("Choose Auto-detect, SFT or DPO.")
+    detected, used_chosen = None, False
     path, notes, names = Path(file).expanduser(), [], {}
     found = records(path)
     rows, seen, bad = [], set(), []
     for n, r in enumerate(found, 1):
+        preference = method == "auto" and has_preferences(r)
         try:
             if not isinstance(r, dict):
                 raise ValueError("not an object with columns")
+            if split_label(r.get("split")) in ("practice", "test"):
+                raise Problem(f"Row {n} is labeled as held out. Use separate files to keep it out of training.")
             name, made = row_of(r)
             if method == "dpo" and "chosen" not in made:
                 raise ValueError("DPO needs a chosen and a rejected answer")
-            if method != "dpo" and "chosen" in made:
+            if preference and "chosen" not in made:
+                raise ValueError("incomplete preferences")
+            if preference and made["chosen"].strip() == made["rejected"].strip():
+                raise Problem(f"Row {n} has identical answers. Provide different answers or choose SFT explicitly.")
+            if preference and r.get("response") and r["response"] != made["chosen"]:
+                raise Problem(f"Row {n} has conflicting response and chosen answers. Align them or choose SFT or DPO explicitly.")
+            if method == "sft" and "chosen" in made:
                 made["response"] = made.pop("chosen")
                 made.pop("rejected")
+                used_chosen = True
             key = data.parse(made).key
         except (ValueError, TypeError, AttributeError, KeyError, IndexError) as e:
+            if preference:
+                raise Problem(
+                    f"Row {n} has invalid preference data. Provide both chosen and rejected answers to the same prompt, "
+                    "or choose SFT or DPO explicitly."
+                ) from None
             bad.append((n, str(e).splitlines()[0] if not hasattr(e, "errors") else e.errors()[0]["msg"]))
             continue
+        if method == "auto":
+            current = "dpo" if "chosen" in made else "sft"
+            if detected and current != detected:
+                raise Problem(
+                    f"The dataset mixes single answers and preference pairs at row {n}. "
+                    "Separate the examples or choose SFT or DPO explicitly."
+                )
+            detected = current
         names[name] = names.get(name, 0) + 1
         if key not in seen:
             seen.add(key)
@@ -176,6 +246,10 @@ def split(project, file, method="sft"):
     if len(rows) < 8:
         why = f". Row {bad[0][0]}: {bad[0][1]}" if bad else ""
         raise Problem(f"{path.name} has {len(rows)} usable examples, and at least 8 are needed{why}")
+    if method == "auto":
+        method = detected
+    if used_chosen:
+        notes.append("SFT uses the chosen answers and ignores the rejected answers")
     if bad:
         notes.append(f"{len(bad):,} of {len(found):,} rows were left out. The first is row {bad[0][0]}: {bad[0][1]}")
     if (twice := len(found) - len(bad) - len(rows)) > 0:
@@ -198,4 +272,4 @@ def split(project, file, method="sft"):
         files[part] = str(folder / f"{part}.jsonl")
     example = parts["train"][0]
     asked = example.get("prompt") or example["messages"][-1]["content"]
-    return dict(files=files, rows={k: len(v) for k, v in parts.items()}, format=max(names, key=names.get), notes=notes, example=dict(question=asked[:600], right=(example.get("response") or example["chosen"])[:600]))
+    return dict(files=files, method=method, rows={k: len(v) for k, v in parts.items()}, format=max(names, key=names.get), notes=notes, example=dict(question=asked[:600], right=(example.get("response") or example["chosen"])[:600]))
