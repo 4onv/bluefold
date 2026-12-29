@@ -728,6 +728,10 @@ try {
     await at(1)
     assert.match(await button("Zoom 125%. Fit to the window").innerText(), /125%/)
     await button("Zoom out").click()
+    // A redraw of the previously visited landscape page must not take focus back.
+    await button("Zoom 110%. Fit to the window").waitFor()
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.equal(await field("Page").inputValue(), "1", "A redraw must not follow a previous link")
     await button("Zoom 110%. Fit to the window").click()
     await button("Zoom 125%. Fit to the window").waitFor()
     // Navigate and zoom in the same frame, before PDF.js has processed the scroll event.

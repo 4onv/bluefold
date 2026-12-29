@@ -88,15 +88,29 @@ export default function Pdf({ url, title, page: start, onPage, lead, actions, ev
     // The desktop window opens secure addresses only, and older papers still say http.
     const address = links.addLinkAttributes.bind(links)
     links.addLinkAttributes = (link, url, ...more) => address(link, desktop ? url.replace(/^http:/i, "https:") : url, ...more)
-    // PDF.js calls this before navigating to a citation, outline entry or page.
-    // Returning with goToXY bypasses the history hook.
-    links.setHistory({
-      pushCurrentPosition() {
-        const spot = last.current.spot
-        if (spot) setTrail(old => [...old.slice(-19), spot])
-      },
-      push() {}, pushPage() {},
-    })
+    function pushCurrentPosition() {
+      const spot = last.current.spot
+      if (spot) setTrail(old => [...old.slice(-19), spot])
+    }
+    links.setHistory({ pushCurrentPosition, push() {}, pushPage() {} })
+    // PDF.js normally focuses the destination at its next text-layer render.
+    // On an already rendered page that can happen much later, on a zoom after
+    // leaving the page. Focus the reader once, when the link is followed.
+    links.goToDestination = async dest => {
+      const pdf = viewer.pdfDocument
+      if (!pdf) return
+      let target, pageNumber
+      try {
+        target = typeof dest === "string" ? await pdf.getDestination(dest) : dest
+        if (!Array.isArray(target)) return
+        const ref = target[0]
+        pageNumber = (Number.isInteger(ref) ? ref : await pdf.getPageIndex(ref)) + 1
+      } catch { return } // Ignore broken references in a paper.
+      if (over.signal.aborted || pageNumber < 1 || pageNumber > pdf.numPages) return
+      pushCurrentPosition()
+      viewer.scrollPageIntoView({ pageNumber, destArray: target, ignoreDestinationZoom: true })
+      if (activePane(container)) container.focus({ preventScroll: true })
+    }
     bus.on("updateviewarea", ({ location }: { location: Spot }) => { last.current.spot = location })
     let ready = false
     let frame = 0
