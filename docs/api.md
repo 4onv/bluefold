@@ -741,7 +741,7 @@ A capitalized kind followed by a space and a number from 1 to 200, such as `Tool
 
 Use these calls in one process. Temporary IDs are single-use, expire after 30 minutes and may be evicted as new requests arrive. A restart clears them. On Windows use WSL 2.
 
-1. `code_project(path)` lists eligible relative paths, the canonical `root` and `truncated`. Use `code_file(root, path)` to read the `content` of one eligible relative path for local preview. Neither call contacts an agent.
+1. `code_project(path)` lists eligible relative paths, the canonical `root` and `truncated`. Use `code_file(root, path)` to read the `content` of one eligible relative path for local preview. Neither call contacts an agent. Eligible text files include CUDA source and headers (`.cu` and `.cuh`), Python, YAML, TOML and shell scripts.
 2. `code_preview(root, files, instruction, revision=None)` reads up to eight existing UTF-8 files (128 KiB total). Display `role` and `prompt` to the user. These include the selected source, relative paths and instructions. For a follow-up, pass the current draft ID as `revision` with the same files. The preview uses the proposed text and up to five earlier requests.
 3. After approval, call `draft_code(id, agent, model=None, effort=None, approved=False)` with the preview ID and `approved=True`. A successful reply replaces the previous draft. Review the returned summary and per-file diffs against disk. No files have been written.
 4. `discard_code(id)` drops a handle or requests cancellation using the in-flight preview ID. A provider may already have received the request.

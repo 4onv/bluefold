@@ -19,7 +19,7 @@ _MAX_LISTED = 512
 _DEPTH = 8
 _SUFFIXES = {
     *_LANGUAGE, ".cts", ".pyi", ".rs", ".go", ".java", ".kt", ".scala", ".swift", ".rb", ".php",
-    ".c", ".h", ".cpp", ".hpp", ".cc", ".cs", ".sh", ".bash", ".sql", ".html", ".css", ".scss",
+    ".c", ".h", ".cpp", ".hpp", ".cc", ".cu", ".cuh", ".cs", ".sh", ".bash", ".sql", ".html", ".css", ".scss",
     ".vue", ".svelte", ".md", ".mdx", ".yaml", ".yml", ".toml", ".json", ".txt",
 }
 _SENSITIVE = re.compile(

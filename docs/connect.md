@@ -33,7 +33,7 @@ In a source build on macOS, Linux or WSL 2, choose **My app → Detect → Auto 
 
 ## Edit code with an agent
 
-In a source build on macOS, Linux or WSL 2, open **Agent → Code**. Choose a local source folder, with or without Git. If you have already detected your app, choose **Edit code** to use that folder. Starting from a saved change plan fills in the request for you.
+In a source build on macOS, Linux or WSL 2, open **Code** in **Agent**, **Inference** or **Post-training**. For kernel and training changes, see [Code experiments](#code-experiments). Choose a local source folder, with or without Git. If you have already detected your app, choose **Edit code** to use that folder. Starting from a saved change plan fills in the request for you.
 
 1. Click a filename to read it locally. Use **Find in file** or Cmd/Ctrl+F to search the open file. Attach files with their checkboxes, the paperclip, or by typing `@` in your message. Select up to eight existing UTF-8 files, 128 KiB combined. A source folder can be separate from the Bluefold project where you keep evaluations.
 2. Describe the fix. For example, “When both lookups fail, return unknown. Keep the status from a valid receipt.”
@@ -43,9 +43,24 @@ In a source build on macOS, Linux or WSL 2, open **Agent → Code**. Choose a lo
 
 **Undo changes** restores the edited files only if they have not changed since the write. Keep a backup or use version control. Bluefold replaces files individually and attempts to roll back failures. A multi-file write can fail partway through. File mode is preserved, but extended attributes and custom access lists may be lost.
 
-Use **New task** (+) to start a separate conversation in the same folder. The folder menu can open another folder in a new task. Each Bluefold project keeps its own tasks in this window. Tasks that point to the same folder share the files on disk. If another task changes a selected file, review its new contents and request a fresh draft.
+Use **New task** (+) to start a separate conversation in the same folder. The folder menu can open another folder in a new task. Each project and workspace keeps its own tasks in this window. Tasks that point to the same folder share the files on disk. If another task changes a selected file, review its new contents and request a fresh draft.
 
 Closing a task removes its conversation and undo action. Reloading or closing the window clears all tasks. Draft and undo handles expire after 30 minutes and can be evicted earlier. For the programmatic workflow see [Editing project code](api.md#editing-project-code).
+
+## Code experiments
+
+Open **Code** to start with a source folder. To compare measurements in the same task, start from a capture or a training report instead.
+
+| Entry point | Suggested files | Check after applying |
+| --- | --- | --- |
+| **Inference → Live monitor → Edit kernel** | CUDA source and header, Triton kernel, launch wrapper, reference test | [Compare the same Nsight Compute launch](kernel-profiling.md#compare-a-kernel-change), check reference outputs and measure unprofiled latency |
+| **Inference → Live monitor → Edit benchmark** or **Edit launch config** | Serving settings, launcher, benchmark driver | Deploy the candidate separately. Compare prepared endpoints at fixed request mix, output limits and quality targets |
+| **Post-training → Watch → Edit training code** | Training script, recipe, loader or loss | [Compare candidate logs](post-training.md#compare-a-training-code-change), then review paired practice answers |
+| **Post-training → Inspect rollouts → Edit reward code** | Reward function and deterministic tests | Replay the same prompts and inspect the new groups. Check quality on fresh practice examples |
+
+A diagnosis fills in an editable request with a proposed experiment. Review the measurements and controls before sending. Imported CSVs, original kernel names, raw logs and rollout text stay out of the generated request. Files you attach are sent in full after approval. Simulated examples are labeled and cannot serve as measured baselines.
+
+Work on a local source checkout, even when the GPU runs elsewhere. Applying a patch only edits the reviewed files. Build, deploy or run the candidate separately on the intended device. **Check draft** checks Python and JSON syntax. It cannot compile CUDA, execute Triton or verify model quality. Keep the task open to compare measurements or undo the edit. The comparisons are temporary and never mark a change as verified.
 
 ## Run your own script
 

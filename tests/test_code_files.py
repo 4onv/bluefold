@@ -20,7 +20,8 @@ def root(tmp_path):
 
 
 def test_catalog_only_reads_metadata(root, monkeypatch):
-    names = ["agent.py", "web/main.tsx", "web/main.js", "src/lib.rs", "README.md", "docs/setup.yaml", "空 白.yml"]
+    names = ["agent.py", "web/main.tsx", "web/main.js", "src/lib.rs", "README.md", "docs/setup.yaml", "空 白.yml",
+             "kernels/attention.cu", "kernels/block.CUH", "train.py", "triton/decode.py", "launch.sh", "recipe.toml"]
     for name in names:
         path = root / name
         path.parent.mkdir(exist_ok=True)
@@ -42,7 +43,7 @@ def test_restricted_names_filtered_again_on_read(root):
         ".hidden.py", ".git/hooks/pre.py", ".env.local.json", "DIST/foo.js", "vendor/sub/lib.go",
         "secrets/dev.yaml", "private_key.json", "client-secret.yaml", "credentials.json",
         "serviceAccountKey.json", "my.password.txt", "token.ts", "env.local.txt", "node_modules/mod.js",
-        "docs/key.md", "data.exe", "keys/id_rsa.py", "env/test.py",
+        "docs/key.md", "data.exe", "keys/id_rsa.py", "env/test.py", "secrets/private.cuh", ".hidden.cu", "kernel.cubin",
     ]
     for name in names:
         path = root / name

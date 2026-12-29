@@ -10,6 +10,14 @@ Choose **Compare example answers**. The simulated 60-step run improves from 30 t
 
 Choose **Try 90 steps** to see a possible outcome halfway between the two training budgets. The simulated follow-up gets 33 receipts right, keeps RF-030 correct and has no regressions against the original 120-step run. Both comparisons use fictional answers and stay out of your experiments. This walkthrough never launches a trainer.
 
+## Compare a training code change
+
+Open a log in **Watch** or a saved run. Choose **Edit training code** on a recommended trial, or **Edit experiment code** on a metric finding. Review the proposed change in [Code](connect.md#code-experiments). For a rollout issue, expand a group and choose **Edit reward code** to prepare a scorer check without copying the prompt or answers into the request.
+
+After applying a change, run the candidate separately and keep its outputs apart from the baseline. In the code task, enter a log file or folder for one candidate run and choose **Compare logs**. Bluefold reads the log once. It pairs the latest values only when phase, metric, units and step agree. It reports missing measurements, ambiguous sources, detected recipe differences and known failure signals. Earlier finite readings can survive a failed training step.
+
+Equal steps can represent different amounts of work after a batch change. Check tokens processed, sequence lengths, model revision, device, seed and data splits. Use **Compare runs** for paired practice answers from saved runs. Keep the final test separate.
+
 ## Explore metrics
 
 Select **Explore metrics** in the post-training workflow. Search for a name, group or original log field. Filter by **Training** or **Validation**. **Compare phases** overlays matching measurements when a single series exists for each phase with the same label, group and unit. The summary stays on the selected series. The table leaves unreported steps blank. A side-by-side latest reading appears only when the last steps match.

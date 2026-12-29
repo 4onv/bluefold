@@ -40,11 +40,11 @@ function Results({ pair }: { pair: Pair }) {
         </li>)}
       </ul>
     </details>
-    <p className="text-muted-foreground">Only selected unit tests ran. Use Verify to check your project cases.</p>
+    <p className="text-muted-foreground">Only selected unit tests ran. Check the original workload separately.</p>
   </div>
 }
 
-export function DraftChecks({ id, action }: { id: string; action: ReturnType<typeof useAction> }) {
+export function DraftChecks({ id, action, cuda }: { id: string; action: ReturnType<typeof useAction>; cuda: boolean }) {
   const [checks, setChecks] = useState<Checks>()
   const [approved, approve] = useState(false)
   const [running, setRunning] = useState(false)
@@ -64,6 +64,7 @@ export function DraftChecks({ id, action }: { id: string; action: ReturnType<typ
         ? count(files.length, "file") + " checked"
         : "Compare Python and JSON syntax locally without running your code."}</span>
     </div>
+    {cuda && <p className="text-muted-foreground">CUDA needs a separate build and a correctness check on the target GPU.</p>}
     {checks && <>
       <table className="w-full table-fixed text-left [overflow-wrap:anywhere]">
         <thead className="text-muted-foreground">

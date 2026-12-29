@@ -11,7 +11,7 @@ import { stages, cycleLink } from "@/parts/cycle"
 import { usePreferences } from "@/parts/preferences"
 import type { QuestionSummary } from "@/parts/research-questions"
 import { taskOutcome, type TraceSummary } from "@/parts/trace"
-import type { Workspace } from "@/parts/workspaces"
+import { codeRoute, type Workspace } from "@/parts/workspaces"
 import { useNativeWindows } from "@/platform"
 import { at } from "@/route"
 
@@ -29,7 +29,16 @@ function pages({ project, workspace, subject }: Context, windows: boolean) {
     entries.push({ title, icon, detail, href: at(...path) })
   }
   add("Agent home", House, "Agent", "home", "agent")
-  if (!windows) add("Code", CodeXml, "Agent · Edit files", "code")
+  if (!windows) {
+    const code = {
+      agent: ["Agent", "Edit files"], inference: ["Inference", "CUDA, Triton and model serving"],
+      training: ["Post-training", "Training scripts, recipes and rewards"],
+    }
+    for (const key of Object.keys(code) as Workspace[]) {
+      const [name, description] = code[key]
+      add(workspace === key ? "Code" : name + " code", CodeXml, name + " · " + description, ...codeRoute(key))
+    }
+  }
   add("Experiments", FlaskConical, "All workspaces", "experiments")
   add("Monitor", ChartNoAxesCombined, "Agent · Traces", "eval")
   add("Research", BookOpen, "Reading and evidence", "research")

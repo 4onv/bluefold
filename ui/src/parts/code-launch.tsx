@@ -1,14 +1,27 @@
 import { createContext, useContext } from "react"
-
+import { CodeXml } from "lucide-react"
+import type { Kernel } from "@/lib/nsight"
+import type { TrainingBaseline } from "@/parts/training-code-comparison"
 import { Button } from "@/components/ui/button"
 import { useNativeWindows } from "@/platform"
 import type { Trace } from "@/parts/trace"
 
-export type CodeIntent = { source?: string; plan?: { id: string; name: string; instruction: string; regression: boolean } }
+// Measurements are local to this task. Only the editable instruction reaches code_preview.
+export type CodeExperiment = { name: string; instruction: string } & (
+  | { workspace: "inference"; kernel?: Kernel }
+  | { workspace: "training"; baseline?: TrainingBaseline; rollouts?: boolean }
+)
+export type CodeIntent = { experiment?: CodeExperiment; source?: string; plan?: { id: string; name: string; instruction: string; regression: boolean } }
 
 // Keep source paths and private change plans out of the URL.
 export const CodeLaunch = createContext<(intent: CodeIntent) => void>(() => {})
 export const useCodeLaunch = () => useContext(CodeLaunch)
+
+export function EditExperiment({ label, experiment }: { label: string; experiment: CodeExperiment }) {
+  const launch = useCodeLaunch()
+  if (useNativeWindows()) return null
+  return <Button type="button" size="sm" variant="outline" onClick={() => launch({ experiment })}><CodeXml />{label}</Button>
+}
 
 export function EditPlan({ trace }: { trace: Trace }) {
   const launch = useCodeLaunch()

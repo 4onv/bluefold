@@ -15,6 +15,8 @@ import { Approval } from "./agent-approval"
 import { useAgentChoice } from "./agent-switcher"
 import { ProblemNote } from "./state"
 import { MetricDiagnosis, type Analysis, type Finding as Pattern } from "./metric-diagnosis"
+import { EditExperiment } from "./code-launch"
+import { trainingBaseline } from "./training-code-comparison"
 import { TrainingHardware, type Hardware } from "./training-hardware"
 import { TrainingMemory } from "./training-memory"
 import { TrainingMetrics, type MetricSeries } from "./training-metrics"
@@ -212,11 +214,26 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
   ] : findings.flatMap(f => [f.title, f.detail, f.action])
   const summary = [recipe.framework, recipe.method, recipe.tuning, report.remote && "Remote mirror"].filter(Boolean).join(" · ")
   const instruction = [example ? "Simulated post-training example" : "Post-training experiment", summary, ...plan, "Keep the model, splits and seed fixed. Reserve the final test for independent verification."].join("\n")
+  const baseline = example || comparison ? undefined : trainingBaseline(report)
+  const hardware = report.hardware?.diagnosis
+  const edit = <EditExperiment label="Edit training code" experiment={{
+    workspace: "training", name: finding?.title ?? "Training experiment", baseline,
+    instruction: [
+      example ? "Simulated training example" : "Post-training experiment",
+      "Propose one isolated change to the attached training script or recipe. Leave prior runs and checkpoints untouched.",
+      [recipe.method, recipe.tuning].filter(Boolean).join(" · "),
+      ...(experiment && finding ? plan : plan.length ? plan.slice(0, 3) : ["Add step timing, validation loss and peak GPU memory logging without changing optimization settings."]),
+      ...(hardware && hardware.code === experiment?.code ? hardware.signals.map(s =>
+        s.label + " median " + number(s.before) + " → " + number(s.after) + " " + s.unit) : []),
+      "Keep the model, splits and seed fixed. Compare validation and practice results. Reserve the final test.",
+    ].filter(Boolean).join("\n"),
+  }} />
   const draft = !windows && report.trialOptions && <NewTrial key={report.trialOptions.stamp + trial?.stamp} source={source} trial={trial} options={report.trialOptions} />
   return <section aria-label="Post-training workflow" className="@container grid min-w-0 gap-3 rounded-(--radius-panel) border border-border bg-card p-panel text-xm">
     <SectionHeader title="Post-training workflow" description={summary || "Only observed signals are shown. Select a stage to inspect the evidence."} actions={<>
       {!!report.metricSeries?.length && <TrainingMetrics series={report.metricSeries} />}
       {hasRollouts && <Button asChild size="sm" variant="outline"><a href={at("watch", "inspect", "rollouts")}>Inspect rollouts</a></Button>}
+      {!experiment && !comparison && edit}
       {!experiment && plan.length > 0 && <CopyButton value={instruction} label="Copy experiment plan" />}
       {!windows && report.review && <Button variant="outline" size="sm" onClick={() => setRequest(report.review ?? undefined)}><Bot />Ask my agent</Button>}
       {!trial && draft}
@@ -238,10 +255,10 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
       })}
     </div>
     <div className="min-w-0 leading-5"><StageDetail report={report} stage={active} /></div>
-    {report.analysis && <MetricDiagnosis analysis={report.analysis} source={source}
+    {report.analysis && <MetricDiagnosis analysis={report.analysis} source={source} baseline={baseline} example={example}
       watchable={!example && !!source.run && (!!source.path || report.state === "running")}
       actions={item => diagnosisAction(report, source, example, windows, item)} />}
-    {report.hardware && <TrainingHardware data={report.hardware} linked={!!experiment && experiment.code === report.hardware.diagnosis?.code && !source.project} />}
+    {report.hardware && <TrainingHardware data={report.hardware} baseline={baseline} example={example} linked={!!experiment && experiment.code === report.hardware.diagnosis?.code && !source.project} />}
     <TrainingMemory project={example ? undefined : source.project} run={comparison?.run ?? source.run} proposed={experiment}>
     {experiment && finding && <section aria-label="Recommended trial" className="grid min-w-0 gap-2 border-t border-border pt-3 leading-5">
       {!combined && !finding.code.startsWith("hardware_") && <>
@@ -254,9 +271,10 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
             {experiment.setting === "maxSteps" && <span className="font-normal text-muted-foreground"> · {count(experiment.before - experiment.after, "fewer step", "fewer steps")}</span>}
           </p>
           {!combined && !finding.code.startsWith("hardware_") && <p>{experiment.check}</p>}
-          {!trial && !example && <p className="text-xs text-muted-foreground">Copy this plan to your trainer. Keep the model, splits, seed and other settings fixed.</p>}
+          {!trial && !example && <p className="text-xs text-muted-foreground">Keep the model, splits, seed and other settings fixed.</p>}
         </div>
         <div className="flex flex-wrap items-center gap-1">
+          {edit}
           <CopyButton value={instruction} label="Copy experiment plan" />
           {trial && draft}
           {example && <Button asChild size="sm"><a href={at("training-compare", "example")}>Compare example answers</a></Button>}

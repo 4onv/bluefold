@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input"
 import { SectionHeader } from "@/components/ui/page-header"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableSortHead } from "@/components/ui/table"
 import { parseNsight, profileByteLimit, type KernelProfile } from "@/lib/nsight"
+import { useNativeWindows } from "@/platform"
 import { KernelRoofline } from "./kernel-roofline"
 
 // Exercise the same import path as a user's report without contacting a GPU.
@@ -95,6 +96,7 @@ function Kernels({ profile }: { profile: KernelProfile & { example?: boolean } }
 }
 
 export function CudaProfile() {
+  const windows = useNativeWindows()
   const [profile, setProfile] = useState<KernelProfile & { request: number; example?: boolean }>()
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
@@ -127,7 +129,7 @@ export function CudaProfile() {
 
   return <section className="grid min-w-0 gap-3" aria-labelledby="cuda-profile-title">
     <SectionHeader titleId="cuda-profile-title" title="CUDA kernel profile"
-      description="Inspect a saved capture from a local or remote GPU. The file stays in this view, separate from live samples."
+      description={"Inspect a saved capture from a local or remote GPU. The CSV stays local." + (windows ? "" : " Opening Code keeps the selected launch and stops live monitoring.")}
       actions={profile ? <Button size="sm" variant="ghost" onClick={() => reset()}>Clear profile</Button> :
         <Button size="sm" variant="outline" disabled={busy} onClick={() => {
           reset()

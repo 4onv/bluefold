@@ -2,6 +2,8 @@ import { useState } from "react"
 import { CopyButton } from "@/components/ui/copy-button"
 import { SectionHeader } from "@/components/ui/page-header"
 import { cn } from "@/lib/utils"
+import { EditExperiment } from "./code-launch"
+import type { TrainingBaseline } from "./training-code-comparison"
 import { LinesChart, short } from "./lines"
 
 type Reading = { key: string; label: string; unit: string }
@@ -34,7 +36,7 @@ function HowToLog() {
   </details>
 }
 
-export function TrainingHardware({ data, linked }: { data: Hardware; linked: boolean }) {
+export function TrainingHardware({ data, linked, baseline, example }: { data: Hardware; linked: boolean; baseline?: TrainingBaseline; example: boolean }) {
   const [key, select] = useState<string>()
   const { metrics, diagnosis: d, ambiguous } = data
   const active = metrics.find(m => m.key === key) ?? metrics.find(m => m.key === d?.signals[0].key) ?? metrics[0]
@@ -77,7 +79,14 @@ export function TrainingHardware({ data, linked }: { data: Hardware; linked: boo
         <p>{d.experiment}</p>
         <p className="mt-1 font-medium">How to verify</p>
         <p>{d.check}</p>
-        {!linked && <CopyButton label="Copy training hardware test" value={[d.title, d.observation, d.alternative, d.experiment, d.check].join("\n")} />}
+        {!linked && <div className="flex flex-wrap items-center gap-2">
+          {(baseline || example) && <EditExperiment label="Edit training loop" experiment={{ workspace: "training", name: d.title, baseline,
+            instruction: [example ? "Simulated training example" : "Training hardware experiment",
+              "Adapt the attached training code for this one test. Preserve prior runs and checkpoints.", d.title, d.observation,
+              ...d.signals.map(s => s.label + " median " + value(s.before, s.unit) + " → " + value(s.after, s.unit)),
+              d.alternative, d.experiment, d.check].join("\n") }} />}
+          <CopyButton label="Copy training hardware test" value={[d.title, d.observation, d.alternative, d.experiment, d.check].join("\n")} />
+        </div>}
       </div>
     </div> : active && <p className="leading-5 text-muted-foreground">No sustained hardware signal yet. Checks need at least six aligned readings, including the latest training step.</p>}
     {(missing || !d) && <HowToLog />}

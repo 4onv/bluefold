@@ -26,6 +26,14 @@ ncu --import run.ncu-rep --page raw --csv --print-units base > kernels.csv
 | FP64 | The same family with `dadd`, `dmul` and `dfma` |
 | Tensor | For example, `sm__ops_path_tensor_src_bf16_dst_fp32.sum`. Dense and sparse counter variants have separate selectors. |
 
+## Compare a kernel change
+
+Select one Nsight Compute launch and a memory level, then choose **Edit kernel**. Leaving Live monitor stops sampling. The task keeps the selected launch in memory. The generated request uses numeric readings and the selected hypothesis. Attach the matching implementation and its caller in [Code](connect.md#code-experiments).
+
+After applying the diff, rebuild on the GPU host, check the output against a reference and capture the candidate with the same inputs and profiler settings. In the applied task, choose **Choose candidate CSV**. Export a single launch with the same full kernel name. Bluefold rejects missing, renamed or ambiguous matches and requires positive durations. A name match alone cannot establish equivalent workloads.
+
+Duration change is the candidate time minus the baseline time, divided by the baseline time. Negative values mean less time in that launch. Compare block and grid dimensions, registers, occupancy, cache and DRAM traffic when both captures contain them. Verify service latency separately in **Benchmark endpoints**.
+
 ## Interpret a point
 
 Select a launch, then choose L1/TEX, L2 or DRAM. Enter a compute ceiling in TFLOP/s for that operation path and a bandwidth ceiling in decimal GB/s for that boundary. Use measured reference rates from comparable microbenchmarks or clearly documented peaks at the corresponding precision and sparsity. Check ceilings again if the report contains different GPUs. Opening a new file clears both values.

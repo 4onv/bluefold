@@ -6,6 +6,8 @@ import { SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { Bottleneck } from "./gpu-architecture"
+import { EditExperiment } from "./code-launch"
+import type { TrainingBaseline } from "./training-code-comparison"
 import { MetricAdvisor } from "./metric-advisor"
 
 type Track = { key: string; label: string; unit: string; points: [number, number][] }
@@ -25,7 +27,7 @@ export type Analysis = {
 }
 type Props = {
   analysis: Analysis; source: object; live?: boolean; watchable?: boolean; device?: string; locate?: (x: number) => void
-  actions?: (finding: Finding) => ReactNode
+  actions?: (finding: Finding) => ReactNode; baseline?: TrainingBaseline; example?: boolean
 }
 
 function display(value: number, unit: string) {
@@ -156,7 +158,7 @@ function Evidence({ pair, live, locate }: { pair: Pair; live: boolean; locate?: 
   </div>
 }
 
-export function MetricDiagnosis({ analysis, source, live = false, watchable = false, device, locate, actions }: Props) {
+export function MetricDiagnosis({ analysis, source, live = false, watchable = false, device, locate, actions, baseline, example }: Props) {
   const { findings, tracks, packet, ambiguous } = analysis
   const [code, choose] = useState<string>()
   const [manual, toggle] = useState(false)
@@ -170,6 +172,7 @@ export function MetricDiagnosis({ analysis, source, live = false, watchable = fa
   const finding = explore ? undefined : current
   const pair = explore ? compare(first, second) : finding
   if (!tracks.length && !findings.length) return null
+  const steps = finding ? [finding.title, finding.detail, finding.hypothesis, finding.experiment, finding.guardrail].join("\n") : ""
   const gpuSignal = analysis.bottleneck?.signals.length ? ["gpu:" + analysis.bottleneck.code] : []
   return <section aria-label="Metric diagnosis" className="@container/diagnosis grid min-w-0 gap-3 border-t border-border pt-4 text-xm">
     <SectionHeader title="Metric diagnosis" description={(device ? device + " · " : "") + tracks.length + (tracks.length === 1 ? " metric · " : " metrics · ") +
@@ -204,7 +207,12 @@ export function MetricDiagnosis({ analysis, source, live = false, watchable = fa
         <p><strong className="font-medium">Verification</strong><br />{finding.guardrail}</p>
         <div className="flex flex-wrap items-center gap-2">
           {actions?.(finding)}
-          <CopyButton label="Copy diagnosis and test plan" value={[finding.title, finding.detail, finding.hypothesis, finding.experiment, finding.guardrail].join("\n")} />
+          {(live || baseline || example) && <EditExperiment label="Edit experiment code" experiment={live
+            ? { workspace: "inference", name: finding.title, instruction:
+              "Make one reversible change to the attached serving or benchmark code to test this hypothesis. Verify the same prompts and output quality.\n" + steps }
+            : { workspace: "training", name: finding.title, baseline, instruction: (example ? "Simulated training example. " : "") +
+              "Adapt the attached trainer to test this hypothesis with a single change. Keep the model, splits and seed fixed. Reserve the final test.\n" + steps }} />}
+          <CopyButton label="Copy diagnosis and test plan" value={steps} />
         </div>
       </div>}
     </div> : <p className="text-xs leading-5 text-muted-foreground">{gpuSignal.length ? "The GPU hypothesis above uses recent medians. No additional metric association yet." :

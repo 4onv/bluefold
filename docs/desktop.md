@@ -28,7 +28,7 @@ Open **Monitor** and [select a finding](eval.md#understand-your-traces) to see w
 
 ### Find a tool
 
-Choose the workspace name at the top of the sidebar. **Agent** has the four improvement stages and **Evidence**. **Post-training** checks training data, tracks runs and compares practice answers. **Inference** runs paired benchmarks and compares recorded results. [Experiments](#experiments), **Research** and **Resources** are available across workspaces.
+Choose the workspace name at the top of the sidebar. **Agent** has the four improvement stages and **Evidence**. **Post-training** checks training data, tracks runs and compares practice answers. **Inference** runs paired benchmarks and compares recorded results. [Experiments](#experiments), **Research** and **Resources** are available across workspaces. In a source build on macOS, Linux or WSL 2, each workspace has its own [Code tasks](connect.md#code-experiments) with a shared diff and approval flow.
 
 **Compare trained models.** In **Post-training → Runs**, choose [**Compare runs**](post-training.md#compare-practice-answers). Inspect the changes against another run or the base model. Save the decision in **Experiments** and run any final test separately.
 

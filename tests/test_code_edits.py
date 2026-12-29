@@ -160,6 +160,28 @@ def test_local_changes_invalidate_approval(project, monkeypatch, stage):
     assert source.read_text() == changed
 
 
+def test_cuda_and_config_share_one_review_and_undo(project, monkeypatch):
+    files = {
+        "reduce.cu": '#include "reduce.cuh"\nconstexpr int threads = 128;\n',
+        "reduce.cuh": "static_assert(128 <= 1024);\n",
+        "benchmark.yaml": "threads: 128\n",
+    }
+    for path, text in files.items():
+        (project / path).write_text(text)
+    instruction = "Use 256 threads in the kernel and benchmark."
+    packet = api.code_preview(str(project), list(files), instruction)
+    assert json.loads(packet["prompt"]) == dict(requests=[instruction], files=files)
+    edits = [dict(path=path, old="128", new="256") for path in files]
+    monkeypatch.setattr(agents, "ask", lambda *a, **kw: answer(*edits))
+    proposed = api.draft_code(packet["id"], "codex", approved=True)
+    assert [change["path"] for change in proposed["changes"]] == list(files)
+    assert all((project / path).read_text() == text for path, text in files.items())
+    undo = api.apply_code(proposed["id"], approved=True)["undo"]
+    assert all((project / path).read_text() == text.replace("128", "256") for path, text in files.items())
+    api.undo_code(undo, approved=True)
+    assert all((project / path).read_text() == text for path, text in files.items())
+
+
 def test_revision_replaces_the_first_draft_only_after_success(project, monkeypatch):
     first = draft(project, monkeypatch)
     feedback = "Increase the timeout to ten seconds."

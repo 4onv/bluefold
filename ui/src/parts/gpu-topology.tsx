@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { ArrowRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { EditExperiment } from "./code-launch"
 import { CopyButton } from "@/components/ui/copy-button"
 import { SectionHeader } from "@/components/ui/page-header"
 import { cn } from "@/lib/utils"
@@ -112,6 +113,9 @@ export function GpuTopology({ data, active, dcgm, compare }: {
       <p className="text-muted-foreground">{plan.verification} Placement is a topology estimate. Verify the actual launch settings on both endpoints.</p>
       <div className="flex flex-wrap items-center gap-2">
         {compare && <Button size="sm" onClick={() => compare(plan)}>Compare TP endpoints <ArrowRight /></Button>}
+        <EditExperiment label="Edit launch config" experiment={{ workspace: "inference", name: "Tensor parallel experiment",
+          instruction: ["Propose a separate candidate launch configuration for this tensor parallel test. Preserve the baseline.",
+            placement(plan), plan.experiment, "Check model divisibility, rank mapping and VRAM before running.", plan.verification].join("\n") }} />
         <CopyButton label="Copy tensor parallel plan" value={[placement(plan), plan.experiment, plan.verification].join("\n")} />
       </div>
     </div>}

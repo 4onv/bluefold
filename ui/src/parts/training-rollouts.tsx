@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { PageHeader, SectionHeader } from "@/components/ui/page-header"
 import { count } from "@/lib/words"
 import { at } from "@/route"
+import { EditExperiment } from "./code-launch"
 import { ProblemNote } from "./state"
 
 type Group = {
@@ -52,6 +53,10 @@ function Answers({ source, stamp, group }: { source: Source; stamp: string; grou
       </ol>
       {shown < data.answers.length && <Button variant="outline" size="sm" className="justify-self-start" onClick={() => show(shown + 20)}>Show more answers</Button>}
       <p>{advice(group)}</p>
+      <div><EditExperiment label="Edit reward code" experiment={{ workspace: "training", name: "Reward check", rollouts: true,
+        instruction: ["example" in source ? "Simulated rollout review" : "Training rollout review",
+          group.distinct + " distinct answers out of " + group.count + " at step " + group.step + ". Reward range " + group.min + " to " + group.max + ".",
+          advice(group), "Add a deterministic check to the attached scoring code using synthetic inputs. Preserve the rubric. Recheck training rollouts and independent practice quality."].join("\n") }} /></div>
     </>}
   </div>
 }

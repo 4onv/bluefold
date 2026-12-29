@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { EditExperiment } from "./code-launch"
 import { CopyButton } from "@/components/ui/copy-button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -86,6 +87,21 @@ export function KernelRoofline({ kernel, example }: { kernel: Kernel; example: b
   const limit = point?.limit
   const suggestion = proposal(boundary, point)
   const guard = "Repeat with the same workload, GPU and profiler settings. Check output correctness and end-to-end latency outside the profiler."
+  // Keep the imported symbol local. The user chooses which kernel source to attach.
+  const instruction = [
+    example ? "Simulated Nsight Compute launch" : "Nsight Compute launch",
+    kernel.durationNs != null && "Duration " + show(kernel.durationNs / 1000, " µs"),
+    kernel.occupancy != null && "Achieved occupancy " + show(kernel.occupancy, "%"),
+    info?.threads != null && "Threads per block " + info.threads,
+    info?.registers != null && "Registers per thread " + info.registers,
+    bytes != null && boundary + " traffic " + volume(bytes),
+    point && path + " · " + show(point.intensity, " FLOP/B") + " · " + show(point.achieved, " TFLOP/s"),
+    limit && "Share of modeled roof " + show(limit.fraction * 100, "%"),
+    ...(suggestion ?? []),
+    limit && limit.fraction > 1 ? "Only add a measurement check until the reference is corrected." :
+      "Propose one controlled CUDA or Triton change in the attached code. Preserve shape, precision and synchronization. Include a reference check for tail elements.",
+    guard,
+  ].filter(Boolean).join("\n")
   const values = <dl className="flex flex-wrap gap-x-6 gap-y-1">
     <Reading label="Grid">{show(info?.grid, " blocks")}</Reading>
     <Reading label="Block">{show(info?.threads, " threads")}</Reading>
@@ -98,6 +114,11 @@ export function KernelRoofline({ kernel, example }: { kernel: Kernel; example: b
       {example && <span className="text-muted-foreground">Simulated measurements</span>}
     </div>
     {values}
+    <div className="flex flex-wrap items-center gap-2">
+      <EditExperiment label="Edit kernel" experiment={{ workspace: "inference", name: example ? "Simulated kernel" : "Kernel experiment",
+        instruction, kernel: example ? undefined : kernel }} />
+      <span className="text-muted-foreground">Start with this launch and the selected memory level. Attach source in Code.</span>
+    </div>
     <div className="grid min-w-0 items-start gap-5 @3xl/kernel:grid-cols-[.92fr_1.08fr]">
       <section className="grid min-w-0 gap-2" aria-label="Memory hierarchy">
         <h4 className="text-sm font-medium">Memory hierarchy</h4>

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react"
 import { ArrowRight, ChevronDown, Cpu, ExternalLink } from "lucide-react"
 import { useCall } from "@/api"
 import { Button } from "@/components/ui/button"
+import { EditExperiment } from "./code-launch"
 import { CopyButton } from "@/components/ui/copy-button"
 import { SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -201,6 +202,8 @@ export function GpuCatalog() {
 
 function Investigation({ item, plan }: { item: Bottleneck; plan?: () => void }) {
   const { signals, n, title, observation, experiment, alternative, verification } = item
+  const steps = [title, observation, alternative,
+    ...signals.map(s => s.label + " " + show(s.before, s.unit) + " → " + show(s.after, s.unit)), experiment, verification].join("\n")
   return <div className="grid min-w-0 gap-3 border-t border-border pt-3 text-xs leading-5 @3xl/gpu:grid-cols-2">
     <div className="grid min-w-0 content-start gap-1">
       <h3 className="text-sm font-medium">{title}</h3>
@@ -218,8 +221,11 @@ function Investigation({ item, plan }: { item: Bottleneck; plan?: () => void }) 
       <p><strong className="font-medium">How to verify</strong><br />{verification}</p>
       <div className="flex flex-wrap items-center gap-2">
         {item.test === "concurrency" && plan && <Button size="sm" onClick={plan}>Test GPU hypothesis <ArrowRight /></Button>}
-        {!!signals.length && <CopyButton label="Copy GPU test plan" value={[title, observation, alternative,
-          ...signals.map(s => s.label + " " + show(s.before, s.unit) + " → " + show(s.after, s.unit)), experiment, verification].join("\n")} />}
+        {!!signals.length && <>
+          <EditExperiment label="Edit benchmark" experiment={{ workspace: "inference", name: title,
+            instruction: "Adapt the attached benchmark to test this GPU hypothesis. Keep the workload fixed and report reference output checks.\n" + steps }} />
+          <CopyButton label="Copy GPU test plan" value={steps} />
+        </>}
       </div>
     </div>
   </div>

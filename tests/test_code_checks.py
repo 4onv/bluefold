@@ -70,6 +70,22 @@ def test_offline_syntax_checks_both_copies_without_applying(root, monkeypatch):
         api.check_code(key)
 
 
+def test_kernel_and_training_draft_checks_only_parse_supported_files():
+    before = {
+        "decode.cu": "__global__ void decode() {}",
+        "decode.cuh": "__global__ void decode();",
+        "train.yaml": "batch_size: 4",
+        "triton_kernel.py": "import triton\n@triton.jit\ndef kernel(): pass",
+    }
+    after = {**before, "decode.cu": "invalid CUDA", "train.yaml": "batch_size: 8"}
+    result = code_checks.syntax(before, after)
+    files = {row["path"]: row for row in result["files"]}
+    for path in ("decode.cu", "decode.cuh", "train.yaml"):
+        assert files[path]["before"] is None and files[path]["after"] is None
+    assert files["triton_kernel.py"]["after"] == dict(ok=True, line=None)
+    assert result["testIssue"] and not result["tests"]
+
+
 def test_changed_tests_or_sources_and_missing_consent_are_rejected(root, monkeypatch):
     def unexpected(*args):
         pytest.fail("Unexpected container")
