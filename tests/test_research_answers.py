@@ -101,6 +101,15 @@ def test_confirmation_covers_source_agent_and_question(selection, monkeypatch):
     assert not qa.research_answers()
 
 
+def test_confirmation_does_not_transfer_to_a_different_login(selection, monkeypatch):
+    monkeypatch.setattr(agents, "ask", unexpected)
+    preview = qa.research_answer_preview(**selection)
+    accounts = api.add_agent_account("codex", "Second")
+    api.switch_agent_account("codex", accounts["accounts"][-1]["id"])
+    with pytest.raises(Problem, match="request changed"):
+        qa.research_answer(**selection, confirmation=preview["confirmation"])
+
+
 def test_confirm_once_even_with_two_windows(selection, monkeypatch):
     def ask(*args, **kwargs):
         calls.append(args)

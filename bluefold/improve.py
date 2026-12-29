@@ -17,7 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import agents, api, plan, spent
+from . import agent_accounts, agents, api, plan, spent
 from .engine import Problem, job, models, tasks
 from .engine.files import awake, home, lines, now, read_json, write, write_json
 from .engine.project import ENDED, Project
@@ -257,7 +257,8 @@ def start(project, run, agent=agents.FIXED, runs=3, minutes=60, goal="", example
     model = model.strip() or None if isinstance(model, str) else model
     if agent != agents.FIXED:
         agents.wanted(agent, model, effort)
-    a = agents.look(agent)
+    with agents.account_scope(agent) as profile:
+        a = agents.look(agent)
     if not a["installed"]:
         raise Problem(a["note"] or f"{a['name']} is not {'running' if a['kind'] == 'server' else 'installed on this computer'}", "agent_missing", link=a["link"])
     if a["signedIn"] is False:
@@ -275,8 +276,26 @@ def start(project, run, agent=agents.FIXED, runs=3, minutes=60, goal="", example
     id = f"improve-{uuid.uuid4().hex[:8]}"
     write_json(folder_of(project, id) / "session.json", dict(
         id=id, createdAt=now(), agent=agent, agentName=a["name"], agentVersion=a["version"], account=a["account"], maker=a["maker"], model=model, effort=effort, startingRun=run, runs=int(runs), minutes=minutes,
+        profileId=profile.id if profile else None, profileKey=profile.cache_key if profile else None,
         goal=goal, examples=int(examples), on=on, rounds=[], spent=spent.nothing(), best=None, sentence=None, outcome=None))  # fmt: skip
     return tasks.begin("improve", dict(project=where, run=run, agent=agent), dict(root=str(project.root), id=id), id=id, total=int(runs), unit="runs")
+
+
+def _profile(session):
+    """The detached worker must keep the approved recipient. Older sessions used the default CLI."""
+    agent = session["agent"]
+    if agent not in agent_accounts.SUPPORTED:
+        return None
+    try:
+        profile = agent_accounts.get(agent, session.get("profileId", "default"))
+    except Problem as error:
+        if error.code != "not_found":
+            raise
+        raise Problem("This improvement's account was removed. Start a new improvement to choose another account.", "account_changed") from None
+    if profile.cache_key != session.get("profileKey", profile.cache_key):
+        raise Problem("This improvement's CLI directory changed. Restore it or start a new improvement.", "account_changed")
+    profile.environment({})  # Validate a named directory before starting or resuming training.
+    return profile
 
 
 def carry_on(project, id):
@@ -287,6 +306,7 @@ def carry_on(project, id):
         raise Problem(f"No improvement called {id}", "not_found")
     if s["sentence"]:
         raise Problem("This improvement has ended", "not_ready")
+    _profile(s)
     where = str(project.root.resolve())
     return tasks.begin("improve", dict(project=where, run=s["startingRun"], agent=s["agent"]), dict(root=str(project.root), id=id), id=id, total=s["runs"], unit="runs")
 
@@ -354,6 +374,7 @@ def work(task, root, id):
     project = Project(root)
     place = folder_of(project, id)
     s = read_json(place / "session.json")
+    _profile(s)
     run, name = s["startingRun"], s["agentName"]
     first = api.run(root, run)
     if first["state"] not in (*ENDED, "ready"):  # the person started it a moment ago. Its time is not part of the minutes
@@ -405,7 +426,8 @@ def work(task, root, id):
             else:
                 text = message(project, run, s["runs"] - n + 1, left(), s["goal"], s["examples"], id, refused)
                 write(here / "sent.txt", text)
-                said = agents.ask(s["agent"], text, SCHEMA, s["model"], keep_out=[project.root, home()], check=task.check, effort=s.get("effort"), use="improve")
+                with agents.account_scope(s["agent"], profile=_profile(s)):
+                    said = agents.ask(s["agent"], text, SCHEMA, s["model"], keep_out=[project.root, home()], check=task.check, effort=s.get("effort"), use="improve")
                 for total in (cost, whole_cost):  # a proposal that was refused has cost as much as one that was not
                     spent.add(total, said["inputTokens"], said["outputTokens"])
                 save(spent=whole_cost)

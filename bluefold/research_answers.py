@@ -77,6 +77,8 @@ def _prepare(topic, agent, refs, question_id, excerpt_ids, model, effort):
     choice = agents._preference(agent, model, effort)
     provider = agents.wanted(agent, model, effort)
     target = [provider.get(field) for field in ("program", "address", "model")]
+    if profile := agents.active_profile(agent):
+        target.append(profile.cache_key)
     if provider.get("own") and "program" in provider:
         if model:
             raise Problem("This custom command uses its own model. Choose the default model.")
@@ -147,11 +149,12 @@ def research_answer(topic, agent, confirmation, refs=None, question_id=None, exc
         review = _pending.pop(confirmation, None) if isinstance(confirmation, str) else None
     if not review or review[0] <= time.monotonic():
         raise Problem("Review the passages again before sending them", "not_ready")
-    packet, stamp = _prepare(topic, agent, refs, question_id, excerpt_ids, model, effort)
-    if review[1] != stamp:
-        raise Problem("The request changed. Review the passages and agent again.", "changed")
-    public = [{k: p[k] for k in ("id", "title", "text")} for p in packet["passages"]]
-    reply = paper_agent._ask(agent, model, effort, _INSTRUCTIONS, dict(topic=packet["topic"], passages=public), _SCHEMA)
+    with agents.account_scope(agent):
+        packet, stamp = _prepare(topic, agent, refs, question_id, excerpt_ids, model, effort)
+        if review[1] != stamp:
+            raise Problem("The request changed. Review the passages and agent again.", "changed")
+        public = [{k: p[k] for k in ("id", "title", "text")} for p in packet["passages"]]
+        reply = paper_agent._ask(agent, model, effort, _INSTRUCTIONS, dict(topic=packet["topic"], passages=public), _SCHEMA)
     _validate(reply, packet["passages"])
     record = dict(packet, **reply, id=secrets.token_hex(16), createdAt=now())
     with papers._store(writing=True) as db:

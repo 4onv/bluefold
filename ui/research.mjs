@@ -402,12 +402,22 @@ try {
     const request = "Why keep the tasks fixed?"
     await composer.fill(request)
     assert.equal(questions.length, 0)
+    const next = "What counts as a regression?"
+    let finish
+    const hold = new Promise(resolve => { finish = resolve })
+    await page.route("**/api/ask_reading_passage", async route => { await hold; await route.fallback() }, { times: 1 })
     await send.click()
+    const follow = assistant.getByRole("textbox", { name: "Follow-up message" })
+    try {
+      await follow.fill(next)
+      await follow.press("Enter")
+      await assistant.getByText("Queued", { exact: true }).waitFor()
+      assert.equal(await assistant.getByRole("button", { name: "Steer", exact: true }).count(), 0, "A custom command has no live input")
+    } finally { finish() }
     await assistant.getByText(explanation).waitFor()
     const recipient = { agent: "reviewer", model: null, effort: null }
     assert.deepEqual(questions, [{ ...recipient, quote: passage, question: request, history: [] }])
-    const next = "What counts as a regression?"
-    await composer.fill(next)
+    assert.equal(await composer.inputValue(), next, "A queued follow-up becomes an editable draft")
     await composer.press("ControlOrMeta+Enter")
     await assistant.getByText(followUp).waitFor()
     assert.deepEqual(questions[1], { ...recipient, quote: passage, question: next,

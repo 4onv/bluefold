@@ -18,7 +18,7 @@ import shutil
 import tempfile
 import threading
 
-from . import agents, programs
+from . import agent_accounts, agents, programs
 from .engine import Problem
 from .engine.files import home, locked, now, read_json, write_json
 
@@ -56,7 +56,10 @@ def moment(value):
 
 def window(name, used, minutes=None, resets=None, models=None):
     """`models` are the ids of the only models this limit is for, or None when it is for all of them."""
-    return None if number(used) is None else dict(name=name, usedPercent=round(min(100, max(0, used)), 1), minutes=minutes, resetsAt=moment(resets), models=models)
+    if number(used) is None:
+        return None
+    percent = 100 if used >= 100 else min(99.9, round(max(0, used), 1))
+    return dict(name=name, usedPercent=percent, minutes=minutes, resetsAt=moment(resets), models=models)
 
 
 def about(only, listed):
@@ -135,7 +138,7 @@ def codex(path, folder, listing):
     def answers(out):
         return {e["id"]: e for e in parsed(out) if e.get("id") in (1, 2) and ("result" in e or "error" in e)}
 
-    said = answers(programs.converse([path, "app-server"], asked, lambda out: len(answers(out)) == len(asked) - 2, SECONDS, cwd=folder, env=agents.environment()))
+    said = answers(programs.converse(agents.profile_command([path, "app-server"]), asked, lambda out: len(answers(out)) == len(asked) - 2, SECONDS, cwd=folder, env=agents.environment()))
 
     def models():
         return [model(m.get("model") or m["id"], m.get("displayName"), m.get("description"), m.get("isDefault"), False, [x.get("reasoningEffort") for x in m.get("supportedReasoningEfforts") or []], m.get("defaultReasoningEffort"))
@@ -242,7 +245,7 @@ def of_program(id, a, path, listing, last):
         raise Problem("Could not confirm the Claude Code sign-in. Check again in Agents.", "agent_auth_unknown")
     if signed_in is False:
         forget(id)  # who signs in next can have another plan
-        raise Problem(f"{a['name']} is not signed in. Sign in with: {a['sign_in']}", "agent_signed_out", link=a["link"])
+        raise Problem(f"{a['name']} is not signed in. Check the login in Agents.", "agent_signed_out", link=a["link"])
     found = {**last, "agent": id, "program": stamp(path)}
     with tempfile.TemporaryDirectory(prefix="bluefold-agent-") as folder:
         try:
@@ -282,12 +285,23 @@ def stamp(path):
     return hashlib.sha256(f"{real} {found.st_size} {found.st_mtime_ns}".encode()).hexdigest()[:16]
 
 
-def kept():
+def _stored():
     try:
         found = read_json(home() / "agent-choices.json", {})
     except ValueError:
         found = None  # damaged. It is only a copy, and the next answer writes it again
     return {id: x for id, x in found.items() if isinstance(x, dict) and x.keys() == NOTHING.keys()} if isinstance(found, dict) else {}
+
+
+def cache_key(id):
+    profile = agents.active_profile(id)
+    return profile.cache_key if profile else id
+
+
+def kept():
+    """Only the active account's readings can appear in Usage."""
+    stored = _stored()
+    return {id: row for id in ASK if (row := stored.get(cache_key(id)))}
 
 
 # Serialize only the short cache writes. Sign-out must not wait for a CLI
@@ -298,8 +312,9 @@ INVALIDATED = {}
 
 def forget(id):
     if id in ASK:
-        with WRITING, contextlib.suppress(OSError, ValueError):
-            INVALIDATED[id] = object()
+        with agents.account_scope(id), WRITING, contextlib.suppress(OSError, ValueError):
+            key = cache_key(id)
+            INVALIDATED[key] = object()
             if (home() / "agent-choices.json").is_file():
                 with locked(home() / "agent-choices.lock", wait=0) as mine:
                     if mine:
@@ -307,13 +322,15 @@ def forget(id):
 
 
 def cached(id):
-    found = kept().get(id)
-    return None if id in INVALIDATED else found
+    key = cache_key(id)
+    found = _stored().get(key)
+    return None if key in INVALIDATED else found
 
 
 def keep(id, found):
+    id = cache_key(id)
     path = home() / "agent-choices.json"
-    every = kept()
+    every = _stored()
     if found or id in every:
         write_json(path, {**{k: v for k, v in every.items() if k != id}, **({id: found} if found else {})})
         path.chmod(0o600)
@@ -333,6 +350,11 @@ ASKING = {}  # one lock for each agent, so that two parts of the window do not a
 def look(id, refresh=None):
     """What the agent said last, or null. That starts nothing. `refresh` asks its program, which takes some seconds:
     "old" for what is no longer new, "usage" for the usage in any case, "all" for the models as well."""
+    with agents.account_scope(id):
+        return _look(id, refresh)
+
+
+def _look(id, refresh):
     a = agents.known(id)
     if id == agents.FIXED:
         raise Problem("The fixed plan has no model", "not_supported")
@@ -345,7 +367,7 @@ def look(id, refresh=None):
     elif not refresh:
         found = cached(id)
     else:
-        lock = ASKING.setdefault(id, threading.Lock())
+        lock = ASKING.setdefault(cache_key(id), threading.Lock())
         waited = not lock.acquire(blocking=False)
         if waited:
             lock.acquire()
@@ -357,7 +379,8 @@ def look(id, refresh=None):
 
 
 def refreshed(id, a, refresh):
-    previous = INVALIDATED.get(id)
+    key = cache_key(id)
+    previous = INVALIDATED.get(key)
     if "address" in a:
         found = of_server(id, a)
     else:
@@ -371,10 +394,10 @@ def refreshed(id, a, refresh):
             return last
         found = of_program(id, a, path, listing, last)
     with locked(home() / "agent-choices.lock"), WRITING:
-        if previous is not INVALIDATED.get(id):
+        if previous is not INVALIDATED.get(key):
             return None
         keep(id, found)
-        INVALIDATED.pop(id, None)
+        INVALIDATED.pop(key, None)
     return found
 
 
@@ -390,6 +413,8 @@ def resets(id, model=None):
         return None
     with contextlib.suppress(Problem, OSError):
         found = look(id, "usage")
+        if not found:
+            return None
         full = [w["resetsAt"] for w in (found["usage"] or {}).get("windows", []) if w["usedPercent"] >= FULL and counts(w, model, found["models"])]
         return max(full) if full and all(full) else None
     return None
@@ -399,3 +424,40 @@ def at(moment):
     """A time as a person here reads it: 15:50 on 26 December."""
     local = datetime.datetime.fromisoformat(moment).astimezone()
     return f"{local:%H:%M} on {local.day} {local:%B}"
+
+
+def exhausted(found):
+    """Only an account-wide, fully used window with a future reset can trigger a proactive switch."""
+    with contextlib.suppress(ValueError, KeyError, TypeError):
+        windows = ((found or {}).get("usage") or {}).get("windows", [])
+        now = datetime.datetime.now(datetime.UTC)
+        return max((w["resetsAt"] for w in windows if w.get("models") is None and w["usedPercent"] >= 100
+                    and w["resetsAt"] and datetime.datetime.fromisoformat(w["resetsAt"]) > now), default=None)
+    return None
+
+
+def rotate(profile, reset):
+    """Select a signed-in replacement for future requests only. Never resubmit the prompt."""
+    id = profile.agent
+    provider = agents.known(id)
+    path = shutil.which(provider["program"])
+    if not path:
+        return None
+
+    def eligible(candidate):
+        with contextlib.suppress(Problem), agents.account_scope(id, profile=candidate):
+            return not exhausted(cached(id)) and provider["account"](path)[0] is True
+        return False
+
+    return agent_accounts.rotate(profile, eligible, reset=reset)
+
+
+def for_window(id, refresh=None):
+    with agents.account_scope(id) as profile:
+        result = look(id, refresh)
+        if profile and refresh and (reset := exhausted(result)):
+            if replacement := rotate(profile, reset):
+                raise Problem(f"{profile.name} reached its limit. Switched to {replacement.name}.", "account_changed")
+        if profile and profile.id != agent_accounts.current(id).id:
+            raise Problem("The active account changed. Refresh to see its usage.", "account_changed")
+        return result

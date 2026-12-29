@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from bluefold import agents, api, paper_agent, platforms, projects
+from bluefold import agent_accounts, agents, api, paper_agent, platforms, projects
 from bluefold.engine import Problem
 
 from .test_server import call, window  # noqa: F401
@@ -55,6 +55,26 @@ def test_local_server_requires_cookie_and_records_only_usage(window, planner, pl
     for private in (QUOTE, QUESTION, ANSWER):
         assert private not in str(row)
     assert api.research_answers() == [] and api.research_questions() == []
+
+
+def test_reader_reports_only_acknowledged_instructions(monkeypatch):
+    def ask(agent, prompt, schema, **kwargs):
+        assert kwargs["request_id"] == "reader-in-flight"
+        return {"answer": {"answer": ANSWER}, "steers": ["Clarify the sample size."]}
+
+    monkeypatch.setattr(agents, "ask", ask)
+    assert api.ask_reading_passage(QUOTE, QUESTION, "claude", request_id="reader-in-flight") == {
+        "answer": ANSWER, "steers": ["Clarify the sample size."]
+    }
+
+
+def test_stale_window_cannot_send_or_read_usage_after_an_account_switch(window, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(agents, "ask", lambda *a, **k: pytest.fail("Sent to an unapproved account"))
+    work = agent_accounts.add("codex", "Work")["accounts"][-1]["id"]
+    agent_accounts.select("codex", work)
+    for name, fields in [("ask_reading_passage", {"quote": QUOTE, "question": QUESTION}), ("agent_choices", {})]:
+        status, error = call(window, name, body=json.dumps(dict(fields, agent="codex", _account="default")))
+        assert status == 400 and error["code"] == "account_changed"
 
 
 def test_invalid_selection_or_extra_context_never_reaches_an_agent(monkeypatch):

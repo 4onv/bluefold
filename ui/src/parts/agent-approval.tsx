@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { Choice } from "@/parts/agent-choice"
-import { AgentFields, useTaskAgent } from "@/parts/agent-switcher"
+import { AgentFields, profileName, useTaskAgent } from "@/parts/agent-switcher"
 
 type Selection = Choice & { agent: string }
 
@@ -16,12 +16,12 @@ export function Approval({ label, action, description, ready, busy, send, back, 
   const task = selection ?? own
   const { active, title, names } = task
   const [approved, setApproved] = useState(false)
-  useEffect(() => setApproved(false), [active?.agent, active?.model, active?.effort, ready])
+  useEffect(() => setApproved(false), [active?.agent, task.selected?.profile?.id, active?.model, active?.effort, ready])
   return <div className="grid min-w-0 gap-3">
     <label className="flex items-start gap-2">
       <input type="checkbox" className="mt-1 shrink-0" checked={approved} disabled={!ready || !active || busy}
         onChange={e => setApproved(e.target.checked)} />
-      <span>{description} {active ? [title, names.model, names.effort].filter(Boolean).join(" · ") : "the selected agent"}. My provider may charge for this.</span>
+      <span>{description} {active ? [title, profileName(task.selected), names.model, names.effort].filter(Boolean).join(" · ") : "the selected agent"}. My provider may charge for this.</span>
     </label>
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       {back && <Button variant="ghost" disabled={busy} onClick={back}>Back to editing</Button>}

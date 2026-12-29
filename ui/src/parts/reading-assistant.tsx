@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/ui/copy-button"
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Textarea } from "@/components/ui/textarea"
-import { AgentFields, useTaskAgent } from "@/parts/agent-switcher"
+import { AgentFields, profileName, useTaskAgent } from "@/parts/agent-switcher"
+import { LiveTurn, TurnInput } from "@/parts/turn-input"
 import { activePane } from "@/parts/reading-desk"
 import { BilingualButton, BilingualPanel } from "@/parts/bilingual"
 import { useReadingAnnotations } from "@/parts/reading-annotations"
@@ -26,7 +27,7 @@ type Source = Pick<EvidenceProps, "onClip"> & {
 }
 type Turn = { question: string; answer: string; by: string; recipient: string }
 type Tab = "notes" | "agent" | "bilingual" | null
-type Thread = { excerpt?: ExcerptInput; draft: string; turns: Turn[]; asking?: string; problem?: Problem }
+type Thread = { excerpt?: ExcerptInput; draft: string; turns: Turn[]; asking?: string; live?: LiveTurn; problem?: Problem }
 const empty: Thread = { draft: "", turns: [] }
 const ReadingExperiment = lazy(() => import("@/parts/reading-experiment"))
 let visiblePanels = 0
@@ -175,7 +176,7 @@ function Assistant(props: Source & {
 }) {
   const { tab, select, container, onClip, onNote, task, thread, update } = props
   const { prefs: { openReadingAssistant }, update: setPreferences } = usePreferences()
-  const { excerpt, draft, turns, asking, problem } = thread
+  const { excerpt, draft, turns, asking, live, problem } = thread
   const [pending, setPending] = useState<ExcerptInput>()
   const [engaged, setEngaged] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -263,7 +264,7 @@ function Assistant(props: Source & {
     const exchange = turn ? `\n\n${turn.question}\n\nAgent response · ${turn.by}\n${turn.answer}` : ""
     if (onNote(passage + exchange)) select(props.mode === "abstract" ? null : "notes")
   }
-  const recipient = task.active && JSON.stringify([task.active.agent, task.active.model])
+  const recipient = task.active && JSON.stringify([task.active.agent, task.active.model, task.selected?.profile?.id])
   // A new provider must not silently receive another provider's conversation.
   const history: Pick<Turn, "question" | "answer">[] = []
   for (const turn of turns.slice(-3).reverse()) {
@@ -271,16 +272,19 @@ function Assistant(props: Source & {
     history.unshift({ question: turn.question, answer: turn.answer })
   }
   const question = draft.trim()
-  const canSend = !!excerpt && !tooLong && !busy && !pending && !!recipient && !!question
+  const canSend = !!excerpt && !tooLong && !busy && !pending && !!recipient && !!question && question.length <= 1500
   async function send() {
     if (!canSend || !recipient || !excerpt) return
-    const by = [task.title, task.names.model].filter(Boolean).join(" · ")
-    update({ asking: by, problem: undefined })
+    const by = [task.title, profileName(task.selected), task.names.model].filter(Boolean).join(" · ")
+    const turn = new LiveTurn(!!task.selected?.profile)
+    update({ asking: by, live: turn, problem: undefined })
     try {
-      const result = await task.ask<{ answer: string }>("ask_reading_passage", { quote: excerpt.quote, question, history })
-      update({ asking: undefined, turns: [...turns, { question, answer: result.answer, by, recipient }], draft: "" })
+      const result = await task.ask<{ answer: string; steers?: string[] }>("ask_reading_passage", { quote: excerpt.quote, question, history, request_id: turn.id })
+      const asked = [question, ...result.steers ?? []].join("\n\n")
+      update({ asking: undefined, live: undefined, turns: [...turns, { question: asked, answer: result.answer, by, recipient }], draft: turn.remaining(result.steers) })
     } catch (error) {
-      update({ asking: undefined, problem: error instanceof Problem ? error : new Problem(String(error), "tool_failed", null, null) })
+      update({ asking: undefined, live: undefined, draft: [draft, ...turn.snapshot().delivered, turn.remaining()].filter(Boolean).join("\n\n"),
+        problem: error instanceof Problem ? error : new Problem(String(error), "tool_failed", null, null) })
     }
   }
   function suggest(text: string) {
@@ -372,10 +376,16 @@ function Assistant(props: Source & {
           </div>
           <p className="whitespace-pre-wrap" dir="auto">{answer}</p>
         </section>)}
-        {busy && <p role="status" className="mt-4 text-xm text-muted-foreground">Asking {asking}…</p>}
+        {busy && <div data-exchange className="mt-5 grid gap-2">
+          <p dir="auto" className="max-w-[92%] justify-self-end rounded-xl rounded-br-sm bg-(--selection-tint) px-3 py-2 whitespace-pre-wrap">{question}</p>
+          <p role="status" className="text-xm text-muted-foreground">Asking {asking}…</p>
+        </div>}
         <ProblemNote problem={problem ?? null} className="mt-4" />
       </div>
-      {!tooLong && <div className="assistant-footer">
+      {live ? <div className="assistant-footer max-h-[65%] overflow-y-auto">
+        <TurnInput turn={live} limit={1500} steerLimit={1500 - question.length} />
+      </div> : !tooLong && <div className="assistant-footer">
+        {question.length > 1500 && <p role="alert" className="mb-1 text-xs text-destructive">Shorten your question to 1,500 characters.</p>}
         <div className="assistant-compose">
           <Textarea ref={input} aria-label="Ask about this passage" dir="auto" placeholder={turns.length ? "Ask a follow-up…" : "Ask about this passage…"}
             maxLength={1500} value={draft} readOnly={busy} onChange={e => update({ draft: e.target.value })}

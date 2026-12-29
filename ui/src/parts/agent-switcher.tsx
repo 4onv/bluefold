@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { Bot, ChevronDown, RefreshCw } from "lucide-react"
 import { Popover } from "radix-ui"
-import { call, Problem, useAction, useCall, type Agent, type Choices } from "@/api"
+import { call, Problem, useAction, useCall, type Agent, type AgentAccountsState, type Choices } from "@/api"
 import { Button } from "@/components/ui/button"
 import { menuPanel } from "@/components/ui/menu-styles"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -21,7 +21,8 @@ const labels: Record<string, string> = {
 
 export const agentLabel = (id: string) => Object.hasOwn(labels, id) ? labels[id] : id
 
-export const unconfirmed = (a: Agent) => a.id === "claude" && a.installed && a.signedIn === null
+export const unconfirmed = (a: Agent) => (a.id === "claude" || !!a.profile) && a.installed && a.signedIn === null
+export const profileName = (a?: Agent) => a?.profile && a.profile.count > 1 ? a.profile.name : undefined
 export const readyAgent = (a: Agent) => a.kind !== "plan" && a.installed && a.signedIn !== false && !unconfirmed(a) && a.models?.length !== 0
 
 /** Selecting an agent and testing its connection must use the same settings. */
@@ -37,6 +38,8 @@ function isAvailabilityError(problem: unknown): problem is Problem {
 
 /** What every agent said last about its models and the plan. All parts of the window share it, so its program is asked once. */
 function useReadings() {
+  const profiles = useRef(new Map<string, string>())
+  const onChange = useRef<(id: string) => void>(() => {})
   const [readings, setReadings] = useState<Record<string, Reading>>({})
   const first = useRef<Record<string, Promise<Choices | null> | null>>({}), turns = useRef<Record<string, number>>({})
   const blocked = useRef(new Set<string>()), refreshing = useRef(new Set<string>())
@@ -56,11 +59,14 @@ function useReadings() {
   /** What is kept on this computer. No program is started. */
   const peek = useCallback((id: string): Promise<Choices | null> => {
     if (Object.hasOwn(first.current, id)) return first.current[id] ?? Promise.resolve(null)
-    const pending = call<Choices | null>("agent_choices", { agent: id }).then(data => {
+    const pending = call<Choices | null>("agent_choices", { agent: id, _account: profiles.current.get(id) }).then(data => {
       if (first.current[id] !== pending) return null
       if (data) put(id, old => ({ data: old.data ?? data }))
       return data
-    }, () => null)
+    }, error => {
+      if (first.current[id] === pending && error instanceof Problem && error.code === "account_changed") onChange.current(id)
+      return null
+    })
     first.current[id] = pending
     return pending
   }, [put])
@@ -75,12 +81,16 @@ function useReadings() {
     const say = (more: Partial<Reading>) => { if (turn === turns.current[id]) put(id, () => more) }
     const soon = setTimeout(() => say({ asking: true }), refresh === "old" ? 150 : 0) // often there is nothing to ask
     try {
-      const data = await call<Choices | null>("agent_choices", { agent: id, refresh })
+      const data = await call<Choices | null>("agent_choices", { agent: id, refresh, _account: profiles.current.get(id) })
       if (turn !== turns.current[id]) return
       first.current[id] = Promise.resolve(data)
       say({ data, asking: false, problem: null })
     } catch (problem) {
-      if (turn === turns.current[id] && isAvailabilityError(problem)) discard(id, problem)
+      if (turn === turns.current[id] && problem instanceof Problem && problem.code === "account_changed") {
+        say({ asking: false })
+        toast.info(problem.message)
+        onChange.current(id)
+      } else if (turn === turns.current[id] && isAvailabilityError(problem)) discard(id, problem)
       else say({ asking: false, problem: problem as Problem })
     } finally {
       clearTimeout(soon)
@@ -89,9 +99,9 @@ function useReadings() {
   }, [discard, peek, put])
   const restore = useCallback((id: string) => {
     if (blocked.current.delete(id)) put(id, () => unread)
-    else if (id === "claude") put(id, old => old.problem?.code === "agent_auth_unknown" ? { problem: null } : {})
+    else if (id === "claude" || id === "codex") put(id, old => old.problem?.code === "agent_auth_unknown" ? { problem: null } : {})
   }, [put])
-  return { readings, peek, read, blocked, discard, restore }
+  return { readings, peek, read, blocked, discard, restore, onChange, profiles }
 }
 
 /** A model server has its whole list at once, and no plan. */
@@ -139,7 +149,22 @@ function useSelection() {
   const { run: check, going: checkingSignIn, problem: checkError } = useAction()
   useEffect(() => { if (checkError) toast.error(checkError.message) }, [checkError])
   const write = useAction(), writes = useRef(Promise.resolve())
-  const { readings, peek, read, blocked, discard, restore } = useReadings()
+  const { readings, peek, read, blocked, discard, restore, onChange, profiles } = useReadings()
+  const checks = useRef(new Map<string, symbol>())
+  const accountsChanged = useCallback((agent: string) => {
+    const turn = Symbol()
+    checks.current.set(agent, turn)
+    void call<Agent[]>("agents", { agent }).then(([next]) => {
+      if (!next?.profile || checks.current.get(agent) !== turn) return
+      const changed = profiles.current.get(agent) !== next.profile.id
+      profiles.current.set(agent, next.profile.id)
+      if (changed || (!readyAgent(next) && !unconfirmed(next))) discard(agent)
+      if (readyAgent(next) || unconfirmed(next)) restore(agent)
+      setFound(old => old?.map(a => a.id === agent ? next : a))
+      if (changed && readyAgent(next)) void read(agent, "old")
+    }).catch(error => { if (checks.current.get(agent) === turn) toast.error(error.message) })
+  }, [discard, restore, read])
+  useEffect(() => { onChange.current = accountsChanged }, [accountsChanged, onChange])
   // A failed request can tell us that an account is no longer available before the next discovery.
   const agents = found?.map(a => {
     const code = readings[a.id]?.problem?.code
@@ -162,6 +187,14 @@ function useSelection() {
       if (turn !== checking.current) return
       setFound(old => only ? old?.map(a => agents.find(next => next.id === a.id) ?? a) : agents)
       for (const agent of agents) {
+        if (agent.profile) {
+          const previous = profiles.current.get(agent.id)
+          profiles.current.set(agent.id, agent.profile.id)
+          if (previous && previous !== agent.profile.id) {
+            discard(agent.id)
+            retry.add(agent.id)
+          }
+        }
         // A sign-out reported while this check was in progress takes precedence.
         if (blocked.current.has(agent.id) && !retry.has(agent.id)) continue
         if (!readyAgent(agent) && !unconfirmed(agent)) {
@@ -208,20 +241,26 @@ function useSelection() {
   async function ask<T>(name: string, args: object, who: { agent: string; model: string | null; effort: string | null } | undefined = resolved.active) {
     if (!who) throw new Problem("Choose an agent first", "bad_input", null, null)
     const { agent, model, effort } = who
-    let refresh = agents?.find(a => a.id === agent)?.kind === "program"
+    const target = agents?.find(a => a.id === agent)
+    const account = target?.profile?.id
+    let refresh = target?.kind === "program"
     try {
-      return await call<T>(name, { ...args, agent, model, effort })
+      return await call<T>(name, { ...args, agent, model, effort, _account: account })
     } catch (problem) {
-      if (isAvailabilityError(problem)) {
+      if (account && account !== profiles.current.get(agent)) refresh = false
+      else if (account && problem instanceof Problem && ["account_changed", "agent_limit", "agent_auth_unknown"].includes(problem.code)) {
+        accountsChanged(agent)
+        refresh = false
+      } else if (isAvailabilityError(problem)) {
         discard(agent, problem)
         refresh = false
       }
       throw problem
     } finally {
-      if (refresh) void read(agent, "usage")
+      if (refresh && account === profiles.current.get(agent)) void read(agent, "usage")
     }
   }
-  return { agents, discover, choose, ask, busy, looking, checkingSignIn, error, unavailable, readings, peek, read, saving: write.going, ...resolved }
+  return { agents, discover, accountsChanged, choose, ask, busy, looking, checkingSignIn, error, unavailable, readings, peek, read, saving: write.going, ...resolved }
 }
 
 const Context = createContext<ReturnType<typeof useSelection> | null>(null)
@@ -283,6 +322,25 @@ export function useTaskAgent(key?: string) {
 }
 
 type TaskAgent = ReturnType<typeof useTaskAgent>
+
+/** Like the default model, changing the active login applies to new requests across the app. */
+export function AccountPicker({ agent, disabled }: { agent: Agent; disabled: boolean }) {
+  const { accountsChanged } = useAgentChoice()
+  const action = useAction()
+  const { data, problem } = useCall<AgentAccountsState>("agent_accounts", { agent: agent.id })
+  return <>
+    <Select value={agent.profile?.id} disabled={disabled || action.going || !data} onValueChange={account => {
+      void action.run(async () => {
+        await call("switch_agent_account", { agent: agent.id, account })
+        accountsChanged(agent.id)
+      })
+    }}>
+      <SelectTrigger aria-label={agent.name + " account for new requests"} className="min-w-0"><SelectValue placeholder={agent.profile?.name} /></SelectTrigger>
+      <SelectContent>{data?.accounts.map(row => <SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent>
+    </Select>
+    {(problem || action.problem) && <div className="col-span-2"><ProblemNote problem={problem ?? action.problem} /></div>}
+  </>
+}
 const fieldRow = "grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 text-xm"
 const hint = "text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere]"
 
@@ -299,7 +357,7 @@ export function AgentFields({ task, label, disabled, defer = false }: { task: Ta
   const limit = closest(reading.data, preference?.model ?? null, useNow())
   const pendingLogin = agents?.some(a => a.id === preference?.agent && unconfirmed(a))
   const display = pendingLogin ? "Sign-in unconfirmed" : stale ? "Unavailable" : preference ? title : looking ? "Checking agents…" : "Choose agent"
-  const detail = [names.model ?? reading.data?.usual, names.effort].filter(Boolean).join(" · ")
+  const detail = [profileName(selected), names.model ?? reading.data?.usual, names.effort].filter(Boolean).join(" · ")
   const description = [title, detail, stale ? "Unavailable" : limit && `${limit.name} · ${Math.round(limit.used)}% used`].filter(Boolean).join(" · ")
   return <Popover.Root onOpenChange={open => { if (open) setOpened(true) }}>
     <Popover.Trigger asChild>
@@ -328,6 +386,11 @@ export function AgentFields({ task, label, disabled, defer = false }: { task: Ta
             <SelectTrigger aria-label={label + " agent"} className="min-w-0"><SelectValue placeholder="Choose an agent" /></SelectTrigger>
             <SelectContent>{ready.map(a => <SelectItem key={a.id} value={a.id}>{a.name}{a.offline ? " · local" : ""}</SelectItem>)}</SelectContent>
           </Select>
+          {selected && profileName(selected) && <>
+            <span>Account</span>
+            <AccountPicker agent={selected} disabled={disabled || busy} />
+            <p className={cn(hint, "col-span-2")}>Account changes apply to new requests across Bluefold.</p>
+          </>}
           {selected && reading.data?.takesModel !== false && <>
             <span>Model</span>
             <ModelPicker label={label + " model"} agent={selected.name} choices={reading.data} asking={reading.asking} complete={selected.kind === "server"} value={choice} disabled={disabled || busy} onChange={next => choose(selected, next)} />
@@ -338,7 +401,7 @@ export function AgentFields({ task, label, disabled, defer = false }: { task: Ta
           </>}
         </div>}
         {looking ? <p role="status" className={hint}>Checking availability…</p>
-          : pendingLogin ? <p role="status" className={hint}>Could not confirm the Claude Code sign-in. Refresh to check again.</p>
+          : pendingLogin ? <p role="status" className={hint}>Could not confirm the {title} sign-in. Refresh to check again.</p>
           : stale ? <p role="status" className={hint}>{title}{names.model && " · " + names.model} is unavailable. Refresh or choose another agent or model.</p>
           : agents && !ready.length ? <p className={hint}>Sign in to an agent or start a model server, then refresh.</p>
           : selected?.offline ? <p className={hint}>Local model</p>

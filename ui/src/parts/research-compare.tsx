@@ -15,7 +15,7 @@ import type { Saved } from "@/parts/research"
 type Hit = { ref: string | null; questionId: string | null; question: string | null; excerpt: ExcerptInput; excerptId?: string | null }
 type Results = { hits: Hit[]; sources: number; fullText: number; skippedPdfs: number; total: number; pdfs?: number }
 type Passage = { id: string; title: string; text: string; excerpt: ExcerptInput; saved: boolean }
-type Review = { confirmation: string; topic: string; agent: string; model: string | null; effort: string | null; passages: Passage[] }
+type Review = { confirmation: string; topic: string; agent: string; model: string | null; effort: string | null; passages: Passage[]; account?: string; accountName?: string }
 type Answer = Omit<Review, "confirmation"> & {
   id: string; createdAt: string; limitations: string[]
   findings: { kind: "agreement" | "conflict" | "finding"; claim: string; evidence: { id: string; quote: string }[] }[]
@@ -102,7 +102,8 @@ export default function Compare({ question, papers, open, save, clear }: Props) 
     excerpt_ids: selected.flatMap(p => p.excerptId ? [p.excerptId] : []),
   }
   const usable = new Set(selected.map(p => work(p.excerpt))).size >= 2
-  const approved = review && active && active.agent === review.agent && active.model === review.model && active.effort === review.effort
+  const profile = task.selected?.profile
+  const approved = review && active && active.agent === review.agent && active.model === review.model && active.effort === review.effort && profile?.id === review.account
   useEffect(() => () => pending.current?.abort(), [])
 
   function lookup() {
@@ -185,7 +186,7 @@ export default function Compare({ question, papers, open, save, clear }: Props) 
           onClick={() => void action.run(async () => setAnswer(await call<Answer>("research_answer_detail", { id: row.id })))}>
           <span className="font-medium">{row.topic}</span><span className={hint}>{moment(row.createdAt)} · {row.agent}</span></button>)}
       </> : review ? <>
-        <h3 className="font-medium">Review what you’ll send to {review.agent}{review.model && " · " + review.model}</h3>
+        <h3 className="font-medium">Review what you’ll send to {[review.agent, review.accountName, review.model].filter(Boolean).join(" · ")}</h3>
         <p className="whitespace-pre-wrap">{review.topic}</p>
         {review.passages.map(p => <div key={p.id} className="grid gap-1 border-t border-border pt-3">
           <p className="font-medium">{p.id} · {p.title}</p><p className={hint}>{locationLabel(p.excerpt)}{p.saved && " · Saved excerpt"}</p>
@@ -223,8 +224,8 @@ export default function Compare({ question, papers, open, save, clear }: Props) 
               onClick={() => void action.run(async () => {
                 if (!active) return
                 const { agent, model, effort } = active
-                const result = await call<Review>("research_answer_preview", { ...args, agent, model, effort })
-                setReview(result)
+                const result = await call<Review>("research_answer_preview", { ...args, agent, model, effort, _account: profile?.id })
+                setReview({ ...result, account: profile?.id, accountName: profile && profile.count > 1 ? profile.name : undefined })
               })}>Preview question</Button>
           </> : <Button size="sm" variant="outline" className="justify-self-start" disabled={!usable} onClick={() => setAsking(true)}>Choose comparison agent</Button>}
           {!usable && <p className={hint}>Select another paper or post to ask across sources.</p>}

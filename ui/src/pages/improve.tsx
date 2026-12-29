@@ -77,7 +77,7 @@ function NewSession({ project, runs, onStart, initial }: { initial?: string; pro
   const [text, setText] = useState<string | null>(null)
   const act = useAction()
   // Changing the source or the destination never carries over permission to share examples.
-  useEffect(() => { setExamples(0) }, [guided, active?.agent, active?.model, active?.effort, start?.run])
+  useEffect(() => { setExamples(0) }, [guided, active?.agent, agent?.profile?.id, active?.model, active?.effort, start?.run])
   if (!start && from) return <SectionHeader title="This run is unavailable for planning" actions={<Button variant="outline" onClick={() => setFrom(undefined)}>Choose another run</Button>} />
   if (!start) return <SectionHeader className="border-t border-border pt-4" title="Start with a training run" description="Use its results to plan the next runs, with a fixed plan or your agent." actions={<Button asChild><a href={at("new")}>New run</a></Button>} />
 
@@ -86,7 +86,7 @@ function NewSession({ project, runs, onStart, initial }: { initial?: string; pro
       e.preventDefault()
       if (act.going || guided && !active) return
       const options = guided && active
-        ? { agent: active.agent, model: active.model, effort: active.effort, goal, examples: examples ?? 0 }
+        ? { agent: active.agent, _account: agent?.profile?.id, model: active.model, effort: active.effort, goal, examples: examples ?? 0 }
         : { agent: "fixed" }
       void act.run(async () => onStart((await call<Task>("improve", { project, run: start.run, on: start.computer ?? null, runs: many ?? 3, minutes: minutes ?? 60, ...options })).id))
     }}>

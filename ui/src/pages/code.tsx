@@ -1,5 +1,5 @@
 import { Activity, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
-import { ArrowRight, Bot, Bug, Check, ChevronDown, CodeXml, Files, FolderOpen, GitCompareArrows, LockKeyhole, MessageSquare, PanelRight, Plus, RotateCcw, Square, TestTube2, X } from "lucide-react"
+import { ArrowRight, Bot, Bug, Check, ChevronDown, CodeXml, Files, FolderOpen, GitCompareArrows, LockKeyhole, MessageSquare, PanelRight, Plus, RotateCcw, TestTube2, X } from "lucide-react"
 import { call, useAction, useCall } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -10,7 +10,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { count } from "@/lib/words"
 import { Approval } from "@/parts/agent-approval"
-import { useAgentChoice } from "@/parts/agent-switcher"
+import { profileName, useAgentChoice } from "@/parts/agent-switcher"
+import { LiveTurn, TurnInput } from "@/parts/turn-input"
 import { CodeComposer, requestText, type Feedback } from "@/parts/code-composer"
 import { CodeDiff, type Change } from "@/parts/code-diff"
 import { CodeExplorer } from "@/parts/code-explorer"
@@ -21,7 +22,7 @@ import { ProblemNote } from "@/parts/state"
 import { at } from "@/route"
 
 type Folder = { root: string; files: string[]; truncated: boolean }
-type Draft = { id: string; changes: Change[]; summary: string; agent: string }
+type Draft = { id: string; changes: Change[]; summary: string; agent: string; steers?: string[] }
 type Turn = { request: string; reply: Draft }
 type Task = CodeIntent & { id: number; folder?: Folder; title?: string; waiting?: boolean }
 const discard = (id: string) => call("discard_code", { id })
@@ -90,6 +91,7 @@ function Conversation({ turns, pending, undo, reveal, suggest, attached }: {
     <div className="mx-auto grid max-w-3xl gap-6 px-5 py-6 leading-relaxed">
       {turns.map(({ request, reply }, i) => <div key={reply.id} className="grid min-w-0 gap-3">
         {message(request)}
+        {reply.steers?.map((text, j) => <div key={j}>{message(text)}</div>)}
         <div className="flex items-center gap-2 pt-2 font-medium"><Bot className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 [overflow-wrap:anywhere]">{reply.agent}</span></div>
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{reply.summary}</p>
         {!reply.changes.length ? <p role="status" className="text-muted-foreground">No changes proposed.</p> :
@@ -124,7 +126,8 @@ function Workspace({ task, project, tabs, update, start, close }: {
   const [source, setSource] = useState("")
   const [active, setActive] = useState("")
   const input = useRef<HTMLTextAreaElement>(null)
-  const { ask, title, names } = useAgentChoice()
+  const { ask, agents } = useAgentChoice()
+  const [live, setLive] = useState<LiveTurn>()
   const action = useAction()
   const busy = action.going
   const draft = turns.at(-1)?.reply
@@ -237,23 +240,33 @@ function Workspace({ task, project, tabs, update, start, close }: {
         input.current?.focus()
       }} />
     <div className={cn("mx-auto w-full max-w-3xl shrink-0 px-3 pt-2 pb-4 sm:px-4", (preview || undo) && "max-h-[78%] overflow-y-auto")}>
-      {preview ? task.waiting ? <div className="flex items-center gap-2" role="status"><Spinner />Waiting for the agent…
-        <Button size="sm" variant="outline" onClick={() => void discard(preview.id).catch(() => setNote("Could not stop the request."))}><Square />Stop</Button>
+      {preview ? live ? <div className="grid min-w-0 gap-3">
+        <div className="flex items-center gap-2" role="status"><Spinner /><span>Waiting for the agent…</span>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={live.by}>{live.by}</span>
+        </div>
+        <TurnInput turn={live} limit={8000} stop={() => discard(preview.id)} />
       </div> : <div className="grid min-w-0 gap-3 border-t pt-3">
         <Approval key={preview.id} label="Code" action="Send to agent" ready busy={busy}
           back={() => void action.run(async () => { await discard(preview.id); setPreview(undefined) })}
           description="Send these instructions and file contents to" send={agent => void action.run(async () => {
             update({ waiting: true })
-            const who = [title, names.model, names.effort].filter(Boolean).join(" · ")
+            const target = agents?.find(a => a.id === agent.agent)
+            const who = [target?.name ?? agent.agent, profileName(target), agent.model, agent.effort].filter(Boolean).join(" · ")
+            const turn = new LiveTurn(["claude", "codex"].includes(agent.agent), who)
+            setLive(turn)
             try {
-              const result = await ask<Draft>("draft_code", { id: preview.id, approved: true }, agent)
+              const result = await ask<Draft>("draft_code", { id: preview.id, approved: true, request_id: turn.id }, agent)
               setTurns([...turns, { request, reply: { ...result, agent: who } }])
               setActive(result.changes[0]?.path ?? "")
               reveal("diff")
-              setInstruction("")
+              setInstruction(turn.remaining(result.steers))
               setFeedback([])
               setNote("")
+            } catch (error) {
+              setInstruction([instruction, ...turn.snapshot().delivered, turn.remaining()].filter(Boolean).join("\n\n"))
+              throw error
             } finally {
+              setLive(undefined)
               update({ waiting: false })
               setPreview(undefined)
             }

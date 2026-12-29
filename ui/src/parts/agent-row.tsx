@@ -7,7 +7,8 @@ import { CopyButton } from "@/components/ui/copy-button"
 import { cn } from "@/lib/utils"
 import { ago, count, moment } from "@/lib/words"
 import { closest, EffortPicker, modelOf, ModelPicker, named, PlanUsage, unread, useNow, type Choice } from "@/parts/agent-choice"
-import { choiceFor, readyAgent, unavailable, unconfirmed, useAgentChoice } from "@/parts/agent-switcher"
+import { AgentAccounts } from "@/parts/agent-accounts"
+import { choiceFor, profileName, readyAgent, unavailable, unconfirmed, useAgentChoice } from "@/parts/agent-switcher"
 import { ProblemNote } from "@/parts/state"
 
 type Answer = { seconds: number; model: string | null }
@@ -60,14 +61,15 @@ function SignIn({ agent, command }: { agent: Agent; command: string }) {
   </div>
 }
 
-export function AgentRow({ a, onAsked }: { a: Agent; onAsked: () => void }) {
+export function AgentRow({ a, onAsked, open, setOpen }: { a: Agent; onAsked: () => void; open: boolean; setOpen: (open: boolean) => void }) {
   const { choose, discover, busy, checkingSignIn, preference, stale, readings, peek, read, choice, reading: current } = useAgentChoice()
-  const [open, setOpen] = useState(false)
   const details = useId(), now = useNow()
   const isDefault = a.id === preference?.agent
   const ready = readyAgent(a)
   const program = ready && a.kind === "program" ? a.id : null
-  const signIn = a.kind === "program" && a.installed && a.signedIn === false && a.signIn
+  const namedProfile = a.profile && a.profile.id !== "default"
+  const signIn = a.kind === "program" && a.installed && a.signedIn === false && !namedProfile && a.signIn
+  const accounts = a.profile && a.installed
   const uncertain = unconfirmed(a)
   const awaitingLogin = a.id === "claude" && (signIn || uncertain) && (open || isDefault)
   // Only while the sign-in instructions are visible. No polling or test prompts.
@@ -89,14 +91,14 @@ export function AgentRow({ a, onAsked }: { a: Agent; onAsked: () => void }) {
 
   const subtitle = a.kind === "server" ? [a.offline ? "Local" : "Server", ready && a.models && count(a.models.length, "model")]
     : [ready && (a.account || (a.signedIn === null ? "Installed" : "Ready")), !isDefault && ready && (names.model ?? data?.usual), !isDefault && ready && names.effort]
-  const info = [issue, ...subtitle].filter(Boolean).join(" · ")
+  const info = [profileName(a), issue, ...subtitle].filter(Boolean).join(" · ")
   const showModel = isDefault && ready && data?.takesModel !== false
   const load = program && !data && !reading.problem && <Button size="sm" variant="outline" loading={asking} className="justify-self-start" onClick={() => void read(program, "all")}>Load models and usage</Button>
-  const setup = !ready && !signIn && !uncertain && a.link
-  const hint = uncertain ? "Claude Code didn’t return a clear sign-in status. Check again or run claude auth status in Terminal."
+  const setup = !ready && !signIn && !uncertain && !accounts && a.link
+  const hint = uncertain ? a.name + " didn’t return a clear sign-in status. Check again in Agents."
     : a.kind === "server" && !ready && !a.note ? "Start the server with a model, then refresh agents." : a.note
   const facts = [a.version && `Version ${a.version}`, models.length > 0 && program && count(models.length, "model"), a.kind === "program" && (!ready || !a.account) && a.plans, hint].filter(Boolean)
-  const canExpand = ready || !!facts.length || !!signIn && !isDefault
+  const canExpand = accounts || ready || !!facts.length || !!signIn && !isDefault
   const Chevron = open ? ChevronDown : ChevronRight
   return <li className={cn("min-w-0 text-xm [overflow-wrap:anywhere]", isDefault && "rounded-(--radius-panel) border border-border bg-card px-4 py-1")}>
     <div className="flex min-w-0 items-center gap-2 py-2.5">
@@ -121,7 +123,7 @@ export function AgentRow({ a, onAsked }: { a: Agent; onAsked: () => void }) {
       {uncertain && <Button size="sm" variant="outline" loading={checkingSignIn} disabled={busy} onClick={() => discover(true, a.id)}>Check sign-in</Button>}
       {isDefault ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => choose(null)}>Clear default</Button>
         : ready ? <Button size="sm" variant="outline" aria-label={`Set ${a.name} as default`} disabled={busy} onClick={() => choose(a)}>Set default</Button>
-        : signIn ? <Button size="sm" variant="outline" aria-expanded={open} aria-controls={details} onClick={() => setOpen(!open)}>How to sign in</Button>
+        : signIn || accounts ? <Button size="sm" variant="outline" aria-expanded={open} aria-controls={details} onClick={() => setOpen(!open)}>{signIn ? "How to sign in" : "Accounts"}</Button>
         : null}
       {setup && !isDefault && <Button asChild size="sm" variant="outline"><a href={setup} target="_blank" rel="noreferrer" aria-label={`Set up ${a.name}`}>Set up<ExternalLink aria-hidden="true" /></a></Button>}
     </div>
@@ -138,6 +140,7 @@ export function AgentRow({ a, onAsked }: { a: Agent; onAsked: () => void }) {
     </div>}
     <div id={details} hidden={!open} className="grid min-w-0 gap-3 pb-3 sm:pl-8">
       {!isDefault && signIn && <SignIn agent={a} command={signIn} />}
+      {open && accounts && <AgentAccounts agent={a} />}
       {!!facts.length && <p className="text-xs leading-5 text-muted-foreground">{facts.join(" · ")}</p>}
       {a.models && !!a.models.length && <p className="text-xs text-muted-foreground">{a.models.join(", ")}</p>}
       {!isDefault && load}

@@ -24,7 +24,10 @@ export default function AgentsPage() {
   const { data: questions, reload } = useCall<Questions>("agent_questions")
   const [query, search] = useState("")
   const [status, filter] = useState("All")
-  const row = (a: Agent) => <AgentRow key={a.id} a={a} onAsked={reload} />
+  // Switching logins may move the expanded row between Available and Needs setup.
+  const [expanded, expand] = useState<Record<string, boolean>>({})
+  const row = (a: Agent) => <AgentRow key={a.id} a={a} onAsked={reload} open={!!expanded[a.id]}
+    setOpen={open => expand(previous => ({ ...previous, [a.id]: open }))} />
   const all = agents?.filter(a => a.kind !== "plan") ?? []
   const ready = all.filter(readyAgent).length
   const matches = all.filter(a => (status === "All" || (status === "Available") === readyAgent(a)) &&

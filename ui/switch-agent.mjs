@@ -380,7 +380,7 @@ try {
   await page.route("**/api/agent_choices", route => route.fulfill({
     status: 400, json: { error: "CLI status timed out", code: "agent_auth_unknown" },
   }), { times: 1 })
-  await button("Claude Code details").click()
+  assert.equal(await button("Claude Code details").getAttribute("aria-expanded"), "true", "Keep the row open when sign-in moves it to Available")
   await button("Load models and usage").click()
   await told("Sign-in unconfirmed")
   let finishCheck
@@ -396,7 +396,7 @@ try {
   await told("Sign-in check failed")
   await button("Check sign-in").click()
   await button("Set Claude Code as default").waitFor()
-  await button("Claude Code details").click()
+  assert.equal(await button("Claude Code details").getAttribute("aria-expanded"), "true", "Keep the row open after checking sign-in again")
   await button("Load models and usage").waitFor()
   assert.equal(await page.getByText("CLI status timed out").count(), 0)
   assert.deepEqual([asked.length, sent.length, writes.length], before)

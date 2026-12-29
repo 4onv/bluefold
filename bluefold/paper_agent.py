@@ -86,9 +86,9 @@ def _ask(agent, model, effort, question, data, schema):
     return _request(agent, model, effort, ROLE, question, data, schema)
 
 
-def _request(agent, model, effort, role, question, data, schema):
+def _request(agent, model, effort, role, question, data, schema, request_id=None):
     prompt = question + "\n\n" + json.dumps(data, ensure_ascii=False)
-    answer = agents.ask(
+    result = agents.ask(
         agent,
         prompt,
         schema,
@@ -97,15 +97,19 @@ def _request(agent, model, effort, role, question, data, schema):
         effort=effort,
         role=role,
         use="research",
-    )["answer"]
+        **({"request_id": request_id} if request_id is not None else {}),
+    )
+    answer = result["answer"]
     if not isinstance(answer, dict) or answer.keys() != schema["properties"].keys():
         raise Problem(
             "The agent returned an unexpected research response", "agent_reply"
         )
+    if request_id and result.get("steers"):
+        return {**answer, "steers": result["steers"]}
     return answer
 
 
-def passage(quote, question, agent, model=None, effort=None, history=None):
+def passage(quote, question, agent, model=None, effort=None, history=None, request_id=None):
     """Send exactly one selection and the conversation supplied for it. Keep no transcript."""
     platforms.require_training()
     agents._preference(agent, model, effort)
@@ -125,10 +129,10 @@ def passage(quote, question, agent, model=None, effort=None, history=None):
         ):
             raise Problem("Each previous exchange needs a question and a short answer")
     data = {"quote": quote, "history": history, "question": question}
-    reply = _request(agent, model, effort, READER, PASSAGE, data, ANSWER)
+    reply = _request(agent, model, effort, READER, PASSAGE, data, ANSWER, request_id)
     if not _text(reply["answer"], 4000):
         raise Problem("The agent returned an empty or invalid passage answer", "agent_reply")
-    return {"answer": reply["answer"].strip()}
+    return {**reply, "answer": reply["answer"].strip()}
 
 
 def plan(topic: str, agent: str, model: str | None = None, effort: str | None = None) -> str:

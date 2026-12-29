@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from . import __version__
+from . import agent_accounts as _accounts
 from . import agents as _agents
 from . import begin as _begin
 from . import catalog as _catalog
@@ -180,6 +181,8 @@ __all__ = [
     "try_refund_fix", "workflows", "workflow_preview", "run_workflow", "workflow_stability",
     "client_preferences", "set_client_preferences", "reading_view", "keep_reading_view", "dismiss_reading_item",
     "agent_preference", "set_agent_preference", "usage_overview", "add_model_server", "forget_model_server", "model_servers",
+    "agent_accounts", "add_agent_account", "forget_agent_account", "switch_agent_account", "set_agent_auto_switch",
+    "steer_agent", "steering_status", "stop_agent_turn",
     "search_research", "research_answer_preview", "research_answer", "research_answers", "research_answer_detail", "remove_research_answer",
     "research_recommendations", "rate_research_source", "research_cases", "link_research_case",
     "research_trial_preview", "research_trials", "run_research_trials", "stop_research_trials",
@@ -531,12 +534,70 @@ def agents(agent=None):
 
 
 @call
+def agent_accounts(agent, refresh=False):
+    """Named CLI profiles. Only explicit refresh checks each one's sign-in."""
+    if refresh is True:
+        _platforms.require_training()
+    return _agents.accounts(_accounts.listing(agent), refresh is True)
+
+
+@call
+def add_agent_account(agent, name, directory=None):
+    _platforms.require_training()
+    return _agents.accounts(_accounts.add(agent, name, directory))
+
+
+@call
+def switch_agent_account(agent, account):
+    _platforms.require_training()
+    return _agents.accounts(_accounts.select(agent, account))
+
+
+@call
+def forget_agent_account(agent, account):
+    _platforms.require_training()
+    profile = _accounts.get(agent, account)
+    state = _accounts.forget(agent, account)
+    with _agents.account_scope(agent, profile=profile):
+        _choices.forget(agent)
+    return _agents.accounts(state)
+
+
+@call
+def set_agent_auto_switch(agent, enabled):
+    _platforms.require_training()
+    return _agents.accounts(_accounts.set_auto(agent, enabled))
+
+
+@call
+def steer_agent(request_id, text):
+    """Send an additional instruction to this running turn only."""
+    from . import steering
+
+    return steering.steer(request_id, text)
+
+
+@call
+def steering_status(request_id):
+    from . import steering
+
+    return steering.status(request_id)
+
+
+@call
+def stop_agent_turn(request_id):
+    from . import steering
+
+    return steering.cancel(request_id)
+
+
+@call
 def agent_choices(agent, refresh=None):
     """Its models, how hard each can think, and how much of your plan is used. What it said last, or null, and nothing is started.
     `refresh` asks its program, which takes some seconds: "old" for what is no longer new, "usage" for the usage, "all" for the models as well."""
     if refresh:
         _platforms.require_training()
-    return _choices.look(agent, refresh)
+    return _choices.for_window(agent, refresh)
 
 
 @call
@@ -864,9 +925,9 @@ def trace_training_data(project, method, ids):
 
 
 @call
-def ask_reading_passage(quote, question, agent, model=None, effort=None, history=None):
+def ask_reading_passage(quote, question, agent, model=None, effort=None, history=None, request_id=None):
     """Ask about one selected passage without reading the library or saving the conversation."""
-    return _paper_agent.passage(quote, question, agent, model, effort, history)
+    return _paper_agent.passage(quote, question, agent, model, effort, history, request_id)
 
 
 @call

@@ -74,6 +74,7 @@ def asked(folder):
 
 def later(id, part, seconds):
     """As if what an agent said about one part was that much older."""
+    id = choices.cache_key(id)
     path = home() / "agent-choices.json"
     kept = json.loads(path.read_text())
     kept[id][f"{part}At"] = (datetime.datetime.fromisoformat(kept[id][f"{part}At"]) - datetime.timedelta(seconds=seconds)).isoformat(timespec="seconds")

@@ -3,7 +3,7 @@ import { ChevronRight, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { EffortPicker, modelOf, ModelPicker, UsageLine } from "@/parts/agent-choice"
-import { unconfirmed, useAgentChoice } from "@/parts/agent-switcher"
+import { AccountPicker, profileName, unconfirmed, useAgentChoice } from "@/parts/agent-switcher"
 import { ProblemNote } from "@/parts/state"
 import { useNativeWindows } from "@/platform"
 import { go } from "@/route"
@@ -57,11 +57,15 @@ export function AgentSettings({ close }: { close: () => void }) {
       </div>
       <p className={hint}>New tasks start with this choice. You can switch for one task without changing this default.</p>
       {looking ? <p role="status" className={hint}>Checking availability…</p>
-        : agents?.some(a => a.id === preference?.agent && unconfirmed(a)) ? <p role="status" className={hint}>Could not confirm the Claude Code sign-in. Refresh to check again.</p>
+        : agents?.some(a => a.id === preference?.agent && unconfirmed(a)) ? <p role="status" className={hint}>Could not confirm the {title} sign-in. Refresh to check again.</p>
         : stale ? <p role="status" className={hint}>{title}{names.model && " · " + names.model} is unavailable. Refresh or choose another agent or model.</p>
         : agents && !ready.length && <p className={hint}>Sign in to an agent or start a model server, then refresh.</p>}
       <ProblemNote problem={error} />
     </div>
+    {selected && profileName(selected) && <div className={row}>
+      <span className={label}>Active account</span>
+      <AccountPicker agent={selected} disabled={busy} />
+    </div>}
     {selected && reading.data?.takesModel !== false && <>
       <div className={row} data-setting="Model">
         <label className={label} htmlFor={id + "-model"}>Model</label>

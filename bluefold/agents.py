@@ -23,11 +23,12 @@ import time
 import types
 import urllib.error
 import urllib.request
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import ContextVar
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import model_servers, programs, spent
+from . import agent_accounts, model_servers, programs, spent
 from .engine import Problem, models
 from .engine.files import home, locked, read_json, write_json
 
@@ -40,17 +41,47 @@ LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 ROLE = "You plan training runs for a language model. You only see what is in the message, and you answer only with the requested JSON."
 
 
+_PROFILE = ContextVar("agent_profile", default=None)
+
+
+def active_profile(id):
+    if id not in agent_accounts.SUPPORTED:
+        return None
+    pinned = _PROFILE.get()
+    return pinned if pinned and pinned.agent == id else agent_accounts.current(id)
+
+
+@contextlib.contextmanager
+def account_scope(id, *, profile=None, expected=None):
+    """Pin the login for this operation, including child probes. Never change the app's environment."""
+    profile = profile or active_profile(id)
+    if expected is not None and (not profile or expected != profile.id):
+        raise Problem("The active account changed. Check the recipient before sending again.", "account_changed")
+    token = _PROFILE.set(profile)
+    try:
+        yield profile
+    finally:
+        _PROFILE.reset(token)
+
+
+def profile_command(command):
+    profile = _PROFILE.get()
+    return profile.command(list(command)) if profile else command
+
+
 def text_of(*command, timeout=20):
     """(exit code, everything it printed). None when it did not answer in time."""
     try:
-        code, out, errors = programs.run(command, seconds=timeout, env=environment(), cwd=tempfile.gettempdir())
+        code, out, errors = programs.run(profile_command(command), seconds=timeout, env=environment(), cwd=tempfile.gettempdir())
     except OSError:
         return None, ""
     return code, (out + errors).decode(errors="replace")
 
 
 def environment():
-    return {k: v for k, v in os.environ.items() if not SESSION.fullmatch(k) and not k.startswith("BLUEFOLD_GPU_")}
+    env = {k: v for k, v in os.environ.items() if not SESSION.fullmatch(k) and not k.startswith("BLUEFOLD_GPU_")}
+    profile = _PROFILE.get()
+    return profile.environment(env) if profile else env
 
 
 # Who is signed in: (yes, no or None for unknown; which plan or account pays). Never an address or a name.
@@ -81,7 +112,8 @@ _CLAUDE_LOCK = threading.Lock()
 
 def claude_account(path):
     """Share only an in-flight check between discovery and usage. Never cache the user's login."""
-    key = (path, os.environ.get("HOME"), os.environ.get("CLAUDE_CONFIG_DIR"))
+    env = environment()
+    key = (path, env.get("HOME"), env.get("CLAUDE_CONFIG_DIR"))
     with _CLAUDE_LOCK:
         pending = _CLAUDE_CHECKS.get(key)
         if pending is None:
@@ -517,6 +549,17 @@ def show_server(id, a):
 
 def look(id):
     """What is on this computer, without asking the agent anything."""
+    with account_scope(id) as profile:
+        result = _look(id)
+        if profile:
+            state = agent_accounts.listing(id)
+            result["profile"] = dict(id=profile.id, name=profile.name, count=len(state["accounts"]),
+                                     autoSwitch=state["autoSwitch"], signIn=profile.sign_in)
+            result["signIn"] = profile.sign_in
+        return result
+
+
+def _look(id):
     a = known(id)
     if id == FIXED:
         return shown(id, a, "plan", account="nobody, it is part of Bluefold", tested="yes", plans="every computer, also without internet",
@@ -537,9 +580,13 @@ def look(id):
     path = shutil.which(a["program"])
     version = signed_in = account = None
     if path:
-        if m := re.search(r"\d+(\.\d+)+[\w.-]*", text_of(path, "--version")[1]) if not a.get("own") else None:
-            version = m[0]
-        signed_in, account = a["account"](path)
+        try:
+            if m := re.search(r"\d+(\.\d+)+[\w.-]*", text_of(path, "--version")[1]) if not a.get("own") else None:
+                version = m[0]
+            signed_in, account = a["account"](path)
+        except Problem as error:
+            if error.code != "agent_auth_unknown":
+                raise
     if not path or signed_in is False:
         from . import choices
 
@@ -547,13 +594,32 @@ def look(id):
     result = shown(id, a, "program", program=a["program"], installed=bool(path), version=version, signedIn=signed_in, account=account, tested=a["tested"],
                    plans=a["plans"], signIn=a["sign_in"], note=a.get("note"), offline=False)  # fmt: skip
     if id == "claude":
-        result["customConfig"] = bool(os.environ.get("CLAUDE_CONFIG_DIR"))
+        result["customConfig"] = bool(active_profile(id).directory)
     return result
 
 
-def listing():
-    from concurrent.futures import ThreadPoolExecutor
+def accounts(state, refresh=False):
+    """Only an explicit refresh runs CLI checks, with no question or account identifiers."""
+    id = state["agent"]
+    provider = known(id)
+    path = shutil.which(provider["program"]) if refresh else None
 
+    def summary(item):
+        signed, plan = None, None
+        if path:
+            with contextlib.suppress(Problem), account_scope(id, profile=agent_accounts.get(id, item["id"])):
+                signed, plan = provider["account"](path)
+                if signed is False:
+                    from . import choices
+
+                    choices.forget(id)
+        return dict(item, signedIn=signed, account=plan)
+
+    with ThreadPoolExecutor(3) as pool:
+        return {**state, "accounts": list(pool.map(summary, state["accounts"]))}
+
+
+def listing():
     with ThreadPoolExecutor(8) as pool:
         return list(pool.map(look, every()))
 
@@ -591,6 +657,13 @@ def fence(folders):
 
 
 LIMITS = re.compile(r"usage limit|rate.?limit|hit your .*limit|quota|out of credits|too many requests", re.I)
+# A failed quota lookup or a generic 429 is not proof that another login is needed.
+ACCOUNT_LIMIT = re.compile(
+    r"\b(?:hit|reached|exceeded) (?:your |the )?(?:usage limit|session limit|weekly limit|quota|limit)\b"
+    r"|\b(?:usage limit|quota|session limit|weekly limit) (?:reached|exceeded|exhausted)\b"
+    r"|\b(?:out of credits|insufficient_quota|usage_limit_reached)\b|\busage limit[.!]?$",
+    re.I,
+)
 SIGNED_OUT = re.compile(r"not logged in|log ?in to|please (log|sign) ?in|unauthori[sz]ed|authentication|invalid api key|401", re.I)
 CLAUDE_AUTH_ERROR = re.compile(r"\b(not logged in|please (?:log|sign) ?in|run /login|login expired|authentication_error|invalid api key|unauthori[sz]ed|401)\b", re.I)
 
@@ -611,13 +684,32 @@ def wanted(id, model=None, effort=None):
     return a
 
 
-def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds=600, *, effort=None, role=ROLE, use=None):
+def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds=600, *, effort=None, role=ROLE, use=None, request_id=None):
     """One question, and one line about it in spent.py. `use` is what it was for, see spent.USES."""
+    with account_scope(id) as profile:
+        try:
+            return _ask(id, prompt, schema, model, keep_out, check, seconds, effort, role, use, request_id)
+        except Problem as error:
+            if profile and error.code == "agent_limit":
+                from . import choices
+
+                reset = choices.resets(id, model)
+                replacement = choices.rotate(profile, reset)
+                message = f"{profile.name} reached its usage limit" if profile.id != "default" else f"Your {known(id)['name']} plan has reached its limit for now"
+                if reset:
+                    message += f". It resets at {choices.at(reset)}"
+                if replacement:
+                    message += f". Switched to {replacement.name} for new requests. This request was not repeated."
+                raise Problem(message, "agent_limit") from None
+            raise
+
+
+def _ask(id, prompt, schema, model, keep_out, check, seconds, effort, role, use, request_id):
     a, began = wanted(id, model, effort), time.monotonic()
     if a.get("own") and "address" not in a:
         model = None  # a command of the user's own never hears of it, so nothing here may say that it was used
     try:
-        said = question(id, a, prompt, schema, model, keep_out, check, seconds, effort, role)
+        said = question(id, a, prompt, schema, model, keep_out, check, seconds, effort, role, request_id)
     except BaseException as e:
         if "address" not in a and isinstance(e, Problem) and e.code in ("agent_missing", "agent_signed_out"):
             from . import choices
@@ -630,7 +722,7 @@ def ask(id, prompt, schema, model=None, keep_out=(), check=lambda: None, seconds
     return said
 
 
-def question(id, a, prompt, schema, model, keep_out, check, seconds, effort, role):
+def question(id, a, prompt, schema, model, keep_out, check, seconds, effort, role, request_id=None):
     """{answer, inputTokens, outputTokens, seconds, fenced, model}. `check` is called while waiting and may raise to give up.
     `fenced` says whether the system kept the agent out of the folders. It is None for a server, which only gets the text."""
     if id == FIXED:
@@ -647,6 +739,26 @@ def question(id, a, prompt, schema, model, keep_out, check, seconds, effort, rol
         folder.mkdir()
         command, text, read = a["ask"](path, folder, prompt, schema, model, effort, role=role)
         wall, complete = fence(keep_out)
+        profile = active_profile(id)
+        if wall and profile and profile.directory and any(Path(profile.directory).resolve().is_relative_to(Path(root).resolve()) for root in keep_out):
+            raise Problem("Choose a CLI account folder outside the protected project folders in Agents.", "agent_auth_unknown")
+        if request_id is not None and profile:
+            from . import steering
+
+            accepted = []
+            try:
+                answer, tokens_in, tokens_out, by = steering.run(
+                    request_id, id, command, text, read, schema, model, effort, folder, wall, environment(), check, seconds, accepted=accepted)
+            except Problem as error:
+                if error.code == "agent_auth_error" and a["account"](path)[0] is False:
+                    raise Problem(f"{a['name']} is not signed in. Check the login in Agents.", "agent_signed_out", link=a["link"]) from None
+                # Older Codex cannot isolate dynamic tools. Fall back only before sending any prompt.
+                if error.code != "not_supported" or id != "codex":
+                    raise
+            else:
+                return dict(answer=answer, inputTokens=tokens_in, outputTokens=tokens_out, seconds=round(time.monotonic() - began, 1),
+                            fenced=complete, model=by or model, steers=accepted)
+        command = profile_command(command)
         given, out, err = (Path(place) / n for n in ("in.txt", "out.txt", "err.txt"))
         given.write_text(text, encoding="utf-8")
         with given.open() as i, out.open("w") as o, err.open("w") as e:
@@ -666,7 +778,9 @@ def question(id, a, prompt, schema, model, keep_out, check, seconds, effort, rol
         except (ValueError, KeyError, TypeError, AttributeError, OSError, Problem) as e:
             text = f"{e} {complaint} {said if child.returncode else ''}"
             detail = scrub("\n".join((complaint or said).splitlines()[-8:]))
-            if LIMITS.search(text):
+            if profile and ACCOUNT_LIMIT.search(f"{e} {complaint}".strip()):
+                raise Problem("The agent reached its usage limit.", "agent_limit") from None
+            if not profile and LIMITS.search(text):
                 from . import choices
 
                 again = choices.resets(id, model)
@@ -681,6 +795,8 @@ def question(id, a, prompt, schema, model, keep_out, check, seconds, effort, rol
             else:
                 rejected = SIGNED_OUT.search(text)
             if rejected:
+                if profile and profile.id != "default":
+                    raise Problem(f"{a['name']} is not signed in. Check the login in Agents.", "agent_signed_out", link=a["link"]) from None
                 raise Problem(f"{a['name']} is not signed in" + (f". Sign in with: {a['sign_in']}" if a["sign_in"] else ""), "agent_signed_out", detail=detail, link=a["link"]) from None
             if isinstance(e, Problem) and e.code == "agent_reply":
                 raise

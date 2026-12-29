@@ -27,28 +27,56 @@ const revision = {
 const updated = original.replace(edit.old, edit.new)
 const read = () => readFileSync(source, "utf8")
 const log = join(place, "requests.jsonl")
-const requests = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line))
+const steers = join(place, "steers.jsonl")
+const entries = file => readFileSync(file, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line))
+const requests = () => entries(log)
 mkdirSync(folder)
 writeFileSync(source, original)
 writeFileSync(join(folder, "notes.py"), '# Not selected\nexample = "unselected-marker"\n')
 mkdirSync(join(folder, "tests"))
 writeFileSync(join(folder, "tests", "test_refund.py"), '# sample test file')
 writeFileSync(log, "")
+writeFileSync(steers, "")
 
 // Exercise the real loopback server, approval checks and filesystem in a temporary home.
 const env = { PATH: "/usr/bin:/bin", HOME: place, BLUEFOLD_HOME: join(place, ".bluefold"), UV_OFFLINE: "1", PYTHONPATH: root }
 const backend = spawn(join(root, ".venv/bin/python"), ["-B", "-c", `
 import json, time
+from pathlib import Path
 from bluefold import agents, api, server
 
+live = {}
+def status(request_id):
+    if request_id not in live:
+        return dict(state="closed", canSteer=False, mode=None)
+    ready = Path("ready").exists()
+    return dict(state="running" if ready else "starting", canSteer=ready, mode="steer")
+
+def steer(request_id, text):
+    assert status(request_id)["canSteer"]
+    if text == "Decline this instruction.":
+        raise api.Problem("Agent declined the instruction.", "not_ready")
+    live[request_id].append(text)
+    with open("steers.jsonl", "a") as log:
+        print(json.dumps([request_id, text]), file=log)
+    return dict(mode="steer")
+
 def ask(id, prompt, *args, **kwargs):
+    turn = kwargs.get("request_id")
     with open("requests.jsonl", "a") as log:
-        print(json.dumps([id, prompt]), file=log)
-    if json.loads(prompt)["requests"] == ["Wait for stop"]:
-        for _ in range(500):
-            kwargs["check"]()
-            time.sleep(0.02)
-        raise AssertionError("Stop did not reach the agent")
+        print(json.dumps([id, prompt, turn]), file=log)
+    if json.loads(prompt)["requests"] in (["Wait for stop"], ["Wait for steer"]):
+        assert turn and turn not in live
+        live[turn] = []
+        try:
+            for _ in range(1000):
+                kwargs["check"]()
+                if Path("finish").exists():
+                    return {"answer": ${JSON.stringify(answer)}, "steers": live[turn]}
+                time.sleep(0.02)
+            raise AssertionError("Stop or finish did not reach the agent")
+        finally:
+            del live[turn]
     if len(json.loads(prompt)["requests"]) == 2:
         return {"answer": ${JSON.stringify(revision)}}
     return {"answer": ${JSON.stringify(answer)}}
@@ -56,6 +84,8 @@ def ask(id, prompt, *args, **kwargs):
 agents.ask = ask
 agents.listing = lambda: [agents.shown("codex", agents.known("codex"), "program", offline=False)]
 api.agent_choices = lambda **kwargs: None
+api.steering_status = status
+api.steer_agent = steer
 api.set_agent_preference("codex")
 server.serve(port=0, browser=False)
 `], { cwd: place, env, stdio: ["ignore", "pipe", "inherit"] })
@@ -290,6 +320,11 @@ try {
   assert.equal(read(), external)
 
   assert.equal(requests().length, 3)
+  const follow = page.getByRole("textbox", { name: "Follow-up message", exact: true })
+  const steer = async action => {
+    const [response] = await Promise.all([page.waitForResponse(r => r.url().endsWith("/api/steer_agent")), action()])
+    assert.ok(response.ok(), "The running turn should accept the instruction")
+  }
   await composer.fill("Wait for stop")
   await button("Preview request").click()
   await consent.check()
@@ -298,12 +333,70 @@ try {
   for (let i = 0; i < 100 && requests().length < 4; i++) await page.waitForTimeout(25)
   assert.equal(requests().length, 4)
   assert.equal(await button("Close task").isDisabled(), true)
+  const stopped = requests().at(-1)[2]
+  assert.ok(stopped, "Approved requests carry a turn ID")
+  await follow.fill("Remove this draft")
+  assert.equal(await button("Steer").isDisabled(), true, "Steer waits for the provider to accept input")
+  await follow.press("Enter")
+  assert.equal(await button("Steer queued message").isDisabled(), true)
+  await button("Edit queued message").click()
+  assert.equal(await follow.inputValue(), "Remove this draft")
+  await button("Queue").click()
+  await button("Remove queued message").click()
+  assert.deepEqual(entries(steers), [], "Editing a queued draft stays local")
+  writeFileSync(join(place, "ready"), "")
+  await follow.fill("Decline this instruction.")
+  await button("Steer").click()
+  await page.getByText("Agent declined the instruction.").waitFor()
+  assert.equal(await follow.inputValue(), "Decline this instruction.", "Keep unacknowledged instructions editable")
+  const first = "Keep the public function name."
+  await follow.fill(first)
+  await follow.press("Enter")
+  await shot("steering")
+  await steer(() => button("Steer queued message").click())
+  await button("Steer queued message").waitFor({ state: "hidden" })
+  const second = "Keep the function signature."
+  await follow.fill(second)
+  await steer(() => follow.press("Control+Enter"))
+  const third = "Keep the original indentation."
+  await follow.fill(third)
+  await follow.press("Enter")
+  await steer(() => follow.press("Control+Enter"))
+  await button("Steer queued message").waitFor({ state: "hidden" })
+  const later = "Check the empty receipt next."
+  const unsent = "Explain the return value."
+  await follow.fill(later)
+  await button("Queue").click()
+  await follow.fill(unsent)
   await button("Stop").click()
   await page.getByText(/Code request stopped/).waitFor()
-  assert.equal(await composer.inputValue(), "Wait for stop")
+  assert.equal(await composer.inputValue(), ["Wait for stop", first, second, third, later, unsent].join("\n\n"), "Keep stopped work in one editable draft")
+  assert.deepEqual(entries(steers), [[stopped, first], [stopped, second], [stopped, third]])
+  assert.equal(requests().length, 4, "Steering must not start another request")
+  assert.equal(read(), external)
+
+  // An accepted instruction belongs to this turn. A queued draft still needs a reviewed follow-up.
+  await composer.fill("Wait for steer")
+  await button("Preview request").click()
+  await consent.check()
+  await button("Send to agent").click()
+  await follow.fill(later)
+  await follow.press("Enter")
+  await follow.fill(first)
+  await steer(() => button("Steer").click())
+  const completed = requests().at(-1)[2]
+  assert.notEqual(completed, stopped)
+  writeFileSync(join(place, "finish"), "")
+  await apply.waitFor()
+  assert.equal(await page.getByLabel("Refine this draft").inputValue(), later)
+  assert.deepEqual(entries(steers), [[stopped, first], [stopped, second], [stopped, third], [completed, first]])
+  await button("Preview request").click()
+  await consent.waitFor()
+  assert.equal(await consent.isChecked(), false)
+  assert.equal(requests().length, 5, "A queued draft needs explicit approval")
   assert.equal(read(), external)
   assert.deepEqual(errors, [])
-  console.log("Code passed. Local source, attachments, task switching, line feedback, request approval, diff, apply, undo, external changes, discard and verification.")
+  console.log("Code passed. Local source, attachments, task switching, line feedback, request approval, steering, queued drafts, stop, diff, apply, undo, external changes, discard and verification.")
 } catch (e) {
   if (page) console.error((await page.locator("body").innerText()).slice(-1600))
   throw e

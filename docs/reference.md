@@ -77,6 +77,22 @@ Bluefold starts the program you installed, exactly as its maker ships it, and th
 
 **Code edits.** The selected provider receives your approved instructions, relative filenames and full text of the selected files. Review the preview for secrets. Bluefold computes the diff and writes files only after you choose **Apply changes**.
 
+### Switch accounts
+
+In **Workspace → Agents**, expand **Claude Code** or **Codex** and choose **Add account**. Choose **New sign-in**, run the displayed command in Terminal and return to check the result. You can also choose **Existing folder** to register a trusted CLI configuration directory. A CLI profile can change provider settings. Use only folders you control.
+
+Choose **Switch** or use the account selector next to a request. The active login applies to new requests across Bluefold. Running requests and training plans keep their original profile. Reader history stays with the account that received it. Each profile has its own model list and plan usage.
+
+**Switch automatically at usage limits** is off by default. Enable it for an agent to move to another signed-in account when the provider confirms a usage limit or a refresh shows a full account-wide window with a future reset. Bluefold skips accounts still cooling down. It never automatically resends a failed request. Check the recipient before retrying.
+
+Your CLI manages the sign-in. Bluefold sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME` for the child process. New profiles live beside the Bluefold data directory, normally in `~/.bluefold-accounts`. Additional Codex profiles use the CLI’s file-based credential store. **Forget** leaves the CLI directory and its credentials on disk.
+
+### Steer a running request
+
+In **Code** or the **Research** reading assistant, enter a follow-up while the agent is working. **Steer** (⌘/Ctrl + Enter) sends it to that request when the CLI supports live input. Codex targets the active turn. Claude Code can process a late instruction in the next step of the same session. Acknowledgement confirms receipt. Review the answer or diff to see how the agent used it.
+
+**Queue** (Enter) keeps the message local. Edit it, remove it or steer it while the request runs. With an empty input, ⌘/Ctrl + Enter steers the first queued message. Remaining messages become your next draft for review. Shift + Enter inserts a line break. If delivery is uncertain, check the answer before trying again.
+
 **Agent access.** Bluefold starts each CLI session in an empty folder and disables tools where the program allows. On macOS it also tries to block access to your project. Use only programs you trust. For training, the agent proposes numbers within fixed limits and Bluefold starts the runs. You set how many runs and how many minutes at most.
 
 ### Choose a model and check your usage

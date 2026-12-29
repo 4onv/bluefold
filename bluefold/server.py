@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import api, endpoint, papers, reading
+from . import agents, api, endpoint, papers, reading
 from .engine import Problem
 from .engine.files import home, read_json
 
@@ -154,6 +154,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Content-Type", "").split(";")[0] != "application/json" or name not in CALLS:
                 return self.json(dict(error=f"No call named {name}", code="not_found", detail=None, link=None), 404)
             given = json.loads(self.rfile.read(self.length(20_000_000)) or b"{}")
+            if isinstance(given, dict) and "_account" in given:
+                # A stale window must never send an approved prompt to a different login.
+                with agents.account_scope(given.get("agent"), expected=given.pop("_account")):
+                    return self.json(getattr(api, name)(**given))
             self.json(getattr(api, name)(**given))
         except Problem as e:
             self.json(e.as_dict(), 400)

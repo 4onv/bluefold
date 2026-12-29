@@ -142,7 +142,7 @@ def _diff(path, before, after):
 
 
 @call
-def draft_code(id, agent, model=None, effort=None, approved=False):
+def draft_code(id, agent, model=None, effort=None, approved=False, request_id=None):
     """Send one approved preview. Only Bluefold computes the diff."""
     platforms.require_training()
     if approved is not True:
@@ -165,7 +165,8 @@ def draft_code(id, agent, model=None, effort=None, approved=False):
         check()
         try:
             result = agents.ask(agent, _prompt(review), _SCHEMA, model=model, effort=effort, check=check,
-                                keep_out=[home(), projects.place(), *projects.known(), review.root], role=_ROLE, use="code")
+                                keep_out=[home(), projects.place(), *projects.known(), review.root], role=_ROLE, use="code",
+                                **({"request_id": request_id} if request_id is not None else {}))
         except Problem as exc:
             # CLI diagnostics may echo source text. Keep them out of the UI.
             raise Problem(str(exc), exc.code, link=exc.link) from None
@@ -178,8 +179,9 @@ def draft_code(id, agent, model=None, effort=None, approved=False):
                 _get(revision, "draft")
                 del _reviews[revision]
             review.texts = updated
+            review.requests.extend(result.get("steers", []))
             token = _save("draft", review)
-            return dict(id=token, summary=summary, changes=changes)
+            return dict(id=token, summary=summary, changes=changes, **({"steers": result["steers"]} if result.get("steers") else {}))
     finally:
         with _lock:
             _running.pop(id, None)

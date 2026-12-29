@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from bluefold import api, improve
+from bluefold import agents, api, improve
 from bluefold.engine import Problem
 
 from .conftest import propose, write
@@ -292,8 +292,6 @@ class Here:
 @pytest.fixture
 def session(planner, new, monkeypatch):
     """An improvement of Claude that has not begun."""
-    from bluefold import agents
-
     new()
     monkeypatch.setattr(agents, "look", lambda id: dict(installed=True, signedIn=True, name="Claude Code", version="1", account="a plan", maker="Anthropic"))
     begin = improve.tasks.begin  # the practice questions are asked as always, only the improvement itself stays in the test
@@ -304,6 +302,46 @@ def session(planner, new, monkeypatch):
         return api.improve(".", "run-0001", "claude", **options)["id"], asked
 
     return start
+
+
+def test_improvement_keeps_the_approved_profile_across_rounds_and_resume(session, monkeypatch):
+    work = api.add_agent_account("claude", "Work")["accounts"][-1]["id"]
+    api.switch_agent_account("claude", work)
+    id, planned = session(propose(maxSteps=3), dict(stop=True, reason="Enough.", settings={}), runs=2)
+    api.switch_agent_account("claude", "default")
+    assert api.carry_on(".", id)["id"] == id
+    profiles = []
+
+    def ask(agent, *args, **kwargs):
+        profiles.append(agents.active_profile(agent).id)
+        return planned(agent, *args, **kwargs)
+
+    monkeypatch.setattr(agents, "ask", ask)
+    improve.work(Here(), ".", id)
+    assert profiles == [work, work]
+    assert agents.active_profile("claude").id == "default"
+
+
+def test_removed_profile_never_falls_back_to_another_account(session):
+    work = api.add_agent_account("claude", "Work")["accounts"][-1]["id"]
+    api.switch_agent_account("claude", work)
+    id, planned = session()
+    api.switch_agent_account("claude", "default")
+    api.forget_agent_account("claude", work)
+    with pytest.raises(Problem, match="account was removed"):
+        api.carry_on(".", id)
+    with pytest.raises(Problem, match="account was removed"):
+        improve.work(Here(), ".", id)
+    assert not planned.asked
+
+
+def test_changed_default_directory_blocks_resume(session, monkeypatch, place):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(place / "original"))
+    id, planned = session()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(place / "another"))
+    with pytest.raises(Problem, match="directory changed"):
+        api.carry_on(".", id)
+    assert not planned.asked
 
 
 def test_every_question_counts_also_those_that_were_refused(session):
@@ -327,7 +365,7 @@ def test_an_improvement_of_an_older_version_goes_on(session, place):
     id, asked = session(dict(stop=True, reason="Enough.", settings={}), runs=1)
     file = place / "improve" / id / "session.json"
     old = json.loads(file.read_text())
-    del old["effort"], old["spent"]
+    del old["effort"], old["spent"], old["profileId"], old["profileKey"]
     file.write_text(json.dumps(old))
     improve.work(Here(), ".", id)
     assert asked.asked == [("claude", None, None)] and api.improvements(".")[0]["spent"]["questions"] == 1
