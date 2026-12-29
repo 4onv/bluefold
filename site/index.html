@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <meta name="theme-color" content="#fdfdfb">
+  <meta name="theme-color" content="#0c0d0f">
   <title>Bluefold — Build better agents and models.</title>
   <meta name="description" content="An open-source agent to fine-tune models, optimize inference, and build better agents.">
   <link rel="canonical" href="https://bluefold-ai.github.io/bluefold/">
@@ -37,9 +37,9 @@
     }
   </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="preload" href="assets/plex-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css">
   <link rel="stylesheet" href="labs/labs.css">
+  <link rel="stylesheet" href="home.css">
   <script src="stability.js" defer></script>
   <script src="sample.js" defer></script>
   <script src="site.js" defer></script>
@@ -49,63 +49,121 @@
   <script src="labs/template-overlap/audit.js" defer></script>
   <script src="labs/preview.js" defer></script>
 </head>
-<body id="top">
+<body id="top" class="home">
   <header class="nav">
    <div class="wrap">
     <a class="skip" href="#main">Skip to content</a>
     <a class="brand" href="#top"><img src="icon.svg" width="32" height="32" alt="">Bluefold</a>
     <nav aria-label="Main">
       <a href="#workflows">Product</a>
-      <a href="labs/">Labs</a>
-      <a href="#example">Agent demo</a>
-      <a href="#community">Community</a>
+      <a href="#labs">Labs</a>
       <a href="https://github.com/bluefold-ai/bluefold/blob/main/docs/desktop.md">Docs</a>
+      <a href="#community">Community</a>
       <a href="https://github.com/bluefold-ai/bluefold"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path id="star" d="M12 2.5 15 8.6 21.8 9.6 16.9 14.4 18 21.1 12 17.9 6 21.1 7.1 14.4 2.2 9.6 9 8.6Z"/></svg> Star on GitHub</a>
+      <a class="nav-download" href="#download"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Download</a>
     </nav>
    </div>
   </header>
   <main id="main">
-    <section class="hero" data-enter>
+    <section class="hero" data-enter aria-labelledby="headline">
       <div class="wrap intro">
         <a class="whats-new" href="https://github.com/bluefold-ai/bluefold/releases/tag/v0.2.3">New in 0.2.3 <span aria-hidden="true">↗</span></a>
-        <h1>Build better agents and models.</h1>
-        <p>An open-source agent for fine-tuning, inference optimization, and evaluation.</p>
+        <h1 id="headline">Build better agents and models.</h1>
+        <p>Evaluate agents, fine-tune models, and optimize inference with your own Codex, Claude Code, or local model.</p>
+        <dialog id="install" aria-labelledby="install-title">
+          <form method="dialog"><button aria-label="Close installer list">×</button></form>
+          <h2 id="install-title">Download Bluefold</h2>
+          <div id="install-links"></div>
+          <a href="#download">All downloads and checksums →</a>
+        </dialog>
         <div class="actions">
-          <a class="primary" href="#download">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
-            Download Bluefold
+          <div class="download-picker">
+            <a class="primary" id="get-app" href="#download"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> <span>Download Bluefold</span></a>
+            <a class="platforms" href="#download">macOS, Windows &amp; Linux</a>
+          </div>
+          <a class="outline" href="https://github.com/bluefold-ai/bluefold">
+            <img src="assets/github.svg" width="17" height="17" alt="">View on GitHub
           </a>
-          <a class="outline" href="#labs">Try a demo <span aria-hidden="true">↓</span></a>
         </div>
-        <span class="platforms">macOS, Windows &amp; Linux</span>
       </div>
     </section>
     <section id="workflows" aria-labelledby="workflows-title">
       <div class="wrap">
         <h2 id="workflows-title" class="sr">Explore Bluefold</h2>
         <div class="paths" role="navigation" aria-label="Project workflows">
-          <a href="#inference">Inference</a>
-          <a href="#train">Fine-tuning</a>
-          <a href="#connect">Agents</a>
+          <a href="#example">Evaluate<span> agents</span></a>
+          <a href="#connect">Trace<span> tool calls</span></a>
+          <a href="#train">Fine-tune<span> models</span></a>
+          <a href="#inference"><span>Optimize </span>inference</a>
           <a href="#research">Research</a>
         </div>
-        <article id="inference" class="path" aria-labelledby="inference-title">
-          <a class="path-image" href="assets/inference.png">
-            <img width="1250" height="820" fetchpriority="high" src="assets/inference.png" alt="Open the simulated inference benchmark. The faster endpoint misses RF-001, passing seven of eight cases.">
+        <section id="example" class="path" aria-labelledby="comparison-title">
+          <noscript>Enable JavaScript to compare the cases, or <a href="https://github.com/bluefold-ai/bluefold#test-your-own-agent">follow the walkthrough on GitHub</a>.</noscript>
+          <div class="demo" hidden>
+            <div class="window-bar">
+              <i aria-hidden="true"></i>
+              <strong>Refund assistant</strong>
+              <span class="crumb">Compare versions</span>
+              <span class="sample-label">Simulated data</span>
+            </div>
+            <div class="demo-bar">
+              <div class="score" aria-live="polite" aria-atomic="true">
+                <svg id="marks" viewBox="0 0 92 22" width="92" height="22" aria-hidden="true"></svg>
+                <strong id="score"></strong><span id="what"></span>
+              </div>
+              <div class="controls">
+                <span id="deadline-label">Deadline</span>
+                <div class="segment" role="group" aria-labelledby="deadline-label">
+                  <button data-limit="0" aria-pressed="true">None</button>
+                  <button data-limit="2000" aria-pressed="false">2 s</button>
+                  <button data-limit="3000" aria-pressed="false">3 s</button>
+                </div>
+              </div>
+            </div>
+            <div class="demo-body">
+              <div class="cases">
+                <table>
+                  <caption class="sr">Refund case answers by version. Select a case to inspect its trace.</caption>
+                  <thead><tr><th>Case</th><th>v1.7</th><th>v1.8</th><th>Time</th><th>Result</th></tr></thead>
+                  <tbody id="cases"></tbody>
+                </table>
+              </div>
+              <section class="detail" tabindex="-1" aria-labelledby="case" aria-live="polite" aria-atomic="true">
+                <div class="line"><h3 id="case"></h3><span id="tokens"></span></div>
+                <p id="reason"></p>
+                <strong class="trace-title">Execution trace</strong>
+                <ol id="trace"></ol>
+                <div class="line expected">Expected answer <strong id="expected"></strong></div>
+                <p id="insight"></p>
+                <button id="back-to-cases">↑ Back to cases</button>
+                <a href="#desktop">See how RF-018 changed <span aria-hidden="true">↓</span></a>
+              </section>
+            </div>
+          </div>
+          <div class="path-copy">
+            <h3 id="comparison-title">Did the agent get better?</h3>
+            <p id="takeaway" aria-live="polite"></p>
+            <a href="#history">Review the decision <span aria-hidden="true">↓</span></a>
+            <a href="https://github.com/bluefold-ai/bluefold/issues/1">Share your verdict <span aria-hidden="true">↗</span></a>
+          </div>
+        </section>
+        <article id="connect" class="path" aria-labelledby="connect-title">
+          <a class="path-image" href="assets/dark/connect.png">
+            <img width="1250" height="820" loading="lazy" src="assets/dark/connect.png" alt="Open full trace. The second find_receipt call succeeded. The task is still unverified.">
           </a>
-          <div>
-            <h3 id="inference-title">Is the faster model worth it?</h3>
-            <p>In this simulated benchmark, the faster endpoint handles 144 requests per second but misses a refund. The baseline gets all eight right.</p>
-            <a href="llm-inference-benchmark/">Benchmark LLM inference <span aria-hidden="true">→</span></a>
-            <a href="paper/?k=3">Compare sampling budgets <span aria-hidden="true">→</span></a>
-            <a href="#example">Try a two-second deadline <span aria-hidden="true">↓</span></a>
+          <div class="path-copy">
+            <h3 id="connect-title">Did the retry fix the task?</h3>
+            <p>The second receipt lookup succeeds. Check the final answer before counting the task as a success.</p>
+            <a href="https://github.com/bluefold-ai/bluefold/blob/main/docs/connect.md">Capture an agent run <span aria-hidden="true">↗</span></a>
+            <a href="ai-agent-evaluation/">Find agent regressions <span aria-hidden="true">→</span></a>
+            <a href="#desktop">Walk through a failure <span aria-hidden="true">↓</span></a>
           </div>
         </article>
         <article id="train" class="path" aria-labelledby="train-title">
-          <a class="path-image" href="assets/training.png">
-            <img width="1250" height="820" loading="lazy" src="assets/training.png" alt="Open full training report. The simulated LoRA run shows validation loss rising after step 60.">
+          <a class="path-image" href="assets/dark/training.png">
+            <img width="1250" height="820" loading="lazy" src="assets/dark/training.png" alt="Open full training report. The simulated LoRA run shows validation loss rising after step 60.">
           </a>
-          <div>
+          <div class="path-copy">
             <h3 id="train-title">When should you stop training?</h3>
             <p>Validation loss starts rising at step 60 in this simulated LoRA run. Compare checkpoints on the same questions before choosing one.</p>
             <a href="https://github.com/bluefold-ai/bluefold/blob/main/docs/post-training.md">Analyze a training run <span aria-hidden="true">↗</span></a>
@@ -113,30 +171,29 @@
             <a href="labs/template-overlap/">Check the train/test split <span aria-hidden="true">→</span></a>
           </div>
         </article>
-        <article id="connect" class="path" aria-labelledby="connect-title">
-          <a class="path-image" href="assets/connect.png">
-            <img width="1250" height="820" loading="lazy" src="assets/connect.png" alt="Open full trace. The second find_receipt call succeeded. The task is still unverified.">
+        <article id="inference" class="path" aria-labelledby="inference-title">
+          <a class="path-image" href="assets/dark/inference.png">
+            <img width="1250" height="820" loading="lazy" src="assets/dark/inference.png" alt="Open the simulated inference benchmark. The faster endpoint misses RF-001, passing seven of eight cases.">
           </a>
-          <div>
-            <h3 id="connect-title">Did the retry fix the task?</h3>
-            <p>Follow a tool call from a LangGraph trace. The second lookup finds the receipt. Check the final answer and the time it took.</p>
-            <a href="https://github.com/bluefold-ai/bluefold/blob/main/docs/connect.md">Capture an agent run <span aria-hidden="true">↗</span></a>
-            <a href="ai-agent-evaluation/">Find agent regressions <span aria-hidden="true">→</span></a>
-            <a href="#desktop">Walk through a failure <span aria-hidden="true">↓</span></a>
+          <div class="path-copy">
+            <h3 id="inference-title">Is the faster model worth it?</h3>
+            <p>In this simulation, the faster endpoint misses the same refund at all three loads. The baseline gets all eight right.</p>
+            <a href="llm-inference-benchmark/">Benchmark LLM inference <span aria-hidden="true">→</span></a>
+            <a href="paper/?k=3">Compare sampling budgets <span aria-hidden="true">→</span></a>
+            <a href="#example">Try a two-second deadline <span aria-hidden="true">↓</span></a>
           </div>
         </article>
         <article id="research" class="path" aria-labelledby="research-title">
-          <a class="path-image" href="assets/research.png">
-            <img width="1250" height="820" loading="lazy" src="assets/research.png" alt="Open full report. Two sources on retry costs, a reader assessment and a proposed one-retry experiment.">
+          <a class="path-image" href="assets/dark/research.png">
+            <img width="1250" height="820" loading="lazy" src="assets/dark/research.png" alt="Open full report. Two example sources on retry costs and a review of the evidence.">
           </a>
-          <div>
+          <div class="path-copy">
             <h3 id="research-title">Would a second lookup help?</h3>
             <p>Check the evidence in two papers, then turn a retry rule into an experiment with a deadline.</p>
             <a href="https://github.com/bluefold-ai/bluefold/blob/main/docs/research.md#deep-research">Start a study <span aria-hidden="true">↗</span></a>
             <a href="paper/">Replay a Qwen voting experiment <span aria-hidden="true">→</span></a>
           </div>
         </article>
-        <p class="tools-note">Run experiments manually or with <a href="https://github.com/bluefold-ai/bluefold/blob/main/docs/reference.md#your-agent-your-own-sign-in">Codex, Claude Code, or a local model</a>.</p>
       </div>
     </section>
     <section id="labs" aria-labelledby="labs-title">
@@ -214,7 +271,7 @@
         <div class="choices">
           <details name="tour" id="evaluate" open data-view="score">
             <summary><span id="suite" aria-hidden="true">01</span>Evaluate</summary>
-            <p>Version 1.7 passed six of eight cases. Both failures are answer mismatches. With RF-018 selected, choose <strong>Diagnose selected case</strong>.</p>
+            <p>Version 1.7 passed six of eight cases. RF-018 failed after a tool error. RF-014 returned the wrong status. With RF-018 selected, choose <strong>Diagnose selected case</strong>.</p>
             <a href="https://github.com/bluefold-ai/bluefold/blob/main/docs/eval.md#keep-a-regression-suite">Build your own test set <span aria-hidden="true">↗</span></a>
           </details>
           <details name="tour" id="diagnose" data-view="diagnose">
@@ -230,7 +287,7 @@
           <details name="tour" id="verify" data-view="verify">
             <summary><span aria-hidden="true">04</span>Verify</summary>
             <p>Choose <strong>Verify change</strong>. Version 1.8 passed 7/8 but broke RF-012. The comparison uses recorded answers. Run a prompt experiment to test your own change.</p>
-            <a href="#example">Compare all eight cases <span aria-hidden="true">↓</span></a>
+            <a href="#example">Compare all eight cases <span aria-hidden="true">↑</span></a>
             <a href="#stability">Check repeatability <span aria-hidden="true">↓</span></a>
           </details>
           <details id="more-views">
@@ -247,8 +304,8 @@
             </details>
           </details>
         </div>
-        <a id="preview" href="assets/score.png" aria-label="Open full-size screenshot of Evaluate">
-          <img id="view" src="assets/score.png" loading="lazy" width="1130" height="785" alt="Evaluate groups RF-018 and RF-014 under Answer mismatch. Six of eight tasks passed.">
+        <a id="preview" href="assets/dark/score.png" aria-label="Open full-size screenshot of Evaluate">
+          <img id="view" src="assets/dark/score.png" loading="lazy" width="1250" height="820" alt="Evaluate flags a reply after a tool error on RF-018 and an answer mismatch on RF-014. Six of eight tasks passed.">
         </a>
       </div>
       <div class="entry-points">
@@ -258,57 +315,6 @@
         <a href="https://github.com/bluefold-ai/bluefold/blob/main/docs/eval.md#bring-a-real-trace">Import a trace</a>
       </div>
      </div>
-    </section>
-    <section id="example" class="comparison" aria-labelledby="comparison-title">
-      <div class="wrap">
-        <div class="section-head">
-          <div>
-            <div class="eyebrow">Version comparison · Simulated refunds</div>
-            <h2 id="comparison-title">The score rose from 6/8 to 7/8. Would you ship it?</h2>
-          </div>
-          <p>The refund agent fixed two cases but broke one. Select a case to inspect the trace, then set a two-second deadline to see if the improvement holds.</p>
-        </div>
-        <noscript>Enable JavaScript to compare the cases, or <a href="https://github.com/bluefold-ai/bluefold#test-your-own-agent">follow the walkthrough on GitHub</a>.</noscript>
-        <div class="demo" hidden>
-          <div class="demo-bar">
-            <div class="score" aria-live="polite" aria-atomic="true">
-              <svg id="marks" viewBox="0 0 92 22" width="92" height="22" aria-hidden="true"></svg>
-              <strong id="score"></strong><span id="what"></span>
-            </div>
-            <div class="controls">
-              <span id="deadline-label">Deadline</span>
-              <div class="segment" role="group" aria-labelledby="deadline-label">
-                <button data-limit="0" aria-pressed="true">None</button>
-                <button data-limit="2000" aria-pressed="false">2 s</button>
-                <button data-limit="3000" aria-pressed="false">3 s</button>
-              </div>
-            </div>
-          </div>
-          <div class="demo-body">
-            <div class="cases">
-              <table>
-                <caption class="sr">Refund case answers by version. Select a case to inspect its trace.</caption>
-                <thead><tr><th>Case</th><th>v1.7</th><th>v1.8</th><th>Time</th><th>Result</th></tr></thead>
-                <tbody id="cases"></tbody>
-              </table>
-            </div>
-            <section class="detail" aria-labelledby="case" aria-live="polite" aria-atomic="true">
-              <div class="line"><h3 id="case"></h3><span id="tokens"></span></div>
-              <p id="reason"></p>
-              <ol id="trace"></ol>
-              <div class="line expected">Expected answer <strong id="expected"></strong></div>
-              <p id="insight"></p>
-            </section>
-          </div>
-        </div>
-        <div class="follow">
-          <div>
-            <p id="takeaway"></p>
-            <p>Would you keep, revise or revert v1.8? <a href="#history">See how to record your decision <span aria-hidden="true">↑</span></a></p>
-          </div>
-          <a class="outline" href="https://github.com/bluefold-ai/bluefold/issues/1">Share your decision on GitHub <span aria-hidden="true">↗</span></a>
-        </div>
-      </div>
     </section>
     <section id="stability" class="study tint" aria-labelledby="study-title">
      <div class="wrap">
@@ -391,20 +397,19 @@
         </ul>
       </div>
     </section>
-  </main>
-  <footer id="download" class="closing tint">
+    <section id="download" class="closing tint" aria-labelledby="download-title">
       <div class="wrap">
        <div class="packages">
         <div class="section-head">
-          <div><div class="eyebrow">Desktop release · 0.2.3</div><h2>Download Bluefold</h2></div>
+          <div><div class="eyebrow">Desktop release · 0.2.3</div><h2 id="download-title">Download Bluefold</h2></div>
           <p>Already using Bluefold? Open <b>Settings → Updates</b> and choose <b>Download</b>. Save your work and finish local training before restarting or running the installer.</p>
         </div>
         <div class="downloads">
-          <div><h3>macOS</h3><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/Bluefold-0.2.3-mac-arm64.dmg">Apple silicon <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/Bluefold-0.2.3-mac-x64.dmg">Intel <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a>
+          <div data-os="Mac"><h3>macOS</h3><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/Bluefold-0.2.3-mac-arm64.dmg">Apple silicon <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/Bluefold-0.2.3-mac-x64.dmg">Intel <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a>
             <p>Ad hoc signed without Apple notarization. Local training requires Apple silicon.</p></div>
-          <div><h3>Windows</h3><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/Bluefold-0.2.3-win-x64.exe">Installer for x64 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a>
+          <div data-os="Windows"><h3>Windows</h3><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/Bluefold-0.2.3-win-x64.exe">Installer for x64 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a>
             <p>Unsigned installer. Use WSL 2 for agent calls and training.</p></div>
-          <div><h3>Linux</h3><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/Bluefold-0.2.3-linux-x64.AppImage">AppImage <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/Bluefold-0.2.3-linux-x64.deb">Debian / Ubuntu <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a>
+          <div data-os="Linux"><h3>Linux</h3><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/Bluefold-0.2.3-linux-x64.AppImage">AppImage <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a><a href="https://github.com/bluefold-ai/bluefold/releases/download/v0.2.3/Bluefold-0.2.3-linux-x64.deb">Debian / Ubuntu <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a>
             <p>Both packages support x64.</p></div>
         </div>
         <div class="links">
@@ -420,6 +425,11 @@
           <a href="llm-fine-tuning/">LLM fine-tuning</a>
           <a href="llm-inference-benchmark/">LLM inference benchmarks</a>
         </div>
+      </div>
+    </section>
+  </main>
+  <footer>
+      <div class="wrap">
         <div class="end"><a class="brand" href="#top"><img loading="lazy" src="icon.svg" width="32" height="32" alt="">Bluefold</a><a href="https://github.com/bluefold-ai/bluefold/blob/main/LICENSE">Apache 2.0</a><a href="community/">Contribute <span aria-hidden="true">↗</span></a><a href="sitemap.xml">Sitemap</a><a href="https://github.com/bluefold-ai/bluefold/issues/new/choose">Report an issue <span aria-hidden="true">↗</span></a></div>
       </div>
   </footer>

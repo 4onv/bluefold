@@ -1,30 +1,86 @@
 <h1 align="center">
-  <a href="https://bluefold-ai.github.io/bluefold/"><img src="site/icon.svg" width="44" alt="" valign="middle"></a> Bluefold
+  <a href="https://bluefold-ai.github.io/bluefold/"><img src="site/icon.svg" alt="" width="56" valign="middle"></a> Bluefold
 </h1>
+
+<p align="center">
+  <a href="https://github.com/bluefold-ai/bluefold/releases/latest"><img src="https://img.shields.io/github/v/release/bluefold-ai/bluefold?label=release&amp;color=3576b8" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-3576b8" alt="Apache 2.0 license"></a>
+  <a href="docs/desktop.md"><img src="https://img.shields.io/badge/macOS_%C2%B7_Windows_%C2%B7_Linux-334760" alt="macOS, Windows and Linux"></a>
+</p>
+
+<h2 align="center">Build better agents and models.</h2>
 
 <p align="center">An open-source agent to fine-tune models, optimize inference, and build better agents.</p>
 
-<p align="center">
-  <strong><a href="https://bluefold-ai.github.io/bluefold/#download">Download Bluefold</a></strong>
-  &nbsp;·&nbsp; <a href="https://bluefold-ai.github.io/bluefold/labs/">Try a demo</a>
-  &nbsp;·&nbsp; <a href="docs/desktop.md">Docs</a>
-</p>
+<h3 align="center">
+  <a href="https://bluefold-ai.github.io/bluefold/#download">Download Bluefold</a>
+  &nbsp;·&nbsp; <a href="https://bluefold-ai.github.io/bluefold/#example">Try the demo →</a>
+</h3>
 
-[![Bluefold compares two inference endpoints. The faster one misses a refund the baseline handled correctly.](site/assets/inference.png)](https://bluefold-ai.github.io/bluefold/#inference)
-
-<p align="center"><sub>Simulated benchmark · The faster endpoint handled 144 requests per second but missed one of eight refunds.</sub></p>
+[![Compare two versions of a simulated refund agent. The score rises from six to seven out of eight, but RF-012 regresses.](docs/pictures/compare-versions.png)](https://bluefold-ai.github.io/bluefold/#example)
 
 ## Did the change help?
 
-Run both versions on the same tasks. See which answers changed, how long they took, and what they cost.
+Run the same tasks before and after a change. Work manually or with [your own Codex, Claude Code, or local model](docs/reference.md#your-agent-your-own-sign-in).
 
-| Workspace | Try it in your browser | Use your own data |
-| --- | --- | --- |
-| **Inference** | [Can three votes match five with 40% fewer tokens?](https://bluefold-ai.github.io/bluefold/paper/?k=3) | [Benchmark two endpoints](docs/workflows.md#optimize-inference) |
-| **Post-training** | [Do the test prompts reuse training templates?](https://bluefold-ai.github.io/bluefold/labs/template-overlap/) | [Fine-tune a model](docs/workflows.md#try-fine-tuning) |
-| **Agent evaluation** | [Did the fix still help under a two-second deadline?](https://bluefold-ai.github.io/bluefold/#example) | [Connect a Python agent](docs/connect.md) |
+<table>
+<tr>
+<td width="48%" valign="middle">
 
-Run experiments manually or with [Codex, Claude Code, or a local model](docs/reference.md#your-agent-your-own-sign-in).
+### Evaluate agents
+
+The new version fixed two answers and broke one. Set a two-second deadline to see why the gain disappears.
+
+[Try the comparison](https://bluefold-ai.github.io/bluefold/#example) · [Connect your agent](docs/connect.md)
+
+</td>
+<td width="52%">
+  <a href="https://bluefold-ai.github.io/bluefold/#connect"><img src="site/assets/dark/connect.png" width="100%" alt="Bluefold traces two receipt lookups, including the first failed call."></a>
+</td>
+</tr>
+<tr>
+<td valign="middle">
+
+### Fine-tune models
+
+Training loss keeps falling, but validation loss climbs after step 60. Compare checkpoints and check the test set for overlap.
+
+[Check for overlap](https://bluefold-ai.github.io/bluefold/labs/template-overlap/) · [Train a model](docs/workflows.md#try-fine-tuning)
+
+</td>
+<td>
+  <a href="https://bluefold-ai.github.io/bluefold/#train"><img src="site/assets/dark/training.png" width="100%" alt="Training and validation loss diverge in a simulated LoRA run."></a>
+</td>
+</tr>
+<tr>
+<td valign="middle">
+
+### Optimize inference
+
+The faster endpoint misses the same refund at every load. Compare output quality alongside latency, throughput, and cost.
+
+[Try fewer tokens](https://bluefold-ai.github.io/bluefold/paper/?k=3) · [Benchmark endpoints](docs/workflows.md#optimize-inference)
+
+</td>
+<td>
+  <a href="https://bluefold-ai.github.io/bluefold/#inference"><img src="site/assets/dark/inference.png" width="100%" alt="A simulated benchmark compares two endpoints at three concurrency levels."></a>
+</td>
+</tr>
+<tr>
+<td valign="middle">
+
+### Test a research idea
+
+Would fewer retries cut costs without losing successful tasks? Check the source passages and turn a finding into an experiment.
+
+[Replay a study](https://bluefold-ai.github.io/bluefold/paper/) · [Research guide](docs/research.md#deep-research)
+
+</td>
+<td>
+  <a href="https://bluefold-ai.github.io/bluefold/#research"><img src="site/assets/dark/research.png" width="100%" alt="A retry policy study with highlighted evidence from two example sources."></a>
+</td>
+</tr>
+</table>
 
 ## Download Bluefold 0.2.3
 
@@ -56,7 +112,7 @@ Open **Settings → Updates** and choose **Download**. Finish training and save 
 <details>
 <summary>Explore the desktop app</summary>
 
-[Trace a tool call](site/assets/connect.png) · [Inspect training](site/assets/training.png) · [Read a paper](site/assets/research.png)
+[Trace a tool call](site/assets/dark/connect.png) · [Inspect training](site/assets/dark/training.png) · [Benchmark inference](site/assets/dark/inference.png) · [Read a paper](site/assets/dark/research.png)
 
 [Evaluate](site/assets/score.png) → [Diagnose](site/assets/diagnose.png) → [Improve](site/assets/improve.png) → [Verify](site/assets/verify.png)
 

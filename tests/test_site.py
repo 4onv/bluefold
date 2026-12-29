@@ -102,14 +102,17 @@ def test_workspace_tour():
             super().__init__()
             self.views = {}
             self.workflows = {}
+            self.panels = []
             self.current = None
 
         def handle_starttag(self, tag, attrs):
             fields = dict(attrs)
             if tag == "details" and "data-view" in fields:
                 self.views[fields["id"]] = fields["data-view"]
-            if tag == "article" and fields.get("class") == "path":
-                self.current = fields["id"]
+            if fields.get("class") == "path":
+                self.panels.append(fields["id"])
+                if tag == "article":
+                    self.current = fields["id"]
             if tag == "img" and self.current:
                 assert fields.get("alt")
                 self.workflows[self.current] = fields["src"]
@@ -123,12 +126,19 @@ def test_workspace_tour():
     tour.feed((root / "site/index.html").read_text(encoding="utf-8"))
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert set(tour.workflows) == {"connect", "train", "inference", "research"}
-    for src in tour.workflows.values():
+    assert tour.panels[0] == "example"
+    assert set(tour.panels[1:]) == set(tour.workflows)
+    assert "](docs/pictures/compare-versions.png)](https://bluefold-ai.github.io/bluefold/#example)" in readme
+    assert (root / "docs/pictures/compare-versions.png").is_file()
+    for panel, src in tour.workflows.items():
+        assert f'href="https://bluefold-ai.github.io/bluefold/#{panel}"' in readme
+        assert f'src="site/{src}"' in readme
         assert (root / "site" / src).is_file()
         assert f"](site/{src})" in readme
     steps = ["evaluate", "diagnose", "improve", "verify"]
     assert list(tour.views)[:4] == steps
     for step, view in tour.views.items():
+        assert (root / f"site/assets/dark/{view}.png").is_file()
         image = f"site/assets/{view}.png"
         assert (root / image).is_file()
         if step in steps:
