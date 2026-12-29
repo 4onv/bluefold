@@ -221,3 +221,46 @@ def test_parallel_jobs_cover_each_offline_browser_suite_once():
     expected = [path.stem for path in (ROOT / "ui").glob("*.mjs")
                 if path.name != "clicks.mjs" and 'from "playwright"' in path.read_text(encoding="utf-8")]
     assert sorted(suites) == sorted(expected)
+
+
+def test_pr_consumers_replace_the_checkout_with_the_same_fresh_window():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/checks.yml").read_text())["jobs"]
+    pr = jobs["pr-window"]
+    assert pr["if"] == "github.event_name == 'pull_request'"
+    assert jobs["window"]["if"] == "github.event_name != 'pull_request'"
+    assert pr["steps"][:4] == jobs["window"]["steps"][:4]
+    build, = [s["run"] for s in pr["steps"] if "npm run build" in s.get("run", "")]
+    assert "npm run notices" in build
+    upload = pr["steps"][-1]
+    assert upload["uses"].startswith("actions/upload-artifact@")
+    assert upload["with"]["path"] == "bluefold/web/" and not upload["with"]["include-hidden-files"]
+    assert upload["with"]["if-no-files-found"] == "error"
+    for name in ("tests", "package", "ui-smoke"):
+        job = jobs[name]
+        assert job["needs"] == "pr-window"
+        assert "github.event_name != 'pull_request' || needs.pr-window.result == 'success'" in job["if"]
+        checkout, clear, download = job["steps"][:3]
+        assert checkout["uses"].startswith("actions/checkout@")
+        assert clear["if"] == download["if"] == pr["if"]
+        assert clear["run"] == "rm -rf bluefold/web"
+        assert download["uses"].startswith("actions/download-artifact@")
+        assert download["with"] == {"name": upload["with"]["name"], "path": "bluefold/web/"}
+
+
+@pytest.mark.skipif(not shutil.which("bash") or not shutil.which("git"), reason="Workflow runs in Bash with Git")
+def test_only_pr_builds_tolerate_uncommitted_window_files(tmp_path):
+    jobs = yaml.safe_load((ROOT / ".github/workflows/checks.yml").read_text())["jobs"]
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", repo], check=True)
+
+    def clean(name):
+        script, = [s["run"] for s in jobs[name]["steps"] if "git status" in s.get("run", "")]
+        return subprocess.run(["bash", "-e", "-c", script], cwd=repo).returncode == 0
+
+    web = repo / "bluefold/web"
+    web.mkdir(parents=True)
+    (web / "index.html").write_text("rebuilt")
+    assert clean("pr-window")
+    assert not clean("window")
+    (repo / "THIRD_PARTY_NOTICES.md").write_text("license change")
+    assert not clean("pr-window")

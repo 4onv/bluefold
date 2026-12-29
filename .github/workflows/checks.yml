@@ -16,16 +16,59 @@ permissions:
   contents: read
 
 jobs:
+  # Source-only PRs build one window for every consumer. Main, tags and
+  # manual runs already have a bundle and can check it in parallel.
+  pr-window:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - &window-node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - &window-build
+        run: npm ci --prefer-offline --no-audit --no-fund && npm run build && npm run notices
+        working-directory: ui
+      - &window-tests
+        run: node --experimental-strip-types --test ui/*.test.mjs
+      - name: Verify notices and all files outside the generated window
+        run: |
+          changes=$(git status --porcelain -- . ':(exclude)bluefold/web')
+          printf '%s\n' "$changes"
+          test -z "$changes"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pr-window
+          path: bluefold/web/
+          include-hidden-files: false
+          if-no-files-found: error
+          retention-days: 2
+
   tests:
+    needs: pr-window
+    if: &window-ready ${{ !cancelled() && (github.event_name != 'pull_request' || needs.pr-window.result == 'success') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         python: ["3.11", "3.14"]
     steps:
-      - uses: actions/checkout@v7
+      - *checkout
+      - &clear-window
+        if: github.event_name == 'pull_request'
+        run: rm -rf bluefold/web
+      - &download-window
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v8
         with:
-          persist-credentials: false
+          name: pr-window
+          path: bluefold/web/
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
@@ -73,29 +116,27 @@ jobs:
 
   # The built window has to be the one that its source makes.
   window:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - run: npm ci --prefer-offline --no-audit --no-fund && npm run build && npm run notices
-        working-directory: ui
-      - run: node --experimental-strip-types --test ui/*.test.mjs
+      - *checkout
+      - *window-node
+      - *window-build
+      - *window-tests
       - run: git status --porcelain && test -z "$(git status --porcelain)"
 
   # A wheel has everything in it and starts without the source.
   package:
+    needs: pr-window
+    if: *window-ready
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: ${{ inputs.patch-base && '0' || '1' }}
+      - *clear-window
+      - *download-window
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
@@ -153,6 +194,8 @@ jobs:
 
   # Exercise the bundled window with an isolated server and simulated providers.
   ui-smoke:
+    needs: pr-window
+    if: *window-ready
     name: ui-smoke (${{ matrix.area }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -177,9 +220,9 @@ jobs:
               training-integrations training-lab training-loop training-hardware inference-range inference-live
               inference-local kernel-profile gpu-topology
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+      - *checkout
+      - *clear-window
+      - *download-window
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

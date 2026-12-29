@@ -1,0 +1,110 @@
+"""Fast local checks for a merged checkout. CI still runs the complete suites."""
+
+from pathlib import Path
+
+# Only reviewed offline entry points. In particular, clicks.mjs trains a real
+# model. A test compares this list with the complete smoke matrix in CI.
+OFFLINE = frozenset("""
+    research deep-research switch-agent agent-accounts assistant resources usage research-search
+    eval cycle efficiency harness optimization agent-run verification reproduction automatic-diagnosis
+    connect connect-app understand improve settings workspaces training-start training-workspace
+    training-inputs post-training code windows home remote-gpu inference-benchmark research-workflow
+    auto-improve code-experiments tool-integrations extra-tools remote-jobs training-integrations
+    training-lab training-loop training-hardware inference-range inference-live inference-local
+    kernel-profile gpu-topology
+""".split())
+
+# An exact match (e.g. training-loop.tsx) takes precedence over a family.
+UI = {
+    "agent-accounts": ("claude-login",),
+    "switch-agent": ("agent-", "agents", "turn-input"),
+    "research-search": ("research-browser", "research-questions"),
+    "research": ("research", "reading", "paper", "reader", "pdf", "excerpt", "picture", "post", "citation", "bilingual"),
+    "deep-research": ("study-", "finding-review"),
+    "training-start": ("start", "training-setup", "dropzone"),
+    "training-inputs": ("new-run", "training-source", "file"),
+    "post-training": ("training-", "watch", "run"),
+    "inference-benchmark": ("benchmark", "inference", "vllm"),
+    "inference-live": ("gpu-", "live-inference"),
+    "code": ("code-",),
+    "tool-integrations": ("tool-", "profile-", "serving-"),
+    "resources": ("tools", "resource-", "model", "computer", "hub-search", "completion", "input"),
+    "settings": ("settings-", "preferences", "updates"),
+    "workspaces": ("workspace", "quick-open", "experiment"),
+    "eval": ("trace", "eval", "baseline", "regression", "compare", "case-review"),
+}
+
+
+def browser(path: Path) -> set[str]:
+    name = path.stem
+    if path.parent == Path("ui") and path.suffix == ".mjs":
+        if name in OFFLINE:
+            return {name} if path.is_file() else set()
+        # Helpers are exercised through their parents. Never invoke an
+        # unrecognised script directly, even if its name resembles a test.
+        if name.endswith(("-check", "-checks")):
+            return {entry.stem for entry in Path("ui").glob("*.mjs")
+                    if entry.stem in OFFLINE and f'"./{path.name}"' in entry.read_text(encoding="utf-8")}
+        return set()
+    if name in OFFLINE:
+        return {name}
+    for suite, prefixes in UI.items():
+        if name.startswith(prefixes):
+            return {suite}
+    return {"home"}
+
+
+# Tests usually mirror the source filename. Shared boundaries have additional
+# coverage, and a few modules have differently named tests.
+RELATED = {
+    "api": "test_catalog test_server",
+    "cli": "test_catalog test_regression_cli",
+    "agent_login": "test_agent_login test_account_routing test_choices",
+    "agents": "test_agents test_account_routing test_choices",
+    "agent_accounts": "test_agent_accounts test_account_routing",
+    "choices": "test_choices test_account_routing",
+    "papers": "test_paper_library test_paper_reader test_paper_import",
+    "reading": "test_reading_passage test_reading_list test_reading_place",
+    "preferences": "test_client_preferences test_agent_preference",
+    "model_servers": "test_servers",
+    "models": "engine/test_model_search engine/test_tools_and_models",
+    "preview": "test_integrate",
+}
+
+
+def select(paths: list[str]) -> tuple[list[str], list[str]]:
+    """Accept repo-relative changed paths, including both sides of renames."""
+    tests, suites = set(), set()
+    for name in paths:
+        path = Path(name)
+        if name.startswith("ui/"):
+            suites.update(browser(path))
+            if path.suffix == ".mjs" and not path.is_file():
+                tests.add("tests/test_release_workflow.py")
+        elif name.startswith("bluefold/web/"):
+            continue  # Derived from ui/. The build checks the generated tree.
+        elif name.startswith("tests/"):
+            tests.add(name if path.match("test_*.py") and path.is_file() else "tests")
+        elif name == "docs/api.md":
+            tests.update(("tests/test_catalog.py", "tests/engine/test_tools_and_models.py", "tests/engine/test_passes.py"))
+        elif name.startswith(("site/", "examples/")) or name == "README.md":
+            tests.add("tests/test_site.py")
+        elif name.startswith((".github/workflows/", ".github/actions/")) or name == "checks/ci_release.cjs":
+            tests.add("tests/test_release_workflow.py")
+        elif name.startswith("desktop/"):
+            tests.add("tests/test_platforms.py")
+        elif name.startswith("docs/") or path.suffix == ".md":
+            continue
+        elif name.startswith(("checks/", "bluefold/")):
+            if path.stem in RELATED:
+                tests.update(f"tests/{test}.py" for test in RELATED[path.stem].split())
+            else:
+                folder = "tests/engine" if name.startswith("bluefold/engine/") else "tests"
+                tests.add(f"{folder}/test_{path.stem}.py")
+        else:
+            tests.add("tests")
+    # Deleted tests, shared fixtures or unmapped backend modules should not
+    # silently turn into a no-op, or try to run a nonexistent file.
+    if any(not Path(test).is_file() for test in tests):
+        tests = {"tests"}
+    return sorted(tests), sorted(suites)

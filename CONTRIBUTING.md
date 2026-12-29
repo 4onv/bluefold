@@ -53,7 +53,11 @@ The tests above use stand-ins for training tools and agents. The following check
 
 ## The window
 
-`ui/` holds its source, `bluefold/web/` what is built from it. Both are in the repository, so that nobody needs Node to install Bluefold.
+Work in `ui/`. You can leave generated files out of a feature branch when a maintainer uses the [merge helper](#merging-into-main). Main and release wheels still include `bluefold/web/`, so installing Bluefold needs no Node. Include updated notices with dependency changes.
+
+On macOS or Linux, after [setup](#set-up), run `.venv/bin/python checks/preview.py` from the repository root. It serves a build from `dist/merge-cache/window`, using `dist/preview-home` unless you set `BLUEFOLD_HOME`. For live edits, run `npm run watch -- --outDir ../dist/merge-cache/window --emptyOutDir` in `ui/` in a second terminal and reload the page.
+
+For a self-contained checkout, including standalone browser tests or a PR to be merged with the GitHub button, build and include the generated files.
 
 ```sh
 cd ui && npm ci
@@ -176,3 +180,29 @@ Use [private vulnerability reporting](SECURITY.md) for security problems. Leave 
 - **Plain words.** Errors and texts say what happened and what to do next, in one or two short sentences.
 
 By sending a change you agree that it is published under the Apache License 2.0.
+
+## Merging into main
+
+Run the helper on macOS or Linux with Git, Python 3.11+, uv and Node 22.12+. Use it for reviewed, trusted code. It runs the branch’s build scripts and tests on your machine. Keep the main checkout between merges to reuse dependencies and verified builds.
+
+On a feature branch, inspect the checks or bring in main without rebuilding the window.
+
+```sh
+python3 checks/integrate.py plan HEAD
+python3 checks/integrate.py sync
+python3 checks/integrate.py sync --watch 30  # optional, in the foreground until Ctrl+C
+```
+
+The plan compares against local main. Sync fetches origin/main and keeps its generated files. Watch skips a dirty checkout and stops on a branch change or source conflict.
+
+From a clean main checkout, give the helper a local branch name or a fetched commit.
+
+```sh
+python3 checks/integrate.py merge my-feature
+```
+
+This fetches origin/main and fast-forwards a behind main. It resolves conflicts only under `bluefold/web/`, rebuilds from the merged UI sources when needed and runs affected checks before committing. Unmapped Python changes fall back to the full Python suite. Use `--local` for offline integration against local main. Add `--push` to the original merge command to also push the verified commit to origin/main. These options are mutually exclusive. The helper never pushes tags or force-pushes.
+
+For a conflict, resolve and stage the listed sources. For a failed check, fix the cause and stage any changes. Run `python3 checks/integrate.py continue` (add `--push` to request a push again) or cancel with `git merge --abort`. If a push is rejected, the local merge commit is preserved.
+
+PR checks build the UI once for the Python, wheel and browser jobs. **Use the helper for source-only UI branches.** The GitHub merge button cannot add the rebuilt files. Main and release checks verify the committed build and run the full test matrix.

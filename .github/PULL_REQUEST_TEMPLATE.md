@@ -4,6 +4,8 @@
 
 <!-- Describe the problem and the behavior someone should see now. -->
 
+<!-- If this changes ui/ without a rebuilt bluefold/web/, flag it for a maintainer to merge with checks/integrate.py. -->
+
 ## How did you check it?
 
 <!-- Give a command or steps, the result and anything still untested. For an example, include the expected outcome. -->
