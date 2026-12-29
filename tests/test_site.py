@@ -94,49 +94,80 @@ def test_site_release_links():
 
 
 def test_workspace_tour():
-    """Keep the four desktop steps and their screenshots in sync with the README."""
+    """Keep the homepage, interactive demos and desktop tour in sync with the README."""
     from html.parser import HTMLParser
 
     class Tour(HTMLParser):
         def __init__(self):
             super().__init__()
             self.views = {}
-            self.workflows = {}
+            self.workflows = []
+            self.tabs = []
+            self.in_tabs = False
             self.panels = []
             self.current = None
 
         def handle_starttag(self, tag, attrs):
             fields = dict(attrs)
-            if tag == "details" and "data-view" in fields:
-                self.views[fields["id"]] = fields["data-view"]
+            if fields.get("class") == "paths":
+                self.in_tabs = True
+            if self.in_tabs and tag == "a":
+                self.tabs.append(fields["href"])
             if fields.get("class") == "path":
                 self.panels.append(fields["id"])
-                if tag == "article":
+            if fields.get("class") == "showcase":
+                self.current = fields["id"]
+            if tag == "details" and "data-view" in fields:
+                self.views[fields["id"]] = fields["data-view"]
+                if "open" in fields:
                     self.current = fields["id"]
             if tag == "img" and self.current:
                 assert fields.get("alt")
-                self.workflows[self.current] = fields["src"]
+                self.workflows.append((self.current, fields["src"]))
 
         def handle_endtag(self, tag):
-            if tag == "article":
+            if tag == "div":
+                self.in_tabs = False
+            if tag == "section":
                 self.current = None
 
     root = Path(__file__).resolve().parents[1]
     tour = Tour()
-    tour.feed((root / "site/index.html").read_text(encoding="utf-8"))
+    home = (root / "site/index.html").read_text(encoding="utf-8")
+    tour.feed(home)
     readme = (root / "README.md").read_text(encoding="utf-8")
-    assert set(tour.workflows) == {"connect", "train", "inference", "research"}
-    assert tour.panels[0] == "example"
-    assert set(tour.panels[1:]) == set(tour.workflows)
-    assert "](docs/pictures/compare-versions.png)](https://bluefold-ai.github.io/bluefold/#example)" in readme
-    assert (root / "docs/pictures/compare-versions.png").is_file()
-    for panel, src in tour.workflows.items():
-        assert f'href="https://bluefold-ai.github.io/bluefold/#{panel}"' in readme
-        assert f'src="site/{src}"' in readme
+    title = "Build better inference, models, and agents."
+    tagline = "An open-source desktop agent to optimize inference, fine-tune models, and verify agent changes."
+    assert f"<title>Bluefold — {title}</title>" in home
+    assert f'<h1 id="headline">{title}</h1>' in home
+    assert f'<h2 align="center">{title}</h2>' in readme
+    assert f'<meta name="description" content="{tagline}">' in home
+    assert f"<p>{tagline}</p>" in home
+    assert f'<p align="center">{tagline}</p>' in readme
+
+    base = "https://bluefold-ai.github.io/bluefold/"
+    assert tour.panels == ["inference", "models", "example"]
+    assert tour.tabs == [f"#{panel}" for panel in tour.panels]
+    links = [readme.index(base + tab) for tab in tour.tabs]
+    assert links == sorted(links)
+    assert f"](docs/pictures/inference-replay.png)]({base}#inference)" in readme
+    assert (root / "docs/pictures/inference-replay.png").is_file()
+    assert tour.workflows == [
+        ("serving", "assets/dark/inference.png"),
+        ("train", "assets/dark/training.png"),
+        ("connect", "assets/dark/connect.png"),
+        ("research", "assets/dark/research.png"),
+    ]
+    for panel, src in tour.workflows:
+        assert f'href="{base}#{panel}"><img src="site/{src}"' in readme
         assert (root / "site" / src).is_file()
         assert f"](site/{src})" in readme
+    previews = {Path(src).stem for _, src in tour.workflows} | set(tour.views.values())
+    for name in previews:
+        for width in (750, 1250):
+            assert (root / f"site/assets/preview/{name}-{width}.webp").is_file()
     steps = ["evaluate", "diagnose", "improve", "verify"]
-    assert list(tour.views)[:4] == steps
+    assert list(tour.views)[:5] == ["connect", *steps]
     for step, view in tour.views.items():
         assert (root / f"site/assets/dark/{view}.png").is_file()
         image = f"site/assets/{view}.png"
@@ -282,6 +313,48 @@ def test_labs_recorded_results():
     """
     expected = json.loads(subprocess.check_output(["node", "-e", script], cwd=site, timeout=10))
     assert read_page(site / "labs/index.html").table_rows == expected
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Browser scoring runs in JavaScript")
+def test_inference_replay():
+    """Replaying a tie in reverse must preserve the selected samples and their cost."""
+    site = Path(__file__).resolve().parents[1] / "site"
+    script = """
+        const assert = require("node:assert/strict")
+        global.window = {}
+        require("./paper/recording.js")
+        require("./paper/experiment.js")
+        const data = window.bluefoldRecording
+        const { compareBudget, score, compareOrder } = window.bluefoldExperiment
+        const initial = JSON.stringify(data)
+        for (const [k, tokens, hits, reversedHits] of [[3, 10273, 8, 5], [5, 17220, 8, 10], [7, 24167, 9, 8]]) {
+            const study = score(data, k)
+            const normal = compareBudget(data, k)
+            const reverse = compareBudget(data, k, true)
+            assert.equal(normal.total, study.after.totalTokens)
+            assert.equal(normal.correct, study.after.pass)
+            assert.equal(reverse.correct, compareOrder(study).pass)
+            assert.deepEqual([normal.total, normal.correct, normal.original], [tokens, hits, 8])
+            assert.deepEqual([reverse.total, reverse.correct, reverse.original], [tokens, reversedHits, 10])
+            assert.equal(normal.baseline, 17220)
+            assert.equal(reverse.baseline, normal.baseline)
+            normal.rows.forEach((row, i) => {
+                const other = reverse.rows[i]
+                assert.equal(other.tokens, row.tokens)
+                assert.deepEqual(other.answers, [...row.answers].reverse())
+                assert.equal(other.id, row.id)
+                assert.equal(other.orderChanged, row.answer !== other.answer)
+            })
+        }
+        const example = compareBudget(data, 3).rows[7]
+        assert.deepEqual(example.answers, [null, 70, 56])
+        assert.equal(example.tied, true)
+        assert.equal(example.answer, 70)
+        assert.equal(compareBudget(data, 3, true).rows[7].answer, 56)
+        assert.equal(JSON.stringify(data), initial)
+        assert.throws(() => compareBudget(data, 4), RangeError)
+    """
+    subprocess.run(["node", "-e", script], cwd=site, check=True, timeout=10)
 
 
 def test_community_links():

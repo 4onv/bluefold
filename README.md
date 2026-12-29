@@ -8,34 +8,36 @@
   <a href="docs/desktop.md"><img src="https://img.shields.io/badge/macOS_%C2%B7_Windows_%C2%B7_Linux-334760" alt="macOS, Windows and Linux"></a>
 </p>
 
-<h2 align="center">Build better agents and models.</h2>
+<h2 align="center">Build better inference, models, and agents.</h2>
 
-<p align="center">An open-source agent to fine-tune models, optimize inference, and build better agents.</p>
+<p align="center">An open-source desktop agent to optimize inference, fine-tune models, and verify agent changes.</p>
 
 <h3 align="center">
   <a href="https://bluefold-ai.github.io/bluefold/#download">Download</a>
-  &nbsp;·&nbsp; <a href="https://bluefold-ai.github.io/bluefold/#example">Try the demo&nbsp;→</a>
+  &nbsp;·&nbsp; <a href="https://bluefold-ai.github.io/bluefold/#inference">Try the demo&nbsp;→</a>
 </h3>
 
-[![Compare two versions of a simulated refund agent. The score rises from six to seven out of eight, but RF-012 regresses.](docs/pictures/compare-versions.png)](https://bluefold-ai.github.io/bluefold/#example)
+[![Three and five samples per question gave Qwen2.5 1.5B the same eight correct answers. Total input and output tokens fell from 17,220 to 10,273.](docs/pictures/inference-replay.png)](https://bluefold-ai.github.io/bluefold/#inference)
 
 ## Did the change help?
 
-Run the same tasks before and after a change. Work manually or with [your own Codex, Claude Code, or local model](docs/reference.md#your-agent-your-own-sign-in).
+In one recorded Qwen2.5 1.5B run, three samples per vote used **40.3% fewer tokens** than five. Both votes got **8/16** math problems right. Reverse the same samples and the scores change to [**5/16**](https://bluefold-ai.github.io/bluefold/paper/?k=3&q=Q08#order) and [**10/16**](https://bluefold-ai.github.io/bluefold/paper/?k=5&q=Q07#order). The first tied answer wins.
+
+Test a change on your own workload, manually or with [Codex, Claude Code, or a local model](docs/reference.md#your-agent-your-own-sign-in).
 
 <table>
 <tr>
 <td width="48%" valign="middle">
 
-### Evaluate agents
+### Optimize inference
 
-The new version fixed two answers and broke one. Set a two-second deadline to see why the gain disappears.
+In this simulation, the faster endpoint misses the same refund at every load. Benchmark two endpoints locally or over SSH. Compare P95 latency, throughput, and cost per correct answer.
 
-[Try the comparison](https://bluefold-ai.github.io/bluefold/#example) · [Connect your agent](docs/connect.md)
+[Benchmark a server](docs/remote-gpu.md#run-an-inference-benchmark) · [Inspect GPU metrics](docs/remote-gpu.md#monitor-a-running-server)
 
 </td>
 <td width="52%">
-  <a href="https://bluefold-ai.github.io/bluefold/#connect"><img src="site/assets/dark/connect.png" width="100%" alt="Bluefold traces two receipt lookups, including the first failed call."></a>
+  <a href="https://bluefold-ai.github.io/bluefold/#serving"><img src="site/assets/dark/inference.png" width="100%" alt="The simulated INT4 endpoint passes seven of eight tasks at three loads. The BF16 baseline passes all eight."></a>
 </td>
 </tr>
 <tr>
@@ -43,37 +45,37 @@ The new version fixed two answers and broke one. Set a two-second deadline to se
 
 ### Fine-tune models
 
-Training loss keeps falling, but validation loss climbs after step 60. Compare checkpoints and check the test set for overlap.
+In one trial, the model classified all 40 test messages correctly but only 13 of 20 reworded messages. Check for shared templates, run SFT or DPO with LoRA, and compare answers case by case.
 
-[Check for overlap](https://bluefold-ai.github.io/bluefold/labs/template-overlap/) · [Train a model](docs/workflows.md#try-fine-tuning)
+[Check the split](https://bluefold-ai.github.io/bluefold/#models) · [Train a model](docs/workflows.md#try-fine-tuning)
 
 </td>
 <td>
-  <a href="https://bluefold-ai.github.io/bluefold/#train"><img src="site/assets/dark/training.png" width="100%" alt="Training and validation loss diverge in a simulated LoRA run."></a>
+  <a href="https://bluefold-ai.github.io/bluefold/#train"><img src="site/assets/dark/training.png" width="100%" alt="Validation loss rises after step 60 as training loss keeps falling in a simulated LoRA run."></a>
 </td>
 </tr>
 <tr>
 <td valign="middle">
 
-### Optimize inference
+### Verify agent changes
 
-The faster endpoint misses the same refund at every load. Compare output quality alongside latency, throughput, and cost.
+The simulated refund agent improved from 6/8 to 7/8. With a two-second deadline, both versions score 4/8. Trace the failed calls, test a prompt change, and catch regressions in CI.
 
-[Try fewer tokens](https://bluefold-ai.github.io/bluefold/paper/?k=3) · [Benchmark endpoints](docs/workflows.md#optimize-inference)
+[Set the deadline](https://bluefold-ai.github.io/bluefold/#example) · [Connect your agent](docs/connect.md) · [Run in CI](examples/regression-ci/)
 
 </td>
 <td>
-  <a href="https://bluefold-ai.github.io/bluefold/#inference"><img src="site/assets/dark/inference.png" width="100%" alt="A simulated benchmark compares two endpoints at three concurrency levels."></a>
+  <a href="https://bluefold-ai.github.io/bluefold/#connect"><img src="site/assets/dark/connect.png" width="100%" alt="A receipt lookup fails and the retry succeeds. The final answer still needs verification."></a>
 </td>
 </tr>
 <tr>
 <td valign="middle">
 
-### Test a research idea
+### Turn research into experiments
 
-Would fewer retries cut costs without losing successful tasks? Check the source passages and turn a finding into an experiment.
+Would fewer retries cut costs without losing successful tasks? Check the cited passages, define a test, and link the report to the results.
 
-[Replay a study](https://bluefold-ai.github.io/bluefold/paper/) · [Research guide](docs/research.md#deep-research)
+[Replay a study](https://bluefold-ai.github.io/bluefold/paper/) · [Start your own](docs/research.md#deep-research)
 
 </td>
 <td>
@@ -104,15 +106,20 @@ Open **Settings → Updates** and choose **Download**. Finish training and save 
 </details>
 
 <a name="turn-failures-into-tests"></a>
+<a name="test-your-own-agent"></a>
 
-## Test your own agent
+## Try your own workload
 
-[Import saved responses](docs/eval.md#start-with-your-own-results) or choose **Home → Manual → Open sample project** to try eight refund cases offline. [Run the same checks in CI](examples/regression-ci/).
+- **Inference** · [Compare vLLM, SGLang, or AIPerf reports](docs/serving-results.md) or [benchmark a remote GPU](docs/remote-gpu.md#run-an-inference-benchmark).
+- **Models** · [Check your dataset](docs/post-training.md#check-data-before-training), [open training logs](docs/post-training.md#open-your-own-run), or [compare MLflow and W&B exports](docs/training-integrations.md#compare-mlflow-and-wb).
+- **Agents** · [Import saved responses](docs/eval.md#start-with-your-own-results) or [receive OpenTelemetry traces](docs/connect.md#receive-traces).
 
 <details>
 <summary>Explore the desktop app</summary>
 
-[Trace a tool call](site/assets/dark/connect.png) · [Inspect training](site/assets/dark/training.png) · [Benchmark inference](site/assets/dark/inference.png) · [Read a paper](site/assets/dark/research.png)
+[Benchmark inference](site/assets/dark/inference.png) · [Inspect training](site/assets/dark/training.png) · [Trace a tool call](site/assets/dark/connect.png) · [Read a paper](site/assets/dark/research.png)
+
+Choose **Home → Manual → Open sample project** to investigate eight simulated refunds offline.
 
 [Evaluate](site/assets/score.png) → [Diagnose](site/assets/diagnose.png) → [Improve](site/assets/improve.png) → [Verify](site/assets/verify.png)
 

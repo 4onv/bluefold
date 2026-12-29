@@ -194,6 +194,7 @@
   document.querySelector("#example .demo").hidden = false
 
   const captions = {
+    connect: "The second receipt lookup succeeded. The final answer still needs verification.",
     score: "Evaluate flags a reply after a tool error on RF-018 and an answer mismatch on RF-014. Six of eight tasks passed.",
     diagnose: "Diagnose shows the expected and observed answers and contrasts RF-018 with a passing case.",
     improve: "Improve shows the proposed prompt change and the goal of fixing RF-018 while keeping RF-011 passing.",
@@ -213,6 +214,8 @@
   }
   function showView(item) {
     const name = item.dataset.view
+    const asset = "assets/preview/" + name
+    get("view").srcset = asset + "-750.webp 750w, " + asset + "-1250.webp 1250w"
     get("view").src = preview.href = "assets/dark/" + name + ".png"
     get("view").alt = captions[name]
     preview.setAttribute("aria-label", "Open full-size screenshot. " + captions[name])
@@ -229,7 +232,7 @@
   }
 
   more.addEventListener("toggle", () => {
-    if (!more.open && more.querySelector("details[open]")) get("evaluate").open = true
+    if (!more.open && more.querySelector("details[open]")) get("connect").open = true
   })
 
   const paths = [...document.querySelectorAll(".path")]
