@@ -186,13 +186,29 @@ function SweepBrief({ suggestion }: { suggestion: SweepSuggestion }) {
     <p className="text-xs text-muted-foreground">Check · {suggestion.guardrail}</p>
     {suggestion.gpuReference && <p className="text-xs text-muted-foreground">Enable Sample NVIDIA GPUs on the matched endpoint to check the host GPU on a repeat. Sampling covers the entire device.
       {suggestion.gpuHypothesis && " Bluefold will compare the lowest and highest loads in both sweeps to check whether the predicted pattern repeats."}</p>}
-    <p className="text-xs text-muted-foreground">This sweep varies client concurrency only. Compare graded requests at each load, then use Verify recommendation to repeat the sweep. Server settings stay unchanged.</p>
+    <p className="text-xs text-muted-foreground">{suggestion.tp ?
+      "Use two existing endpoints with the same model and different tensor parallel settings. Bluefold cannot change or validate worker placement. Inspect both endpoints at each matched load, then repeat with Verify recommendation." :
+      "This sweep varies client concurrency only. Compare graded requests at each load, then use Verify recommendation to repeat the sweep. Server settings stay unchanged."}</p>
   </section>
+}
+
+function tpNote(width: number) {
+  return "Live monitor · Planned TP " + width + " · Confirm deployment and rank mapping separately"
+}
+
+function destinationKey(target: Destination, options: Options) {
+  if ("server" in target) return options.servers.find(s => s.id === target.server)?.address
+  const host = options.computers.find(c => c.name === target.computer)?.host
+  return host && "ssh://" + host + ":" + target.port
 }
 
 function initial(options: Options, optimize: boolean, suggestion?: SweepSuggestion): Config {
   const servers = options.servers.filter(s => s.ready)
   const side = (index: number): Side => {
+    if (suggestion?.tp) return {
+      target: index ? { server: "" } : observedEndpoint(suggestion, options), maxTokens: 64, temperature: 0,
+      servingNote: tpNote(index ? suggestion.tp.after : suggestion.tp.before),
+    }
     if (suggestion) return {
       target: observedEndpoint(suggestion, options), maxTokens: 64, temperature: 0,
       servingNote: ("Live monitor · " + suggestion.title + " · " + suggestion.evidence + " · Test client concurrency").slice(0, 240),
@@ -210,8 +226,10 @@ function Setup({ project, options, copy, optimize, suggestion }: {
   project: string; options: Options; copy?: Config; optimize: boolean; suggestion?: SweepSuggestion
 }) {
   const [config, set] = useState<Config>(() => copy ? { ...copy, confirmOf: undefined, refineOf: undefined, gpuReference: undefined, gpuHypothesis: undefined } : initial(options, optimize, suggestion))
-  const fields = suggestion ? (["before"] as const) : sides
-  const label = (key: keyof typeof titles) => suggestion ? "Shared" : titles[key]
+  const tp = suggestion?.tp
+  const shared = !!suggestion && !tp
+  const fields = shared ? (["before"] as const) : sides
+  const label = (key: keyof typeof titles) => shared ? "Shared" : titles[key]
   const [preview, show] = useState<{ packet: Preview; config: Config }>()
   const action = useAction()
   const { before, after, version, repeats, warmup, concurrency, timeout, optimization: plan } = config
@@ -231,7 +249,8 @@ function Setup({ project, options, copy, optimize, suggestion }: {
   const needPrices = plan?.goal === "cost" && sides.some(k => config[k].hourlyPrice == null && config[k].inputPrice == null)
   const invalidPrice = [before.hourlyPrice, after.hourlyPrice].some(n => n != null && n <= 0)
   const invalidLevels = plan && (plan.levels.length < 2 || plan.levels.some(n => n > (samples ?? 0)))
-  const blocked = !!(missing || !samples || over || partial || needPrices || invalidPrice || invalidLevels ||
+  const duplicate = tp && !missing && destinationKey(before.target, options) === destinationKey(after.target, options)
+  const blocked = !!(duplicate || missing || !samples || over || partial || needPrices || invalidPrice || invalidLevels ||
     plan && (invalidLimit(plan) || plan.gpu && !hosts.length))
   const ssh = sides.some(k => "computer" in config[k].target)
   const same = JSON.stringify(before.target) === JSON.stringify(after.target) && before.maxTokens === after.maxTokens && before.temperature === after.temperature
@@ -249,7 +268,14 @@ function Setup({ project, options, copy, optimize, suggestion }: {
   function change(key: keyof typeof titles, patch: Partial<Side>) {
     // Consent to host-wide monitoring does not carry over to a different endpoint.
     const side = { ...config[key], ...patch }
-    update({ ...(suggestion ? { before: side, after: side } : { [key]: side }),
+    if (tp && patch.target) side.servingNote = tpNote(tp[key])
+    const next = { before, after, [key]: side }
+    if (tp) {
+      // Only the deployment should vary across the two arms.
+      const other = key === "before" ? "after" : "before"
+      next[other] = { ...next[other], maxTokens: side.maxTokens, temperature: side.temperature, quantization: side.quantization }
+    }
+    update({ ...(shared ? { before: side, after: side } : next),
       ...(plan?.gpu && patch.target && { optimization: { ...plan, gpu: false }, gpuReference: undefined, gpuHypothesis: undefined }) })
   }
   function previewRequests() {
@@ -262,7 +288,7 @@ function Setup({ project, options, copy, optimize, suggestion }: {
   }
   if (preview) return <Review project={project} config={preview.config} preview={preview.packet} edit={() => { show(undefined); window.scrollTo(0, 0) }} />
   return <>
-    <PageHeader title={plan ? "Inference optimization" : "Inference benchmark"} description={suggestion ?
+    <PageHeader title={plan ? "Inference optimization" : "Inference benchmark"} description={shared ?
       "Run the same model twice at each load. Choose a workload that represents the observed traffic." : plan ?
       "Compare two endpoints at several concurrency levels." :
       "Compare two models or serving configurations on the same prompts."}
@@ -277,7 +303,7 @@ function Setup({ project, options, copy, optimize, suggestion }: {
         <OptimizationSetup plan={plan} update={changePlan} hosts={hosts} />
       </fieldset>}
       <fieldset className={section} disabled={action.going}>
-        <SectionHeader title={suggestion ? "Shared endpoint" : "Endpoints"} actions={!suggestion && <Button variant="ghost" size="sm" type="button"
+        <SectionHeader title={shared ? "Shared endpoint" : "Endpoints"} actions={!suggestion && <Button variant="ghost" size="sm" type="button"
           onClick={() => update({ before: after, after: before })}><ArrowLeftRight />Swap endpoints</Button>} />
         <div className={"grid min-w-0 grid-cols-1 gap-4 @2xl:gap-y-2 " + (plan ?
           "@2xl:grid-cols-[6rem_minmax(0,2fr)_repeat(3,minmax(0,1fr))]" :
@@ -287,7 +313,10 @@ function Setup({ project, options, copy, optimize, suggestion }: {
           </div>
           {fields.map(k => <Endpoint key={k} title={label(k)} options={options} side={config[k]} optimize={!!plan} update={patch => change(k, patch)} />)}
         </div>
-        {missing && <p className="text-warning">{suggestion ?
+        {tp && <p className="text-xs text-muted-foreground">Baseline TP {tp.before} · Candidate TP {tp.after}. Output limit, temperature and quantization labels are linked across both endpoints.</p>}
+        {duplicate && <p className="text-warning">Select a separate endpoint for the candidate tensor parallel setting.</p>}
+        {missing && <p className="text-warning">{tp ?
+          "Choose two running endpoints. The candidate is never selected automatically." : suggestion ?
           "Choose the monitored server or SSH computer. No unique ready profile matched the connection." :
           "An endpoint is missing or unavailable. Choose a configured endpoint for each side."}</p>}
         {ssh && <p className="text-xs text-muted-foreground">Bluefold opens a temporary SSH tunnel to a running chat server on the remote computer. Enter only the name of a local key variable. Never paste a secret.</p>}

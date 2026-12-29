@@ -56,6 +56,8 @@ With your own results, [compare P95 latency, tokens, and cost per pass](eval.md#
 
 **Why is this model slow on this GPU?** [Inspect the GPU map](remote-gpu.md#inspect-gpu-architecture), follow a highlighted component to the recent readings and [test one change](remote-gpu.md#diagnose-a-slow-model). Repeat the sweep to verify service performance, check the host GPU and see whether the predicted pattern recurs at higher load.
 
+**Inspect GPU performance.** [Analyze a kernel and its roofline](kernel-profiling.md), [compare tensor parallel deployments](multi-gpu.md) or [review matched inference experiments](experiment-memory.md#inference).
+
 **Compare recorded results.** [Import two versions](desktop.md#compare-inference-results) to compare answers and timing without sending new requests. Choose **Save comparison** to keep the measurements alongside your experiment.
 
 **Test a serving change.** Choose [**Inference → New benchmark**](desktop.md#benchmark-a-model-server). [Benchmark two endpoints](https://bluefold-ai.github.io/bluefold/llm-inference-benchmark/) with identical prompts. You can also test a [remote GPU over SSH](remote-gpu.md#run-an-inference-benchmark). Review the prompts and request count before sending. Inspect newly failing answers alongside P95 latency, throughput, and estimated cost per pass.
@@ -63,6 +65,8 @@ With your own results, [compare P95 latency, tokens, and cost per pass](eval.md#
 **Find a serving configuration.** [**Inference → Optimize inference**](remote-gpu.md#optimize-inference) tests several concurrency levels against the same baseline. [Inspect the results](../site/assets/inference.png) for throughput, first-token latency, and new failures. Adjust your quality or latency limits locally to see which tested settings qualify without sending the requests again.
 
 ## Try fine-tuning
+
+**Use prior trials.** [Inspect training hardware](training-hardware.md) to compare VRAM, token rates and communication by step. [Experiment memory](experiment-memory.md) brings together earlier changes, failures and practice regressions before proposing a new value.
 
 **Inspect a run without a GPU.** Choose **Home → Analyze training → Explore example**. Start in **Post-training**. In this [simulated run](../site/assets/training.png), validation loss starts rising after step 60 while training loss keeps falling. [Check for overfitting](https://bluefold-ai.github.io/bluefold/llm-fine-tuning/) before deciding whether to try a shorter run.
 

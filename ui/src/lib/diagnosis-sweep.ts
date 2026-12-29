@@ -11,6 +11,7 @@ export type SweepSuggestion = {
   reviewedHost?: string | null
   gpuReference?: string
   gpuHypothesis?: string
+  tp?: { before: number; after: number }
   running: number | null
   waiting: number | null
   goal: "latency" | "throughput"

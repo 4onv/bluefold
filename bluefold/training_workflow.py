@@ -5,7 +5,7 @@ import math
 from collections import defaultdict
 from pathlib import Path
 
-from . import computers, diagnosis, logs, metric_loop, traces
+from . import computers, diagnosis, logs, metric_loop, traces, training_hardware
 from .engine import Problem, tasks
 from .engine.api import call, shown
 from .engine.files import digest, read_json, read_lines
@@ -46,7 +46,7 @@ def _experiment(findings, settings):
     before = settings[setting]
     fixed = {k: v for k, v in settings.items() if k != setting}
     return dict(code=finding["code"], setting=setting, before=before, after=after,
-                fixed=fixed, check=checks[finding["code"]])
+                fixed=fixed, check=checks.get(finding["code"], finding["action"]))
 
 
 def _report(recipe, series, row=None):
@@ -54,12 +54,19 @@ def _report(recipe, series, row=None):
     result = analyze(series, recipe["method"], recipe["settings"], row.get("endedBy"))
     validated = list(readings(series))
     charts = chart_series(validated)
+    hardware = training_hardware.analyze(validated, recipe["settings"])
+    screen = hardware["diagnosis"]
+    if screen and screen["change"] and not any(f["level"] != "info" for f in result["findings"]):
+        # A batch trial goes through the same reviewed, immutable draft path as a loss finding.
+        result["findings"].insert(0, dict(code=screen["code"], stage="train", level="warning", title=screen["title"],
+                                          detail=screen["observation"], action=screen["check"], change=screen["change"],
+                                          evidence=screen["signals"], step=screen["lastStep"]))
     if result["step"] is None and charts:
         result["step"] = max(chart["lastStep"] for chart in charts)
     data = _numbers(row.get("rows"), ("train", "practice"))
     practice = _practice(row)
     return dict(**result, recipe=recipe, data=data, practice=practice, state=row.get("state"), metricSeries=charts,
-                analysis=metric_loop.training(validated),
+                analysis=metric_loop.training(validated), hardware=hardware,
                 remote=bool(row.get("computer")), experiment=_experiment(result["findings"], recipe["settings"]),
                 trial=None, comparison=None, review=None)
 
@@ -72,8 +79,10 @@ def _preview(report, identity):
     facts = dict(method=recipe["method"], tuning=recipe["tuning"], settings=recipe["settings"],
                  rows=report["data"], practice=report["practice"], metrics=report["metrics"],
                  signals=[f["code"] for f in report["findings"]])
+    if hardware := training_hardware.summary(report["hardware"]):
+        facts["hardware"] = hardware
     message = _GUIDE + "\n\n" + json.dumps(facts, indent=2, allow_nan=False)
-    report["review"] = dict(message=message, stamp=digest([identity, message])) if report["metrics"] or report["findings"] else None
+    report["review"] = dict(message=message, stamp=digest([identity, message])) if report["metrics"] or report["findings"] or hardware else None
     return report
 
 
@@ -94,6 +103,10 @@ def _example():
         "learning_rate": [0.0002 * (12 - i) / 12 for i in range(13)],
         "num_tokens": [i * 20480 for i in range(13)],
         "step_time": [0.8, 0.7, 0.6, 0.58, 0.57, 0.58, 0.63, 0.57, 0.59, 0.55, 0.56, 0.54, 0.56],
+        "gpu/memory_total_gib": [24] * 13,
+        "gpu/utilization_pct": [42, 77, 82, 83, 81, 82, 80, 85, 83, 83, 84, 85, 84],
+        "gpu/power_w": [99, 170, 172, 179, 176, 177, 181, 185, 189, 193, 186, 181, 184],
+        "tokens_per_second": [2560, 2926, 3413, 3531, 3593, 3531, 3251, 3593, 3471, 3724, 3657, 3793, 3657],
         "gpu/memory_gib": [12.8, 16.1, 16.2, 16.3, 16.3, 16.5, 16.2, 16.3, 16.4, 16.2, 16.4, 16.3, 16.4],
     }
     for tag, values in examples.items():

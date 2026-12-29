@@ -159,6 +159,12 @@ def message(project, run, left, minutes, goal, examples, id=None, refused=None):
         "trainingRows": start["rows"]["train"], "practiceRows": start["rows"]["practice"], "longestRowInTokens": checked.get("longestTokens"),
         "runsSoFar": [numbers(project, r, id) for r in rows if r["state"] in ENDED],
     }  # fmt: skip
+    if len(rows) > 1:
+        history = api.training_optimization(str(project.root), run)
+        pairs = [{k: row[k] for k in ("run", "setting", "before", "after", "fixed", "regressed", "paired")}
+                 for row in history["attempts"] if "paired" in row]
+        if pairs:
+            facts["pairedPracticeChanges"] = pairs
     ranges = [f"- {s['name']}: {s['text']} From {s['min']:g}" + (f" to {s['max']:g}." if s["max"] is not None else ".") for s in CHANGES]
     parts = [
         "Propose the settings of the next training run. You do not start anything yourself: Bluefold trains the run you propose, asks the model the practice questions, "
@@ -218,6 +224,18 @@ def fixed(project, run):
     follow = lambda r: r["settings"]["maxSteps"] == steps_of(project, run, r["settings"])  # noqa: E731
     checks = [[m["step"], m["evalLoss"]] for m in api.metrics(str(project.root), top["run"])["rows"] if m.get("evalLoss") is not None] if top else []
     start = next(r for r in rows if r["run"] == run)
+    if len(rows) > 1:
+        memory = api.training_optimization(str(project.root), run)
+        if memory["action"] in ("wait", "verify"):
+            return dict(stop=True, reason=memory["reason"], settings={})
+        if trial := memory["trial"]:
+            answer = dict(stop=False, reason=memory["reason"], settings={trial["setting"]: trial["after"]})
+            try:
+                proposal(project, run, answer)
+            except Problem:
+                pass  # The general search can still try a different setting.
+            else:
+                return answer
     for reason, base, change in plan.ideas(rows[-1], top, checks, bool(top) and follow(top)):
         if not base:
             return dict(stop=True, reason=reason, settings={})
@@ -415,6 +433,13 @@ def work(task, root, id):
                 break
             try:
                 settings, given = proposal(project, run, answer)
+                if s["agent"] == agents.FIXED and len(given) == 1:
+                    # A memory-directed trial must preserve the baseline's evaluation
+                    # cadence and explicit schedule, including when batch size changes.
+                    memory = api.training_optimization(root, run)
+                    trial = memory["trial"]
+                    if trial and given == {trial["setting"]: trial["after"]}:
+                        settings = job.checked({**first["settings"], **given})
                 break
             except Problem as e:
                 refused = str(e)
@@ -435,12 +460,19 @@ def work(task, root, id):
 
     rows = alike(project, run)
     top = best(rows)
+    safe_pick = None
+    if s["agent"] == agents.FIXED and len(rows) > 1:
+        history = api.training_optimization(root, run)
+        if history["action"] == "verify":
+            safe_pick = next((r for r in rows if r["run"] == history["focus"]), None)
+            top = safe_pick or top
     if not top:
         text = "No run finished, so there is nothing to choose from."
     else:
         score = lambda r: f"{r['answers']['practice']['matches']} of {r['answers']['practice']['rows']} practice answers right" if ((r["answers"] or {}).get("practice") or {}).get("matches") is not None else f"a practice loss of {r['practiceLossAfter']:.4g}" if r["practiceLossAfter"] is not None else "no numbers to compare"  # noqa: E731
         start_row = next(r for r in rows if r["run"] == run)
-        text = f"{top['run']} did best, with {score(top)}."
+        text = (f"{top['run']} preserved baseline passes, with {score(top)}." if safe_pick else
+                f"{top['run']} did best, with {score(top)}.")
         if top["run"] != run and standing(start_row):
             text += f" {run} had {score(start_row)}."
         text += " It was chosen with these questions, so they cannot prove that it is better. The test questions can, once."

@@ -13,6 +13,7 @@ from . import (
     benchmark_verification,
     computers,
     inference_experiments,
+    inference_memory,
     platforms,
     traces,
 )
@@ -377,6 +378,7 @@ def benchmark_result(project, id):
             report = result["optimization"] = benchmark_verification.review(db, result, result["config"]["optimization"], stale=stale)
             if not stale:
                 _check_refinement(db, result, report)
+                inference_memory.recall(db, result, report)
         if (key := result["config"].get("confirmOf")) and result["state"] in tasks.ENDED:
             try:
                 if stale:
@@ -409,6 +411,7 @@ def review_optimization(project, id, limits):
         options = benchmark_optimization.settings({**config["optimization"], **limits}, config)
         report = benchmark_verification.review(db, record, options)
         _check_refinement(db, record, report)
+        inference_memory.recall(db, record, report)
         return report
 
 

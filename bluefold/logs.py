@@ -222,11 +222,22 @@ def database(path):
                 found.setdefault((name or id, id), {}).setdefault(tag, []).append((step, value, when / 1000))
             return "MLflow", named(found)
         if {"run_name", "step", "metrics"} <= columns:
-            for name, step, body in con.execute("SELECT run_name, step, metrics FROM metrics ORDER BY id"):
+            scoped = {"run_id", "timestamp"} <= columns
+            gpu = metrics.trackio_gpu(con) if scoped else {}
+            last = {}
+            query = ("SELECT run_name, step, metrics, run_id, timestamp FROM metrics ORDER BY id" if scoped else
+                     "SELECT run_name, step, metrics, NULL, NULL FROM metrics ORDER BY id")
+            for name, step, body, run_id, at in con.execute(query):
                 m = json.loads(body)
+                if run_id in gpu and "train/loss" in m:
+                    with contextlib.suppress(TypeError, ValueError, AttributeError, OverflowError):
+                        m = metrics.at_step(gpu, last, run_id, metrics.moment(at)) | m
+                logged = m.get("train/global_step")
+                index = int(step if logged in (None, "") else logged)
                 for tag, value in flat(m):
                     if tag not in STEP:
-                        found.setdefault((name, name), {}).setdefault(tag, []).append((int(m.get("train/global_step") or step), value, None))
+                        target = found.setdefault((name, run_id or name), {}).setdefault(tag, [])
+                        target.append((index, value, None))
             return "Trackio", named(found)
     except sqlite3.Error as e:
         raise Problem(f"{Path(path).name} could not be read", detail=str(e)) from None

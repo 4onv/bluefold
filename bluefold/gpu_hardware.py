@@ -23,6 +23,10 @@ class Provider(Protocol):
 class Nvidia:
     name = "NVIDIA"
     query = inference_devices.QUERY
+    topology_query = inference_devices.TOPOLOGY_QUERY
+
+    def topology(self, target):
+        return inference_devices.read_topology(target)
 
     def inventory(self, target):
         return inference_devices.read_devices(target)

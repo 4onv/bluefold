@@ -9,6 +9,7 @@ import json
 import math
 import re
 import sqlite3
+from bisect import bisect_right
 from pathlib import Path
 
 from . import Problem
@@ -69,6 +70,69 @@ def duration(text):
     return sum(float(n) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[u] for n, u in parts) if parts else None
 
 
+# trackio@0.45.1/trackio/gpu.py logs device-wide NVML counters. GPU memory
+# utilization is a busy-time percentage. Only memory_usage is a capacity ratio.
+_GPU_TAGS = {
+    "gpu/0/utilization": ("gpu/utilization_pct", 100),
+    "gpu/0/memory_utilization": ("gpu/memory_busy_pct", 100),
+    "gpu/0/allocated_memory": ("gpu/memory_gib", 1e6),
+    "gpu/0/total_memory": ("gpu/memory_total_gib", 1e6),
+    "gpu/0/memory_usage": ("gpu/memory_usage", 1),
+    "gpu/0/power": ("gpu/power_w", 1e6),
+    "gpu/0/temp": ("gpu/temperature_c", 255),
+    "gpu/0/sm_clock": ("gpu/sm_clock_mhz", 100_000),
+}
+
+
+def trackio_gpu(con, memory=None):
+    """Return system samples indexed per Trackio run. Do not attach a card to a multi-device job."""
+    columns = {row[1] for row in con.execute("PRAGMA table_info(system_metrics)")}
+    if not {"metrics", "timestamp"} <= columns:
+        return {}
+    scoped = "run_id" in columns
+    query = "SELECT run_id, timestamp, metrics FROM system_metrics" if scoped else "SELECT NULL, timestamp, metrics FROM system_metrics"
+    samples = {}
+    for run, timestamp, text in con.execute(query):
+        try:
+            when, raw = moment(timestamp), json.loads(text)
+        except (AttributeError, OverflowError, ValueError, TypeError):
+            continue
+        if not isinstance(raw, dict):
+            continue
+        if memory is not None:
+            used = raw.get("gpu/total_allocated_memory", raw.get("gpu/0/allocated_memory", raw.get("memory/used")))
+            if type(used) in (int, float) and 0 <= used <= 1e6:
+                memory.setdefault(run, []).append((when, used))
+        if not any(k.startswith("gpu/") for k in raw):
+            continue
+        fields = {}
+        if not any(re.match(r"gpu/[1-9][0-9]*/", k) for k in raw):
+            for key, (target, limit) in _GPU_TAGS.items():
+                try:
+                    value = number(raw.get(key))
+                except OverflowError:
+                    continue
+                if value is not None and 0 <= value <= limit:
+                    fields[target] = value
+        samples.setdefault(run, {})[when] = fields
+    return {key: (sorted(group), group) for key, group in samples.items()}
+
+
+def at_step(samples, last, run, when):
+    """Use the latest preceding sample once, within Trackio's 10 s GPU interval."""
+    if run not in samples:
+        return {}
+    times, rows = samples[run]
+    idx = bisect_right(times, when) - 1
+    if idx < 0:
+        return {}
+    at = times[idx]
+    if at <= last.get(run, -math.inf) or when - at > 10 or not rows[at]:
+        return {}
+    last[run] = at
+    return {**rows[at], "gpu/sample_age_s": round(when - at, 3)}
+
+
 class Trackio:
     """Follow Trackio's local SQLite file while the tool writes it. Reads only.
 
@@ -78,7 +142,7 @@ class Trackio:
 
     def __init__(self, folder, started=None):
         self.folder, self.started, self.last, self.checks = Path(folder), started, 0, []
-        self.memory = []
+        self.last_gpu = {}
 
     def new(self):
         file = next(iter(sorted(self.folder.glob("*.db"))), None)
@@ -87,25 +151,26 @@ class Trackio:
         try:
             con = sqlite3.connect(f"{file.absolute().as_uri()}?mode=ro", uri=True, timeout=2)
             try:
-                rows = con.execute("SELECT id, timestamp, step, metrics FROM metrics WHERE id > ? ORDER BY id", (self.last,)).fetchall()
-                system = con.execute("SELECT timestamp, metrics FROM system_metrics ORDER BY id").fetchall() if rows else []
+                scoped = "run_id" in {row[1] for row in con.execute("PRAGMA table_info(metrics)")}
+                query = ("SELECT id, timestamp, step, metrics, run_id FROM metrics" if scoped else
+                         "SELECT id, timestamp, step, metrics, NULL FROM metrics")
+                rows = con.execute(query + " WHERE id > ? ORDER BY id", (self.last,)).fetchall()
+                memory = {}
+                gpu = trackio_gpu(con, memory) if rows else {}
             finally:
                 con.close()
         except sqlite3.OperationalError:
             return []  # not created yet, or busy; the next look will find it
-        self.memory = []
-        for at, body in system:
-            m = json.loads(body)
-            used = m.get("gpu/total_allocated_memory", m.get("gpu/0/allocated_memory", m.get("memory/used")))
-            if used is not None:
-                self.memory.append((moment(at), used))
+        for series in memory.values():
+            series.sort()
         result = []
-        for key, at, step, body in rows:
+        for key, at, step, body, run in rows:
             self.last, m, when = key, json.loads(body), moment(at)
             self.started = self.started or when
             if number(m.get("eval/runtime")):
                 self.checks.append(number(m["eval/runtime"]))
-            near = [used for t, used in self.memory if t <= when + 1]
+            series = memory.get(run, [])
+            near = bisect_right(series, (when, math.inf)) - 1
             row = record(
                 m.get("train/global_step", step),
                 loss=m.get("train/loss"),
@@ -114,9 +179,11 @@ class Trackio:
                 gradNorm=m.get("train/grad_norm"),
                 tokens=m.get("train/num_input_tokens_seen"),
                 seconds=round(when - self.started, 2),
-                memory=near[-1] if near else None,
+                memory=series[near][1] if near >= 0 and when - series[near][0] <= 10 else None,
             )
             if row:
+                if "train/loss" in m:
+                    row.update(at_step(gpu, self.last_gpu, run, when))
                 for tag in sorted(_TRACKIO_TAGS.intersection(m)):
                     try:
                         value = number(m[tag])

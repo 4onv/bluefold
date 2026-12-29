@@ -38,6 +38,7 @@ function Connect({ start }: { start: (monitor: Monitor) => void }) {
   const [auth, setAuth] = useState(false)
   const [gpu, setGpu] = useState(false)
   const [only, setOnly] = useState(false)
+  const [topology, setTopology] = useState(false)
   const [dcgm, setDcgm] = useState(false)
   const [exporter, setExporter] = useState("9400")
   const [seconds, setSeconds] = useState("2")
@@ -58,7 +59,7 @@ function Connect({ start }: { start: (monitor: Monitor) => void }) {
     const target = server ? { server: server.id } : ssh
       ? { computer: destination.slice(4), port: gpuOnly ? 8000 : Number(port), ...filter, keyEnv: !gpuOnly && keyEnv || undefined }
       : { localPort: gpuOnly ? 8000 : Number(port), ...filter }
-    const args = { target, gpu, gpuOnly, dcgmPort: gpu && dcgm ? Number(exporter) : null, useKey: !!keyEnv && auth && !gpuOnly }
+    const args = { target, gpu, gpuOnly, ...(gpu && topology ? { topology } : {}), dcgmPort: gpu && dcgm ? Number(exporter) : null, useKey: !!keyEnv && auth && !gpuOnly }
     void action.run(async () => {
       const scope = await call<Scope>("inference_live_preview", args)
       setReview({ scope, args, interval: Number(seconds) })
@@ -86,6 +87,10 @@ function Connect({ start }: { start: (monitor: Monitor) => void }) {
       {scope.gpuQuery && <div className="grid min-w-0 gap-1">
         <strong className="font-medium">Device metrics · {scope.host ?? "This computer"}</strong>
         <code className="text-xs">{scope.gpuQuery}</code>
+        {scope.topologyQuery && <>
+          <code className="text-xs">{scope.topologyQuery}</code>
+          <span className="text-xs text-muted-foreground">Read GPU paths on this host, refreshed after one minute or an inventory change. NIC names and CPU affinity are discarded.</span>
+        </>}
         {scope.dcgmPort && <code className="text-xs">GET http://127.0.0.1:{scope.dcgmPort}/metrics · No credentials</code>}
       </div>}
       <p className="text-muted-foreground">The last 120 samples stay in this view. Leaving stops collection. A read already in progress may finish.</p>
@@ -104,7 +109,7 @@ function Connect({ start }: { start: (monitor: Monitor) => void }) {
         <div className="grid min-w-0 flex-1 basis-48 gap-1">
           <span>Connection</span>
           <Select value={destination} disabled={action.going} onValueChange={value => {
-            choose(value); setAuth(false); setVariable(""); setGpu(false); setDcgm(false); setOnly(false); setModel(""); action.clear()
+            choose(value); setAuth(false); setVariable(""); setGpu(false); setTopology(false); setDcgm(false); setOnly(false); setModel(""); action.clear()
           }}>
             <SelectTrigger aria-label="Connection"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -134,16 +139,17 @@ function Connect({ start }: { start: (monitor: Monitor) => void }) {
       {server && !server.local ? <p className="text-xs text-muted-foreground">To measure GPUs behind a hosted URL, connect to the worker over SSH.</p> :
         <div className="grid gap-2">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <Check label="GPU metrics" checked={gpu} change={setGpu} />
+            <Check label="GPU metrics" checked={gpu} change={next => { setGpu(next); if (!next) setTopology(false) }} />
             {gpu && <>
               <Check label="GPU only" checked={only} change={setOnly} />
+              <Check label="GPU topology" checked={topology} change={setTopology} />
               <Check label="DCGM profiling" checked={dcgm} change={setDcgm} />
               {dcgm && <label className="flex items-center gap-2">Exporter port<Input size="sm" className="w-24" type="number" min="1" max="65535" value={exporter} onChange={e => setExporter(e.target.value)} /></label>}
             </>}
           </div>
           <p className="text-xs text-muted-foreground">{ssh ? "Read device-wide metrics on the SSH host." :
             "GPU metrics use nvidia-smi on this computer. For a forwarded model port, select the SSH computer to read its GPUs."}
-            {gpu && " Enable DCGM for SM occupancy, tensor and DRAM counters when exported."}</p>
+            {gpu && " Enable DCGM for SM occupancy, tensor, DRAM and link traffic counters when exported."}</p>
         </div>}
     </fieldset>
     <ProblemNote problem={action.problem} />

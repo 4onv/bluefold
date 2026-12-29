@@ -5,6 +5,8 @@ You can keep Bluefold on a laptop and run inference or training on hardware you 
 | Goal | Where to start | What runs remotely |
 | --- | --- | --- |
 | [Monitor a running server](#monitor-a-running-server) | **Inference → Live monitor** | Read-only engine metrics and optional NVIDIA GPU queries |
+| [Inspect multiple GPUs](multi-gpu.md) | **Inference → Live monitor → GPU topology** | Approved topology query and optional DCGM traffic readings |
+| [Analyze a kernel](kernel-profiling.md) | **Inference → Live monitor → CUDA kernel profile** | Saved Nsight exports are read locally |
 | [Find a serving configuration](#optimize-inference) | **Inference → Optimize inference** | Several concurrency levels, with optional NVIDIA sampling |
 | [Benchmark two models or settings](#run-an-inference-benchmark) | **Inference → Benchmark** | The same prompts on both endpoints |
 | Ask a research question, review a trace or compare prompts | **Agents → Remote GPU** | Chat completions on a model server |
@@ -12,6 +14,8 @@ You can keep Bluefold on a laptop and run inference or training on hardware you 
 | [Fine-tune a model](#train-over-ssh) | **Computers → Connect one** | A training job on an SSH host |
 
 On Windows, [switch to WSL 2](desktop.md#train-with-wsl-2) to run benchmarks, call agents or train models. The native app can open saved benchmark results. The [CLI](desktop.md#command-line) includes `bluefold servers`. The paper recorder runs separately with Python 3.11+.
+
+See [post-training hardware analysis](training-hardware.md) for training logs and [experiment memory](experiment-memory.md) for follow-up experiments.
 
 ## Explore inference without a server
 

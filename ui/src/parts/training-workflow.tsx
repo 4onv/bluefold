@@ -15,6 +15,8 @@ import { Approval } from "./agent-approval"
 import { useAgentChoice } from "./agent-switcher"
 import { ProblemNote } from "./state"
 import { MetricDiagnosis, type Analysis, type Finding as Pattern } from "./metric-diagnosis"
+import { TrainingHardware, type Hardware } from "./training-hardware"
+import { TrainingMemory } from "./training-memory"
 import { TrainingMetrics, type MetricSeries } from "./training-metrics"
 
 const stages = [
@@ -32,6 +34,7 @@ type Source = { project?: string; run: string | null; path?: string }
 export type TrainingReport = {
   analysis?: Analysis; state?: string | null
   metricSeries?: MetricSeries[]
+  hardware?: Hardware
   trialOptions?: TrialOptions | null
   experiment?: Change & { code: string; fixed: Record<string, number>; check: string } | null
   projectHint?: string
@@ -238,8 +241,10 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
     {report.analysis && <MetricDiagnosis analysis={report.analysis} source={source}
       watchable={!example && !!source.run && (!!source.path || report.state === "running")}
       actions={item => diagnosisAction(report, source, example, windows, item)} />}
+    {report.hardware && <TrainingHardware data={report.hardware} linked={!!experiment && experiment.code === report.hardware.diagnosis?.code && !source.project} />}
+    <TrainingMemory project={example ? undefined : source.project} run={comparison?.run ?? source.run} proposed={experiment}>
     {experiment && finding && <section aria-label="Recommended trial" className="grid min-w-0 gap-2 border-t border-border pt-3 leading-5">
-      {!combined && <>
+      {!combined && !finding.code.startsWith("hardware_") && <>
         <h3 className="flex items-center gap-2 font-medium"><TriangleAlert aria-hidden className={cn("size-4 shrink-0", finding.level === "critical" ? "text-destructive" : "text-warning")} />{finding.title}</h3>
         <p className="text-muted-foreground">{finding.detail}</p>
       </>}
@@ -248,7 +253,7 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
           <p className="font-medium tabular-nums">{changeText(experiment)}
             {experiment.setting === "maxSteps" && <span className="font-normal text-muted-foreground"> · {count(experiment.before - experiment.after, "fewer step", "fewer steps")}</span>}
           </p>
-          {!combined && <p>{experiment.check}</p>}
+          {!combined && !finding.code.startsWith("hardware_") && <p>{experiment.check}</p>}
           {!trial && !example && <p className="text-xs text-muted-foreground">Copy this plan to your trainer. Keep the model, splits, seed and other settings fixed.</p>}
         </div>
         <div className="flex flex-wrap items-center gap-1">
@@ -258,6 +263,7 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
         </div>
       </div>
     </section>}
+    </TrainingMemory>
     {comparison && <div className="grid gap-1 border-t border-border pt-3">
       <h3 className="font-medium">Compared with <a className="underline" href={at("runs", comparison.run)}>{comparison.run}</a> · {changeText(comparison)}</h3>
       <p>Practice answers · {comparison.scores.map(s => scoreText(s)).join(" → ")}</p>
@@ -267,7 +273,7 @@ export function TrainingWorkflow({ report, source, example = false }: { report: 
         <a href={at("training-compare", source.run, comparison.run)}>Review paired answers</a>
       </Button>}
     </div>}
-    {findings.filter(f => f !== finding).map(f => <div className="grid min-w-0 gap-1 border-t border-border pt-3 leading-5" key={f.code}>
+    {findings.filter(f => f !== finding && !f.code.startsWith("hardware_")).map(f => <div className="grid min-w-0 gap-1 border-t border-border pt-3 leading-5" key={f.code}>
       <h3 className="flex items-center gap-2 font-medium">{f.level !== "info" && <TriangleAlert aria-hidden className={cn("size-4 shrink-0", f.level === "critical" ? "text-destructive" : "text-warning")} />}{f.title}</h3>
       <p className="text-muted-foreground">{f.detail}</p>
       <p>{f.action}</p>

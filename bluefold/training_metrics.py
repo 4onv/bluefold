@@ -87,6 +87,11 @@ _GROUPS = {
         "samples_per_second": ("Samples per second", "samples/s"),
         "train_samples_per_second": ("Training samples per second", "samples/s"),
         "step_time": ("Step time", "s"),
+        "step_time_ms": ("Step time", "ms"),
+        "timing_s/communication": ("Communication time", "s"),
+        "communication_time_ms": ("Communication time", "ms"),
+        "timing_s/data": ("Data wait", "s"),
+        "data_time_ms": ("Data wait", "ms"),
         "elapsed_seconds": ("Elapsed time", "s"),
         "perf/total_num_tokens": ("Batch tokens", "tokens"),
         "perf/time_per_step": ("Time per step", "s"),
@@ -99,6 +104,17 @@ _GROUPS = {
     "Resources": {
         "memory": ("Memory", "GiB"),
         "gpu/memory_gib": ("GPU memory", "GiB"),
+        "gpu/memory_total_gib": ("GPU capacity", "GiB"),
+        "gpu/memory_used_mib": ("GPU memory", "MiB"),
+        "gpu/memory_total_mib": ("GPU capacity", "MiB"),
+        "gpu/memory_used_pct": ("GPU memory used", "%"),
+        "gpu/memory_usage": ("GPU memory used", "ratio"),
+        "gpu/utilization_pct": ("GPU busy", "%"),
+        "gpu/memory_busy_pct": ("Memory controller busy", "%"),
+        "gpu/power_w": ("GPU power", "W"),
+        "gpu/temperature_c": ("GPU temperature", "°C"),
+        "gpu/sm_clock_mhz": ("SM clock", "MHz"),
+        "gpu/sample_age_s": ("GPU sample age", "s"),
         "system/memory_gib": ("System memory", "GiB"),
         # verl/workers/engine_workers.py divides byte counts by 1024**3.
         "perf/max_memory_allocated_gb": ("Peak allocated memory", "GiB"),
@@ -108,6 +124,14 @@ _GROUPS = {
 }
 _TAGS = {tag: (group, label, unit) for group, fields in _GROUPS.items() for tag, (label, unit) in fields.items()}
 _ALIASES = {
+    "gpu_utilization_pct": "gpu/utilization_pct", "gpu_utilization_percent": "gpu/utilization_pct",
+    "gpu/utilization_percent": "gpu/utilization_pct", "gpu/memory_used_gib": "gpu/memory_gib",
+    "gpu_memory_used_gib": "gpu/memory_gib", "gpu_memory_total_gib": "gpu/memory_total_gib",
+    "gpu_memory_used_mib": "gpu/memory_used_mib", "gpu_memory_total_mib": "gpu/memory_total_mib",
+    "gpu_memory_used_pct": "gpu/memory_used_pct", "gpu_memory_percent": "gpu/memory_used_pct",
+    "gpu_power_w": "gpu/power_w", "gpu_temperature_c": "gpu/temperature_c",
+    "communication_time_s": "timing_s/communication", "timing_s/comm": "timing_s/communication",
+    "data_time_s": "timing_s/data", "step_time_s": "step_time", "tokens_per_sec": "tokens_per_second",
     "lr": "learning_rate", "learningrate": "learning_rate",
     "gradnorm": "grad_norm", "seconds": "elapsed_seconds", "computer/memory_gib": "system/memory_gib",
     "rewards/margin": "rewards/margins", "rewards/accuracy": "rewards/accuracies", "reward_mean": "reward/mean",
@@ -145,7 +169,7 @@ def _values(points, name, unit):
         except (ValueError, OverflowError):
             number = math.nan
         if (not math.isfinite(number) or unit == "ratio" and not 0 <= number <= 1
-                or nonnegative and number < 0):
+                or unit == "%" and number > 100 or nonnegative and number < 0):
             by_step.pop(step, None)
         else:
             by_step[int(step)] = number

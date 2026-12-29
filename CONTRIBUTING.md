@@ -80,6 +80,9 @@ Run these checks in `ui/` with the same Playwright setup. They use isolated proj
 | `node workspaces.mjs` | Switch workspaces, inspect experiments, filter JSONL previews, import complete versions and save a comparison |
 | `node inference-benchmark.mjs` | SSH preview, approved streaming and non-streaming benchmarks, server timings, GPU sampling, goodput and local re-ranking |
 | `node inference-live.mjs` | Local vLLM and DCGM fixtures, GPU catalog, single-device diagnosis, device switching, recovery, Nsight and two approved sweeps with verification |
+| `node kernel-profile.mjs` | Kernel counters, roofline, missing data and memory hierarchy |
+| `node gpu-topology.mjs` | Interconnect matrix, DCGM rates and tensor parallel comparison |
+| `node training-hardware.mjs` | Training hardware, phase timers and a batch-size trial |
 | `node --experimental-strip-types --test nsight.test.mjs` | Offline Nsight Compute and Systems CSV parsing |
 | `node inference-local.mjs` | Offline inference sweep, simulated regression and vLLM timing analysis without a project or provider |
 | `node --experimental-strip-types --test vllm.test.mjs` | vLLM result validation, missing server timings and sensitive text removal |

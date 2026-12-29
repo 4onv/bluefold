@@ -47,6 +47,7 @@ model.mkdir(parents=True)
 for part in ("train", "practice"):
     write(Path(part), lines([dict(prompt=f"{part} PRIVATE {i}", response="yes") for i in range(40)]))
 project = api.make_project("Receipt tuning")["folder"]
+write(Path("experiment-project"), project)
 p = Project(project)
 run = api.create_run(project, "train", "practice", model_dir=str(model.resolve()), device="cpu", settings={"maxSteps":120})["run"]
 with p.lock():
@@ -317,6 +318,37 @@ try {
   assert.ok((await page.locator("#from").innerText()).includes("run-0001"))
   await shot("plan")
   assert.equal(calls.filter(c => c === "draft_training_trial").length,1)
+  // Record practice answers for the original and two trials without launching a trainer.
+  execFileSync(python, ["-I", "-c", `
+import sys
+sys.path.insert(0, "${root}")
+from pathlib import Path
+from bluefold.engine.project import Project
+from bluefold.engine.files import lines, write
+from bluefold import api
+from tests.test_training_comparison import finish
+project = Path("experiment-project").read_text().strip()
+p = Project(project)
+for run, steps, answers, memory in [("run-0001", 120, range(20), 84), ("run-0002", 60, range(1, 25), 71)]:
+    finish(p, run, matches=answers, step=steps)
+    write(p.folder(run) / "metrics.jsonl", lines([{"step":i, "gpu/memory_used_pct":memory, "tokens_per_second":110+i} for i in [2, 4, steps]]))
+trial = api.training_optimization(project, "run-0001")["trial"]
+third = api.draft_training_optimization(project, "run-0001", trial["stamp"], True)
+finish(p, third["run"], matches=range(1, 24), step=90)
+`], {cwd:place, env})
+  await page.goto(new URL("/#/runs/run-0001", address).href)
+  const memory = page.getByRole("region", {name:"Experiment memory"})
+  await memory.getByText("Steps 120 → 105", {exact:true}).waitFor()
+  await memory.getByText("5 fixed · 1 regressed", {exact:true}).waitFor()
+  await memory.getByText("Highest sampled VRAM · 84 → 71 %", {exact:true}).waitFor()
+  if (screens) await memory.screenshot({path:join(screens, "experiment-memory.png"), animations:"disabled"})
+  await page.setViewportSize({width:390, height:840})
+  assert.ok(await memory.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+  await button("Review next experiment").click()
+  await button("Create experiment draft").click()
+  await heading("run-0004").waitFor()
+  await button("Start training").waitFor()
+  assert.equal(calls.filter(c => c === "draft_training_optimization").length, 1)
   assert.deepEqual(errors,[])
   console.log("Post-training passed. Simulated SFT, aligned metrics, narrow layout, live DPO, approved agent reviews, local draft and planner handoff.")
 } catch (e) {

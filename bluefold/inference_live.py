@@ -17,6 +17,7 @@ from . import (
     benchmark_transport,
     computers,
     gpu_hardware,
+    gpu_topology,
     inference_engine,
     metric_loop,
     model_servers,
@@ -54,8 +55,8 @@ def _resolve(target):
     return resolved, resolved["model"] if "model" in target or "server" in target else None
 
 
-def _review(target, gpu, dcgmPort, gpuOnly, useKey):
-    if any(type(flag) is not bool for flag in (gpu, gpuOnly, useKey)) or (gpuOnly and not gpu):
+def _review(target, gpu, dcgmPort, gpuOnly, useKey, topology=False):
+    if any(type(flag) is not bool for flag in (gpu, gpuOnly, useKey, topology)) or ((gpuOnly or topology) and not gpu):
         raise Problem("Choose the engine and GPU sources to monitor.")
     resolved, model = _resolve(target)
     where = benchmark_gpu.location(resolved)
@@ -73,13 +74,15 @@ def _review(target, gpu, dcgmPort, gpuOnly, useKey):
     scope = dict(host=resolved["host"], address=None if gpuOnly else f"{url.scheme}://{url.netloc}",
                  paths=paths, model=None if gpuOnly else model, keyEnv=resolved.get("keyEnv") if useKey else None,
                  gpuQuery=gpu_hardware.NVIDIA.query if gpu else None, dcgmPort=dcgmPort, location=where)
+    if topology:
+        scope["topologyQuery"] = gpu_hardware.NVIDIA.topology_query
     return resolved, dict(scope, stamp=digest([resolved, scope]))
 
 
 @call
-def inference_live_preview(target, gpu=False, dcgmPort=None, gpuOnly=False, useKey=False):
+def inference_live_preview(target, gpu=False, dcgmPort=None, gpuOnly=False, useKey=False, topology=False):
     """Review all possible GET paths, the key name and the exact GPU command without I/O to the host."""
-    return _review(target, gpu, dcgmPort, gpuOnly, useKey)[1]
+    return _review(target, gpu, dcgmPort, gpuOnly, useKey, topology)[1]
 
 
 @dataclass
@@ -94,6 +97,7 @@ class _Session:
     identity: dict | None = None
     refresh: float = 0
     hardware: str | None = None
+    fabric: gpu_topology.Monitor = field(default_factory=gpu_topology.Monitor)
     history: deque = field(default_factory=lambda: deque(maxlen=120))
     packets: deque = field(default_factory=lambda: deque(maxlen=30))
 
@@ -110,9 +114,9 @@ def _expire():
 
 
 @call
-def start_inference_live(target, stamp, gpu=False, dcgmPort=None, gpuOnly=False, useKey=False, approved=False):
+def start_inference_live(target, stamp, gpu=False, dcgmPort=None, gpuOnly=False, useKey=False, approved=False, topology=False):
     """Authorize a short-lived session. Only an explicit sample call contacts the host."""
-    scope = inference_live_preview(target, gpu, dcgmPort, gpuOnly, useKey)
+    scope = inference_live_preview(target, gpu, dcgmPort, gpuOnly, useKey, topology)
     if approved is not True or stamp != scope["stamp"]:
         raise Problem(_CHANGED, "not_ready")
     with _guard:
@@ -252,7 +256,7 @@ def _sample(session):
     scope = session.scope
     gpu = bool(scope["gpuQuery"])
     port = scope["dcgmPort"]
-    target, checked = _review(session.target, gpu, port, not scope["paths"], bool(scope["keyEnv"]))
+    target, checked = _review(session.target, gpu, port, not scope["paths"], bool(scope["keyEnv"]), "topologyQuery" in scope)
     if checked != scope:
         raise Problem(_CHANGED, "not_ready")
     at = int(time.time() * 1000)
@@ -267,6 +271,10 @@ def _sample(session):
             host = gpu_hardware.overlay(gpu_hardware.NVIDIA, devices.result(), dcgm)
             if error:
                 notes.append(error)
+            if "topologyQuery" in scope and not session.stopped.is_set():
+                host["topology"] = session.fabric.sample(
+                    host["devices"], engine, session.previous, at, lambda: gpu_hardware.NVIDIA.topology(target),
+                )
     return dict(at=at, engine=engine, host=host, notes=notes)
 
 

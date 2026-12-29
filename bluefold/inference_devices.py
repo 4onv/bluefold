@@ -16,6 +16,7 @@ from .inference_engine import prometheus_samples
 QUERY = ("nvidia-smi --query-gpu=index,uuid,name,driver_version,memory.used,memory.total,utilization.gpu,"
          "utilization.memory,power.draw,temperature.gpu,clocks.current.sm,clocks.current.memory "
          "--format=csv,noheader,nounits")
+TOPOLOGY_QUERY = "nvidia-smi topo -m"
 TIMEOUT_SECONDS = 5
 _MAX_OUTPUT = 64 * 1024
 _UUID = re.compile(r"GPU-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
@@ -33,19 +34,29 @@ _PROFILE = {
 }
 
 
-def _command(target):
+# DCGM profiling reports interval rates in bytes/s, despite the BYTES suffix.
+_TRAFFIC = {
+    "DCGM_FI_PROF_NVLINK_TX_BYTES": "nvlinkTxGBs",
+    "DCGM_FI_PROF_NVLINK_RX_BYTES": "nvlinkRxGBs",
+    "DCGM_FI_PROF_PCIE_TX_BYTES": "pcieTxGBs",
+    "DCGM_FI_PROF_PCIE_RX_BYTES": "pcieRxGBs",
+}
+
+
+def _command(target, *, topology=False):
+    query = TOPOLOGY_QUERY if topology else QUERY
     where = benchmark_gpu.location(target)
     if where == "local":
         manual = dict(transport="server", address=target["address"], server=None, host=None, computer=None)
         if target == manual or benchmark_transport.describe(dict(server=target.get("server")), require_key=False) == target:
-            return QUERY.split()
+            return query.split()
     if where == "ssh":
         request = {k: target.get(k) for k in ("computer", "port", "model", "keyEnv")}
         if benchmark_transport.describe(request, require_key=False) == target:
             return ["ssh", *computers.SSH, "-S", "none", "-o", "ControlMaster=no", "-o", "ForkAfterAuthentication=no",
                     "-o", "PermitLocalCommand=no", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
                     "-o", "ClearAllForwardings=yes", "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no",
-                    "--", target["host"], QUERY]
+                    "--", target["host"], query]
     raise Problem("Choose a local endpoint or saved SSH computer.")
 
 
@@ -129,11 +140,22 @@ def read_devices(target):
         return dict(devices=[], note="GPU readings unavailable. Check nvidia-smi and access to the selected host.")
 
 
+def read_topology(target):
+    """Use the same bounded, revalidated destination as the approved inventory."""
+    try:
+        return _query(_command(target, topology=True))
+    except (Problem, OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
 def profile(snapshot, dcgm):
     """Join physical GPUs by UUID. Exporter indices can differ in containers."""
     if not snapshot["devices"] or dcgm is None:
         return snapshot
     devices = {d["uuid"].lower(): {**d, **dict.fromkeys(_PROFILE.values())} for d in snapshot["devices"]}
+    for device in devices.values():
+        for field in _TRAFFIC.values():
+            device.pop(field, None)
     seen = {}
     try:
         for metric, labels, value in prometheus_samples(dcgm):
@@ -142,12 +164,18 @@ def profile(snapshot, dcgm):
                 continue
             # Even exporters without profiling enabled can report a slice on
             # ordinary device gauges. Check that before filtering for ratios.
-            if any(v and k.lower().startswith(("gpu_i_", "gpu_instance_", "mig_")) for k, v in labels.items()):
+            if any(v and k.lower().startswith(("gpu_i_", "gpu_ci_", "gpu_instance_", "compute_instance_", "mig_")) for k, v in labels.items()):
                 devices[uuid]["partition"] = True
                 continue
             field = _PROFILE.get(metric.upper())
-            if not field or not 0 <= value <= 1:
-                continue
+            if field:
+                if not 0 <= value <= 1:
+                    continue
+            else:
+                field = _TRAFFIC.get(metric.upper())
+                if (not field or not 0 <= value <= 1e15 or
+                        any(k.lower() in {"nvlink", "link", "peer_gpu", "link_id"} for k in labels)):
+                    continue
             # Kubernetes may repeat a GPU per workload. Conflicting gauges have no unique reading.
             key = (uuid, field)
             if seen.setdefault(key, value) != value:
@@ -156,7 +184,11 @@ def profile(snapshot, dcgm):
         return dict(devices=list(devices.values()), note="The DCGM metrics response is invalid or too large.")
     for (uuid, field), value in seen.items():
         if value is not None:
-            devices[uuid][field] = round(100 * value, 6)
+            if field in _TRAFFIC.values():
+                if not devices[uuid].get("partition"):
+                    devices[uuid][field] = value / 1e9
+            else:
+                devices[uuid][field] = round(100 * value, 6)
     note = None
     if not any(value is not None for value in seen.values()):
         note = "No matching DCGM profiling counters. Check GPU UUIDs and the exporter configuration."

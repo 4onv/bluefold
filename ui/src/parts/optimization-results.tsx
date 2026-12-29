@@ -29,6 +29,9 @@ export type Optimization = {
   settings: Plan; complete: boolean; levels: Level[]; reason: string
   recommendation: { level: number; side: Side } | null
   refinement?: { level: number; lower: number; upper: number; side: Side }
+  memory?: { alreadyMeasured?: number; trials: {
+    id: string; level: number; status: string; reason: string; pattern: string | null; changePct: number | null
+  }[] }
 }
 export type OptimizationView = { review?: Optimization; level?: number }
 type Props = {
@@ -360,6 +363,17 @@ export function OptimizationResults({ data: original, names, stale, reviewSweep,
           <span className="text-xs text-muted-foreground">{count(requests, "request")}</span>
         </>}
       </div>}
+      {data.memory && <details className="grid min-w-0 gap-1 text-xs leading-5">
+        <summary className="w-fit cursor-pointer font-medium">Experiment memory · {count(data.memory.trials.length, "matched verification")}</summary>
+        <p className="text-muted-foreground">Same cases, endpoint, settings, GPU and limits. The percentage compares the selected load against the baseline in the repeat. Positive favors the selected load.</p>
+        {data.memory.trials.map(t => <div key={t.id} className="border-t border-border py-1">
+          <a className="text-action-ink hover:underline" href={at("benchmark", t.id)}>Concurrency {t.level} · {t.status}</a>
+          {t.changePct != null && <span className="tabular-nums"> · {metrics[settings.goal].title} improvement {t.changePct > 0 ? "+" : ""}{number(t.changePct)}%</span>}
+          {t.pattern && <span> · Pattern {t.pattern.replaceAll("_", " ")}</span>}
+          <p className="text-muted-foreground">{t.reason}</p>
+        </div>)}
+      </details>}
+      {data.memory?.alreadyMeasured && <p className="text-xs text-muted-foreground">Concurrency {data.memory.alreadyMeasured} has already been measured twice. Inspect the matched sweeps before testing it again.</p>}
       <ProblemNote problem={simulate.problem} />
       {example && !probe && <p className="text-xs text-muted-foreground">Choose a concurrency level and open RF-001 to see why the faster model lost a pass.</p>}
       {review && !example && <p className="text-xs text-muted-foreground">Recalculated locally · The saved limits are unchanged.</p>}

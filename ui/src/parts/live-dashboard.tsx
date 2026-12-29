@@ -5,6 +5,7 @@ import { SectionHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { planSweep, proposedLevels, type SweepSuggestion } from "@/lib/diagnosis-sweep"
+import { GpuTopology, placement, type Topology } from "./gpu-topology"
 import { MetricDiagnosis, type Analysis } from "./metric-diagnosis"
 import { GpuArchitecture, type GpuDevice as Device } from "./gpu-architecture"
 import { useNativeWindows } from "@/platform"
@@ -12,7 +13,7 @@ import { at } from "@/route"
 
 export type Scope = {
   stamp: string; address: string | null; paths: string[]; host: string | null; model: string | null
-  keyEnv: string | null; gpuQuery: string | null; dcgmPort: number | null
+  keyEnv: string | null; gpuQuery: string | null; topologyQuery?: string; dcgmPort: number | null
 }
 type Engine = {
   framework: string | null; version: string | null; evidence: string[]; notes: string[]
@@ -20,7 +21,7 @@ type Engine = {
   metrics: Record<string, number | null>
 }
 export type LiveSample = {
-  at: number; engine: Engine | null; host: { devices: Device[]; note: string | null } | null; notes: string[]
+  at: number; engine: Engine | null; host: { devices: Device[]; note: string | null; topology?: Topology } | null; notes: string[]
 }
 
 const clock = (ts: number) => new Date(ts).toLocaleTimeString("en-GB")
@@ -233,6 +234,12 @@ export function LiveDashboard({ samples, scope, interval, analysis, session, sto
         {engine && !windows && <Button variant="outline" size="sm" asChild><a href={at("benchmark", "optimize")}>Test a configuration <ArrowRight /></a></Button>}
       </aside>
     </section>
+    {host?.topology && <GpuTopology data={host.topology} active={gpu?.index} dcgm={!!scope.dcgmPort}
+      compare={!windows && index === samples.length - 1 && latest ? plan => planSweep({
+        ...destination, gpuReference: undefined, tp: { before: plan.current, after: plan.candidate },
+        title: "Tensor parallel experiment", evidence: placement(plan), experiment: plan.experiment,
+        guardrail: plan.verification, running: latest.running, waiting: latest.waiting, goal: "latency",
+      }) : undefined} />}
     {gpu?.architecture && <GpuArchitecture key={"architecture:" + gpu.uuid} gpu={gpu} engine={m} time={clock(sample.at)}
       historical={index !== samples.length - 1} diagnosis={diagnosis} dcgm={!!scope.dcgmPort}
       plan={!windows && diagnosis && latest && last.engine?.framework ? () => planSweep({
